@@ -342,6 +342,38 @@ v.describe('system bars and app review', () => {
     v.expect(applied).toEqual([style, 'restored']);
   });
 
+  v.it('one style applied twice is two requests', () => {
+    const applied = recordingBars();
+    const style = { statusBar: { hidden: true } };
+    const first = applySystemBarStyle(style);
+    const second = applySystemBarStyle(style);
+    first();
+    first();
+    v.expect(applied.at(-1)).toEqual(style);
+    second();
+    v.expect(applied.at(-1)).toBe('restored');
+  });
+
+  v.it('a style the host refuses is not kept', () => {
+    let refuse = true;
+    const applied: unknown[] = [];
+    provide({
+      systemBars: {
+        apply(style) {
+          if (refuse) throw new Error('No foreground Android activity');
+          applied.push(style);
+          return () => {};
+        },
+      },
+    });
+    v.expect(() =>
+      applySystemBarStyle({ statusBar: { hidden: true } }),
+    ).toThrowError('No foreground');
+    refuse = false;
+    applySystemBarStyle({ statusBar: { content: 'dark' } })();
+    v.expect(applied).toEqual([{ statusBar: { content: 'dark' } }]);
+  });
+
   v.it('styles stack: a later one wins field by field', () => {
     const applied = recordingBars();
     const app = applySystemBarStyle({

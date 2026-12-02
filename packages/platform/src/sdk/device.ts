@@ -325,14 +325,22 @@ export function applySystemBarStyle(style: SystemBarStyle): () => void {
     barRequests.set(port, (requests = { styles: [] }));
   const { styles } = requests;
   const sync = () => {
-    requests.restore?.();
-    requests.restore =
-      styles.length === 0 ? undefined : port.apply(mergeBars(styles));
+    const restore = requests.restore;
+    requests.restore = undefined;
+    restore?.();
+    if (styles.length > 0) requests.restore = port.apply(mergeBars(styles));
   };
-  styles.push(style);
-  sync();
+  // A copy: this call's own entry, whatever object the caller passed.
+  const entry = { ...style };
+  styles.push(entry);
+  try {
+    sync();
+  } catch (error) {
+    styles.pop();
+    throw error;
+  }
   return () => {
-    const at = styles.indexOf(style);
+    const at = styles.indexOf(entry);
     if (at < 0) return;
     styles.splice(at, 1);
     sync();
