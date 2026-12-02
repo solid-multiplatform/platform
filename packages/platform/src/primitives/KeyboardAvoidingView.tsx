@@ -67,6 +67,9 @@ export interface SafeAreaProps {
    * Both modes keep the children clear of the insets.
    * - `padding` (default): the box keeps its frame, so its colour fills behind
    *   the bars; the children sit in an inner box the size of the safe area.
+   *   Because they are laid out in that inner box, `display: "flex"` in
+   *   `style` applies to the outer box, not to the children: put a
+   *   `Row`/`Column` inside, or use `mode="margin"`.
    * - `margin`: the box itself moves inside the insets and shrinks to fit.
    */
   mode?: 'padding' | 'margin';
