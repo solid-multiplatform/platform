@@ -30,7 +30,7 @@ On a pushed tag that starts with `v`, the `release` job:
 3. Runs `node scripts/release.mjs pack release`. This packs each package with `pnpm pack`, which rewrites `workspace:` dependencies to real versions and runs `prepack`, and writes `SHA256SUMS` next to the archives.
 4. Uploads the `release` directory as the workflow artifact `packages`.
 5. Creates the GitHub release for the tag with the archives and the checksums, with generated notes. A version with a pre-release part, such as `0.3.0-beta.1`, is marked as a pre-release.
-6. Publishes the same archives to npm, with provenance, only when the repository has an `NPM_TOKEN` secret. Pre-releases get the `next` dist-tag and other versions get `latest`.
+6. Publishes the archives that are not `private` to npm, with provenance, only when the repository has an `NPM_TOKEN` secret. `node scripts/release.mjs publishable release` lists them from each archive's own `package.json`; the desktop host is private and stays a GitHub release asset. Pre-releases get the `next` dist-tag and other versions get `latest`.
 
 GitHub Releases is the primary channel. npm is published when a token exists.
 
