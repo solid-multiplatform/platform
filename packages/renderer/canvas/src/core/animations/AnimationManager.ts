@@ -22,7 +22,12 @@ export interface AnimationConfig extends IAnimationController {
   progress: number;
   loop: boolean;
   repeat: number;
+  repeatDelay: number;
+  /** Plays still to come after the current one. */
+  repeatsLeft: number;
   stopMethod: 'reverse' | false;
+  /** Made with `stopMethod: 'reverse'`; a one-shot reverse clears `stopMethod`. */
+  reverses: boolean;
   timingFunction: TimingFunction;
   state: AnimationControllerState;
   props: Record<string, PropValues> | null;
@@ -93,7 +98,7 @@ export class AnimationManager {
         }
       }
 
-      if (anim.progress === 0 && anim.state === 'scheduled') {
+      if (anim.state === 'scheduled') {
         anim.state = 'running';
       }
 
@@ -121,6 +126,15 @@ export class AnimationManager {
           this.reverseValues(anim);
           anim.progress = 0;
           anim.delayFor = anim.delay;
+        } else if (anim.repeatsLeft > 0) {
+          anim.repeatsLeft--;
+          anim.progress = 0;
+          anim.delayFor = anim.repeatDelay;
+          if (anim.reverses) {
+            // Back to the forward leg, to play out and back again.
+            this.reverseValues(anim);
+            anim.stopMethod = 'reverse';
+          }
         } else {
           anim.stop();
         }

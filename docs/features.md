@@ -113,7 +113,7 @@ Notes:
 - Accessibility semantics (`src/sdk/semantics.ts`), desktop-windows, desktop-macos: No accessibility adapter is implemented for these systems: the runtime builds and runs its headless tests, but `__solid.a11y` is absent.
 - Shapes, borders, gradients and shadows, web: Tested through the renderer. `startApp(webHost(...))` registers the default shaders.
 - Shapes, borders, gradients and shadows, roku: Rounded corners, borders, gradients, four-corner colours and shadows; the forced image-fallback tier also passed 26/26.
-- Animation (`animateProp`, transitions), roku: x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and unknown easing fall back to the JavaScript clock. Frame pacing during animation has not been measured.
+- Animation (`animateProp`, transitions), roku: x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and an easing with no SceneGraph curve near it fall back to the JavaScript clock. Frame pacing during animation has not been measured. Since that run the JavaScript clock's `repeat`, `stopMethod`, `restore` and easing names were changed to match the other backends, and `ease` maps to `outQuad` on the render thread; those are tested on a fake of the Roku SDK and have not run on a device.
 
 ## App authoring surface
 
@@ -350,7 +350,7 @@ Notes:
 - Accessibility semantics (`src/sdk/semantics.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase (chromium, firefox, webkit); a real keyboard walk checks the ARIA mirror at every step in each engine)
 - Accessibility semantics (`src/sdk/semantics.ts`), desktop-linux: packages/host-desktop/tests/a11y/run.mjs (desktop-runtime.yml: linux; the runtime's AT-SPI adapter over AccessKit is read from a test accessibility bus and its actions are invoked)
 - Shapes, borders, gradients and shadows, web: packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; shader cases, then `tests/visual/run.mjs` compares Canvas and WebGL pixels)
-- Animation (`animateProp`, transitions), web: packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; the shared conformance suite runs `animate` and `animateProp` to their targets)
+- Animation (`animateProp`, transitions), web: packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; the shared conformance suite checks easing curves at sampled frames, colour, retargeting, pause, stop, restore, loop, repeat, reverse, delays, and that nothing is scheduled once an animation has ended, stopped or paused)
 - `/app` components the starter uses (`Screen`, `Text`, `Button`), web: packages/platform/tests/cli/browser-smoke.mjs (test.yml: projects; the generated starter is built from `/app` and driven with a keyboard and a real pointer in Chromium)
 - Generated starter app (one component), web: packages/platform/tests/cli/browser-smoke.mjs (test.yml: projects; `init` then build web, driven with a keyboard and a real pointer in Chromium)
 - `settings` (`src/sdk/services.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `settings` to report ok in headless Chromium)

@@ -7,6 +7,7 @@ Experimental DOM renderer
 import * as lng from '../webgl/exports/index.js';
 
 import { EventEmitter } from '../webgl/exports/utils.js';
+import { easingFunction, type Easing } from '../common/easing.js';
 import { Config } from './config.js';
 import type {
   DomFontLoadOptions as FontLoadOptions,
@@ -21,7 +22,6 @@ import type {
   IRendererTextNodeProps,
 } from './domRendererTypes.js';
 import {
-  applyEasing,
   applySubTextureScaling,
   buildGradientStops,
   colorToRgba,
@@ -49,8 +49,24 @@ const supportsCssMask: boolean = supportsStandardMask || supportsWebkitMask;
  Animations
 */
 
+/** The controllers that are running, in the order they started. */
 const animationTasks: AnimationController[] = [];
 let animationFrameRequested = false;
+
+/**
+ * The time `start()` and `pause()` read: one value for a whole turn, so
+ * animations started together run together however long the turn takes.
+ */
+let turnTime: number | null = null;
+function turnNow(): number {
+  if (turnTime === null) {
+    turnTime = performance.now();
+    void Promise.resolve().then(() => {
+      turnTime = null;
+    });
+  }
+  return turnTime;
+}
 
 function requestAnimationUpdate() {
   if (!animationFrameRequested && animationTasks.length > 0) {
@@ -68,68 +84,45 @@ function updateAnimations(time: number) {
   */
   for (let i = 0; i < animationTasks.length; i++) {
     const task = animationTasks[i]!;
-    if (task.pausedTime != null) continue;
+    const active = time - task.timeStart - task.wait;
+    // Still in the delay before this lap.
+    if (active < 0) continue;
 
-    const elapsed = time - task.timeStart;
-
-    // Still in delay period
-    if (elapsed < task.settings.delay) {
-      requestAnimationUpdate();
-      continue;
-    }
-
-    const activeTime = elapsed - task.settings.delay;
-
-    if (activeTime >= task.settings.duration) {
-      // Start next iteration
-      if (task.settings.loop || task.iteration < task.settings.repeat - 1) {
-        task.iteration++;
-        task.timeStart = time - task.settings.delay;
-        requestAnimationUpdate();
-      }
-      // Animation complete
-      else {
-        Object.assign(task.node.props, task.propsEnd);
+    if (active >= task.settings.duration) {
+      task.write(1);
+      if (!task.nextLap(time)) {
         task.node.boundsDirty = true;
         task.node.markChildrenBoundsDirty();
-        updateNodeStyles(task.node);
-
         task.stop();
         i--;
       }
       continue;
     }
 
-    /*
-     Update props and styles
-    */
-    let t = activeTime / task.settings.duration;
-    t = applyEasing(task.settings.easing, t);
-
-    for (const prop in task.propsEnd) {
-      const start = task.propsStart[prop]!;
-      const end = task.propsEnd[prop]!;
-      (task.node.props as any)[prop] = interpolateProp(prop, start, end, t);
-    }
-
-    updateNodeStyles(task.node);
+    task.write(task.easing(active / task.settings.duration));
   }
 
   requestAnimationUpdate();
 }
 
 class AnimationController implements lng.IAnimationController {
-  state: lng.AnimationControllerState = 'paused';
+  state: lng.AnimationControllerState = 'stopped';
 
   stopPromise: Promise<void> | null = null;
   stopResolve: (() => void) | null = null;
 
   propsStart: Record<string, number> = {};
   propsEnd: Record<string, number> = {};
-  timeStart: number = performance.now();
-  timeEnd: number;
+  /** When the current lap's wait began. */
+  timeStart = 0;
+  /** The delay before the current lap. */
+  wait = 0;
+  /** On the way back of a `stopMethod: 'reverse'` run. */
+  backward = false;
+  /** Plays still to come after the current one. */
+  playsLeft = 0;
   settings: Required<lng.AnimationSettings>;
-  iteration: number = 0;
+  easing: Easing;
   pausedTime: number | null = null;
 
   constructor(
@@ -144,12 +137,10 @@ class AnimationController implements lng.IAnimationController {
       loop: rawSettings.loop ?? false,
       repeat: rawSettings.repeat ?? 1,
       repeatDelay: rawSettings.repeatDelay ?? 0,
-      stopMethod: false,
+      stopMethod: rawSettings.stopMethod ?? false,
       adaptiveDuration: rawSettings.adaptiveDuration ?? false,
     };
-
-    this.timeEnd =
-      this.timeStart + this.settings.delay + this.settings.duration;
+    this.easing = easingFunction(this.settings.easing);
 
     for (const [prop, value] of Object.entries(props)) {
       if (value != null && typeof value === 'number') {
@@ -157,31 +148,68 @@ class AnimationController implements lng.IAnimationController {
         this.propsEnd[prop] = value;
       }
     }
+  }
 
-    animationTasks.push(this);
+  /** Writes the props at eased progress `t` of the current leg. */
+  write(t: number) {
+    if (this.backward) t = 1 - t;
+    const props = this.node.props as any;
+    for (const prop in this.propsEnd) {
+      const start = this.propsStart[prop]!;
+      const end = this.propsEnd[prop]!;
+      props[prop] =
+        t === 1 ? end : t === 0 ? start : interpolateProp(prop, start, end, t);
+    }
+    updateNodeStyles(this.node);
+  }
+
+  /** Begins the lap after one that ended at `time`; false when none is left. */
+  nextLap(time: number): boolean {
+    const { loop, stopMethod, delay, repeatDelay } = this.settings;
+    if (stopMethod === 'reverse' && (loop || !this.backward)) {
+      this.backward = !this.backward;
+      this.wait = delay;
+    } else if (loop) {
+      this.backward = false;
+      this.wait = delay;
+    } else if (this.playsLeft > 0) {
+      this.playsLeft--;
+      this.backward = false;
+      this.wait = repeatDelay;
+    } else {
+      return false;
+    }
+    this.timeStart = time;
+    return true;
   }
 
   start() {
+    if (this.state === 'running') return this;
+    const now = turnNow();
     if (this.pausedTime != null) {
-      this.timeStart += performance.now() - this.pausedTime;
+      this.timeStart += now - this.pausedTime;
       this.pausedTime = null;
     } else {
-      this.timeStart = performance.now();
+      this.timeStart = now;
+      this.wait = this.settings.delay;
+      this.backward = false;
+      this.playsLeft = Math.max(1, this.settings.repeat) - 1;
     }
     this.state = 'running';
+    animationTasks.push(this);
     requestAnimationUpdate();
     return this;
   }
   pause() {
-    this.pausedTime = performance.now();
+    if (this.state !== 'running') return this;
+    this.leaveTasks();
+    this.pausedTime = turnNow();
     this.state = 'paused';
     return this;
   }
   stop() {
-    const index = animationTasks.indexOf(this);
-    if (index !== -1) {
-      animationTasks.splice(index, 1);
-    }
+    this.leaveTasks();
+    this.pausedTime = null;
     this.state = 'stopped';
     if (this.stopResolve) {
       this.stopResolve();
@@ -191,13 +219,23 @@ class AnimationController implements lng.IAnimationController {
     return this;
   }
   restore() {
+    this.stop();
+    this.backward = false;
+    this.write(0);
     return this;
   }
   waitUntilStopped() {
+    if (this.state === 'stopped') return Promise.resolve();
     this.stopPromise ??= new Promise((resolve) => {
       this.stopResolve = resolve;
     });
     return this.stopPromise;
+  }
+  private leaveTasks() {
+    const index = animationTasks.indexOf(this);
+    if (index !== -1) {
+      animationTasks.splice(index, 1);
+    }
   }
   on() {
     return this;
@@ -1452,8 +1490,12 @@ export class DOMNode extends EventEmitter implements IRendererNode {
     value: number,
     settings: Partial<lng.AnimationSettings> = {},
   ): lng.IAnimationController {
-    return this.animate({ [name]: value }, settings).start();
+    const running = (this.propAnimations ??= {});
+    // A prop has one animation: the new one goes on from where the old got.
+    running[name]?.stop();
+    return (running[name] = this.animate({ [name]: value }, settings).start());
   }
+  private propAnimations?: Record<string, lng.IAnimationController>;
 
   /**
    * Places `child` before `before` among this node's children, or last when

@@ -18,6 +18,7 @@ Things the contract asks of you that are easy to miss:
 - `mount`, `pivot` and `scale` are shorthands: writing one sets both axes.
 - `insertBefore(child, before)` appends when `before` is null and moves a child that is already attached, also from another parent.
 - `createShader(kind, props)` returns `null` when you have no shader of that kind. The kinds every backend should understand are in `SceneEffectKind`: `rounded`, `roundedWithBorder`, `roundedWithShadow`, `roundedWithBorderWithShadow`, `linearGradient`, `radialGradient`.
+- `animate` and `animateProp` follow `SceneAnimationSettings` and `SceneAnimationController` as their comments in `contracts.ts` say: `repeat` counts plays, `restore()` writes the starting values, a controller is `'stopped'` until `start()`.
 - `on('idle', ...)` must fire when a frame ends with nothing left to draw. The platform runs its task queue from it.
 - `requestRender()` schedules a frame. Draw only when something changed.
 
@@ -82,11 +83,21 @@ The cases check that:
 - a destroyed node leaves its parent;
 - `absX` and `absY` add every ancestor offset;
 - `renderState` is one of the `RenderState` values;
-- `animate` returns a controller that runs to its target, and `animateProp` starts at once and lands on its target;
+- `animate` returns a controller that moves nothing until `start()` and then runs to its target, and `animateProp` starts at once and lands on its target;
+- every easing name follows its CSS curve at each sampled frame, and an easing function is applied to progress;
+- a colour animates channel by channel;
+- `animateProp` on a moving prop goes on from where the prop is, and the animation it replaces is stopped;
+- `pause` holds the value and `start` resumes from it; `stop` leaves the props where they are; `restore` puts them back;
+- `waitUntilStopped` resolves once per run, also for a prop animated a second time with the same settings object;
+- `loop` runs until stopped, `repeat` is the number of plays, `stopMethod: 'reverse'` plays back to the start, and `delay` and `repeatDelay` hold the animation back;
 - a text node reads back its text props;
 - a `rounded` shader is created and attaches to a node;
 - listeners can be added and removed;
-- with `scheduled()`: an idle scene schedules nothing.
+- with `scheduled()`: an idle scene schedules nothing, and neither does an animation that has ended, was stopped, is paused or was never started.
+
+The easing, colour and delay cases read no wall clock: a linear animation started in the same turn gives the progress of each frame, and the others are compared with where they should be at that progress. So animations started in one turn must step together.
+
+`packages/renderer/common/easing.ts` has the contract's easing names and a `cubic-bezier` solver (`easingFunction`). Use it unless your platform runs the curve itself.
 
 Give the harness a `scheduled()` counter. Without it the idle rule is not checked for your backend.
 

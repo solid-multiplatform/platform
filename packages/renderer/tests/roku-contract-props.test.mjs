@@ -303,7 +303,7 @@ test('the renderer and node methods the contract names', async (t) => {
   assert.equal(c.parent, parent);
 
   const controller = a.animate({ x: 50, mount: 1 }, { duration: 0 });
-  assert.equal(controller.state, 'scheduled');
+  assert.equal(controller.state, 'stopped');
   controller.start();
   await controller.waitUntilStopped();
   assert.deepEqual([a.x, a.mountX, a.mountY], [50, 1, 1]);

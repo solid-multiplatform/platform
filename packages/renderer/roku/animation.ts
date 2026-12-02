@@ -36,6 +36,9 @@ export class Animation extends Events {
   private finished = false;
   private removed = false;
   private wait = 0;
+  private reverses: boolean;
+  /** On the way back of a `stopMethod: 'reverse'` run. */
+  private backward = false;
 
   constructor(init: AnimationInit) {
     super();
@@ -46,7 +49,9 @@ export class Animation extends Events {
     this.duration = Math.max(0, init.duration || 0);
     this.delay = Math.max(0, init.delay || 0);
     this.easing = resolveEasing(init.easing);
-    this.repeat = Math.max(0, init.repeat || 0);
+    // `repeat` is the number of plays; this counts the ones after the first.
+    this.repeat = Math.max(0, (init.repeat || 0) - 1);
+    this.reverses = !!init.reverse;
     this.loop = !!init.loop;
     this.repeatDelay = Math.max(0, init.repeatDelay || 0);
     this.onUpdate = init.onUpdate;
@@ -77,35 +82,19 @@ export class Animation extends Events {
     this.emit('stop');
     return this;
   }
-  /** Reverse toward the run's initial value over the elapsed progress. */
-  reverse(): this {
-    if (this.finished) return this;
-    const elapsed = this.duration * this.t;
-    this.startValue = this.value;
-    this.target = this.initialValue;
-    this.duration = Math.max(0, elapsed);
-    this.t = 0;
-    this.wait = 0;
-    this.finished = false;
-    this.active = true;
-    if (this.onWake) this.onWake();
-    return this;
-  }
-  /** Return to the initial value immediately. */
+  /** Return to the initial value and stop. */
   restore(): this {
-    this.value = this.initialValue;
+    this.backward = false;
     this.startValue = this.initialValue;
-    this.target = this.initialValue;
+    this.value = this.at(0);
     this.t = 0;
-    this.finished = false;
-    this.active = true;
     if (this.onUpdate) this.onUpdate(this.value);
-    if (this.onWake) this.onWake();
-    return this;
+    return this.stop();
   }
   retarget(target: number): this {
     this.startValue = this.value;
     this.target = target;
+    this.backward = false;
     this.t = 0;
     this.wait = 0;
     this.finished = false;
@@ -135,12 +124,17 @@ export class Animation extends Events {
     } else {
       this.t = Math.min(1, this.t + delta / this.duration);
     }
-    const p = this.easing(this.t);
-    this.value = this.map
-      ? this.map(p)
-      : this.startValue + (this.target - this.startValue) * p;
+    this.value = this.at(this.easing(this.t));
     if (this.onUpdate) this.onUpdate(this.value);
     if (this.t >= 1) {
+      // `stopMethod: 'reverse'`: the way back follows the way out, once; a
+      // loop turns round at every end.
+      if (this.reverses && (this.loop || !this.backward)) {
+        this.backward = !this.backward;
+        this.t = 0;
+        this.emit('loop');
+        return true;
+      }
       if (this.loop || this.repeat > 0) {
         if (!this.loop) this.repeat--;
         this.t = 0;
@@ -149,8 +143,9 @@ export class Animation extends Events {
         // from the value it just reached (which would leave it pinned at the
         // target forever). Reset immediately so the repeat delay does not
         // hold the final frame.
+        this.backward = false;
         this.startValue = this.initialValue;
-        this.value = this.initialValue;
+        this.value = this.at(0);
         if (this.onUpdate) this.onUpdate(this.value);
         this.emit('loop');
         return true;
@@ -163,25 +158,33 @@ export class Animation extends Events {
     return true;
   }
 
+  /** The value at eased progress `p` of the current leg. */
+  private at(p: number): number {
+    if (this.backward) p = 1 - p;
+    return this.map ? this.map(p) : this.startValue + (this.target - this.startValue) * p;
+  }
+
   remove() {
     this.removed = true;
     this.active = false;
   }
-  get running() { return this.active && !this.finished; }
+  /** Needs the ticker: started, not paused, not over. */
+  get running() { return this.active && !this.paused && !this.finished; }
   get done() { return this.finished || this.removed; }
 }
 
 export class AnimationController extends Events {
-  state: AnimationControllerState = 'scheduled';
+  /** `'stopped'` until `start()`, and again once the run is over. */
+  state: AnimationControllerState = 'stopped';
+  /** The run ended; `retarget()` begins another. */
+  private over = false;
   private entries: AnimationEntry[];
-  private settings: AnimationSettings;
   private stopPromise: Promise<void> | null = null;
   private resolveStop: (() => void) | null = null;
 
-  constructor(entries: AnimationEntry[], settings: AnimationSettings = {}) {
+  constructor(entries: AnimationEntry[]) {
     super();
     this.entries = entries;
-    this.settings = settings;
     for (let i = 0; i < entries.length; i++) {
       entries[i].on('finish', () => this.maybeDone());
       entries[i].on('stop', () => this.maybeDone());
@@ -190,7 +193,7 @@ export class AnimationController extends Events {
   }
 
   start(): this {
-    if (this.state === 'stopped') return this;
+    if (this.over) return this;
     const paused = this.state === 'paused';
     this.state = 'running';
     for (let i = 0; i < this.entries.length; i++) { if (paused) this.entries[i].resume();else this.entries[i].start(); }
@@ -199,11 +202,6 @@ export class AnimationController extends Events {
   }
   stop(): this {
     if (this.state === 'stopped') return this;
-    if (this.settings.stopMethod === 'reverse') {
-      for (let i = 0; i < this.entries.length; i++) this.entries[i].reverse();
-      this.state = 'running';
-      return this;
-    }
     for (let i = 0; i < this.entries.length; i++) this.entries[i].stop();
     this.finish();
     return this;
@@ -215,12 +213,12 @@ export class AnimationController extends Events {
     return this;
   }
   restore(): this {
-    if (this.state === 'stopped') return this;
-    this.state = 'running';
     for (let i = 0; i < this.entries.length; i++) this.entries[i].restore();
+    this.finish();
     return this;
   }
   retarget(value: number): this {
+    this.over = false;
     this.state = 'running';
     for (let i = 0; i < this.entries.length; i++) this.entries[i].retarget(value);
     return this;
@@ -242,7 +240,8 @@ export class AnimationController extends Events {
     if (this.entries.every((entry) => entry.done)) this.finish();
   }
   private finish() {
-    if (this.state === 'stopped') return;
+    if (this.over) return;
+    this.over = true;
     this.state = 'stopped';
     const resolve = this.resolveStop;
     this.resolveStop = null;
@@ -308,6 +307,7 @@ export class Animator {
         loop: settings.loop,
         repeat: settings.repeat,
         repeatDelay: settings.repeatDelay,
+        reverse: settings.stopMethod === 'reverse',
         onWake: wake,
         map: isColor ? (p: number) => lerpColor(current, target, p) : undefined,
         onUpdate: (value) => {
@@ -335,6 +335,7 @@ export class Animator {
         loop: settings.loop,
         repeat: settings.repeat,
         repeatDelay: settings.repeatDelay,
+        reverse: settings.stopMethod === 'reverse',
         onWake: wake,
         onUpdate: (progress) => {
           blend(progress);
@@ -358,7 +359,7 @@ export class Animator {
       map.set(key, { animation, remove: true });
       entries.push(animation);
     }
-    return new AnimationController(entries, settings);
+    return new AnimationController(entries);
   }
 
   tick(delta: number) {

@@ -186,6 +186,22 @@ test('a bezier near a SceneGraph curve takes that curve, and the framework defau
   assert.equal(easing('steps(4)'), undefined);
 });
 
+test('a contract easing name takes the SceneGraph curve nearest its CSS curve', () => {
+  const easing = (value) => compositorEasing({ duration: 200, easing: value });
+  assert.equal(easing('linear'), 'linear');
+  // CSS `ease` starts fast: the device's inOutQuad, its name here before, is 21% RMS away.
+  assert.equal(easing('ease'), 'outQuad');
+  assert.equal(easing('ease-in'), 'inQuad');
+  assert.equal(easing('ease-out'), 'outQuad');
+  assert.equal(easing('ease-in-out'), 'inOutQuad');
+  assert.equal(easing('ease-out-cubic'), 'outCubic');
+  assert.equal(easing('ease-in-out-circ'), 'inOutQuintic');
+  // An overshoot and a step are no SceneGraph curve: the JavaScript clock runs them.
+  assert.equal(easing('ease-out-back'), undefined);
+  assert.equal(easing('step-end'), undefined);
+  assert.equal(easing('no-such-easing'), undefined);
+});
+
 test('every easing sent to the device is one of its own names', () => {
   const grid = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
   let matched = 0;
