@@ -6,6 +6,7 @@
  * before it.
  */
 import * as v from 'vitest';
+import { isElementNode, rootNode } from '@solid-multiplatform/platform';
 import { webServices } from '../src/hosts/web-services/index.ts';
 import { setCapabilities } from '../src/sdk/capabilities.ts';
 import { installServices, resetServices } from '../src/sdk/registry.ts';
@@ -14,10 +15,14 @@ import {
   updateViewport,
   zeroInsets,
 } from '../src/sdk/viewport.ts';
-import { disposeLiveRoots } from './roots.ts';
 
 v.afterAll(() => {
-  disposeLiveRoots();
+  // Disposing a root stops its effects but leaves its nodes in the scene,
+  // where they answer the next file's hit tests and node searches.
+  for (const child of [...rootNode.children]) {
+    rootNode.removeChild(child);
+    if (isElementNode(child)) child.destroy();
+  }
   v.vi.useRealTimers();
   v.vi.restoreAllMocks();
   setCapabilities('web');

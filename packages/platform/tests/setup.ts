@@ -3,7 +3,6 @@ import * as v from 'vitest';
 import { installServices } from '../src/sdk/registry.ts';
 import { webServices } from '../src/hosts/web-services/index.ts';
 import { setCapabilities } from '../src/sdk/capabilities.ts';
-import { trackRoot } from './roots.ts';
 
 lng.Config.domRendererEnabled = true;
 
@@ -48,14 +47,7 @@ if (!document.fonts) {
 // jsdom stands in for a browser: unit tests get the browser's services.
 installServices(webServices);
 
-const scene = lng.createRenderer(undefined, root);
-
-/** The shared renderer. A root a file leaves mounted is disposed when the file ends. */
-export const renderer = {
-  ...scene,
-  render: (code: Parameters<typeof scene.render>[0]) =>
-    trackRoot(scene.render(code)),
-};
+export const renderer = lng.createRenderer(undefined, root);
 
 export const waitForUpdate = () => {
   return v.vi.waitFor(() => {
