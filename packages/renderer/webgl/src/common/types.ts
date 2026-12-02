@@ -1,4 +1,5 @@
 import type { TextureError } from '../core/textures/TextureError.js';
+import type { SpringSettings } from '../../../common/spring.js';
 import type { TimingFunction } from './easing.js';
 
 export interface Dimensions {
@@ -132,6 +133,11 @@ export interface AnimationSettings {
   repeatDelay: number;
   stopMethod: 'reverse' | false;
   adaptiveDuration: boolean;
+  /**
+   * Move as a spring does (common/spring.ts): the spring gives the duration
+   * and the easing, and `duration` and `easing` are not used.
+   */
+  spring: Partial<SpringSettings>;
 }
 
 /**

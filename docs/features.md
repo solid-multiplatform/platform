@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1131 cells: 87 features on 13 targets.
+1144 cells: 88 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 149   |
+| tested      | 150   |
 | device      | 72    |
-| preview     | 473   |
+| preview     | 485   |
 | in progress | 0     |
 | no          | 437   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 37     | 0      | 31      | 0           | 19  |
-| `tizen`           | 5      | 0      | 57      | 0           | 25  |
-| `webos`           | 6      | 0      | 56      | 0           | 25  |
-| `vizio`           | 5      | 0      | 56      | 0           | 26  |
-| `ps4`             | 6      | 0      | 24      | 0           | 57  |
-| `roku`            | 5      | 17     | 16      | 0           | 49  |
-| `android`         | 0      | 33     | 32      | 0           | 22  |
-| `android-tv`      | 5      | 22     | 27      | 0           | 33  |
-| `ios`             | 29     | 0      | 26      | 0           | 32  |
-| `apple-tv`        | 21     | 0      | 20      | 0           | 46  |
-| `desktop-linux`   | 30     | 0      | 26      | 0           | 31  |
-| `desktop-windows` | 0      | 0      | 51      | 0           | 36  |
-| `desktop-macos`   | 0      | 0      | 51      | 0           | 36  |
+| `web`             | 38     | 0      | 31      | 0           | 19  |
+| `tizen`           | 5      | 0      | 58      | 0           | 25  |
+| `webos`           | 6      | 0      | 57      | 0           | 25  |
+| `vizio`           | 5      | 0      | 57      | 0           | 26  |
+| `ps4`             | 6      | 0      | 25      | 0           | 57  |
+| `roku`            | 5      | 17     | 17      | 0           | 49  |
+| `android`         | 0      | 33     | 33      | 0           | 22  |
+| `android-tv`      | 5      | 22     | 28      | 0           | 33  |
+| `ios`             | 29     | 0      | 27      | 0           | 32  |
+| `apple-tv`        | 21     | 0      | 21      | 0           | 46  |
+| `desktop-linux`   | 30     | 0      | 27      | 0           | 31  |
+| `desktop-windows` | 0      | 0      | 52      | 0           | 36  |
+| `desktop-macos`   | 0      | 0      | 52      | 0           | 36  |
 
 ## Rendering backends
 
@@ -76,6 +76,7 @@ Notes:
 | Accessibility semantics (`src/sdk/semantics.ts`)                                              | tested  | no      | no      | no      | no      | no      | no      | no         | no      | no       | tested        | no              | no            |
 | Shapes, borders, gradients and shadows                                                        | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Animation (`animateProp`, transitions)                                                        | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | preview       | preview         | preview       |
+| Spring animations (`spring` in the animation settings)                                        | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 
 Notes:
 
@@ -114,6 +115,7 @@ Notes:
 - Shapes, borders, gradients and shadows, web: Tested through the renderer. `startApp(webHost(...))` registers the default shaders.
 - Shapes, borders, gradients and shadows, roku: Rounded corners, borders, gradients, four-corner colours and shadows; the forced image-fallback tier also passed 26/26.
 - Animation (`animateProp`, transitions), roku: x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and an easing with no SceneGraph curve near it fall back to the JavaScript clock. Frame pacing during animation has not been measured. Since that run the JavaScript clock's `repeat`, `stopMethod`, `restore` and easing names were changed to match the other backends, and `ease` maps to `outQuad` on the render thread; those are tested on a fake of the Roku SDK and have not run on a device.
+- Spring animations (`spring` in the animation settings), roku: Runs on the JavaScript clock, not on the render thread. Tested on a fake of the Roku SDK only (`packages/platform/tests/webgl/conformance-roku.test.tsx`); it has not run on a device.
 
 ## App authoring surface
 
@@ -351,6 +353,7 @@ Notes:
 - Accessibility semantics (`src/sdk/semantics.ts`), desktop-linux: packages/host-desktop/tests/a11y/run.mjs (desktop-runtime.yml: linux; the runtime's AT-SPI adapter over AccessKit is read from a test accessibility bus and its actions are invoked)
 - Shapes, borders, gradients and shadows, web: packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; shader cases, then `tests/visual/run.mjs` compares Canvas and WebGL pixels)
 - Animation (`animateProp`, transitions), web: packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; the shared conformance suite checks easing curves at sampled frames, colour, retargeting, pause, stop, restore, loop, repeat, reverse, delays, and that nothing is scheduled once an animation has ended, stopped or paused)
+- Spring animations (`spring` in the animation settings), web: packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; five springs, under-, critically and over-damped, with and without a starting velocity, are compared on each sampled frame with a numerical integration of the spring equation, and land on their targets)
 - `/app` components the starter uses (`Screen`, `Text`, `Button`), web: packages/platform/tests/cli/browser-smoke.mjs (test.yml: projects; the generated starter is built from `/app` and driven with a keyboard and a real pointer in Chromium)
 - Generated starter app (one component), web: packages/platform/tests/cli/browser-smoke.mjs (test.yml: projects; `init` then build web, driven with a keyboard and a real pointer in Chromium)
 - `settings` (`src/sdk/services.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `settings` to report ok in headless Chromium)

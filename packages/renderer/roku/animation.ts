@@ -7,6 +7,7 @@
 import { Events } from './events.js';
 import type { CompositorAnimation } from './compositor-animation.js';
 import { resolveEasing } from './animation-easing.js';
+import { Spring } from '../common/spring.js';
 import { isColorKey, lerpColor } from './animation-color.js';
 import type { Easing, AnimationControllerState, AnimationSettings, AnimationInit } from './animation-types.js';
 export { resolveEasing } from './animation-easing.js';
@@ -37,6 +38,9 @@ export class Animation extends Events {
   private removed = false;
   private wait = 0;
   private reverses: boolean;
+  /** The spring of a `spring` animation, which then eases by it. */
+  private spring: Spring | null = null;
+  private springVelocity = 0;
   /** On the way back of a `stopMethod: 'reverse'` run. */
   private backward = false;
 
@@ -49,6 +53,12 @@ export class Animation extends Events {
     this.duration = Math.max(0, init.duration || 0);
     this.delay = Math.max(0, init.delay || 0);
     this.easing = resolveEasing(init.easing);
+    if (init.spring) {
+      this.spring = new Spring(init.spring.stiffness, init.spring.damping, init.spring.mass);
+      // A colour runs on its 0..1 progress, which a velocity in colour units does not fit.
+      this.springVelocity = init.map ? 0 : (init.spring.velocity ?? 0);
+      this.duration = this.spring.duration;
+    }
     // `repeat` is the number of plays; this counts the ones after the first.
     this.repeat = Math.max(0, (init.repeat || 0) - 1);
     this.reverses = !!init.reverse;
@@ -124,7 +134,13 @@ export class Animation extends Events {
     } else {
       this.t = Math.min(1, this.t + delta / this.duration);
     }
-    this.value = this.at(this.easing(this.t));
+    const spring = this.spring;
+    if (spring && this.t < 1) {
+      spring.sample(this.t * this.duration);
+      this.value = this.at(1 - spring.a) + spring.b * this.springVelocity;
+    } else {
+      this.value = this.at(spring ? 1 : this.easing(this.t));
+    }
     if (this.onUpdate) this.onUpdate(this.value);
     if (this.t >= 1) {
       // `stopMethod: 'reverse'`: the way back follows the way out, once; a
@@ -308,6 +324,7 @@ export class Animator {
         repeat: settings.repeat,
         repeatDelay: settings.repeatDelay,
         reverse: settings.stopMethod === 'reverse',
+        spring: settings.spring,
         onWake: wake,
         map: isColor ? (p: number) => lerpColor(current, target, p) : undefined,
         onUpdate: (value) => {
@@ -336,6 +353,8 @@ export class Animator {
         repeat: settings.repeat,
         repeatDelay: settings.repeatDelay,
         reverse: settings.stopMethod === 'reverse',
+        // The blend is a 0..1 progress: the spring shapes it, without its velocity.
+        spring: settings.spring && { ...settings.spring, velocity: 0 },
         onWake: wake,
         onUpdate: (progress) => {
           blend(progress);

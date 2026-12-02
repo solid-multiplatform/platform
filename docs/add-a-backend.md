@@ -90,6 +90,7 @@ The cases check that:
 - `pause` holds the value and `start` resumes from it; `stop` leaves the props where they are; `restore` puts them back;
 - `waitUntilStopped` resolves once per run, also for a prop animated a second time with the same settings object;
 - `loop` runs until stopped, `repeat` is the number of plays, `stopMethod: 'reverse'` plays back to the start, and `delay` and `repeatDelay` hold the animation back;
+- a spring follows the spring equation on each sampled frame, with and without a starting velocity, ignores `duration` and `easing`, and lands on its target;
 - a text node reads back its text props;
 - a `rounded` shader is created and attaches to a node;
 - listeners can be added and removed;
@@ -98,6 +99,8 @@ The cases check that:
 The easing, colour and delay cases read no wall clock: a linear animation started in the same turn gives the progress of each frame, and the others are compared with where they should be at that progress. So animations started in one turn must step together.
 
 `packages/renderer/common/easing.ts` has the contract's easing names and a `cubic-bezier` solver (`easingFunction`). Use it unless your platform runs the curve itself.
+
+`packages/renderer/common/spring.ts` is the spring. Make one `Spring` per animation, take its `duration` as the play's length, and on each frame call `sample(ms)` once and write `target + (start - target) * a + velocity * b` to every prop. Sampling allocates nothing.
 
 Give the harness a `scheduled()` counter. Without it the idle rule is not checked for your backend.
 

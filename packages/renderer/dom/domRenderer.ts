@@ -8,6 +8,7 @@ import * as lng from '../webgl/exports/index.js';
 
 import { EventEmitter } from '../webgl/exports/utils.js';
 import { easingFunction, type Easing } from '../common/easing.js';
+import { Spring } from '../common/spring.js';
 import { Config } from './config.js';
 import type {
   DomFontLoadOptions as FontLoadOptions,
@@ -99,7 +100,13 @@ function updateAnimations(time: number) {
       continue;
     }
 
-    task.write(task.easing(active / task.settings.duration));
+    const spring = task.spring;
+    if (spring !== null) {
+      spring.sample(active);
+      task.write(1 - spring.a, spring.b * task.springVelocity);
+    } else {
+      task.write(task.easing(active / task.settings.duration));
+    }
   }
 
   requestAnimationUpdate();
@@ -123,6 +130,9 @@ class AnimationController implements lng.IAnimationController {
   playsLeft = 0;
   settings: Required<lng.AnimationSettings>;
   easing: Easing;
+  /** The spring of a `spring` animation, which then eases by it; else null. */
+  spring: Spring | null;
+  springVelocity: number;
   pausedTime: number | null = null;
 
   constructor(
@@ -130,8 +140,15 @@ class AnimationController implements lng.IAnimationController {
     props: Partial<lng.AnimateProps>,
     rawSettings: Partial<lng.AnimationSettings>,
   ) {
+    const spring = rawSettings.spring;
+    this.spring = spring
+      ? new Spring(spring.stiffness, spring.damping, spring.mass)
+      : null;
+    this.springVelocity = spring?.velocity ?? 0;
     this.settings = {
-      duration: rawSettings.duration ?? 300,
+      duration: this.spring
+        ? this.spring.duration
+        : (rawSettings.duration ?? 300),
       delay: rawSettings.delay ?? 0,
       easing: rawSettings.easing ?? 'linear',
       loop: rawSettings.loop ?? false,
@@ -139,6 +156,7 @@ class AnimationController implements lng.IAnimationController {
       repeatDelay: rawSettings.repeatDelay ?? 0,
       stopMethod: rawSettings.stopMethod ?? false,
       adaptiveDuration: rawSettings.adaptiveDuration ?? false,
+      spring: spring ?? {},
     };
     this.easing = easingFunction(this.settings.easing);
 
@@ -150,15 +168,23 @@ class AnimationController implements lng.IAnimationController {
     }
   }
 
-  /** Writes the props at eased progress `t` of the current leg. */
-  write(t: number) {
+  /**
+   * Writes the props at eased progress `t` of the current leg; `kick` is
+   * what a spring's starting velocity adds to each.
+   */
+  write(t: number, kick = 0) {
     if (this.backward) t = 1 - t;
     const props = this.node.props as any;
     for (const prop in this.propsEnd) {
       const start = this.propsStart[prop]!;
       const end = this.propsEnd[prop]!;
       props[prop] =
-        t === 1 ? end : t === 0 ? start : interpolateProp(prop, start, end, t);
+        (t === 1
+          ? end
+          : t === 0
+            ? start
+            : interpolateProp(prop, start, end, t)) +
+        (prop.startsWith('color') ? 0 : kick);
     }
     updateNodeStyles(this.node);
   }

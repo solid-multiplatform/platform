@@ -1,5 +1,6 @@
 import type { CoreNode, CoreNodeAnimateProps } from '../CoreNode.js';
 import { getTimingFunction, type TimingFunction } from '../utils.js';
+import { Spring, type SpringSettings } from '../../../../common/spring.js';
 import type {
   AnimationConfig,
   AnimationManager,
@@ -17,6 +18,11 @@ export interface AnimationSettings {
   /** ms between two plays of a `repeat`. */
   repeatDelay: number;
   stopMethod: 'reverse' | false;
+  /**
+   * Move as a spring does (common/spring.ts): the spring gives the duration
+   * and the easing, and `duration` and `easing` are not used.
+   */
+  spring: Partial<SpringSettings>;
 }
 
 export function createAnimation(
@@ -81,11 +87,20 @@ export function createAnimation(
 
   const timingFunction =
     typeof easing === 'string' ? getTimingFunction(easing) : easing;
+  const springSettings = settings.spring;
+  const spring =
+    springSettings !== undefined && springSettings !== null
+      ? new Spring(
+          springSettings.stiffness,
+          springSettings.damping,
+          springSettings.mass,
+        )
+      : null;
 
   const config: AnimationConfig = {
     manager,
     node,
-    duration: settings.duration ?? 0,
+    duration: spring !== null ? spring.duration : (settings.duration ?? 0),
     delay,
     delayFor: delay,
     progress: 0,
@@ -97,6 +112,8 @@ export function createAnimation(
     stopMethod: settings.stopMethod ?? false,
     reverses: settings.stopMethod === 'reverse',
     timingFunction,
+    spring,
+    springVelocity: springSettings?.velocity ?? 0,
     state: 'stopped',
     props: propValues,
     shaderProps: shaderPropValues,

@@ -2892,7 +2892,11 @@ export class CoreNode extends EventEmitter {
           values.target = value;
           controller.progress = 0;
 
-          if (settings.adaptiveDuration === true) {
+          // A spring's duration is its own.
+          if (
+            settings.adaptiveDuration === true &&
+            settings.spring === undefined
+          ) {
             const now = performance.now();
             const elapsed = now - controller.lastRunTime;
             controller.lastRunTime = now;

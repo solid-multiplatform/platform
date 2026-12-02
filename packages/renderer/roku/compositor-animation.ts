@@ -114,7 +114,8 @@ function matchBezier(easing: string): string | undefined {
 }
 
 export function compositorEasing(settings: AnimationSettings): string | undefined {
-  if (settings.delay || settings.loop || settings.repeat || settings.repeatDelay || settings.stopMethod || settings.remove) return;
+  // A spring is no SceneGraph curve: the JavaScript clock runs it.
+  if (settings.delay || settings.loop || settings.repeat || settings.repeatDelay || settings.stopMethod || settings.remove || settings.spring) return;
   const easing = settings.easing ?? settings.timingFunction ?? 'linear';
   if (typeof easing !== 'string') return undefined;
   const named = nativeEasings[easing];

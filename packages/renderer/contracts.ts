@@ -133,6 +133,21 @@ export type SceneAnimatableProps = Partial<
 >;
 
 /**
+ * A mass on a damped spring pulls the prop to its target. Every backend
+ * samples the one solver in `common/spring.ts`.
+ */
+export interface SceneSpring {
+  /** Force per unit of displacement. Higher is faster. Default 170. */
+  stiffness: number;
+  /** Force per unit of velocity. Lower bounces more. Default 26. */
+  damping: number;
+  /** Default 1. */
+  mass: number;
+  /** The starting velocity, in the prop's units per second. Default 0. */
+  velocity: number;
+}
+
+/**
  * Every backend runs these the same way; the conformance suite holds each
  * to it. Times are in ms.
  */
@@ -160,6 +175,12 @@ export interface SceneAnimationSettings {
    * there. With `loop`, back and forth.
    */
   stopMethod: 'reverse' | false;
+  /**
+   * Move as a spring does. The spring decides how long a play takes and how
+   * it eases: `duration` and `easing` are not used. `{}` is the default
+   * spring, which does not overshoot.
+   */
+  spring: Partial<SceneSpring>;
 }
 
 /**

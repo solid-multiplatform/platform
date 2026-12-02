@@ -1200,7 +1200,8 @@ export class Node extends EventEmitter {
         const c = existing.controller;
         c.retarget(value);
         c.progress = 0;
-        if (settings.adaptiveDuration === true) {
+        // A spring's duration is its own.
+        if (settings.adaptiveDuration === true && settings.spring === undefined) {
           const now = this.renderer.animationManager.clock();
           const rawElapsed = now - c.lastRunTime;
           // A clock reset (or a first call with a stale lastRunTime) must

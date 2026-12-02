@@ -1,12 +1,14 @@
 import {
   EASE_CUSTOM,
   EASE_LINEAR,
+  EASE_SPRING,
   EASE_STEP_END,
   EASE_STEP_START,
   resolveEasing,
   type TimingFunction,
 } from '../../common/easing.js';
 import { mergeColorProgress } from '../../common/color.js';
+import { Spring } from '../../../../common/spring.js';
 import type {
   AnimationControllerState,
   AnimationSettings,
@@ -238,6 +240,15 @@ export class Animation implements IAnimationController {
    * animation per frame each.
    */
   private eased = 0;
+  /**
+   * The spring of a `spring` animation, null for an eased one. `ease`
+   * samples it once a frame for all tracks: `eased` is the share of the way
+   * covered, and `kick` what the starting velocity adds to every track.
+   */
+  private readonly spring: Spring | null;
+  /** The starting velocity of a spring, in units per second. */
+  private readonly springVelocity: number;
+  private kick = 0;
   lastRunTime = 0;
   /** Position in the manager's active list, -1 when inactive. */
   index = -1;
@@ -318,11 +329,23 @@ export class Animation implements IAnimationController {
     this.stopMethod = settings.stopMethod ?? false;
     this.reverses = this.stopMethod === 'reverse';
     const easing = settings.easing ?? 'linear';
-    if (typeof easing === 'string') {
+    const spring = settings.spring;
+    if (spring !== undefined && spring !== null) {
+      // A spring gives its own duration and easing.
+      this.spring = new Spring(spring.stiffness, spring.damping, spring.mass);
+      this.springVelocity = spring.velocity ?? 0;
+      this.duration = this.spring.duration;
       this.timing = null;
-      this.setBuiltInEasing(easing);
+      this.easeKind = EASE_SPRING;
     } else {
-      this.timing = easing;
+      this.spring = null;
+      this.springVelocity = 0;
+      if (typeof easing === 'string') {
+        this.timing = null;
+        this.setBuiltInEasing(easing);
+      } else {
+        this.timing = easing;
+      }
     }
     const adaptiveDuration = settings.adaptiveDuration ?? false;
     this.lastRunTime = adaptiveDuration === true ? manager.clock() : 0;
@@ -741,6 +764,13 @@ export class Animation implements IAnimationController {
   private ease(): void {
     const kind = this.easeKind;
     const time = this.progress;
+    if (kind === EASE_SPRING) {
+      const spring = this.spring!;
+      spring.sample(time * this.duration);
+      this.eased = 1 - spring.a;
+      this.kick = spring.b * this.springVelocity;
+      return;
+    }
     if (kind === EASE_CUSTOM) {
       this.eased = this.timing!(time);
       return;
@@ -814,6 +844,8 @@ export class Animation implements IAnimationController {
     this.rebind(store);
     const progress = this.progress;
     const eased = this.eased;
+    // 0 for every animation but a spring begun with a velocity.
+    const kick = this.kick;
     const id = this.node.id;
     const n = this.count;
     const starts = this.starts;
@@ -848,7 +880,7 @@ export class Animation implements IAnimationController {
       } else if (ints[o + T_COLOR] === 1) {
         v = mergeColorProgress(start, target, eased);
       } else {
-        v = start + (target - start) * eased;
+        v = start + (target - start) * eased + kick;
       }
       const arr = refs[o + R_ARRAY] as Arr | null;
       if (arr !== null) {
