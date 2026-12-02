@@ -1,8 +1,10 @@
 import type { CanvasShaderType } from '../../renderers/canvas/CanvasShaderNode.js';
+import type { Vec4 } from '../../renderers/webgl/internal/ShaderUtils.js';
 import {
   LinearGradientTemplate,
   type LinearGradientProps,
 } from '../templates/LinearGradientTemplate.js';
+import { clipRadius, roundRect } from './utils/render.js';
 
 export interface ComputedLinearGradientValues {
   x0: number;
@@ -10,6 +12,8 @@ export interface ComputedLinearGradientValues {
   x1: number;
   y1: number;
   colors: string[];
+  /** The corner radii to clip to; null when the node is square. */
+  radius: Vec4 | null;
 }
 
 export const LinearGradient: CanvasShaderType<
@@ -32,13 +36,23 @@ export const LinearGradient: CanvasShaderType<
       x1: line * Math.cos(angle + Math.PI) + nWidth * 0.5,
       y1: line * Math.sin(angle + Math.PI) + nHeight * 0.5,
       colors: this.props!.colors.map((value) => this.toColorString(value)),
+      radius: clipRadius(this.props!.radius, nWidth, nHeight),
     };
   },
   render(ctx, node, renderContext) {
-    renderContext();
     const computed = this.computed as ComputedLinearGradientValues;
     const { tx, ty } = node.globalTransform!;
     const { w, h } = node.props;
+    // The gradient is the node's shader, so it rounds the node's corners
+    // itself: the node's own content and the gradient are both clipped.
+    const radius = computed.radius;
+    if (radius !== null) {
+      ctx.save();
+      ctx.beginPath();
+      roundRect(ctx, tx, ty, w, h, radius);
+      ctx.clip();
+    }
+    renderContext();
     const gradient = ctx.createLinearGradient(
       tx + computed.x0,
       ty + computed.y0,
@@ -52,5 +66,8 @@ export const LinearGradient: CanvasShaderType<
     }
     ctx.fillStyle = gradient;
     ctx.fillRect(tx, ty, w, h);
+    if (radius !== null) {
+      ctx.restore();
+    }
   },
 };

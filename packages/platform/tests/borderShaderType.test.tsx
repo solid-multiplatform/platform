@@ -194,6 +194,92 @@ v.describe('rounded shader type from the border width', () => {
   );
 });
 
+// A gradient is the node's shader: the backend's gradient takes the node's
+// corner radius as `radius`, whichever of the two the app wrote first and
+// whichever way it wrote them (tests/webgl/gradient-radius.test.tsx reads
+// the pixels).
+v.describe("a gradient takes the node's corner radius", () => {
+  const gradient = () => ({ colors: [RED, 0x0000ffff], angle: 1 });
+
+  v.test('borderRadius written before the gradient', () => {
+    const given = gradient();
+    const { node, dispose } = renderView({
+      borderRadius: 12,
+      linearGradient: given,
+    });
+    v.expect(shaderOf(node).shaderType).toBe('linearGradient');
+    v.expect(shaderOf(node).props).toEqual({ ...gradient(), radius: 12 });
+    // The app's own object is not written to.
+    v.expect(given).toEqual(gradient());
+    dispose();
+  });
+
+  v.test('borderRadius written after the gradient keeps the gradient', () => {
+    const { node, dispose } = renderView({
+      radialGradient: gradient(),
+      borderRadius: [12, 12, 0, 0],
+    });
+    // The radius used to replace the gradient before render: nothing drew.
+    v.expect(shaderOf(node).shaderType).toBe('radialGradient');
+    v.expect(shaderOf(node).props.radius).toEqual([12, 12, 0, 0]);
+    dispose();
+  });
+
+  v.test('in a style, in either order', () => {
+    const a = renderView({
+      style: { borderRadius: 12, linearGradient: gradient() },
+    });
+    const b = renderView({
+      style: { linearGradient: gradient(), borderRadius: 12 },
+    });
+    for (const { node } of [a, b]) {
+      v.expect(shaderOf(node).shaderType).toBe('linearGradient');
+      v.expect(shaderOf(node).props.radius).toBe(12);
+    }
+    a.dispose();
+    b.dispose();
+  });
+
+  v.test('in effects: a number, an array, and the rounded object', () => {
+    const { node, dispose } = renderView({});
+    node.effects = { linearGradient: gradient(), borderRadius: 12 };
+    v.expect(shaderOf(node).props.radius).toBe(12);
+    node.effects = { linearGradient: gradient(), borderRadius: [12, 0, 0, 12] };
+    v.expect(shaderOf(node).props.radius).toEqual([12, 0, 0, 12]);
+    node.effects = { radialGradient: gradient(), rounded: { radius: 8 } };
+    v.expect(shaderOf(node).shaderType).toBe('radialGradient');
+    v.expect(shaderOf(node).props.radius).toBe(8);
+    node.effects = { radialGradient: gradient(), rounded: 6 };
+    v.expect(shaderOf(node).props.radius).toBe(6);
+    dispose();
+  });
+
+  v.test("a radius in the gradient's own props is kept", () => {
+    const { node, dispose } = renderView({
+      borderRadius: 12,
+      linearGradient: { ...gradient(), radius: 4 } as never,
+    });
+    v.expect(shaderOf(node).props.radius).toBe(4);
+    dispose();
+  });
+
+  v.test('after render: a radius write reaches the gradient, and a new gradient keeps the radius', () => {
+    const { node, dispose } = renderView({ linearGradient: gradient() });
+    v.expect(shaderOf(node).props.radius).toBeUndefined();
+    node.borderRadius = 12;
+    v.expect(shaderOf(node).shaderType).toBe('linearGradient');
+    v.expect(shaderOf(node).props.radius).toBe(12);
+    node.linearGradient = { colors: [0x00ff00ff, RED], angle: 0 } as never;
+    v.expect(shaderOf(node).shaderType).toBe('linearGradient');
+    v.expect(shaderOf(node).props).toEqual({
+      colors: [0x00ff00ff, RED],
+      angle: 0,
+      radius: 12,
+    });
+    dispose();
+  });
+});
+
 v.describe('effects forwards what its type allows', () => {
   v.test('effects.linearGradient sets the linearGradient shader', () => {
     const { node, dispose } = renderView({});

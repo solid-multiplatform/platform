@@ -1,3 +1,4 @@
+import { factorRadius, toVec4, type Vec4 } from '../borderGeometry.js';
 import { rampScale, rgbaRow } from '../glsl.js';
 import type { AdvancedProp, UniformWriter } from '../ShaderType.js';
 
@@ -44,14 +45,20 @@ export const gradientGlsl = (n: number, first: number, x: string): string => {
 const stopAt = (stops: number[], n: number, i: number): number =>
   stops.length === n ? stops[i]! : i * (1 / (n - 1));
 
-/** Write the colours and stop ramps from row `first`. */
+/**
+ * Write the colours and stop ramps from row `first`: the first `n` colours,
+ * with their own stops when every colour has one.
+ */
 export const packGradient = (
   u: UniformWriter,
   first: number,
   colors: number[],
   stops: number[],
+  n = colors.length,
 ): void => {
-  const n = colors.length;
+  if (stops.length === colors.length && n < stops.length) {
+    stops = stops.slice(0, n);
+  }
   for (let i = 0; i < n; i++) {
     rgbaRow(u, first + i, colors[i]!);
   }
@@ -66,6 +73,83 @@ export const packGradient = (
     }
     u.row(first + n + ((i - 1) >> 1), e0, s0, e1, s1);
   }
+};
+
+/**
+ * `radius`: the node's corner radii, in node pixels (a number or up to four,
+ * top-left first). A gradient is the node's shader, so it draws the node's
+ * quad itself: without a mask of its own the node's `borderRadius` would be
+ * ignored.
+ */
+export const radiusProp = (): AdvancedProp<unknown> => ({
+  default: [0, 0, 0, 0],
+  resolve: (value) => (value === undefined ? [0, 0, 0, 0] : toVec4(value)),
+});
+
+/** Any corner is rounded: the gradient takes its masked program. */
+export const isRounded = (radius: unknown): boolean => {
+  const r = radius as Vec4;
+  return r[0] > 0 || r[1] > 0 || r[2] > 0 || r[3] > 0;
+};
+
+/**
+ * The colours a gradient can draw. A fragment shader is only promised 16
+ * uniform vectors: `u_alpha` takes one, a linear gradient's axis one (a
+ * radial gradient's size and centre two), and each colour one and a half.
+ * The corner mask takes two more rows (one for a radial gradient, which
+ * already holds the node size), which is one colour's worth.
+ */
+export const MAX_COLORS = 9;
+export const MAX_ROUNDED_COLORS = 8;
+
+let warned = false;
+
+/**
+ * How many of `colors` the program draws: all of them up to the cap, the
+ * first ones past it (reported once, since the rest are silently missing).
+ */
+export const colorCount = (colors: number[], rounded: boolean): number => {
+  const max = rounded ? MAX_ROUNDED_COLORS : MAX_COLORS;
+  if (colors.length <= max) return colors.length;
+  if (warned === false) {
+    warned = true;
+    console.warn(
+      `A gradient draws at most ${MAX_COLORS} colours, ${MAX_ROUNDED_COLORS} with rounded corners: the rest are not drawn.`,
+    );
+  }
+  return max;
+};
+
+/** The mask's varying: the pixel position from the node's centre. */
+export const MASK_VARYING = 'varying vec2 v_mask;';
+
+/** Vertex stage of the mask; `half` is half the node size, in pixels. */
+export const maskVertexGlsl = (half: string): string =>
+  `v_mask=(a_nodeCoords*2.0-1.0)*${half};`;
+
+/**
+ * Fragment stage of the mask: the rounded box's distance at `v_mask`, with
+ * the corner's radius from row `radiusRow` (already factored), and the
+ * half-pixel edge the rounded shaders use. Runs after `gl_FragColor` is set.
+ */
+export const maskFragmentGlsl = (half: string, radiusRow: number): string =>
+  `vec4 r=u_params[${radiusRow}];` +
+  'vec2 s=step(vec2(0.0),v_mask);' +
+  'float rad=mix(mix(r.x,r.y,s.x),mix(r.w,r.z,s.x),s.y);' +
+  `vec2 q=abs(v_mask)-${half}+rad;` +
+  'float d=min(max(q.x,q.y),0.0)+length(max(q,0.0))-rad;' +
+  'gl_FragColor*=clamp(0.5-d*INV_EDGE_WIDTH,0.0,1.0);';
+
+/** Write the factored radii of a `w` x `h` node to row `i`. */
+export const packRadius = (
+  u: UniformWriter,
+  i: number,
+  radius: unknown,
+  w: number,
+  h: number,
+): void => {
+  const r = factorRadius(radius as Vec4, w, h);
+  u.row(i, r[0], r[1], r[2], r[3]);
 };
 
 /** `colors`: a non-empty array, else the default (1.10). */

@@ -1,5 +1,21 @@
+import { calcFactoredRadiusArray } from '../../../lib/utils.js';
 import type { Vec4 } from '../../../renderers/webgl/internal/ShaderUtils.js';
 import type { BorderGeometry } from '../../borderGeometry.js';
+
+/**
+ * The radii a gradient clips to: factored to the node's size, or null when
+ * no corner is rounded, so a square gradient is drawn as it always was.
+ */
+export function clipRadius(
+  radius: number | number[] | undefined,
+  w: number,
+  h: number,
+): Vec4 | null {
+  const r = radius as Vec4;
+  return r[0] > 0 || r[1] > 0 || r[2] > 0 || r[3] > 0
+    ? calcFactoredRadiusArray(r, w, h)
+    : null;
+}
 
 export function roundRect(
   ctx: CanvasRenderingContext2D | Path2D,

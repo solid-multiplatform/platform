@@ -173,6 +173,15 @@ test('side colours are one Effect gradient over a transparent rectangle', () => 
   assert.equal(plan('rounded', { radius: 10 }, { tl: RED, tr: RED, bl: BLUE, br: BLUE }).effect.borderRadius, 10);
 });
 
+test('a gradient shader with a radius is one Effect with both', () => {
+  // The platform hands a gradient the node's corner radius as `radius`.
+  const linear = plan('linearGradient', { colors: [RED, BLUE], radius: 10 }).effect;
+  assert.deepEqual([linear.gradientStyle, linear.borderRadius], ['linear', 10]);
+  const radial = plan('radialGradient', { colors: [RED, BLUE], w: 50, h: 50, radius: [10, 10, 0, 0] }).effect;
+  assert.equal(radial.gradientStyle, 'radial');
+  assert.deepEqual(radial.borderRadius, [10, 10, 0, 0]);
+});
+
 test('four corner colours are the top row and two weighted layers', () => {
   const p = plan('rounded', { radius: 10 }, { tl: RED, tr: GREEN, bl: BLUE, br: YELLOW });
   assert.deepEqual(p.effect.gradientColors, ['0xFF0000FF', '0x00FF00FF']);
