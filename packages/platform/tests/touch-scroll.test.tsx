@@ -154,6 +154,79 @@ v.describe('touch scrolling on Row and Column', () => {
     }
   });
 
+  v.test('a second finger on the page cannot restart its scroll', async () => {
+    const m = await mount();
+    try {
+      // Finger one owns the page: a steady vertical drag.
+      m.pointer.down(1, { x: 100, y: 260 });
+      m.pointer.move(1, { x: 100, y: 230 });
+      m.pointer.move(1, { x: 100, y: 200 });
+      const before = m.column.y;
+      v.expect(before).toBeLessThan(-20);
+
+      // Finger two lands elsewhere on the page and travels 240 units. It
+      // used to restart the gesture from its own position, and the next
+      // move of either finger threw the page by the distance between them.
+      m.pointer.down(2, { x: 300, y: 280 });
+      m.pointer.move(2, { x: 300, y: 120 });
+      m.pointer.move(2, { x: 300, y: 40 });
+      v.expect(m.column.y).toBe(before);
+      m.pointer.up(2, { x: 300, y: 40 });
+
+      // Finger one still owns it, and moves it by its own 10 units.
+      m.pointer.move(1, { x: 100, y: 190 });
+      v.expect(m.column.y).toBeCloseTo(before - 10, 5);
+      m.pointer.up(1, { x: 100, y: 190 });
+      await waitStable(() => m.column.y);
+    } finally {
+      m.dispose();
+    }
+  });
+
+  v.test(
+    'two fingers that start on different nodes of one page: the page follows the first, then the second from where it is',
+    async () => {
+      const m = await mount();
+      try {
+        // Finger one starts on the rail and drags along the page: the
+        // rail's drag is routed to the Column.
+        m.pointer.down(1, { x: 60, y: 180 });
+        m.pointer.move(1, { x: 62, y: 150 });
+        m.pointer.move(1, { x: 62, y: 120 });
+        const before = m.column.y;
+        v.expect(before).toBeLessThan(-20);
+        v.expect(m.row.x || 0).toBe(0);
+
+        // Finger two starts on the page itself, a different node, and drags
+        // the same way. One finger drives a scroller: nothing moves.
+        m.pointer.down(2, { x: 300, y: 280 });
+        m.pointer.move(2, { x: 300, y: 240 });
+        m.pointer.move(2, { x: 300, y: 200 });
+        v.expect(m.column.y).toBe(before);
+        m.pointer.move(1, { x: 62, y: 110 });
+        v.expect(m.column.y).toBeCloseTo(before - 10, 5);
+
+        // Finger one lifts without speed and the page settles. Finger two
+        // takes it from where the page and the finger are: its next 10 units
+        // move the page 10 units, not the 80 it travelled while it waited.
+        await pause(120);
+        m.pointer.move(1, { x: 62, y: 110 });
+        m.pointer.up(1, { x: 62, y: 110 });
+        await waitStable(() => m.column.y);
+        const resting = m.column.y;
+        v.expect(resting).toBeLessThan(-20);
+        m.pointer.move(2, { x: 300, y: 205 });
+        v.expect(m.column.y).toBe(resting);
+        m.pointer.move(2, { x: 300, y: 215 });
+        v.expect(m.column.y).toBeCloseTo(resting + 10, 5);
+        m.pointer.up(2, { x: 300, y: 215 });
+        await waitStable(() => m.column.y);
+      } finally {
+        m.dispose();
+      }
+    },
+  );
+
   v.test('focus keys scroll the same rail, only as far as needed', async () => {
     const m = await mount();
     try {

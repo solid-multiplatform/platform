@@ -18,6 +18,7 @@ import {
   type ScenePointerOptions,
 } from '../src/sdk/input.js';
 import { dragToScroll, scrollAxis, wheelToScroll } from '../src/sdk/scroll.js';
+import { createSwipeActions } from '../src/sdk/sections.js';
 import { KeyTarget } from './contract-focus-helpers.js';
 import { renderer } from './setup.js';
 
@@ -704,6 +705,194 @@ v.describe('hold, drag and scroll', () => {
         now.mockRestore();
       }
       v.expect(keys).toEqual(['down', 'up']);
+      m.dispose();
+    },
+  );
+});
+
+// Touch hosts report several fingers. A node's drag belongs to the finger
+// that started it; every other node is still free.
+v.describe('two fingers', () => {
+  type Call = [phase: string, x: number, y: number, ox: number, oy: number];
+  const record =
+    (calls: Call[]) =>
+    (
+      phase: string,
+      point: { x: number; y: number },
+      origin: { x: number; y: number },
+    ) => {
+      calls.push([phase, point.x, point.y, origin.x, origin.y]);
+    };
+
+  v.test(
+    'a second finger on a node that is being dragged is not part of the gesture, and not a click',
+    async () => {
+      const calls: Call[] = [];
+      const click = v.vi.fn();
+      const m = await mount(() => (
+        <view
+          width={400}
+          height={400}
+          onPointerDrag={record(calls)}
+          onMouseClick={click}
+        />
+      ));
+      m.host.down(100, 300, 1);
+      m.host.move(100, 250, 1);
+      m.host.move(100, 200, 1);
+      v.expect(calls.map((call) => call[0])).toEqual([
+        'start',
+        'move',
+        'move',
+      ]);
+
+      // The second finger lands far away and travels: the handler hears
+      // nothing of it. Before, it got a second `start` from that finger.
+      m.host.down(300, 350, 2);
+      m.host.move(300, 150, 2);
+      m.host.move(300, 50, 2);
+      v.expect(calls).toHaveLength(3);
+      m.host.up(300, 50, 2);
+      v.expect(calls).toHaveLength(3);
+      v.expect(click).not.toHaveBeenCalled();
+
+      // The first finger still owns the drag, from its own origin.
+      m.host.move(100, 190, 1);
+      v.expect(calls.at(-1)).toEqual(['move', 100, 190, 100, 300]);
+      m.host.up(100, 190, 1);
+      v.expect(calls.at(-1)![0]).toBe('end');
+      m.dispose();
+    },
+  );
+
+  v.test(
+    'when the owner lifts first, the waiting finger takes the node over from where it is',
+    async () => {
+      const calls: Call[] = [];
+      const action = v.vi.fn();
+      // A handler that measures from the origin, as swipe actions and
+      // pull-to-refresh do: a stale origin would be a jump.
+      const swipe = createSwipeActions({ onAction: action });
+      const m = await mount(() => (
+        <view
+          width={800}
+          height={100}
+          onPointerDrag={(phase, point, origin) => {
+            record(calls)(phase, point, origin);
+            swipe.drag(phase, point, origin);
+          }}
+        />
+      ));
+      m.host.down(100, 50, 1);
+      m.host.move(120, 50, 1);
+      m.host.move(130, 50, 1);
+      v.expect(swipe.offset()).toBe(30);
+
+      // The second finger travels 300 units while it is ignored.
+      m.host.down(400, 50, 2);
+      m.host.move(550, 50, 2);
+      m.host.move(700, 50, 2);
+      v.expect(swipe.offset()).toBe(30);
+
+      // The owner lifts short of the threshold: the row springs back.
+      m.host.up(130, 50, 1);
+      v.expect(swipe.offset()).toBe(0);
+      v.expect(action).not.toHaveBeenCalled();
+
+      // The second finger's next move starts its own drag, here and now.
+      m.host.move(705, 50, 2);
+      v.expect(calls.at(-2)).toEqual(['start', 705, 50, 705, 50]);
+      v.expect(swipe.offset()).toBe(0);
+      m.host.move(725, 50, 2);
+      v.expect(calls.at(-1)).toEqual(['move', 725, 50, 705, 50]);
+      v.expect(swipe.offset()).toBe(20);
+      m.host.up(725, 50, 2);
+      // 20 units is not a swipe: the 300 it travelled before do not count.
+      v.expect(action).not.toHaveBeenCalled();
+      v.expect(swipe.offset()).toBe(0);
+      m.dispose();
+    },
+  );
+
+  v.test('two nodes are dragged by two fingers, each on its own', async () => {
+    const left: Call[] = [];
+    const right: Call[] = [];
+    const m = await mount(() => (
+      <>
+        <view width={400} height={400} onPointerDrag={record(left)} />
+        <view x={500} width={400} height={400} onPointerDrag={record(right)} />
+      </>
+    ));
+    m.host.down(100, 300, 1);
+    m.host.move(100, 250, 1);
+    m.host.down(600, 100, 2);
+    m.host.move(600, 160, 2);
+    m.host.move(100, 240, 1);
+    m.host.move(600, 170, 2);
+    v.expect(left).toEqual([
+      ['start', 100, 250, 100, 300],
+      ['move', 100, 250, 100, 300],
+      ['move', 100, 240, 100, 300],
+    ]);
+    v.expect(right).toEqual([
+      ['start', 600, 160, 600, 100],
+      ['move', 600, 160, 600, 100],
+      ['move', 600, 170, 600, 100],
+    ]);
+    m.host.up(100, 240, 1);
+    m.host.up(600, 170, 2);
+    v.expect(left.at(-1)![0]).toBe('end');
+    v.expect(right.at(-1)![0]).toBe('end');
+    m.dispose();
+  });
+
+  v.test(
+    'during a drag a tap on another control still clicks; a tap or a hold on what is being dragged does not',
+    async () => {
+      const outside = v.vi.fn();
+      const inside = v.vi.fn();
+      const hold = v.vi.fn();
+      const m = await mount(() => (
+        <>
+          {/* A list a finger drags, with a row in it. */}
+          <view width={400} height={400} onPointerDrag={() => {}}>
+            <view
+              y={300}
+              width={400}
+              height={80}
+              onMouseClick={inside}
+              onPointerHold={hold}
+            />
+          </view>
+          {/* A button beside the list. */}
+          <view x={500} width={200} height={80} onMouseClick={outside} />
+        </>
+      ));
+      v.vi.useFakeTimers();
+      try {
+        m.host.down(100, 100, 1);
+        m.host.move(100, 60, 1);
+
+        m.host.down(550, 40, 2);
+        m.host.up(550, 40, 2);
+        v.expect(outside).toHaveBeenCalledTimes(1);
+
+        // The row moves under the second finger: resting on it is not a
+        // hold, and lifting is not a tap.
+        m.host.down(100, 340, 3);
+        v.vi.advanceTimersByTime(600);
+        m.host.up(100, 340, 3);
+        v.expect(hold).not.toHaveBeenCalled();
+        v.expect(inside).not.toHaveBeenCalled();
+
+        // Once the drag has ended the row is a control again.
+        m.host.up(100, 60, 1);
+        m.host.down(100, 340, 3);
+        m.host.up(100, 340, 3);
+        v.expect(inside).toHaveBeenCalledTimes(1);
+      } finally {
+        v.vi.useRealTimers();
+      }
       m.dispose();
     },
   );
