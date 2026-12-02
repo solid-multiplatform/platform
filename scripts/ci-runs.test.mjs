@@ -199,6 +199,38 @@ node t/d.mjs || node t/d.mjs
   assert.deepEqual(runs, { 't/d.mjs': ['ci.yml:check'] });
 });
 
+test('loops, exec and source leave nothing assumed', () => {
+  const runs = runsIn({
+    ...tests,
+    'run.sh': `set -e
+mode=fast
+while read -r line; do mode=slow; done < list.txt
+if [[ "$mode" == fast ]]; then node t/b.mjs; fi
+for n in d; do node "t/$n.mjs"; done
+`,
+    'exec.sh': `set -e
+exec node t/a.mjs
+node t/c.mjs
+`,
+    'source.sh': `set -e
+here=$(pwd)
+skip=0
+source ./settings.sh
+if [[ "$skip" == 0 ]]; then node "$here/t/c.mjs"; fi
+`,
+    '.github/workflows/ci.yml': workflow(
+      step('bash run.sh\nbash exec.sh\nbash source.sh'),
+    ),
+  });
+  assert.deepEqual(Object.keys(runs).sort(), [
+    'exec.sh',
+    'run.sh',
+    'source.sh',
+    't/a.mjs',
+    't/d.mjs',
+  ]);
+});
+
 test('the last command of a script without set -e counts with its && list', () => {
   const runs = runsIn({
     ...tests,

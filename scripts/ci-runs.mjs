@@ -420,7 +420,10 @@ function runList(node, s, must) {
           ? 'errexit'
           : 'none';
     const r = runAndOr(item, s, mode);
-    if (r.impossible && mode !== 'none') return result(proven, exit, true);
+    // A statement that cannot pass after an uncertain exit: only the paths
+    // that exited earlier pass.
+    if (r.impossible && mode !== 'none')
+      return reached ? result(proven, exit, true) : result(proven, 'maybe');
     if (reached) proven = union(proven, r.proven);
     if (r.exit === 'yes' || r.exit === 'return')
       return result(proven, reached ? r.exit : 'maybe');
@@ -497,11 +500,14 @@ function runCommand(node, s, must) {
       return runCase(node, s, must);
     case 'for':
       return runFor(node, s, must);
-    case 'loop':
-      // A while or until body may run no times.
-      runList(node.condition, clone(s), false);
-      merge(s, [s, clone(s)]);
+    case 'loop': {
+      // A while or until body may run any number of times, or none.
+      const branch = clone(s);
+      runList(node.condition, branch, false);
+      runList(node.body, branch, false);
+      merge(s, [s, branch]);
       return result();
+    }
     default:
       throw new Error(`unknown node ${node.type}`);
   }
@@ -892,6 +898,20 @@ function execute(argv, s, env, must) {
         : result(new Set(), 'no', true);
     case 'false':
       return result(new Set(), 'no', must);
+    case 'source':
+    case '.':
+    case 'eval':
+      // Anything may have changed.
+      for (const key of Object.keys(s.vars)) s.vars[key] = UNKNOWN;
+      s.cwd = UNKNOWN;
+      return result();
+    case 'exec':
+      if (args.length) {
+        // The shell is replaced: nothing after this line runs.
+        const r = execute(args, s, env, must);
+        return result(r.proven, 'yes', r.impossible);
+      }
+      return result();
   }
   if (s.functions[name]) {
     if (s.depth > 20) return result();
@@ -965,21 +985,13 @@ function unwrap(program, args, env) {
       rest.shift();
       return rest;
     case 'xvfb-run':
-      return take([
-        '-s',
-        '--server-args',
-        '-n',
-        '--server-num',
-        '-e',
-        '--error-file',
-        '-f',
-        '--auth-file',
-        '-p',
-        '--xauth-protocol',
-      ]);
+      return take(
+        '-s --server-args -n --server-num -e --error-file -f --auth-file -p --xauth-protocol'.split(
+          ' ',
+        ),
+      );
     case 'nice':
       return take(['-n']);
-    case 'exec':
     case 'nohup':
     case 'time':
       return take([]);
@@ -995,7 +1007,7 @@ function programRuns(program, name, args, s, env) {
   switch (program) {
     case 'bash':
     case 'sh':
-      return runShellProgram(args, s, env, program === 'bash');
+      return runShellProgram(args, s, env);
     case 'node':
       return runNode(args, cwd);
     case 'python':
@@ -1025,7 +1037,7 @@ function programRuns(program, name, args, s, env) {
     const file = repositoryFile(resolve(cwd, name));
     if (!file) return new Set();
     if (/\.(sh|bash)$/.test(file))
-      return runShellProgram([name, ...args], s, env, true);
+      return runShellProgram([name, ...args], s, env);
     return new Set([file]);
   }
   return new Set();
@@ -1040,7 +1052,7 @@ function repositoryFile(absolute) {
   return relative.split(path.sep).join('/');
 }
 
-function runShellProgram(args, s, env, isBash) {
+function runShellProgram(args, s, env) {
   let errexit = false;
   const rest = [...args];
   while (rest.length && known(rest[0]) && /^[-+]/.test(rest[0])) {
@@ -1065,7 +1077,6 @@ function runShellProgram(args, s, env, isBash) {
   const inner = runScriptText(text, s, env, rest.slice(1), {
     errexit,
     zero: path.join(checkout, file),
-    isBash,
   });
   return union(new Set([file]), inner);
 }
@@ -1089,25 +1100,16 @@ function runScriptText(text, s, env, args, options = {}) {
 
 function runNode(args, cwd) {
   const files = new Set();
-  const values = new Set([
-    '--import',
-    '-r',
-    '--require',
-    '--loader',
-    '--experimental-loader',
-    '-C',
-    '--conditions',
-    '--env-file',
-    '--input-type',
-    '--test-name-pattern',
-    '--test-reporter',
-    '--test-reporter-destination',
-    '--test-concurrency',
-    '--test-shard',
-    '--stack-size',
-    '--title',
-  ]);
+  const values = new Set(
+    '--import -r --require --loader --experimental-loader -C --conditions --env-file --input-type --test-name-pattern --test-reporter --test-reporter-destination --test-concurrency --test-shard --stack-size --title'.split(
+      ' ',
+    ),
+  );
   const preload = new Set(['--import', '-r', '--require']);
+  // Options after which node runs no file: inline code, stdin, syntax only.
+  const stops = new Set(
+    '-e --eval -p --print -c --check - -v --version -h --help'.split(' '),
+  );
   let test = false;
   const positional = [];
   for (let k = 0; k < args.length; k++) {
@@ -1122,22 +1124,7 @@ function runNode(args, cwd) {
       positional.push(...args.slice(k + 1));
       break;
     }
-    if (
-      [
-        '-e',
-        '--eval',
-        '-p',
-        '--print',
-        '-c',
-        '--check',
-        '-',
-        '-v',
-        '--version',
-        '-h',
-        '--help',
-      ].includes(a)
-    )
-      return files;
+    if (stops.has(a)) return files;
     if (a === '--test') test = true;
     else if (values.has(a)) {
       const value = args[++k];
@@ -1238,41 +1225,11 @@ function runNpm(args, s, env) {
   return packageScript(dir, name, s, env, extra);
 }
 
-const pnpmCommands = new Set([
-  'add',
-  'install',
-  'i',
-  'update',
-  'up',
-  'remove',
-  'rm',
-  'link',
-  'unlink',
-  'import',
-  'rebuild',
-  'prune',
-  'fetch',
-  'dedupe',
-  'pack',
-  'publish',
-  'store',
-  'dlx',
-  'create',
-  'outdated',
-  'list',
-  'ls',
-  'why',
-  'audit',
-  'licenses',
-  'config',
-  'root',
-  'bin',
-  'env',
-  'setup',
-  'server',
-  'deploy',
-  'patch',
-]);
+const pnpmCommands = new Set(
+  'add install i update up remove rm link unlink import rebuild prune fetch dedupe pack publish store dlx create outdated list ls why audit licenses config root bin env setup server deploy patch'.split(
+    ' ',
+  ),
+);
 
 function runPnpm(args, s, env) {
   let dir = s.cwd;
