@@ -157,6 +157,12 @@ interface Press {
   dragged: ElementNode | undefined;
   /** The press left the slop and nothing around it can be dragged. */
   fixed: boolean;
+  /**
+   * The press left the slop over a node another finger is dragging. It is
+   * not part of that gesture and not a click; it takes the node over, from
+   * where it is by then, once the other finger has lifted.
+   */
+  waiting: boolean;
   held: boolean;
   origin: Point;
   point: Point;
@@ -499,6 +505,7 @@ export function createScenePointer(
       shown: stateOwner(node),
       dragged: undefined,
       fixed: false,
+      waiting: false,
       held: false,
       origin: { x, y },
       point: { x, y },
@@ -514,6 +521,8 @@ export function createScenePointer(
           cancel(id);
           return;
         }
+        // What a finger is dragging moves under this one: no hold on it.
+        if (insideDragged(node)) return;
         press.held = true;
         runWithOwner(owner, () => node.onPointerHold!(node));
       }, holdMs);
@@ -526,6 +535,23 @@ export function createScenePointer(
       node = node.parent;
     }
     return node;
+  }
+
+  /** A finger is dragging `node`. */
+  function isDragged(node: ElementNode): boolean {
+    for (const id of dragging) {
+      if (presses.get(id)!.dragged === node) return true;
+    }
+    return false;
+  }
+
+  /** `node` is being dragged, or is inside a node that is. */
+  function insideDragged(node: ElementNode | undefined): boolean {
+    if (dragging.size === 0) return false;
+    for (; node !== undefined; node = node.parent) {
+      if (isDragged(node)) return true;
+    }
+    return false;
   }
 
   // ---- The sink. Each call's arguments are parked in these so that it can
@@ -569,7 +595,25 @@ export function createScenePointer(
         dragged = draggable(press.node);
         if (dragged === undefined) {
           press.fixed = true;
+        } else if (isDragged(dragged)) {
+          // One finger owns a node's drag. A second one starting its own
+          // drag on the same node would restart the gesture from where it
+          // landed, and the two would throw the content between them. Other
+          // nodes are not held up: each is dragged by its own finger.
+          dragged = undefined;
+          if (!press.waiting) {
+            press.waiting = true;
+            release(press);
+          }
         } else {
+          if (press.waiting) {
+            // The owner lifted and this finger takes the node over. Its
+            // gesture starts here, not where it landed: a handler that
+            // measures from the origin must not see the distance the finger
+            // travelled while it was ignored.
+            press.origin.x = argX;
+            press.origin.y = argY;
+          }
           // The press is a drag now: no hold, no pressed look, no click.
           release(press);
           press.dragged = dragged;
@@ -599,6 +643,10 @@ export function createScenePointer(
       unbindEscape();
     } else if (
       !press.held &&
+      !press.waiting &&
+      // What a finger is dragging moves under this one: a tap on it, or on
+      // anything inside it, is not a tap. A tap anywhere else still is.
+      !insideDragged(node) &&
       node.ariaDisabled !== true &&
       hit(argX, argY) === node
     ) {

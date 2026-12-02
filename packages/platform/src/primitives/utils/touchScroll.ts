@@ -56,6 +56,8 @@ interface Point {
 }
 
 const bindings = new WeakMap<ElementNode, TouchScrollBinding>();
+/** The scrollers a finger is driving now. */
+const driven = new WeakSet<TouchScrollBinding>();
 
 /** Targets where focus movement, not direct manipulation, is the model. */
 const TELEVISION_TARGETS = new Set([
@@ -208,10 +210,18 @@ export function bindTouchScroll(
       dy,
       AXIS_LOCK_SLOP,
     );
+    const target = index < 0 ? undefined : chain[index];
+    // One finger drives a scroller. The scene's pointer gives a node's drag
+    // to one finger, but two nodes can route to the same scroller (two rails
+    // in one page, both dragged along the page): a second `start` would
+    // restart the engine from that finger and throw the content between the
+    // two. This drag waits, and takes the scroller where it is once the
+    // other finger has lifted.
+    if (target !== undefined && driven.has(target)) return;
     decided = true;
-    if (index < 0) return;
-    active = chain[index];
-    if (active === undefined) return;
+    if (target === undefined) return;
+    active = target;
+    driven.add(active);
     // Take the current position from the view: focus scrolling may have
     // moved it since the engine last wrote it.
     active.sync();
@@ -224,7 +234,7 @@ export function bindTouchScroll(
     at: Point,
   ) {
     if (phase === 'start') {
-      active = undefined;
+      release();
       decided = false;
       origin = { x: at.x, y: at.y };
       decide(point);
@@ -238,9 +248,15 @@ export function bindTouchScroll(
     }
     if (active !== undefined)
       active.engine.dragAxis(phase, valueOf(active, point));
-    active = undefined;
+    release();
     decided = false;
     origin = undefined;
+  }
+
+  /** Give up the scroller this router drives, so another finger can. */
+  function release() {
+    if (active !== undefined) driven.delete(active);
+    active = undefined;
   }
 
   const binding: TouchScrollBinding = {
@@ -262,7 +278,8 @@ export function bindTouchScroll(
     dispose() {
       if (bindings.get(node) === binding) bindings.delete(node);
       engine.stop();
-      active = undefined;
+      release();
+      driven.delete(binding);
     },
   };
   bindings.set(node, binding);

@@ -155,6 +155,22 @@ yet; see
 Text selection wins over an enclosing drag because `SelectableText` has its
 own `onPointerDrag`.
 
+On a touch host several fingers can be down at once. A node's drag belongs to
+the finger that started it:
+
+- A second finger that leaves the tap slop on a node that is already being
+  dragged does not start a drag of its own, and is not a click. If the first
+  finger lifts while the second is still down, the second takes the node over
+  on its next move, with its origin where it is by then, so a handler that
+  measures from the origin sees no jump.
+- Two different nodes are dragged by two fingers independently.
+- While a node is being dragged, a tap or a hold on it, or on anything inside
+  it, does nothing: the content is moving under that finger. A tap anywhere
+  else still clicks.
+- `Row` and `Column` with `scroll="touch"` apply the same rule to the
+  scroller a drag is routed to: two rails in one page, both dragged along the
+  page, move the page with the first finger only.
+
 ## What is not done yet
 
 - A context menu on a text selection (an edit menu with Copy/Select All);
