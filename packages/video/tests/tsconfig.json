@@ -1,0 +1,15 @@
+{
+  // Type-checks the package's hand-written declarations through
+  // contract-types.ts. `npm test` runs it; nothing is emitted.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "lib": ["ES2022", "DOM"],
+    "types": []
+  },
+  "files": ["contract-types.ts"]
+}
