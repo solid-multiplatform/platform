@@ -45,70 +45,81 @@ const WHITE = 0xffffffff;
 /** The showcase's fixed-width button label: wider than the button. */
 const LONG_LABEL = 'Text field: no text entry on this host';
 
-/** The canvas, and the scale between scene units and pixels. */
-function canvasPixels() {
+/**
+ * Which scene-unit cells of the band `[left, right)` by `[top, bottom)` have
+ * ink: a pixel above the background at the cell's centre.
+ *
+ * The band is read from the canvas in one `readPixels` call. Reading it a
+ * pixel at a time is a synchronous round trip to the GPU process per pixel:
+ * these tests made 19,200 to 60,000 of them each, which took 12 to 31 s on a
+ * machine where one call costs 0.65 ms, past the 15 s limit, and 2 to 9 s
+ * where CI runs them.
+ */
+function inkColumns(
+  left: number,
+  right: number,
+  top: number,
+  bottom: number,
+): { first: number; last: number } {
   const canvas = document.querySelector('canvas') as HTMLCanvasElement;
   const gl = (canvas.getContext('webgl2') ??
     canvas.getContext('webgl')) as WebGLRenderingContext;
   const scale = canvas.width / renderer.settings.appWidth;
-  const pixel = (x: number, y: number) => {
-    const out = new Uint8Array(4);
-    gl.readPixels(
-      Math.round(x * scale),
-      canvas.height - 1 - Math.round(y * scale),
-      1,
-      1,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      out,
-    );
-    return out;
-  };
-  return { scale, pixel };
+  // The pixel a scene-unit cell is sampled at: its centre. GL rows count
+  // from the bottom of the canvas.
+  const column = (x: number) => Math.round((x + 0.5) * scale);
+  const row = (y: number) => canvas.height - 1 - Math.round((y + 0.5) * scale);
+  const x0 = Math.ceil(left);
+  const x1 = Math.ceil(right) - 1;
+  const y0 = Math.ceil(top);
+  const y1 = Math.ceil(bottom) - 1;
+  const originX = column(x0);
+  const originY = row(y1);
+  const width = column(x1) - originX + 1;
+  const height = row(y0) - originY + 1;
+  const pixels = new Uint8Array(width * height * 4);
+  gl.readPixels(
+    originX,
+    originY,
+    width,
+    height,
+    gl.RGBA,
+    gl.UNSIGNED_BYTE,
+    pixels,
+  );
+  let first = NaN;
+  let last = NaN;
+  for (let y = y0; y <= y1; y += 1) {
+    const line = (row(y) - originY) * width;
+    for (let x = x0; x <= x1; x += 1) {
+      const at = (line + column(x) - originX) * 4;
+      if (pixels[at]! > 32 || pixels[at + 1]! > 32 || pixels[at + 2]! > 32) {
+        if (!(first <= x)) first = x;
+        if (!(last >= x)) last = x;
+      }
+    }
+  }
+  return { first, last };
 }
 
 /**
  * The last x (scene units) with a pixel above the background in the band
  * `[top, bottom)`; NaN when nothing drew.
  */
-function lastInkColumn(
+const lastInkColumn = (
   left: number,
   right: number,
   top: number,
   bottom: number,
-): number {
-  const { pixel } = canvasPixels();
-  let last = NaN;
-  for (let y = Math.ceil(top); y < bottom; y += 1) {
-    for (let x = Math.ceil(left); x < right; x += 1) {
-      const [r, g, b] = pixel(x + 0.5, y + 0.5);
-      if (r! > 32 || g! > 32 || b! > 32) {
-        if (!(last >= x)) last = x;
-      }
-    }
-  }
-  return last;
-}
+): number => inkColumns(left, right, top, bottom).last;
 
 /** The first x (scene units) with ink in the band, NaN when nothing drew. */
-function firstInkColumn(
+const firstInkColumn = (
   left: number,
   right: number,
   top: number,
   bottom: number,
-): number {
-  const { pixel } = canvasPixels();
-  let first = NaN;
-  for (let y = Math.ceil(top); y < bottom; y += 1) {
-    for (let x = Math.ceil(left); x < right; x += 1) {
-      const [r, g, b] = pixel(x + 0.5, y + 0.5);
-      if (r! > 32 || g! > 32 || b! > 32) {
-        if (!(first <= x)) first = x;
-      }
-    }
-  }
-  return first;
-}
+): number => inkColumns(left, right, top, bottom).first;
 
 v.test(
   'a label wider than its fixed parent is cut inside the parent box',
