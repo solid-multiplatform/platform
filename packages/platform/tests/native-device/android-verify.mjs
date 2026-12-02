@@ -179,7 +179,22 @@ export async function runChecks({ emulator, probe: app, form, shared }) {
       await until('vibration in dumpsys vibrator_manager', () =>
         tryShell('dumpsys vibrator_manager').includes(id),
       );
-      return 'vibrator_manager entry';
+      // The system records the HapticFeedbackConstants value of each
+      // feedback; a warning has none of its own and plays LONG_PRESS (0).
+      const constants = { selection: 4, success: 16, warning: 0, error: 17 };
+      const count = (reason) =>
+        tryShell('dumpsys vibrator_manager')
+          .split('\n')
+          .filter((line) => line.includes(id) && line.includes(reason)).length;
+      for (const [effect, constant] of Object.entries(constants)) {
+        const reason = `performHapticFeedback(constant=${constant})`;
+        const before = count(reason);
+        await app.step('haptics', { effect });
+        await until(`${effect} as ${reason} in dumpsys vibrator_manager`, () =>
+          count(reason) > before ? true : undefined,
+        );
+      }
+      return 'vibrator_manager entries: a 120 ms vibration; selection, success, warning, error as feedback constants 4, 16, 0, 17';
     },
     async deviceInfo() {
       const info = await app.step('deviceInfo');

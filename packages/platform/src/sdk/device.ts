@@ -94,6 +94,8 @@ export interface ShareOptions {
 export type ShareResult = 'shared' | 'copied' | 'dismissed';
 
 export type HapticStyle = 'light' | 'medium' | 'heavy';
+/** The outcome a notification feedback reports, as iOS names them. */
+export type HapticNotification = 'success' | 'warning' | 'error';
 export type OrientationLock = 'portrait' | 'landscape' | 'any';
 
 export interface ClipboardPort {
@@ -104,6 +106,16 @@ export interface ClipboardPort {
 export interface HapticsPort {
   impact(style: HapticStyle): Promise<void>;
   vibrate(milliseconds: number): Promise<void>;
+  /**
+   * A selection tick. Optional, so a port written before it still fits: the
+   * SDK plays `impact('light')` where it is missing.
+   */
+  selection?(): Promise<void>;
+  /**
+   * The feedback for an outcome. Optional: the SDK plays `impact('heavy')` for
+   * an error and `impact('medium')` otherwise where it is missing.
+   */
+  notification?(type: HapticNotification): Promise<void>;
 }
 
 export interface SharePort {
@@ -205,6 +217,32 @@ export async function share(options: ShareOptions): Promise<ShareResult> {
 export async function impact(style: HapticStyle = 'medium'): Promise<void> {
   if (serviceAvailable('haptics') === 'unavailable') return;
   return withService('haptics', (port) => port.impact(style));
+}
+
+/**
+ * The tick for a changed selection (a picker value, a toggled option), as
+ * iOS's `UISelectionFeedbackGenerator`. A silent no-op without haptics.
+ */
+export async function selectionFeedback(): Promise<void> {
+  if (serviceAvailable('haptics') === 'unavailable') return;
+  return withService('haptics', (port) =>
+    port.selection ? port.selection() : port.impact('light'),
+  );
+}
+
+/**
+ * The feedback for a task's outcome, as iOS's
+ * `UINotificationFeedbackGenerator`. A silent no-op without haptics.
+ */
+export async function notificationFeedback(
+  type: HapticNotification,
+): Promise<void> {
+  if (serviceAvailable('haptics') === 'unavailable') return;
+  return withService('haptics', (port) =>
+    port.notification
+      ? port.notification(type)
+      : port.impact(type === 'error' ? 'heavy' : 'medium'),
+  );
 }
 
 /** Vibration pattern in milliseconds, as in the Vibration API. */

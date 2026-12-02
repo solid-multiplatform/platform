@@ -232,6 +232,11 @@ export function mount(
     },
     haptics: async (args) => {
       if (args.ms) await device.vibrate(Number(args.ms));
+      else if (args.effect === 'selection') await device.selectionFeedback();
+      else if (args.effect)
+        await device.notificationFeedback(
+          args.effect as device.HapticNotification,
+        );
       else await device.impact('heavy');
       return 'done';
     },

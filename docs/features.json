@@ -962,11 +962,11 @@
             },
             "android": {
               "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; vibrator_manager entry; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-12-02-android-haptics-phone.md (API 36 phone emulator; vibrator_manager entries for a vibration and for the selection, success, warning and error feedback constants)"
             },
             "ios": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe performs an impact in a simulator)"
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe calls impact, selection and the three notifications without an error in a simulator, which cannot vibrate)"
             }
           }
         },
