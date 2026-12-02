@@ -30,6 +30,14 @@ export const players: Player[] = [
   createFakePlayer({ capabilities: { pip: false } }),
 ];
 
+// A target passes what the vendored shape has no word for.
+export const withFeatures: Player = adaptPlayer(createAndroidPlayer({}), {
+  rate: { set: (rate) => void rate.toFixed() },
+  pip: { enter() {}, exit: async () => {}, subscribe: () => () => {} },
+});
+// @ts-expect-error -- picture-in-picture has to say when the mode changes
+adaptPlayer(createAndroidPlayer({}), { pip: { enter() {}, exit() {} } });
+
 // The fake is a Player with a clock, and fits the conformance harness.
 const fake = createFakePlayer();
 fake.advance(1);

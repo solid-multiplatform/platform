@@ -46,6 +46,8 @@ export function playerConformance(h) {
   };
   const state = (player, expected) =>
     until(player, (s) => s.state === expected, 'state ' + expected);
+  // Some engines take a command only while a user's gesture is handled.
+  const gesture = (action) => (h.gesture ? h.gesture(action) : action());
   const rejects = async (promise, name, value, what) => {
     let error;
     try {
@@ -378,7 +380,7 @@ export function playerConformance(h) {
       await player.play();
       await state(player, 'playing');
       if (pip) {
-        await player.enterPip();
+        await gesture(() => player.enterPip());
         await until(player, (s) => s.pip, 'in picture-in-picture');
         await player.exitPip();
         await until(player, (s) => !s.pip, 'out of picture-in-picture');

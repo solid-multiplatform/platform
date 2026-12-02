@@ -14,7 +14,7 @@
  *   pnpm test:webgl
  */
 import { describe, expect, test } from 'vitest';
-import { page, server } from 'vitest/browser';
+import { page, server, userEvent } from 'vitest/browser';
 import { startApp } from '@solid-multiplatform/platform/host';
 import { webHost } from '@solid-multiplatform/platform/host/web';
 import { installServices } from '@solid-multiplatform/platform/services';
@@ -84,6 +84,7 @@ async function show(backend: Backend, src?: string) {
             {...BOX}
             src={src}
             autoplay
+            mediaSession={{ title: 'Six seconds of green' }}
             onPlayer={(created) => {
               player = created;
               // A page may start a video with sound only from a gesture.
@@ -203,6 +204,11 @@ describe.each(['webgl', 'canvas'] as const)('<Video> on %s', (backend) => {
         const video = scene.root.querySelector('video')!;
         expect(video.videoWidth).toBe(160);
         expect(video.currentTime).toBeGreaterThan(0.5);
+        // The opt-in media session, through the web host's own service.
+        expect(navigator.mediaSession.metadata?.title).toBe(
+          'Six seconds of green',
+        );
+        expect(navigator.mediaSession.playbackState).toBe('playing');
         // What the page shows: the clip's green through the cut, the scene's
         // red around it. Never the root's own blue: the scene covers it.
         const inside = await shown(scene.root, 240, 127);
@@ -268,7 +274,70 @@ describe.runIf(chromium)(
       missing: { src: new URL('./no-such-clip.webm', CLIP).href },
       elapse: (seconds: number) => wait(seconds * 1000),
       scheduled: () => pending.size,
+      // A browser enters picture-in-picture only from a user's gesture: a
+      // real click, sent by the browser driver, on a button that runs the
+      // step.
+      async gesture(action: () => Promise<void>) {
+        const button = document.createElement('button');
+        button.textContent = 'gesture';
+        document.body.append(button);
+        const done = new Promise<void>((resolve, reject) => {
+          button.onclick = () => void action().then(resolve, reject);
+        });
+        try {
+          await userEvent.click(button);
+          await done;
+        } finally {
+          button.remove();
+        }
+      },
     };
+
+    test('it has rate and picture-in-picture, and says why it refuses one', async () => {
+      const player = await harness.create();
+      try {
+        expect(player.capabilities).toMatchObject({
+          rate: true,
+          pip: true,
+          autoPip: false,
+          backgroundAudio: false,
+          volume: true,
+          mute: true,
+        });
+        await player.setRate(2);
+        await player.load(harness.source);
+        const video = containers[0]!.querySelector('video')!;
+        expect(video.playbackRate).toBe(2);
+        // A click earlier in this page counts as a gesture for a few
+        // seconds: wait it out.
+        await until(
+          () => !navigator.userActivation.isActive,
+          'no gesture being handled',
+        );
+        // Not from a gesture: the browser refuses, and the player says so.
+        await expect(player.enterPip()).rejects.toMatchObject({
+          name: 'PlayerError',
+          code: 'not-allowed',
+        });
+        expect(player.snapshot.pip).toBe(false);
+        await harness.gesture(() => player.enterPip());
+        await until(() => player.snapshot.pip, 'in picture-in-picture');
+        expect(document.pictureInPictureElement).toBe(video);
+        // The browser's own way out, not the player's.
+        await document.exitPictureInPicture();
+        await until(() => !player.snapshot.pip, 'out of picture-in-picture');
+        // Twice as fast: two seconds of the clip in about one.
+        await player.play();
+        await until(() => player.snapshot.state === 'playing', 'playing');
+        const from = player.snapshot.position;
+        const started = performance.now();
+        await until(() => player.snapshot.position >= from + 2, 'two seconds');
+        expect(performance.now() - started).toBeLessThan(1700);
+      } finally {
+        await player.dispose();
+        for (const container of containers.splice(0)) container.remove();
+      }
+    });
     for (const c of playerConformance(harness))
       test(c.name, { timeout: 60000 }, async () => {
         try {

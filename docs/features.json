@@ -1851,6 +1851,23 @@
               "note": "The same host and `<video>` engine as web. Not run on a TV; Tizen's AVPlay engine has no surface yet."
             }
           }
+        },
+        {
+          "id": "video-pip",
+          "feature": "Picture-in-picture through the player (`enterPip`, `snapshot.pip`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "web": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium a real click enters picture-in-picture on the engine's element, the browser's own exit reaches the snapshot, and a call outside a gesture is refused as `not-allowed`)"
+            },
+            "android": {
+              "status": "unavailable",
+              "note": "The `fullscreen` service still has the older whole-activity picture-in-picture; the player's own is not built yet."
+            }
+          }
         }
       ]
     },

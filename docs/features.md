@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1144 cells: 88 features on 13 targets.
+1157 cells: 89 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 151   |
+| tested      | 152   |
 | device      | 72    |
 | preview     | 476   |
 | in progress | 0     |
-| no          | 445   |
+| no          | 457   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 39     | 0      | 30      | 0           | 19  |
-| `tizen`           | 5      | 0      | 58      | 0           | 25  |
-| `webos`           | 6      | 0      | 57      | 0           | 25  |
-| `vizio`           | 5      | 0      | 57      | 0           | 26  |
-| `ps4`             | 6      | 0      | 25      | 0           | 57  |
-| `roku`            | 5      | 17     | 16      | 0           | 50  |
-| `android`         | 0      | 33     | 32      | 0           | 23  |
-| `android-tv`      | 5      | 22     | 27      | 0           | 34  |
-| `ios`             | 29     | 0      | 26      | 0           | 33  |
-| `apple-tv`        | 21     | 0      | 20      | 0           | 47  |
-| `desktop-linux`   | 30     | 0      | 26      | 0           | 32  |
-| `desktop-windows` | 0      | 0      | 51      | 0           | 37  |
-| `desktop-macos`   | 0      | 0      | 51      | 0           | 37  |
+| `web`             | 40     | 0      | 30      | 0           | 19  |
+| `tizen`           | 5      | 0      | 58      | 0           | 26  |
+| `webos`           | 6      | 0      | 57      | 0           | 26  |
+| `vizio`           | 5      | 0      | 57      | 0           | 27  |
+| `ps4`             | 6      | 0      | 25      | 0           | 58  |
+| `roku`            | 5      | 17     | 16      | 0           | 51  |
+| `android`         | 0      | 33     | 32      | 0           | 24  |
+| `android-tv`      | 5      | 22     | 27      | 0           | 35  |
+| `ios`             | 29     | 0      | 26      | 0           | 34  |
+| `apple-tv`        | 21     | 0      | 20      | 0           | 48  |
+| `desktop-linux`   | 30     | 0      | 26      | 0           | 33  |
+| `desktop-windows` | 0      | 0      | 51      | 0           | 38  |
+| `desktop-macos`   | 0      | 0      | 51      | 0           | 38  |
 
 ## Rendering backends
 
@@ -245,10 +245,11 @@ Notes:
 
 ## Video
 
-| Feature                                                        | web    | tizen   | webos   | vizio   | ps4     | roku   | android | android-tv | ios    | apple-tv | desktop-linux | desktop-windows | desktop-macos |
-| -------------------------------------------------------------- | ------ | ------- | ------- | ------- | ------- | ------ | ------- | ---------- | ------ | -------- | ------------- | --------------- | ------------- |
-| Playback adapter (`packages/video`)                            | tested | preview | preview | preview | preview | device | preview | preview    | tested | tested   | no            | no              | no            |
-| `<Video>` scene component (`@solid-multiplatform/video/scene`) | tested | preview | preview | preview | preview | no     | no      | no         | no     | no       | no            | no              | no            |
+| Feature                                                            | web    | tizen   | webos   | vizio   | ps4     | roku   | android | android-tv | ios    | apple-tv | desktop-linux | desktop-windows | desktop-macos |
+| ------------------------------------------------------------------ | ------ | ------- | ------- | ------- | ------- | ------ | ------- | ---------- | ------ | -------- | ------------- | --------------- | ------------- |
+| Playback adapter (`packages/video`)                                | tested | preview | preview | preview | preview | device | preview | preview    | tested | tested   | no            | no              | no            |
+| `<Video>` scene component (`@solid-multiplatform/video/scene`)     | tested | preview | preview | preview | preview | no     | no      | no         | no     | no       | no            | no              | no            |
+| Picture-in-picture through the player (`enterPip`, `snapshot.pip`) | tested | no      | no      | no      | no      | no     | no      | no         | no     | no       | no            | no              | no            |
 
 Notes:
 
@@ -257,6 +258,7 @@ Notes:
 - Playback adapter (`packages/video`), android-tv: CI checks that the APK contains the Media3 player; nothing plays in CI.
 - Playback adapter (`packages/video`), desktop-linux, desktop-windows, desktop-macos: `packages/video/desktop.mjs` drives mpv through `node:net` and `node:child_process` and needs `host.window.nativeVideoId`; the Rust + Hermes desktop runtime has none of them, and the package README says it does not run there.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), tizen, webos, vizio, ps4: The same host and `<video>` engine as web. Not run on a TV; Tizen's AVPlay engine has no surface yet.
+- Picture-in-picture through the player (`enterPip`, `snapshot.pip`), android: The `fullscreen` service still has the older whole-activity picture-in-picture; the player's own is not built yet.
 
 ## CLI commands
 
@@ -429,6 +431,7 @@ Notes:
 - Playback adapter (`packages/video`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium the browser engine plays a generated VP9 clip and passes the player conformance suite, the idle-timer case included)
 - Playback adapter (`packages/video`), ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; AVPlayer opens a clip, plays until time advances, pauses and seeks in a simulator, not on a physical device)
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; the surface is under the canvas at the node, the scene is cut over it on WebGL and Canvas 2D, and in Chromium the page shows the clip through the cut while the position advances)
+- Picture-in-picture through the player (`enterPip`, `snapshot.pip`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium a real click enters picture-in-picture on the engine's element, the browser's own exit reaches the snapshot, and a call outside a gesture is refused as `not-allowed`)
 - `solid-platform init`, web, tizen, webos, vizio, ps4, roku, desktop-linux: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; `init --targets web,desktop,roku,tizen,webos,vizio,ps4` from the packed package on Linux)
 - `solid-platform init`, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android)
 - `solid-platform init`, ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple)
