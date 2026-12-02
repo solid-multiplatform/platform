@@ -48,7 +48,7 @@ const near = (a, b, tolerance) =>
  * Runs the checks for one form on one emulator. Returns the result object
  * that `verify` prints and writes; `failed` counts the failing rows.
  */
-export async function runChecks({ emulator, probe: app, form, shared }) {
+export async function runChecks({ emulator, probe: app, form, shared, only }) {
   const { adb, shell, tryShell } = emulator;
   const id = app.id;
   const rows = [];
@@ -317,30 +317,55 @@ export async function runChecks({ emulator, probe: app, form, shared }) {
           .map((bar) => `${bar.glyphs} ${bar.shown ? 'shown' : 'hidden'}`)
           .join(' / ');
       const before = read();
-      /** Runs the step, then waits for the system to report `wanted`. */
-      const set = async (args, status, navigation) => {
-        const wanted = text({
+      const wanted = (status, navigation) =>
+        text({
           status: { ...before.status, ...status },
           navigation: { ...before.navigation, ...navigation },
         });
+      /** Runs the step, then waits for the system to report the bars. */
+      const set = async (args, status, navigation) => {
+        const bars = wanted(status, navigation);
         await app.step('systemBars', args);
         await until(
-          `bars ${wanted}`,
-          () => text(read()) === wanted || expect(false, text(read())),
+          `bars ${bars}`,
+          () => text(read()) === bars || expect(false, text(read())),
         );
       };
+      const glyphs = (status, navigation) =>
+        set({ status, navigation }, { glyphs: status }, { glyphs: navigation });
       // `content` names the glyphs, one bar at a time.
-      for (const [status, navigation] of [
-        ['dark', 'dark'],
-        ['light', 'light'],
-        ['dark', 'light'],
-        ['light', 'dark'],
-      ])
-        await set(
-          { status, navigation },
-          { glyphs: status },
-          { glyphs: navigation },
-        );
+      await glyphs('dark', 'dark');
+      await glyphs('light', 'light');
+      await glyphs('dark', 'light');
+      await glyphs('light', 'dark');
+      // NativeScript restyles both bars when the system theme changes. The
+      // app's glyphs must outlast that, whichever way the theme goes.
+      if (!shared) {
+        const night = () =>
+          /Night mode: (\w+)/.exec(tryShell('cmd uimode night'))?.[1] ?? 'no';
+        const original = night();
+        const other = original === 'yes' ? 'no' : 'yes';
+        const scheme = { yes: 'dark', no: 'light' };
+        restoring('night mode', () => shell(`cmd uimode night ${original}`));
+        for (const [mode, status, navigation] of [
+          [other, 'dark', 'light'],
+          [original, 'light', 'dark'],
+        ]) {
+          await glyphs(status, navigation);
+          shell(`cmd uimode night ${mode}`);
+          await until(
+            'the app saw the theme change',
+            async () => (await app.step('colorScheme')) === scheme[mode],
+          );
+          // The window's next layout carries its appearance to the system.
+          await sleep(1000);
+          const bars = wanted({ glyphs: status }, { glyphs: navigation });
+          expect(
+            text(read()) === bars,
+            `after night ${mode}: ${text(read())}, not ${bars}`,
+          );
+        }
+      }
       // Each bar is hidden and shown on its own, whatever it was before.
       await set(
         { statusHidden: '1', navigationHidden: '0' },
@@ -353,7 +378,7 @@ export async function runChecks({ emulator, probe: app, form, shared }) {
         { shown: false },
       );
       await set({ restore: '1' }, {}, {});
-      return `status / navigation were ${text(before)}: glyphs and visibility of each set, then restored`;
+      return `status / navigation were ${text(before)}: glyphs and visibility of each set, ${shared ? '' : 'glyphs kept across a system theme change, '}then restored`;
     },
     async openExternal() {
       const since = shell("date +'%m-%d %H:%M:%S.000'").trim();
@@ -983,6 +1008,7 @@ export async function runChecks({ emulator, probe: app, form, shared }) {
   });
   try {
     for (const service of ANDROID_SERVICES) {
+      if (only && !only.includes(service)) continue;
       const gate = preview.has(service) ? 'preview' : 'default';
       const started = Date.now();
       const row = { service, gate, status: 'pass', detail: '' };
@@ -1034,6 +1060,7 @@ export async function runChecks({ emulator, probe: app, form, shared }) {
     form,
     sdk: boot.sdk,
     shared: Boolean(shared),
+    ...(only ? { only } : {}),
     featureDetectionMs: boot.detectMs,
     hostServices: boot.hostServices,
     restored,

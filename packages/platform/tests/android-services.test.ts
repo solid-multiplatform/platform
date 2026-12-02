@@ -25,6 +25,7 @@ import {
   startForResult,
 } from '../hosts/nativescript/providers/android/results.js';
 import { systemBars } from '../hosts/nativescript/providers/android/system-bars.js';
+import { applySystemBarStyle } from '../src/sdk/device.js';
 import {
   installServices,
   installedServices,
@@ -800,5 +801,40 @@ describe('setSystemBars (deprecated)', () => {
     ]);
     restore();
     expect(applied.at(-1)).toBe('restored');
+  });
+});
+
+describe('lightBarGlyphs', () => {
+  const NIGHT_YES = 0x20;
+  const NIGHT_NO = 0x10;
+  const resources = (uiMode: number) => ({
+    getConfiguration: () => ({ uiMode }),
+  });
+
+  test("NativeScript's question is answered with the app's glyphs", async () => {
+    const { lightBarGlyphs } = await import('../hosts/android/bar-glyphs.mjs');
+    vi.stubGlobal('android', {
+      content: {
+        res: {
+          Configuration: {
+            UI_MODE_NIGHT_MASK: 0x30,
+            UI_MODE_NIGHT_YES: NIGHT_YES,
+          },
+        },
+      },
+    });
+    installServices({ systemBars: { apply: () => () => {} } });
+    // Nothing asked: each bar follows the system, as without a handler.
+    expect(lightBarGlyphs('status', resources(NIGHT_YES))).toBe(true);
+    expect(lightBarGlyphs('navigation', resources(NIGHT_NO))).toBe(false);
+    // Asked: the app's glyphs, whatever the system's mode is.
+    const restore = applySystemBarStyle({ statusBar: { content: 'dark' } });
+    expect(lightBarGlyphs('status', resources(NIGHT_YES))).toBe(false);
+    expect(lightBarGlyphs('navigation', resources(NIGHT_YES))).toBe(true);
+    const second = applySystemBarStyle({ navigationBar: { content: 'light' } });
+    expect(lightBarGlyphs('navigation', resources(NIGHT_NO))).toBe(true);
+    restore();
+    second();
+    expect(lightBarGlyphs('status', resources(NIGHT_YES))).toBe(true);
   });
 });
