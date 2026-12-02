@@ -58,8 +58,9 @@ function projectFonts(root, target) {
  * The `settings` argument of `appEntry` for `target`, as source text, with
  * the imports it needs. `fontRoot` is a JavaScript expression for where the
  * target serves assets/fonts; without it (Canvas 2D) no atlas is loaded.
+ * `iconBase` is the URL the target serves the staged icons from.
  */
-export function appSettings(root, target, fontRoot) {
+export function appSettings(root, target, fontRoot, iconBase) {
   const { designSize, theme } = project(root).app;
   const imports = [];
   const fonts = [];
@@ -89,6 +90,7 @@ export function appSettings(root, target, fontRoot) {
   if (designSize && variantOrder(target).includes('tv'))
     settings.push(`designSize: ${JSON.stringify(designSize)}`);
   if (theme) settings.push(`theme: ${JSON.stringify(theme)}`);
+  if (iconBase) settings.push(`icons: ${JSON.stringify(iconBase)}`);
   return {
     imports: imports.join('\n'),
     settings: `{ ${settings.join(', ')} }`,

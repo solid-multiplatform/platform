@@ -202,7 +202,7 @@ export function init(destination, selected) {
     );
     write(
       path.join(root, '.gitignore'),
-      'node_modules/\ntargets/*/work/\ntargets/*/.solid-build.lock/\ntargets/*/platforms/\ntargets/*/hooks/\ntargets/*/dist/\ntargets/*/dist-roku/\ntargets/web/public/fonts/\n',
+      'node_modules/\ntargets/*/work/\ntargets/*/.solid-build.lock/\ntargets/*/platforms/\ntargets/*/hooks/\ntargets/*/dist/\ntargets/*/dist-roku/\ntargets/web/public/fonts/\ntargets/*/public/icons/\n',
     );
     write(
       path.join(root, 'README.md'),

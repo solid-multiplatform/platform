@@ -52,11 +52,22 @@ fi
 cat > plugins/greeting/web/index.mjs <<'JS'
 export async function run() { document.documentElement.dataset.pluginResult = 'greeting'; return 'greeting'; }
 JS
+# An icon of the app's own is staged with the framework's set, on every target.
+mkdir -p assets/icons/png
+cp "$scratch/package/assets/icons/png/check.png" assets/icons/png/app-own.png
 corepack pnpm build web
 node "$framework/tests/cli/browser-smoke.mjs" targets/web/dist
+# The framework's icons travel in the packed package and are served beside
+# the fonts; the generated entry names the base in the app's settings.
+for icon in check chevron-down chevron-left chevron-right close app-own; do
+  test -f "targets/web/dist/icons/$icon.png"
+done
+grep -Fq 'icons: "./icons"' targets/web/work/main.ts
 cp plugins/greeting/web/index.mjs plugins/greeting/tizen/index.mjs
 corepack pnpm build tizen
 node "$framework/tests/cli/browser-smoke.mjs" targets/tizen/dist --tv
+test -f targets/tizen/dist/icons/close.png
+test -f targets/tizen/dist/icons/app-own.png
 corepack pnpm build tizen --legacy
 node "$framework/tests/cli/browser-smoke.mjs" targets/tizen/dist-legacy --tv
 for tv in webos vizio; do
@@ -76,12 +87,21 @@ from zipfile import ZipFile
 with ZipFile("targets/roku/dist-roku/solid-multiplatform.zip") as app:
     assert b'pkg:/components/greeting/PGreetingTask.brs' in app.read('components/greeting/PGreetingTask.xml')
     assert b'greeting Roku' in app.read('components/greeting/PGreetingTask.brs')
+    # The font's licence ships with it. (This app has a plugin, whose compile
+    # empties the staging directory: the licence used to be lost there.)
+    assert 'fonts/Lato-OFL.txt' in app.namelist()
+    # The icons are in the package root's `icons`, which is `pkg:/icons`.
+    for icon in ('check', 'chevron-down', 'chevron-left', 'chevron-right', 'close', 'app-own'):
+        assert 'icons/%s.png' % icon in app.namelist(), icon
 PY
+grep -Fq 'icons: "pkg:/icons"' targets/roku/work/main.ts
 if [[ $desktop == yes ]]; then
   # Build only: desktop-smoke.sh opens a window and proves a frame.
   SOLID_DESKTOP_RUNTIME=$desktop_runtime corepack pnpm build desktop
   test -f targets/desktop/work/bundle/app.hbc
   test -f targets/desktop/work/bundle/fonts/Lato-Regular.msdf.json
+  test -f targets/desktop/work/bundle/icons/close.png
+  test -f targets/desktop/work/bundle/icons/app-own.png
 fi
 # An app created before solid-platform.config.json has only solid-platform.json
 # (name and targets) and must keep building.
