@@ -7,6 +7,7 @@ export { RoundedWithShadow } from '../src/core/shaders/canvas/RoundedWithShadow.
 export { Border } from '../src/core/shaders/canvas/Border.js';
 export { Shadow } from '../src/core/shaders/canvas/Shadow.js';
 export { HolePunch } from '../src/core/shaders/canvas/HolePunch.js';
+export { Cutout } from '../src/core/shaders/canvas/Cutout.js';
 export { LinearGradient } from '../src/core/shaders/canvas/LinearGradient.js';
 export { EdgeFade } from '../src/core/shaders/canvas/EdgeFade.js';
 export { RadialGradient } from '../src/core/shaders/canvas/RadialGradient.js';
