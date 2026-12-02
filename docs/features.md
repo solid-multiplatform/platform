@@ -18,16 +18,16 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | ----------- | ----- |
 | tested      | 150   |
 | device      | 72    |
-| preview     | 485   |
+| preview     | 476   |
 | in progress | 0     |
-| no          | 437   |
+| no          | 446   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
 | `web`             | 38     | 0      | 31      | 0           | 19  |
-| `tizen`           | 5      | 0      | 58      | 0           | 25  |
-| `webos`           | 6      | 0      | 57      | 0           | 25  |
-| `vizio`           | 5      | 0      | 57      | 0           | 26  |
+| `tizen`           | 5      | 0      | 55      | 0           | 28  |
+| `webos`           | 6      | 0      | 54      | 0           | 28  |
+| `vizio`           | 5      | 0      | 54      | 0           | 29  |
 | `ps4`             | 6      | 0      | 25      | 0           | 57  |
 | `roku`            | 5      | 17     | 17      | 0           | 49  |
 | `android`         | 0      | 33     | 33      | 0           | 22  |
@@ -153,15 +153,15 @@ One row per port declared on `ServiceProviders` (`src/sdk/registry.ts`). `tested
 | `request` (`src/sdk/services.ts`)        | tested  | preview | preview | preview | no      | device  | no      | no         | no      | no       | tested        | preview         | preview       |
 | `clipboard` (`src/sdk/device.ts`)        | tested  | preview | preview | preview | no      | no      | device  | device     | tested  | no       | tested        | preview         | preview       |
 | `share` (`src/sdk/device.ts`)            | preview | preview | preview | preview | no      | no      | device  | device     | preview | no       | no            | no              | no            |
-| `haptics` (`src/sdk/device.ts`)          | preview | preview | preview | preview | no      | no      | device  | no         | tested  | no       | no            | no              | no            |
+| `haptics` (`src/sdk/device.ts`)          | preview | no      | no      | no      | no      | no      | device  | no         | tested  | no       | no            | no              | no            |
 | `deviceInfo` (`src/sdk/device.ts`)       | tested  | preview | preview | preview | no      | device  | device  | device     | tested  | tested   | tested        | preview         | preview       |
 | `battery` (`src/sdk/device.ts`)          | tested  | preview | preview | preview | no      | no      | device  | preview    | tested  | no       | tested        | preview         | preview       |
 | `memory` (`src/sdk/device.ts`)           | tested  | preview | preview | preview | no      | device  | device  | device     | tested  | tested   | tested        | preview         | preview       |
 | `display` (`src/sdk/display.ts`)         | no      | no      | no      | no      | no      | no      | preview | preview    | no      | no       | no            | no              | no            |
 | `keepAwake` (`src/sdk/device.ts`)        | preview | preview | preview | preview | no      | no      | device  | device     | tested  | tested   | tested        | preview         | preview       |
 | `openExternal` (`src/sdk/device.ts`)     | preview | preview | preview | preview | no      | no      | device  | device     | tested  | tested   | tested        | preview         | preview       |
-| `orientation` (`src/sdk/device.ts`)      | preview | preview | preview | preview | no      | no      | device  | no         | tested  | no       | no            | no              | no            |
-| `systemBars` (`src/sdk/device.ts`)       | tested  | preview | preview | preview | no      | no      | device  | no         | no      | no       | no            | no              | no            |
+| `orientation` (`src/sdk/device.ts`)      | preview | no      | no      | no      | no      | no      | device  | no         | tested  | no       | no            | no              | no            |
+| `systemBars` (`src/sdk/device.ts`)       | tested  | no      | no      | no      | no      | no      | device  | no         | no      | no       | no            | no              | no            |
 | `appReview` (`src/sdk/device.ts`)        | no      | no      | no      | no      | no      | no      | preview | no         | tested  | no       | no            | no              | no            |
 | `locale` (`src/sdk/i18n.ts`)             | tested  | preview | preview | preview | no      | device  | device  | device     | tested  | tested   | tested        | preview         | preview       |
 | `colorScheme` (`src/sdk/theme.tsx`)      | tested  | preview | preview | preview | no      | no      | device  | device     | tested  | tested   | tested        | preview         | preview       |
@@ -201,6 +201,7 @@ Notes:
 - `share` (`src/sdk/device.ts`), web: The showcase probe reports unverified: it opens the system share sheet.
 - `share` (`src/sdk/device.ts`), ios: Availability only: the simulator probe does not present the share sheet.
 - `haptics` (`src/sdk/device.ts`), web: The showcase probe reports unverified: only a person can feel a vibration.
+- `haptics` (`src/sdk/device.ts`), tizen, webos, vizio: Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`).
 - `deviceInfo` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `battery` (`src/sdk/device.ts`), android-tv: Offered on a TV only when the app asks for previews (`ANDROID_TV_PREVIEW_SERVICES` in `providers/android/manifest.ts`); the TV emulator could not check it.
 - `battery` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
@@ -211,6 +212,8 @@ Notes:
 - `openExternal` (`src/sdk/device.ts`), web: The showcase probe reports unverified: it opens another application.
 - `openExternal` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `orientation` (`src/sdk/device.ts`), web: The showcase probe reports unverified: it rotates the screen.
+- `orientation` (`src/sdk/device.ts`), tizen, webos, vizio: Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`).
+- `systemBars` (`src/sdk/device.ts`), tizen, webos, vizio: Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`).
 - `appReview` (`src/sdk/device.ts`), android: Written but not device-verified; the phone probe reports it unavailable.
 - `locale` (`src/sdk/i18n.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `colorScheme` (`src/sdk/theme.tsx`), apple-tv: The service answers. A simulator appearance change was not reported, so live updates stay unverified on tvOS.

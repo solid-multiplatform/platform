@@ -23,9 +23,20 @@ import { createBrowserHistory } from './web-history.js';
 import { bindBackKey, createBackDispatcher } from '../sdk/shortcuts.js';
 import { browserEditorHost } from '../sdk/editor.js';
 import { bindPointerEvents, type PointerSource } from '../sdk/input.js';
-import { installServices } from '../sdk/registry.js';
+import { installServices, type ProviderMap } from '../sdk/registry.js';
 import { browserSemantics } from '../sdk/semantics.js';
 import { webAppServices, webServices } from './web-services/index.js';
+
+/**
+ * The browser services a TV's browser (Tizen, webOS, Vizio, PS4) installs:
+ * all but the phone's. A TV has no vibration motor, does not rotate and has
+ * no system bars, so those report `unavailable` there.
+ */
+const tvWebServices: ProviderMap = Object.fromEntries(
+  Object.entries(webServices).filter(
+    ([name]) => !['haptics', 'orientation', 'systemBars'].includes(name),
+  ),
+);
 
 export interface WebHostOptions {
   /** The element to draw in, or its id. Defaults to `app`. */
@@ -129,7 +140,7 @@ export function createWebHost(
       const surface = webSurface(options.root);
       // First: binding the viewport reads the colour scheme service.
       const removeServices = installServices({
-        ...webServices,
+        ...(target === 'web' ? webServices : tvWebServices),
         ...webAppServices(options.namespace ?? 'app'),
       });
       const viewport = options.viewport?.(surface) ?? {

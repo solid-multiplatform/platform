@@ -975,7 +975,8 @@
               "note": "The showcase probe reports unverified: only a person can feel a vibration."
             },
             "tizen,webos,vizio": {
-              "status": "preview"
+              "status": "unavailable",
+              "note": "Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`)."
             },
             "android": {
               "status": "device",
@@ -1216,7 +1217,8 @@
               "note": "The showcase probe reports unverified: it rotates the screen."
             },
             "tizen,webos,vizio": {
-              "status": "preview"
+              "status": "unavailable",
+              "note": "Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`)."
             },
             "android": {
               "status": "device",
@@ -1240,7 +1242,8 @@
               "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `systemBars` to report ok in headless Chromium)"
             },
             "tizen,webos,vizio": {
-              "status": "preview"
+              "status": "unavailable",
+              "note": "Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`)."
             },
             "android": {
               "status": "device",

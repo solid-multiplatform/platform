@@ -77,6 +77,13 @@ const WEB_SERVICES = [
   // webAppServices
   'settings',
 ].sort();
+// A TV's browser host leaves out the phone's services (`tvWebServices`).
+const INSTALLED =
+  target === 'web'
+    ? WEB_SERVICES
+    : WEB_SERVICES.filter(
+        (name) => !['haptics', 'orientation', 'systemBars'].includes(name),
+      );
 
 // Browser policy, not the service: Chromium is granted the clipboard through
 // the context above; an unattended Firefox needs user activation to write it,
@@ -1009,13 +1016,13 @@ async function probe(browser) {
 
   // The registry: what is installed is what the manifests say, and the table
   // has a row for all of it.
-  assert.deepEqual(result.installedServices, WEB_SERVICES);
+  assert.deepEqual(result.installedServices, INSTALLED);
   for (const name of result.installedServices)
     assert.ok(name in result.services, `${name} is missing from the table`);
 
   const lines = [];
   for (const [name, outcome] of Object.entries(result.services)) {
-    const installed = WEB_SERVICES.includes(name);
+    const installed = INSTALLED.includes(name);
     const expected = !installed ? 'unavailable' : (EXPECTED[name]?.[0] ?? 'ok');
     assert.equal(
       outcome.status,
