@@ -30,7 +30,7 @@ No CI job runs a channel on a Roku device or on Roku OS.
 
 ## Device procedures
 
-The device runs recorded on 2026-11-18 used a TCL 50S435 on Roku OS 16.0.4 at 1080p. Their result files are kept outside the repository under `handoff/roku-device/`; they are the evidence for the `device` cells in the [feature matrix](/features.md).
+The device runs recorded on 2026-11-18 used a TCL 50S435 on Roku OS 16.0.4 at 1080p. Their raw result files are not in the repository; a redacted record of each run is under [`docs/evidence/`](/evidence/README.md), and those records are the evidence for the `device` cells in the [feature matrix](/features.md). The run of a generated starter on the TV was not recorded that way, so the starter cells are `preview`.
 
 ```sh
 node packages/platform/tests/roku-device/run-conformance.mjs   # 15/15
@@ -38,7 +38,7 @@ node packages/platform/tests/roku-device/run-visual.mjs       # 26/26, and 26/26
 node packages/platform/tests/roku-device/run-text.mjs         # 23/23
 node packages/platform/tests/roku-device/run-host.mjs         # 48/48
 node packages/platform/tests/roku-device/run-motion.mjs       # 9/9 (motion-verify-result.txt)
-node packages/platform/tests/roku-device/run-video.mjs        # 16/16 (handoff/roku-video/2026-11-19-video-result.txt)
+node packages/platform/tests/roku-device/run-video.mjs        # 16/16 (2026-11-19)
 ```
 
 - `node packages/platform/tests/cli/roku-device-check.mjs` reads a device's state over ECP when `ROKU_DEV_IP` is set. It is read-only: it does not install or replace the channel. Without the variable it reports that and exits cleanly.

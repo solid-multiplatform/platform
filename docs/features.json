@@ -1,5 +1,5 @@
 {
-  "comment": "Source of docs/features.md. Render with `node scripts/feature-matrix.mjs`; verify with `--check`. A cell key may list several targets separated by commas. Targets a row does not list take the row's `default` cell. `tested` requires `evidence`: a repository path to an automated test that runs that feature on that target, plus the CI job that runs it. `device` requires `evidence`: a recorded run kept under `handoff/` (the generator checks the path's shape, and that the file is there when the folder exists).",
+  "comment": "Source of docs/features.md. Render with `node scripts/feature-matrix.mjs`; verify with `--check`. A cell key may list several targets separated by commas. Targets a row does not list take the row's `default` cell. `tested` requires `evidence`: a repository path to an automated test that runs that feature on that target, then in parentheses the workflow and job that run it (`path (test.yml: unit; what it checks)`); the check fails unless a blocking pull-request job of that workflow runs the file. `device` requires `evidence`: a run record under `docs/evidence/` that lists the target.",
   "targets": [
     "web",
     "tizen",
@@ -102,7 +102,7 @@
           "cells": {
             "roku": {
               "status": "device",
-              "evidence": "handoff/roku-device/2026-11-18-conformance-after-text.txt (TCL 50S435, Roku OS 16.0.4; CONFORMANCE DONE passed=15 failed=0)",
+              "evidence": "docs/evidence/2026-11-18-roku-conformance.md (TCL 50S435, Roku OS 16.0.4; CONFORMANCE DONE passed=15 failed=0)",
               "note": "The shared scene conformance suite ran on the TV. The in-browser fake case remains in the `browser` job."
             }
           }
@@ -133,17 +133,17 @@
             },
             "roku": {
               "status": "device",
-              "evidence": "handoff/roku-device/2026-11-18-host-result.txt (TCL 50S435, Roku OS 16.0.4; HOST RESULT passed=48 failed=0)",
+              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435, Roku OS 16.0.4; HOST RESULT passed=48 failed=0)",
               "note": "The host test starts the app through `startApp(rokuHost())` and finds no browser globals on the device."
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/starter-phone-firstrun.png (API 36 phone emulator; a generated starter whose entry calls `startApp(nativeHost({ form: 'phone' }), ...)` ran and rendered)",
+              "evidence": "docs/evidence/2026-11-18-android-starter-phone.md (API 36 phone emulator; a generated starter whose entry calls `startApp(nativeHost({ form: 'phone' }), ...)` ran and rendered)",
               "note": "`nativeHost` supplies `keys` and `text`; accessibility semantics are absent, not stubbed."
             },
             "android-tv": {
               "status": "device",
-              "evidence": "handoff/android-device/starter-tv-firstrun.png (API 36 TV emulator; a generated starter whose entry calls `startApp(nativeHost({ form: 'tv' }), ...)` ran and rendered)",
+              "evidence": "docs/evidence/2026-11-18-android-starter-tv.md (API 36 TV emulator; a generated starter whose entry calls `startApp(nativeHost({ form: 'tv' }), ...)` ran and rendered)",
               "note": "`nativeHost` supplies `keys` and `text`; accessibility semantics are absent, not stubbed."
             },
             "ios,apple-tv": {
@@ -182,11 +182,11 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/flex-text.test.tsx and text-fit.test.tsx (test.yml: browser; text is laid out and measured by the WebGL backend in Chromium, and its ink stays inside the box its parent reserved)"
+              "evidence": "packages/platform/tests/webgl/flex-text.test.tsx (test.yml: browser; with text-fit.test.tsx: text is laid out and measured by the WebGL backend in Chromium, and its ink stays inside the box its parent reserved)"
             },
             "roku": {
               "status": "device",
-              "evidence": "handoff/roku-device/2026-11-18-text-after.txt (TCL 50S435, Roku OS 16.0.4; TEXT RESULT passed=23 failed=0)",
+              "evidence": "docs/evidence/2026-11-18-roku-text.md (TCL 50S435, Roku OS 16.0.4; TEXT RESULT passed=23 failed=0)",
               "note": "Fonts, wrapping, flex text and the device's own metrics were measured on the TV."
             },
             "desktop-linux": {
@@ -204,7 +204,7 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/text-selection.test.tsx and tests/contract-selection.test.tsx (test.yml: browser and unit; a drag highlights characters 5–15 at their glyph advances in real WebGL, a click clears it, and keyboard copy reaches the clipboard service)"
+              "evidence": "packages/platform/tests/webgl/text-selection.test.tsx (test.yml: browser; with tests/contract-selection.test.tsx in `unit`: a drag highlights characters 5–15 at their glyph advances in real WebGL, a click clears it, and keyboard copy reaches the clipboard service)"
             },
             "desktop-linux": {
               "status": "preview",
@@ -241,7 +241,7 @@
             },
             "roku": {
               "status": "device",
-              "evidence": "handoff/roku-device/2026-11-18-host-result.txt (TCL 50S435; focus moves, Select activates, Back is consumed, Play maps through `rokuKeyMap`; HOST RESULT passed=48 failed=0)",
+              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; focus moves, Select activates, Back is consumed, Play maps through `rokuKeyMap`; HOST RESULT passed=48 failed=0)",
               "note": "The host test also checks that a held key is one press and that the keyEvents service raises the key."
             },
             "desktop-linux": {
@@ -259,7 +259,7 @@
           "cells": {
             "web,desktop-linux": {
               "status": "tested",
-              "evidence": "packages/platform/tests/focus-visibility.test.tsx (test.yml: unit; a pointer click focuses without the `$focus` state, a key turns it on, and a focused Button follows the policy) and apps/showcase/tests/showcase.e2e.mjs (test.yml: projects; the same keys and pointer drive the built showcase in Chromium)"
+              "evidence": "packages/platform/tests/focus-visibility.test.tsx (test.yml: unit; a pointer click focuses without the `$focus` state, a key turns it on, and a focused Button follows the policy) and apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the same keys and pointer drive the built showcase in Chromium)"
             },
             "tizen,webos,vizio,roku,android-tv,apple-tv": {
               "status": "preview",
@@ -340,7 +340,7 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/scene-pointer.test.tsx (test.yml: unit; enter/leave fire once per crossing, the cursor follows `cursorStyle`, a secondary click reaches the nearest `onPointerContext` and is not a click, a disabled control stops it, and Escape cancels a drag; with contract-row-column.test.tsx, contract-tooltip.test.ts and contract-scroll-gestures.test.ts for wheel/page steps, tooltip delay and delta normalisation) and apps/showcase/tests/showcase.e2e.mjs (test.yml: projects; a real mouse hovers a control, right-clicks a menu and drives it with ArrowDown and Enter, Escape closes it, the wheel scrolls the virtual list, a drag selects and copies a paragraph, and the scene stays idle for 2 s afterwards)"
+              "evidence": "packages/platform/tests/scene-pointer.test.tsx (test.yml: unit; enter/leave fire once per crossing, the cursor follows `cursorStyle`, a secondary click reaches the nearest `onPointerContext` and is not a click, a disabled control stops it, and Escape cancels a drag; with contract-row-column.test.tsx, contract-tooltip.test.ts and contract-scroll-gestures.test.ts for wheel/page steps, tooltip delay and delta normalisation) and apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; a real mouse hovers a control, right-clicks a menu and drives it with ArrowDown and Enter, Escape closes it, the wheel scrolls the virtual list, a drag selects and copies a paragraph, and the scene stays idle for 2 s afterwards)"
             },
             "desktop-linux": {
               "status": "preview",
@@ -414,8 +414,8 @@
           },
           "cells": {
             "desktop-linux": {
-              "status": "tested",
-              "evidence": "packages/host-desktop/tests/chrome/run.mjs (desktop-runtime.yml: linux; a borderless window under Openbox in Xvfb: the scene's bar drags the window, every edge and corner resizes, controls keep their own presses, close disposes the app, the insets publish, and a refused borderless window or hit test falls back to native before the first frame; an idle run proves no timers, frames or presents once the regions settle)"
+              "status": "preview",
+              "note": "`packages/host-desktop/tests/chrome/run.mjs` drives it in a borderless window under Openbox in Xvfb (drags, every edge and corner resizes, controls keep their presses, close, insets, the native fallbacks, and an idle run with no timers or frames once settled). CI runs it only as a `continue-on-error` step of `desktop-runtime.yml: linux`, and the host suite skips it there, so a failure does not block a merge."
             },
             "desktop-windows": {
               "status": "preview",
@@ -462,7 +462,7 @@
             },
             "roku": {
               "status": "device",
-              "evidence": "handoff/roku-device/2026-11-18-visual-after-text.txt (TCL 50S435, Roku OS 16.0.4; VISUAL DONE tier=device passed=26 failed=0)",
+              "evidence": "docs/evidence/2026-11-18-roku-visual.md (TCL 50S435, Roku OS 16.0.4; VISUAL DONE tier=device passed=26 failed=0)",
               "note": "Rounded corners, borders, gradients, four-corner colours and shadows; the forced image-fallback tier also passed 26/26."
             },
             "android,android-tv,ios,apple-tv,desktop-linux,desktop-windows,desktop-macos": {
@@ -483,7 +483,7 @@
             },
             "roku": {
               "status": "device",
-              "evidence": "handoff/roku-device/motion-verify-result.txt (TCL 50S435, Roku OS 16.0.4; x/y/alpha run on the SceneGraph render thread; PASS paused, move land, interrupt land, paused alpha, restored, chain, no timers while animating or after settling, native run ended after 5036 ms)",
+              "evidence": "docs/evidence/2026-11-18-roku-motion.md (TCL 50S435, Roku OS 16.0.4; x/y/alpha run on the SceneGraph render thread; PASS paused, move land, interrupt land, paused alpha, restored, chain, no timers while animating or after settling, native run ended after 5036 ms)",
               "note": "x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and unknown easing fall back to the JavaScript clock. Frame pacing during animation has not been measured."
             }
           }
@@ -506,17 +506,16 @@
               "evidence": "packages/platform/tests/cli/browser-smoke.mjs (test.yml: projects; the generated starter is built from `/app` and driven with a keyboard and a real pointer in Chromium)"
             },
             "roku": {
-              "status": "device",
-              "evidence": "handoff/roku-device/2026-11-18-starter-short-2.jpg (generated starter on the TV: text, a button and its focus state)",
-              "note": "The starter's button counted three Select presses on the TV."
+              "status": "preview",
+              "note": "A generated starter ran on a Roku TV, but the run was kept only in a local file that is not in the repository. Repeat it and add a record under `docs/evidence/` to make this `device` again."
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/starter-phone-pressed.png (generated starter on an API 36 phone emulator: `Pressed 3 times`)"
+              "evidence": "docs/evidence/2026-11-18-android-starter-phone.md (generated starter on an API 36 phone emulator: `Pressed 3 times`)"
             },
             "android-tv": {
               "status": "device",
-              "evidence": "handoff/android-device/starter-tv-pressed.png (generated starter on an API 36 TV emulator: `Pressed 3 times`)"
+              "evidence": "docs/evidence/2026-11-18-android-starter-tv.md (generated starter on an API 36 TV emulator: `Pressed 3 times`)"
             }
           }
         },
@@ -558,20 +557,20 @@
               "evidence": "packages/platform/tests/cli/browser-smoke.mjs (test.yml: projects; `init` then build web, driven with a keyboard and a real pointer in Chromium)"
             },
             "roku": {
-              "status": "device",
-              "evidence": "handoff/roku-device/2026-11-18-starter-short-2.jpg (a freshly generated starter after three Select presses on the TV)"
+              "status": "preview",
+              "note": "A generated starter ran on a Roku TV, but the run was kept only in a local file that is not in the repository. Repeat it and add a record under `docs/evidence/` to make this `device` again."
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/starter-phone-firstrun.png (a freshly generated starter on an API 36 phone emulator)"
+              "evidence": "docs/evidence/2026-11-18-android-starter-phone.md (a freshly generated starter on an API 36 phone emulator)"
             },
             "android-tv": {
               "status": "device",
-              "evidence": "handoff/android-device/starter-tv-firstrun.png (a freshly generated starter on an API 36 TV emulator)"
+              "evidence": "docs/evidence/2026-11-18-android-starter-tv.md (a freshly generated starter on an API 36 TV emulator)"
             },
             "desktop-linux": {
-              "status": "tested",
-              "evidence": "packages/platform/tests/cli/desktop-smoke.sh (init --targets desktop, add desktop <tgz>, build desktop, then the bytecode runs under xvfb and prints \"first frame presented\")"
+              "status": "preview",
+              "note": "`packages/platform/tests/cli/desktop-smoke.sh` runs `init --targets desktop`, `add desktop <tgz>` and `build desktop`, then runs the bytecode under Xvfb until it prints \"first frame presented\"; no workflow runs it."
             }
           }
         }
@@ -590,19 +589,19 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: browser; the probe requires `settings` to report ok in headless Chromium)"
+              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `settings` to report ok in headless Chromium)"
             },
             "roku": {
               "status": "device",
-              "evidence": "handoff/roku-device/2026-11-18-host-result.txt (TCL 50S435; write, read back and survive a relaunch; HOST RESULT passed=48 failed=0)"
+              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; write, read back and survive a relaunch; HOST RESULT passed=48 failed=0)"
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; the XML holds the value and reads back after a force-stop; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; the XML holds the value and reads back after a force-stop; 35 rows, 0 failed)"
             },
             "android-tv": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-tv-run1.json (API 36 TV emulator; the XML holds the value and reads back after a force-stop; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; the XML holds the value and reads back after a force-stop; 35 rows, 0 failed)"
             },
             "ios": {
               "status": "tested",
@@ -627,15 +626,15 @@
           "cells": {
             "roku": {
               "status": "device",
-              "evidence": "handoff/roku-device/2026-11-18-host-result.txt (TCL 50S435; cipher text in the registry, plaintext absent, survives a relaunch; HOST RESULT passed=48 failed=0)"
+              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; cipher text in the registry, plaintext absent, survives a relaunch; HOST RESULT passed=48 failed=0)"
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; ciphertext in prefs, plaintext grep 0, decrypts after restart; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; ciphertext in prefs, plaintext grep 0, decrypts after restart; 35 rows, 0 failed)"
             },
             "android-tv": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-tv-run1.json (API 36 TV emulator; ciphertext in prefs, plaintext grep 0, decrypts after restart; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; ciphertext in prefs, plaintext grep 0, decrypts after restart; 35 rows, 0 failed)"
             },
             "ios": {
               "status": "tested",
@@ -660,22 +659,22 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: browser; the probe requires `lifecycle` to report ok in headless Chromium)"
+              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `lifecycle` to report ok in headless Chromium)"
             },
             "tizen,webos,vizio": {
               "status": "preview"
             },
             "roku": {
               "status": "device",
-              "evidence": "handoff/roku-device/2026-11-18-host-result.txt (TCL 50S435; active on start and a suspend/resume pair; HOST RESULT passed=48 failed=0)"
+              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; active on start and a suspend/resume pair; HOST RESULT passed=48 failed=0)"
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; events [true,false,true,false]; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; events [true,false,true,false]; 35 rows, 0 failed)"
             },
             "android-tv": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-tv-run1.json (API 36 TV emulator; events [true,false,true,false]; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; events [true,false,true,false]; 35 rows, 0 failed)"
             },
             "ios": {
               "status": "tested",
@@ -700,22 +699,22 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: browser; the probe requires `connectivity` to report ok in headless Chromium)"
+              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `connectivity` to report ok in headless Chromium)"
             },
             "tizen,webos,vizio": {
               "status": "preview"
             },
             "roku": {
               "status": "device",
-              "evidence": "handoff/roku-device/2026-11-18-host-result.txt (TCL 50S435; reports online; HOST RESULT passed=48 failed=0)"
+              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; reports online; HOST RESULT passed=48 failed=0)"
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; events [false,true], listener released after dispose; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; events [false,true], listener released after dispose; 35 rows, 0 failed)"
             },
             "android-tv": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-tv-run1.json (API 36 TV emulator; events [false,true], listener released after dispose; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; events [false,true], listener released after dispose; 35 rows, 0 failed)"
             },
             "ios": {
               "status": "tested",
@@ -740,22 +739,22 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: browser; the probe requires `links` to report ok in headless Chromium)"
+              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `links` to report ok in headless Chromium)"
             },
             "tizen,webos,vizio": {
               "status": "preview"
             },
             "roku": {
               "status": "device",
-              "evidence": "handoff/roku-device/2026-11-18-host-result.txt (TCL 50S435; launch and running deep links reach the service; HOST RESULT passed=48 failed=0)"
+              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; launch and running deep links reach the service; HOST RESULT passed=48 failed=0)"
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; cold and warm VIEW intents; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; cold and warm VIEW intents; 35 rows, 0 failed)"
             },
             "android-tv": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-tv-run1.json (API 36 TV emulator; cold and warm VIEW intents; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; cold and warm VIEW intents; 35 rows, 0 failed)"
             },
             "ios": {
               "status": "tested",
@@ -789,7 +788,7 @@
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; posted and seen in `dumpsys notification` after the permission was granted; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; posted and seen in `dumpsys notification` after the permission was granted; 35 rows, 0 failed)"
             },
             "ios": {
               "status": "tested",
@@ -832,11 +831,11 @@
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; scheduled an hour out and ran when forced; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; scheduled an hour out and ran when forced; 35 rows, 0 failed)"
             },
             "android-tv": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-tv-run1.json (API 36 TV emulator; scheduled an hour out and ran when forced; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; scheduled an hour out and ran when forced; 35 rows, 0 failed)"
             },
             "ios": {
               "status": "preview",
@@ -853,14 +852,14 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: browser; the probe requires `request` to report ok in headless Chromium)"
+              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `request` to report ok in headless Chromium)"
             },
             "tizen,webos,vizio": {
               "status": "preview"
             },
             "roku": {
               "status": "device",
-              "evidence": "handoff/roku-device/2026-11-18-host-result.txt (TCL 50S435; a public HTTPS page returns 200 and a missing host fails; HOST RESULT passed=48 failed=0)"
+              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a public HTTPS page returns 200 and a missing host fails; HOST RESULT passed=48 failed=0)"
             },
             "desktop-linux": {
               "status": "tested",
@@ -880,18 +879,18 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: browser; the probe requires `clipboard` to report ok with the clipboard permission granted)"
+              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `clipboard` to report ok with the clipboard permission granted)"
             },
             "tizen,webos,vizio": {
               "status": "preview"
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; round trip; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; round trip; 35 rows, 0 failed)"
             },
             "android-tv": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-tv-run1.json (API 36 TV emulator; round trip; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; round trip; 35 rows, 0 failed)"
             },
             "ios": {
               "status": "tested",
@@ -919,11 +918,11 @@
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; the chooser appeared and Back dismissed it; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; the chooser appeared and Back dismissed it; 35 rows, 0 failed)"
             },
             "android-tv": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-tv-run1.json (API 36 TV emulator; the chooser started its only target; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; the chooser started its only target; 35 rows, 0 failed)"
             },
             "ios": {
               "status": "preview",
@@ -947,7 +946,7 @@
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; vibrator_manager entry; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; vibrator_manager entry; 35 rows, 0 failed)"
             },
             "ios": {
               "status": "tested",
@@ -964,22 +963,22 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: browser; the probe requires `deviceInfo` to report ok in headless Chromium)"
+              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `deviceInfo` to report ok in headless Chromium)"
             },
             "tizen,webos,vizio": {
               "status": "preview"
             },
             "roku": {
               "status": "device",
-              "evidence": "handoff/roku-device/2026-11-18-host-result.txt (TCL 50S435; platform, model, OS and app version from the device; HOST RESULT passed=48 failed=0)"
+              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; platform, model, OS and app version from the device; HOST RESULT passed=48 failed=0)"
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; platform, appVersion, model, osVersion; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; platform, appVersion, model, osVersion; 35 rows, 0 failed)"
             },
             "android-tv": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-tv-run1.json (API 36 TV emulator; platform tv, appVersion, model, osVersion; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; platform tv, appVersion, model, osVersion; 35 rows, 0 failed)"
             },
             "ios": {
               "status": "tested",
@@ -1004,14 +1003,14 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: browser; the probe requires `battery` to report ok in headless Chromium)"
+              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `battery` to report ok in headless Chromium)"
             },
             "tizen,webos,vizio": {
               "status": "preview"
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; level and charging state, then reset; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; level and charging state, then reset; 35 rows, 0 failed)"
             },
             "ios": {
               "status": "tested",
@@ -1032,22 +1031,22 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: browser; the probe requires `memory` to report ok in headless Chromium)"
+              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `memory` to report ok in headless Chromium)"
             },
             "tizen,webos,vizio": {
               "status": "preview"
             },
             "roku": {
               "status": "device",
-              "evidence": "handoff/roku-device/2026-11-18-host-result.txt (TCL 50S435; lowMemory and levels; HOST RESULT passed=48 failed=0)"
+              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; lowMemory and levels; HOST RESULT passed=48 failed=0)"
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; 2.4 GiB from MemTotal; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; 2.4 GiB from MemTotal; 35 rows, 0 failed)"
             },
             "android-tv": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-tv-run1.json (API 36 TV emulator; 1.9 GiB from MemTotal; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; 1.9 GiB from MemTotal; 35 rows, 0 failed)"
             },
             "ios": {
               "status": "tested",
@@ -1092,11 +1091,11 @@
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; window flag on and off; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; window flag on and off; 35 rows, 0 failed)"
             },
             "android-tv": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-tv-run1.json (API 36 TV emulator; window flag on and off; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; window flag on and off; 35 rows, 0 failed)"
             },
             "ios": {
               "status": "tested",
@@ -1128,11 +1127,11 @@
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; browser activity on top, probe brought back; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; browser activity on top, probe brought back; 35 rows, 0 failed)"
             },
             "android-tv": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-tv-run1.json (API 36 TV emulator; browser activity on top, probe brought back; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; browser activity on top, probe brought back; 35 rows, 0 failed)"
             },
             "ios": {
               "status": "tested",
@@ -1164,7 +1163,7 @@
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; landscape, portrait and released; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; landscape, portrait and released; 35 rows, 0 failed)"
             },
             "ios": {
               "status": "tested",
@@ -1181,14 +1180,14 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: browser; the probe requires `systemBars` to report ok in headless Chromium)"
+              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `systemBars` to report ok in headless Chromium)"
             },
             "tizen,webos,vizio": {
               "status": "preview"
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; appearance flags set, cleared and restored; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; appearance flags set, cleared and restored; 35 rows, 0 failed)"
             }
           }
         },
@@ -1218,22 +1217,22 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: browser; the probe requires `locale` to report ok in headless Chromium)"
+              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `locale` to report ok in headless Chromium)"
             },
             "tizen,webos,vizio": {
               "status": "preview"
             },
             "roku": {
               "status": "device",
-              "evidence": "handoff/roku-device/2026-11-18-host-result.txt (TCL 50S435; a BCP 47 tag from the device; HOST RESULT passed=48 failed=0)"
+              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a BCP 47 tag from the device; HOST RESULT passed=48 failed=0)"
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; language tag en-US; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; language tag en-US; 35 rows, 0 failed)"
             },
             "android-tv": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-tv-run1.json (API 36 TV emulator; language tag en-US; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; language tag en-US; 35 rows, 0 failed)"
             },
             "ios": {
               "status": "tested",
@@ -1258,18 +1257,18 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: browser; the probe requires `colorScheme` to report ok in headless Chromium)"
+              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `colorScheme` to report ok in headless Chromium)"
             },
             "tizen,webos,vizio": {
               "status": "preview"
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; dark and light events, none after dispose; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; dark and light events, none after dispose; 35 rows, 0 failed)"
             },
             "android-tv": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-tv-run1.json (API 36 TV emulator; reports dark, none after dispose; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; reports dark, none after dispose; 35 rows, 0 failed)"
             },
             "ios": {
               "status": "tested",
@@ -1295,14 +1294,14 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: browser; the probe requires `keyEvents` to report ok in headless Chromium)"
+              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `keyEvents` to report ok in headless Chromium)"
             },
             "tizen,webos,vizio": {
               "status": "preview"
             },
             "roku": {
               "status": "device",
-              "evidence": "handoff/roku-device/2026-11-18-host-result.txt (TCL 50S435; the keyEvents service raises ArrowRight on keyup; HOST RESULT passed=48 failed=0)"
+              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; the keyEvents service raises ArrowRight on keyup; HOST RESULT passed=48 failed=0)"
             },
             "android": {
               "status": "preview",
@@ -1342,11 +1341,11 @@
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; focus held while playing and released on stop; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; focus held while playing and released on stop; 35 rows, 0 failed)"
             },
             "android-tv": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-tv-run1.json (API 36 TV emulator; focus held while playing and released on stop; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; focus held while playing and released on stop; 35 rows, 0 failed)"
             }
           }
         },
@@ -1366,11 +1365,11 @@
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; metadata, a dispatched pause, then released; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; metadata, a dispatched pause, then released; 35 rows, 0 failed)"
             },
             "android-tv": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-tv-run1.json (API 36 TV emulator; metadata, a dispatched pause, then released; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; metadata, a dispatched pause, then released; 35 rows, 0 failed)"
             },
             "ios": {
               "status": "tested",
@@ -1398,7 +1397,7 @@
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; immersive on and off, picture-in-picture entered and left; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; immersive on and off, picture-in-picture entered and left; 35 rows, 0 failed)"
             },
             "android-tv": {
               "status": "preview",
@@ -1431,18 +1430,18 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: browser; the probe requires `mediaCapabilities` to report ok in headless Chromium)"
+              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `mediaCapabilities` to report ok in headless Chromium)"
             },
             "tizen,webos,vizio": {
               "status": "preview"
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; 18 decoder types and Widevine/ClearKey; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; 18 decoder types and Widevine/ClearKey; 35 rows, 0 failed)"
             },
             "android-tv": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-tv-run1.json (API 36 TV emulator; 20 decoder types and Widevine/ClearKey; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; 20 decoder types and Widevine/ClearKey; 35 rows, 0 failed)"
             }
           }
         },
@@ -1498,11 +1497,11 @@
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; save() to Downloads and saveUrl() over adb reverse; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; save() to Downloads and saveUrl() over adb reverse; 35 rows, 0 failed)"
             },
             "android-tv": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-tv-run1.json (API 36 TV emulator; save() to Downloads and saveUrl() over adb reverse; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; save() to Downloads and saveUrl() over adb reverse; 35 rows, 0 failed)"
             },
             "desktop-linux": {
               "status": "tested",
@@ -1543,11 +1542,11 @@
           "cells": {
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; round trip and five refused traversals or symlink escapes; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; round trip and five refused traversals or symlink escapes; 35 rows, 0 failed)"
             },
             "android-tv": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-tv-run1.json (API 36 TV emulator; round trip and five refused traversals or symlink escapes; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; round trip and five refused traversals or symlink escapes; 35 rows, 0 failed)"
             },
             "ios": {
               "status": "tested",
@@ -1579,7 +1578,7 @@
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; a geo fix read once and by a watch; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; a geo fix read once and by a watch; 35 rows, 0 failed)"
             },
             "android-tv": {
               "status": "preview",
@@ -1600,14 +1599,14 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: browser; the probe requires `sensors` to report ok in headless Chromium)"
+              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `sensors` to report ok in headless Chromium)"
             },
             "tizen,webos,vizio": {
               "status": "preview"
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; values read and the connection held only while watched; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; values read and the connection held only while watched; 35 rows, 0 failed)"
             }
           }
         },
@@ -1623,7 +1622,7 @@
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; the geo: intent resolved and the probe was brought back; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; the geo: intent resolved and the probe was brought back; 35 rows, 0 failed)"
             }
           }
         },
@@ -1639,7 +1638,7 @@
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; 2,000 rows read over 7 frames, pages and search; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; 2,000 rows read over 7 frames, pages and search; 35 rows, 0 failed)"
             }
           }
         },
@@ -1655,7 +1654,7 @@
             },
             "android": {
               "status": "device",
-              "evidence": "handoff/android-device/verify-phone-run1.json (API 36 phone emulator; events inserted, read in order and removed; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; events inserted, read in order and removed; 35 rows, 0 failed)"
             }
           }
         },
@@ -1738,7 +1737,7 @@
             },
             "roku": {
               "status": "device",
-              "evidence": "handoff/roku-video/2026-11-19-video-result.txt (TCL 50S435, Roku OS 16.0.4; VIDEO RESULT passed=16 failed=0 -- opens paused at 3 s, plays, pauses/resumes, Fwd seeks, reaches the end, maps a 404 to prepare-failed with the firmware code and message, teardown pending=0; runner packages/platform/tests/roku-device/run-video.mjs, public HTTPS source)",
+              "evidence": "docs/evidence/2026-11-19-roku-video.md (TCL 50S435, Roku OS 16.0.4; VIDEO RESULT passed=16 failed=0 -- opens paused at 3 s, plays, pauses/resumes, Fwd seeks, reaches the end, maps a 404 to prepare-failed with the firmware code and message, teardown pending=0; runner packages/platform/tests/roku-device/run-video.mjs, public HTTPS source)",
               "note": "The adapter owns a SceneGraph Video node beneath the app surface; the player is never stacked above the UI. DRM was not exercised (no licence server); per-player volume is not available (mute only)."
             }
           }
@@ -2085,7 +2084,7 @@
           "cells": {
             "desktop-linux": {
               "status": "tested",
-              "evidence": "packages/host-desktop/tests/web/intl.ts (desktop-runtime.yml: the host suite runs it headless in the Rust + Hermes runtime)"
+              "evidence": "packages/host-desktop/tests/web/intl-run.mjs (desktop-runtime.yml: linux; runs `tests/web/intl.ts` headless in the Rust + Hermes runtime)"
             },
             "desktop-windows,desktop-macos": {
               "status": "preview",

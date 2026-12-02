@@ -26,7 +26,7 @@ Building for a physical iPhone or Apple TV needs your own signing identity and i
 - The same build is launched a second time with a services probe. It checks every installed service through the registry and fails on a service that does not work: 22 passed on iOS and 14 on tvOS. `simctl openurl` delivery and, on tvOS, a live colour-scheme change are reported as warnings and stay unverified.
 - `unit` job: `tests/apple-providers.test.mjs` and `tests/apple-signing.test.mjs`, in Node with fakes. `tests/host/native-host.test.ts` checks that `nativeHost` forwards an established history and creates one when the bootstrap supplies none.
 
-The feature matrix marks these simulator checks `tested`: they are CI runs on the target. `device` is reserved for recorded runs outside CI, whose evidence is kept under `handoff/`; there are no Apple runs of that kind.
+The feature matrix marks these simulator checks `tested`: they are CI runs on the target. `device` is reserved for recorded runs outside CI, each cited by a record under [`docs/evidence/`](/evidence/README.md); there are no Apple runs of that kind.
 
 What this does not cover:
 
