@@ -427,6 +427,75 @@ test('an image queued before the texture manager is ready wakes the loop', async
   assert.equal(texture.state, 'loaded');
 });
 
+/**
+ * A platform whose `createImageBitmap` the test answers by hand: the texture
+ * manager probes it at start-up (with `createImageBitmapSupport: 'auto'`, the
+ * default) and is not ready until the probes have returned.
+ */
+const probing = () => {
+  const probes = [];
+  class Probing extends Platform {
+    createImageBitmap() {
+      return new Promise((resolve) =>
+        probes.push(() => resolve(new ImageBitmap(1, 1))),
+      );
+    }
+  }
+  /** Answer every probe the manager makes, until it is ready. */
+  const answer = async (manager) => {
+    for (let turn = 0; manager.initialized === false; turn++) {
+      assert.ok(turn < 50, 'the texture manager never became ready');
+      probes.shift()?.();
+      await tasks();
+    }
+  };
+  return { Probing, answer };
+};
+
+test('the end of start-up with no image waiting leaves a sleeping loop asleep', async (t) => {
+  const { Probing, answer } = probing();
+  const { stage, box } = await scene(t, {
+    platform: Probing,
+    createImageBitmapSupport: 'auto',
+    premultiplyAlphaHonored: true,
+  });
+  box();
+  await settle();
+  // The scene is drawn and the loop sleeps while the probe is still out.
+  assert.equal(stage.txManager.initialized, false);
+  await assertAsleep(stage);
+  // The probe returns. Nothing waited on it, so there is nothing to draw:
+  // no frame is asked for and no fallback timer armed.
+  await assertNoWake(() => answer(stage.txManager));
+  assert.equal(stage.txManager.initialized, true);
+  await assertAsleep(stage);
+});
+
+test('an image that waited on start-up is drawn when it ends', async (t) => {
+  const { Probing, answer } = probing();
+  const { renderer, stage, surface, box } = await scene(t, {
+    platform: Probing,
+    createImageBitmapSupport: 'auto',
+    premultiplyAlphaHonored: true,
+  });
+  const { texture, decodes } = image(renderer, 'http://test/early.png');
+  const node = box({ texture });
+  // The image is queued behind the probe, and the loop stays up for it.
+  step();
+  step();
+  assert.equal(stage.txManager.initialized, false);
+  assert.equal(stage.txManager.hasUpdates(), true);
+  assert.equal(frames.length, 1);
+  await answer(stage.txManager);
+  decodes[0]();
+  const draws = surface.draws;
+  await settle();
+  assert.equal(texture.state, 'loaded');
+  assert.equal(node.isRenderable, true);
+  assert.ok(surface.draws > draws);
+  await assertAsleep(stage);
+});
+
 test('a texture freed or failed under a node wakes the loop', async (t) => {
   const { renderer, stage, box } = await scene(t);
   const { texture, decodes } = image(renderer, 'http://test/freed.png');
