@@ -25,9 +25,9 @@
   "lint-staged": {
     "*.ts": [
       "prettier --write",
-      "oxlint --fix"
+      "oxlint --fix --no-error-on-unmatched-pattern"
     ],
-    "*.{tsx,mjs}": "oxlint --fix",
+    "*.{tsx,mjs}": "oxlint --fix --no-error-on-unmatched-pattern",
     "*.{js,cjs,md}": "prettier --write"
   }
 }
