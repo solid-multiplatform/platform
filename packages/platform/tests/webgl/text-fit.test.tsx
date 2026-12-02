@@ -52,8 +52,8 @@ const LONG_LABEL = 'Text field: no text entry on this host';
  * The band is read from the canvas in one `readPixels` call. Reading it a
  * pixel at a time is a synchronous round trip to the GPU process per pixel:
  * these tests made 19,200 to 60,000 of them each, which took 12 to 31 s on a
- * machine where one call costs 0.65 ms, past the 15 s limit, and 2 to 9 s
- * where CI runs them.
+ * machine where one call costs 0.65 ms, past the 15 s limit. CI's runner is
+ * about five times faster per call, which left it a factor of two inside.
  */
 function inkColumns(
   left: number,
