@@ -230,6 +230,26 @@ test('tracks the device cannot play are not listed', async () => {
   await player.dispose();
 });
 
+test('an engine that selects quality but reports none lists none', async () => {
+  // The vendored browser player has `selectQuality`, leaves `qualities` out
+  // of its snapshot for a plain file, and refuses any selection on one.
+  const sim = nativeSim();
+  sim.player.selectQuality = async () => {
+    throw new PlayerOperationError(
+      'unsupported-operation',
+      'Quality selection is unavailable.',
+    );
+  };
+  const player = adaptPlayer(sim.player);
+  assert.equal(player.capabilities.quality, true);
+  await player.load(source);
+  assert.deepEqual(player.snapshot.qualities, []);
+  assert.equal(player.snapshot.quality, null);
+  await assert.rejects(player.selectQuality('1080'), { code: 'unsupported' });
+  await player.selectQuality(null);
+  await player.dispose();
+});
+
 // An engine of the vendored shape that the test drives by hand.
 function manualEngine(open) {
   const listeners = new Set();
