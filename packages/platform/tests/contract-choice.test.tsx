@@ -30,6 +30,58 @@ const rowFor = (label: string) =>
       typeof node.onMouseClick === 'function' && texts(node).includes(label),
   )!;
 
+// An empty box has to read as empty on any surface a form sits on: it is
+// the theme's border colour, where it was the raised surface (the colour of
+// a dialog's own panel).
+v.describe('the box colours come from the theme', () => {
+  const probe: lng.Theme = {
+    ...lng.darkTheme,
+    colors: {
+      ...lng.darkTheme.colors,
+      surface: 0x010101ff,
+      surfaceRaised: 0x020202ff,
+      primary: 0x050505ff,
+      border: 0x070707ff,
+    },
+  };
+  /** The drawn box or dot: the row's first child. */
+  const boxOf = (label: string) =>
+    rowFor(label).children.find((child) =>
+      lng.isElementNode(child),
+    ) as lng.ElementNode;
+
+  v.it('empty is the border colour, disabled the surface, set the primary', async () => {
+    const id = Math.random();
+    const dispose = renderer.render(() => (
+      <lng.ThemeProvider theme={probe}>
+        <view width={400} height={600}>
+          <Checkbox label={`Empty-${id}`} checked={false} />
+          <Checkbox label={`Off-${id}`} checked={false} disabled y={60} />
+          <Checkbox label={`Set-${id}`} checked y={120} />
+          <RadioGroup
+            y={180}
+            value="b"
+            options={[
+              { value: 'a', label: `A-${id}` },
+              { value: 'b', label: `B-${id}` },
+              { value: 'c', label: `C-${id}`, disabled: true },
+            ]}
+          />
+        </view>
+      </lng.ThemeProvider>
+    ));
+    await waitForUpdate();
+    const c = probe.colors;
+    v.expect(boxOf(`Empty-${id}`).color).toBe(c.border);
+    v.expect(boxOf(`Off-${id}`).color).toBe(c.surface);
+    v.expect(boxOf(`Set-${id}`).color).toBe(c.primary);
+    v.expect(boxOf(`A-${id}`).color).toBe(c.border);
+    v.expect(boxOf(`B-${id}`).color).toBe(c.primary);
+    v.expect(boxOf(`C-${id}`).color).toBe(c.surface);
+    dispose();
+  });
+});
+
 v.describe('Checkbox', () => {
   v.it('toggles through Enter and pointer activation', async () => {
     const label = `Wi-Fi-${Math.random()}`;

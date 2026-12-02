@@ -7,16 +7,6 @@ import type { NodeStyles } from '../core/intrinsicTypes.js';
 import { Modal } from './Modal.jsx';
 import { Row } from './Row.jsx';
 
-// The focused action is the lighter one.
-const CANCEL_STYLE: NodeStyles = {
-  color: 0x2f3d4eff,
-  $focus: { color: 0x5b7088ff },
-};
-const CONFIRM_STYLE: NodeStyles = {
-  color: 0x1d4fbfff,
-  $focus: { color: 0x4f8dffff },
-};
-
 export interface AlertProps {
   visible: boolean | (() => boolean);
   title: string;
@@ -42,6 +32,23 @@ export interface AlertProps {
  */
 export function Alert(props: AlertProps): JSX.Element {
   const theme = () => useTheme();
+  // The dialog takes the app's surfaces: a fixed palette made every app's
+  // alerts look like someone else's. Focus is a ring around the action, as
+  // the theme has no lighter shade of a colour to fill it with. A style is
+  // read once, when the alert opens; each has the border it goes back to
+  // when focus leaves.
+  const cancelStyle = (): NodeStyles => ({
+    color: theme().colors.surfaceRaised,
+    border: { width: 1, color: theme().colors.border },
+    $focus: { border: { width: 2, color: theme().colors.focus } },
+  });
+  // The ring is drawn on the panel, outside the action: it takes the text
+  // colour, which every theme sets against its surfaces (`onPrimary` is set
+  // against the action, and can be the panel's own colour).
+  const confirmStyle = (): NodeStyles => ({
+    border: { width: 0, color: theme().colors.text },
+    $focus: { border: { width: 2, color: theme().colors.text } },
+  });
   // Apple's alert is a compact card (270 pt on a phone), not a wide dialog:
   // the text decides the height, within the safe area.
   // A ten-foot alert is not a phone card: the same content, a larger box.
@@ -105,7 +112,7 @@ export function Alert(props: AlertProps): JSX.Element {
         )}
         width={width()}
         height={height()}
-        color={0x1d2937ff}
+        color={theme().colors.surfaceRaised}
         borderRadius={theme().radius.medium}
         onMouseClick={() => true}
       >
@@ -115,7 +122,7 @@ export function Alert(props: AlertProps): JSX.Element {
           width={width() - 48}
           contain="width"
           fontSize={titleSize()}
-          color={0xf2f6faff}
+          color={theme().colors.text}
         >
           {props.title}
         </text>
@@ -127,7 +134,7 @@ export function Alert(props: AlertProps): JSX.Element {
             height={messageLines() * Math.round(bodySize() * 1.35) + 4}
             contain="width"
             fontSize={bodySize()}
-            color={0xa6b4c4ff}
+            color={theme().colors.textMuted}
           >
             {props.message}
           </text>
@@ -150,7 +157,7 @@ export function Alert(props: AlertProps): JSX.Element {
           <view
             width={(width() - 60) / 2}
             height={actionHeight()}
-            style={CANCEL_STYLE}
+            style={/* @once */ cancelStyle()}
             role="button"
             ariaLabel={props.cancelLabel ?? 'Cancel'}
             onEnter={cancel}
@@ -162,7 +169,7 @@ export function Alert(props: AlertProps): JSX.Element {
               width={(width() - 60) / 2 - 32}
               contain="width"
               fontSize={tv() ? 26 : 18}
-              color={0xf2f6faff}
+              color={theme().colors.text}
             >
               {props.cancelLabel ?? 'Cancel'}
             </text>
@@ -170,7 +177,10 @@ export function Alert(props: AlertProps): JSX.Element {
           <view
             width={(width() - 60) / 2}
             height={actionHeight()}
-            style={CONFIRM_STYLE}
+            color={
+              props.destructive ? theme().colors.danger : theme().colors.primary
+            }
+            style={/* @once */ confirmStyle()}
             role="button"
             ariaLabel={props.confirmLabel ?? 'OK'}
             onEnter={confirm}
@@ -182,7 +192,7 @@ export function Alert(props: AlertProps): JSX.Element {
               width={(width() - 60) / 2 - 32}
               contain="width"
               fontSize={tv() ? 26 : 18}
-              color={props.destructive ? theme().colors.danger : 0xffffffff}
+              color={theme().colors.onPrimary}
             >
               {props.confirmLabel ?? 'OK'}
             </text>
