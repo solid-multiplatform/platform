@@ -509,7 +509,7 @@ Notes:
 - `openExternal` (`src/sdk/device.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; browser activity on top, probe brought back; 35 rows, 0 failed)
 - `openExternal` (`src/sdk/device.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; browser activity on top, probe brought back; 35 rows, 0 failed)
 - `orientation` (`src/sdk/device.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; landscape, portrait and released; 35 rows, 0 failed)
-- `systemBars` (`src/sdk/device.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; appearance flags set, cleared and restored; 35 rows, 0 failed)
+- `systemBars` (`src/sdk/device.ts`), android: docs/evidence/2026-12-02-android-system-bars-phone.md (API 36 phone emulator; the glyph colour and the visibility of each bar set and restored, read from the window manager; `color` applies below Android 15 only and was not run there)
 - `locale` (`src/sdk/i18n.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a BCP 47 tag from the device; HOST RESULT passed=48 failed=0)
 - `locale` (`src/sdk/i18n.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; language tag en-US; 35 rows, 0 failed)
 - `locale` (`src/sdk/i18n.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; language tag en-US; 35 rows, 0 failed)

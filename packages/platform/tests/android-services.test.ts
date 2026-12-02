@@ -24,6 +24,7 @@ import {
   pendingResults,
   startForResult,
 } from '../hosts/nativescript/providers/android/results.js';
+import { systemBars } from '../hosts/nativescript/providers/android/system-bars.js';
 import {
   installServices,
   installedServices,
@@ -651,5 +652,153 @@ describe('androidPermission', () => {
     expect(await port.query()).toBe('unavailable');
     expect(await port.request()).toBe('unavailable');
     expect(state.prompts).toBe(0);
+  });
+});
+
+describe('system bars', () => {
+  const STATUS = 1;
+  const NAVIGATION = 2;
+  const SWIPE = 2;
+
+  /** A window whose bars are plain state, read the way the provider reads. */
+  function device(sdk: number) {
+    const state = {
+      lightStatus: false,
+      lightNavigation: false,
+      hidden: new Set<number>(),
+      behavior: 0,
+      statusColor: 0,
+      navigationColor: 0,
+    };
+    const controller = {
+      isAppearanceLightStatusBars: () => state.lightStatus,
+      setAppearanceLightStatusBars: (light: boolean) =>
+        (state.lightStatus = light),
+      isAppearanceLightNavigationBars: () => state.lightNavigation,
+      setAppearanceLightNavigationBars: (light: boolean) =>
+        (state.lightNavigation = light),
+      setSystemBarsBehavior: (behavior: number) => (state.behavior = behavior),
+      hide: (type: number) => state.hidden.add(type),
+      show: (type: number) => state.hidden.delete(type),
+    };
+    const window = {
+      getDecorView: () => ({}),
+      getStatusBarColor: () => state.statusColor,
+      setStatusBarColor: (color: number) => (state.statusColor = color),
+      getNavigationBarColor: () => state.navigationColor,
+      setNavigationBarColor: (color: number) => (state.navigationColor = color),
+    };
+    vi.stubGlobal('android', { os: { Build: { VERSION: { SDK_INT: sdk } } } });
+    vi.stubGlobal('androidx', {
+      core: {
+        view: {
+          WindowCompat: { getInsetsController: () => controller },
+          WindowInsetsCompat: {
+            Type: {
+              statusBars: () => STATUS,
+              navigationBars: () => NAVIGATION,
+            },
+          },
+          WindowInsetsControllerCompat: {
+            BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE: SWIPE,
+          },
+          ViewCompat: {
+            getRootWindowInsets: () => ({
+              isVisible: (type: number) => !state.hidden.has(type),
+            }),
+          },
+        },
+      },
+    });
+    const { app } = fakeApp({ getWindow: () => window });
+    return { state, port: systemBars(app) };
+  }
+
+  test("content names the glyphs: 'dark' is Android's light-bar appearance", () => {
+    const { state, port } = device(36);
+    const restore = port.apply({
+      statusBar: { content: 'dark' },
+      navigationBar: { content: 'light' },
+    });
+    expect([state.lightStatus, state.lightNavigation]).toEqual([true, false]);
+    restore();
+    expect([state.lightStatus, state.lightNavigation]).toEqual([false, false]);
+    state.lightNavigation = true;
+    const again = port.apply({ navigationBar: { content: 'light' } });
+    expect([state.lightStatus, state.lightNavigation]).toEqual([false, false]);
+    again();
+    expect(state.lightNavigation).toBe(true);
+  });
+
+  test('a bar is hidden, comes back on a swipe, and is restored', () => {
+    const { state, port } = device(36);
+    const restore = port.apply({ navigationBar: { hidden: true } });
+    expect(Array.from(state.hidden)).toEqual([NAVIGATION]);
+    expect(state.behavior).toBe(SWIPE);
+    restore();
+    expect(state.hidden.size).toBe(0);
+    // A bar that was hidden before stays hidden once a "shown" is withdrawn.
+    state.hidden.add(STATUS);
+    const shown = port.apply({ statusBar: { hidden: false } });
+    expect(state.hidden.size).toBe(0);
+    shown();
+    expect(Array.from(state.hidden)).toEqual([STATUS]);
+  });
+
+  test('a field left out leaves the bar as it is', () => {
+    const { state, port } = device(36);
+    state.lightStatus = true;
+    state.hidden.add(NAVIGATION);
+    port.apply({ statusBar: { hidden: false }, navigationBar: {} })();
+    port.apply({})();
+    expect(state.lightStatus).toBe(true);
+    expect(Array.from(state.hidden)).toEqual([NAVIGATION]);
+    expect(state.behavior).toBe(0);
+  });
+
+  test('a scene colour becomes the bar colour below Android 15 only', () => {
+    const before = device(34);
+    const restore = before.port.apply({
+      statusBar: { color: 0x112233ff },
+      navigationBar: { color: 0x44556680 },
+    });
+    // 0xRRGGBBAA in, Android's signed ARGB out.
+    expect(before.state.statusColor).toBe(0xff112233 | 0);
+    expect(before.state.navigationColor).toBe(0x80445566 | 0);
+    restore();
+    expect(before.state.statusColor).toBe(0);
+    expect(before.state.navigationColor).toBe(0);
+    // Edge to edge: the bars are transparent and the scene shows behind them.
+    const after = device(35);
+    after.port.apply({ statusBar: { color: 0x112233ff } });
+    expect(after.state.statusColor).toBe(0);
+  });
+});
+
+describe('setSystemBars (deprecated)', () => {
+  test('goes through the systemBars service, with its own booleans', async () => {
+    const { setSystemBars } = await import('../hosts/android/system.mjs');
+    const applied: unknown[] = [];
+    installServices({
+      systemBars: {
+        apply(style) {
+          applied.push(style);
+          return () => applied.push('restored');
+        },
+      },
+    });
+    // Here `true` is light glyphs, and a field left out is its default.
+    const restore = setSystemBars({
+      lightStatusIcons: true,
+      navigationVisible: false,
+    });
+    expect(applied).toEqual([
+      {
+        statusBar: { content: 'light', hidden: false },
+        navigationBar: { content: 'dark', hidden: true },
+      },
+    ]);
+    restore();
+    expect(applied.at(-1)).toBe('restored');
   });
 });

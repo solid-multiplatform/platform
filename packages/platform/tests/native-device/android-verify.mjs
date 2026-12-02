@@ -295,21 +295,65 @@ export async function runChecks({ emulator, probe: app, form, shared }) {
       return 'landscape, portrait, released';
     },
     async systemBars() {
-      await app.step('systemBars', { light: '1' });
-      await until('LIGHT_STATUS_BARS set', () =>
-        /LIGHT_STATUS_BARS/.test(ownWindow()),
-      );
-      expect(
-        /LIGHT_NAVIGATION_BARS/.test(ownWindow()),
-        'no LIGHT_NAVIGATION_BARS',
-      );
-      await app.step('systemBars', { light: '0' });
-      await until('LIGHT_STATUS_BARS cleared', () => {
+      // What the window asked of the system, read from the system: `apr=`
+      // lists the light-bar appearances (a light bar has dark glyphs), and
+      // the bars whose visibility is not the default are listed by name.
+      const read = () => {
         const dump = ownWindow();
-        return dump && !/LIGHT_STATUS_BARS/.test(dump);
-      });
-      await app.step('systemBars', { restore: '1' });
-      return 'appearance flags set, cleared, restored';
+        const appearance = /\bapr=([^\n]*)/.exec(dump)?.[1] ?? '';
+        const changed =
+          /non-default-visibility types:([^\n]*)/.exec(dump)?.[1] ?? '';
+        const bar = (name, flag) => ({
+          glyphs: appearance.includes(flag) ? 'dark' : 'light',
+          shown: !changed.includes(name),
+        });
+        return {
+          status: bar('statusBars', 'LIGHT_STATUS_BARS'),
+          navigation: bar('navigationBars', 'LIGHT_NAVIGATION_BARS'),
+        };
+      };
+      const text = ({ status, navigation }) =>
+        [status, navigation]
+          .map((bar) => `${bar.glyphs} ${bar.shown ? 'shown' : 'hidden'}`)
+          .join(' / ');
+      const before = read();
+      /** Runs the step, then waits for the system to report `wanted`. */
+      const set = async (args, status, navigation) => {
+        const wanted = text({
+          status: { ...before.status, ...status },
+          navigation: { ...before.navigation, ...navigation },
+        });
+        await app.step('systemBars', args);
+        await until(
+          `bars ${wanted}`,
+          () => text(read()) === wanted || expect(false, text(read())),
+        );
+      };
+      // `content` names the glyphs, one bar at a time.
+      for (const [status, navigation] of [
+        ['dark', 'dark'],
+        ['light', 'light'],
+        ['dark', 'light'],
+        ['light', 'dark'],
+      ])
+        await set(
+          { status, navigation },
+          { glyphs: status },
+          { glyphs: navigation },
+        );
+      // Each bar is hidden and shown on its own, whatever it was before.
+      await set(
+        { statusHidden: '1', navigationHidden: '0' },
+        { shown: false },
+        { shown: true },
+      );
+      await set(
+        { statusHidden: '0', navigationHidden: '1' },
+        { shown: true },
+        { shown: false },
+      );
+      await set({ restore: '1' }, {}, {});
+      return `status / navigation were ${text(before)}: glyphs and visibility of each set, then restored`;
     },
     async openExternal() {
       const since = shell("date +'%m-%d %H:%M:%S.000'").trim();
