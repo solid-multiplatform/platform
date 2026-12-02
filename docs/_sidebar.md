@@ -52,6 +52,7 @@
   - [Announcer](/primitives/a11y.md)
 - Services
   - [Services (SDK)](/services.md)
+  - [Video](/video.md)
 - Extending
   - [Add a host](/add-a-host.md)
   - [Add a renderer backend](/add-a-backend.md)
