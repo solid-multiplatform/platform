@@ -7,7 +7,9 @@
  * through Mesa's llvmpipe only when it has an X display: without DISPLAY,
  * even headless, every context fails with "tryNativeGL ()" and
  * FEATURE_FAILURE_WEBGL_EXHAUSTED_DRIVERS. CI runs both callers under
- * `xvfb-run -a`. Keep them on this object: when they drifted apart the
+ * `xvfb-run -a`, after running Firefox's GL probe once: Firefox gives the
+ * probe 4 s at start-up, and a fresh runner's first GL program can take
+ * longer (see test.yml). Keep them on this object: when they drifted apart the
  * showcase failed while the WebGL suite passed.
  */
 export function firefoxLaunch() {

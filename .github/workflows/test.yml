@@ -96,6 +96,12 @@ jobs:
             sudo apt-get install -y -o Acquire::Retries=5 xvfb libegl1 libegl-mesa0 libgl1-mesa-dri libglx-mesa0
           }
           install || { sleep 20; install; }
+      # Firefox decides at start-up whether it has GL from its probe process
+      # (glxtest), and gives up on it after 4 s for the whole session. The
+      # first GL program on a fresh runner has taken up to 4.5 s (loading
+      # Mesa and LLVM from disk), later ones 50 ms: run the probe once first.
+      - name: Warm the GL stack for Firefox
+        run: xvfb-run -a "$(ls -d ~/.cache/ms-playwright/firefox-*/firefox/glxtest)" glx -f 1 >/dev/null
       - name: WebGL and Canvas in Chromium, Firefox and WebKit
         run: |
           pnpm test:webgl:chromium
@@ -143,6 +149,13 @@ jobs:
         run: sudo apt-get install -y -o Acquire::Retries=5 xvfb libegl1 libegl-mesa0 libgl1-mesa-dri libglx-mesa0
       - if: matrix.engine != 'firefox'
         run: pnpm --dir apps/showcase run test:${{ matrix.engine }}
+      # Firefox decides at start-up whether it has GL from its probe process
+      # (glxtest), and gives up on it after 4 s for the whole session. The
+      # first GL program on a fresh runner has taken up to 4.5 s (loading
+      # Mesa and LLVM from disk), later ones 50 ms: run the probe once first.
+      - if: matrix.engine == 'firefox'
+        name: Warm the GL stack for Firefox
+        run: xvfb-run -a "$(ls -d ~/.cache/ms-playwright/firefox-*/firefox/glxtest)" glx -f 1 >/dev/null
       - if: matrix.engine == 'firefox'
         run: xvfb-run -a pnpm --dir apps/showcase run test:firefox
   projects:
