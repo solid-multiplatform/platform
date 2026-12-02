@@ -36,8 +36,8 @@ The workflow `test.yml` ("Foundation") runs on every push to `main` and every pu
 - `lint`: Prettier, oxlint, and a syntax check of every host, CLI and video module.
 - `renderer`: builds and tests `packages/renderer`.
 - `unit`: the platform unit tests in jsdom on the DOM backend, the CLI variant tests, the frame-timeline parser tests, `tests/native/*.test.mjs`, and the video package tests.
-- `browser`: the WebGL suite (`tests/webgl`) in headless Chromium and WebKit (WebGL, Canvas and the Roku backend on a fake SDK), then the Canvas against WebGL pixel comparison. `browser-firefox` runs the same suite in Firefox and does not block a merge.
-- `showcase`: the showcase app's keyboard, mouse, ARIA, probe and idle checks, once per engine. Chromium and WebKit block a merge; Firefox does not.
+- `browser`: the WebGL suite (`tests/webgl`) in headless Chromium, Firefox and WebKit (WebGL, Canvas and the Roku backend on a fake SDK), then the Canvas against WebGL pixel comparison. Firefox runs under `xvfb-run`: without an X display it creates no WebGL context.
+- `showcase`: the showcase app's keyboard, mouse, ARIA, probe and idle checks, once per engine (Chromium, Firefox and WebKit).
 - `projects`: `tests/cli/projects-smoke.sh`. It packs the platform, runs `init`, and builds and checks web, Tizen (modern and legacy), webOS, Vizio, PS4 and Roku. The browser builds are driven in desktop Chromium. The desktop steps (adding the host, `plugins run desktop`, `build desktop`) run only on a machine with a desktop runtime; this job builds none, so they are skipped here, and the `linux` job of `desktop-runtime.yml` runs the same script with a runtime. It then type-checks the gallery (`apps/gallery`) and builds it for the web and Tizen.
 - `apple`: `tests/cli/apple-smoke.sh` for `ios` and `apple-tv` on macOS: builds the generated app, launches it in the simulator, then runs the services probe.
 
