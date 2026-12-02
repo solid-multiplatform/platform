@@ -149,7 +149,9 @@ tile.lng.alpha = 0.5;
 ```
 
 - `animating`: a transition started.
-- `stopped`: the transition's duration plus delay has passed.
+- `stopped`: the transition's animation stopped. A transition retargeted
+  before it ends reports `stopped` once, for the last target; a looping one
+  never stops on its own.
 
 In both, `this` is the `ElementNode`, `name` is the prop and `endValue` its
-target. `stopped` is driven by a timer, so only set it where you need it.
+target.
