@@ -25,9 +25,8 @@ globalThis.MutationObserver = class MockMutationObserver {
   disconnect() {}
 } as any;
 
-// Every test file starts as the web target. Capabilities are module state:
-// a file that set a television and reset it left the next file without a
-// target, and focus behaviour followed the leftovers.
+// This module runs once per worker, so this sets the first file's target;
+// tests/reset.ts puts it back after every file.
 setCapabilities('web');
 
 export const root = document.createElement('div');
