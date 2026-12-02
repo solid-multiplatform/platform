@@ -133,4 +133,43 @@ v.describe('RichText', () => {
     v.expect(captured.at(-1)!.lines).toHaveLength(1);
     dispose();
   });
+
+  // Without a `measure` prop the renderer measures each span. A span with no
+  // family of its own is drawn in the app's configured family, so it has to
+  // be measured in that one: the renderer's own default family has no face,
+  // and every width fell back to an estimate.
+  v.it("measures a span in the app's font family unless the span names one", async () => {
+    const scene = lng.getRenderer() as unknown as {
+      measureText?: (props: { text: string; fontFamily?: string }) => {
+        w: number;
+      };
+    };
+    const original = scene.measureText;
+    const families = new Map<string, string | undefined>();
+    scene.measureText = (props) => {
+      families.set(props.text, props.fontFamily);
+      return { w: props.text.length * 10 };
+    };
+    const settings = lng.Config.fontSettings;
+    lng.Config.fontSettings = { ...settings, fontFamily: 'AppFamily' };
+    let result: RichTextLayout | undefined;
+    const dispose = renderer.render(() => (
+      <RichText
+        width={400}
+        spans={[{ text: 'plain' }, { text: 'named', fontFamily: 'Mono' }]}
+        onLayout={(value) => (result = value)}
+      />
+    ));
+    try {
+      await waitForUpdate();
+      v.expect(families.get('plain')).toBe('AppFamily');
+      v.expect(families.get('named')).toBe('Mono');
+      // The measured widths are the ones laid out, not the estimate.
+      v.expect(result!.lines[0]!.width).toBe(100);
+    } finally {
+      dispose();
+      lng.Config.fontSettings = settings;
+      scene.measureText = original;
+    }
+  });
 });

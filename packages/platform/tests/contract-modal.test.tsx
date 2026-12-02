@@ -18,6 +18,50 @@ import { mount } from './contract-focus-helpers.js';
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
+/**
+ * A theme whose every colour is a value of its own, and no built-in theme's:
+ * a node drawn with the wrong token, or with a colour of its own, cannot
+ * pass for the right one. (The light theme's `surface` and `surfaceRaised`
+ * are the same white, and the dialogs' old fixed palette was the dark
+ * theme's.)
+ */
+const probe: lng.Theme = {
+  ...lng.darkTheme,
+  colors: {
+    ...lng.darkTheme.colors,
+    surface: 0x010101ff,
+    surfaceRaised: 0x020202ff,
+    text: 0x030303ff,
+    textMuted: 0x040404ff,
+    primary: 0x050505ff,
+    onPrimary: 0x060606ff,
+    border: 0x070707ff,
+    focus: 0x080808ff,
+    selection: 0x09090966,
+    danger: 0x0a0a0aff,
+  },
+};
+
+const texts = (node: unknown): string[] => {
+  const current = node as { text?: string; children?: readonly unknown[] };
+  if (typeof current.text === 'string') return [current.text];
+  return (current.children ?? []).flatMap((child) => texts(child));
+};
+
+/** The `<text>` node that draws `label`. */
+const textNode = (label: string) =>
+  findAll(
+    renderer.rootNode,
+    (node) => (node as unknown as { text?: string }).text === label,
+  )[0]!;
+
+/** The colour a border style resolves to on a node. */
+const ring = (node: lng.ElementNode) =>
+  (node.border as { width: number; color: number } | undefined) ?? {
+    width: 0,
+    color: 0,
+  };
+
 const findAll = (
   node: unknown,
   predicate: (node: lng.ElementNode) => boolean,
@@ -236,9 +280,9 @@ v.describe('Drawer', () => {
 
 v.describe('dialog surfaces', () => {
   v.it('all use the theme radius', async () => {
-    const theme = lng.useTheme();
+    const theme = probe;
     const dispose = renderer.render(() => (
-      <>
+      <lng.ThemeProvider theme={probe}>
         <Alert visible title="Title" message="Message" />
         <Sheet visible label="Sheet">
           <view width={10} height={10} />
@@ -263,20 +307,25 @@ v.describe('dialog surfaces', () => {
             borderRadius={theme.radius.medium}
           />
         </Modal>
-      </>
+      </lng.ThemeProvider>
     ));
     await waitForUpdate();
     const find = (predicate: (node: lng.ElementNode) => boolean) =>
       findAll(renderer.rootNode, predicate)[0]!;
 
-    const alert = find(
-      (node) => node.color === 0x1d2937ff && node.width === 360,
-    );
+    // The alert's panel is found by what it holds, not by its colour, so
+    // the colour can be asserted: the raised surface, which this theme
+    // keeps apart from `surface`.
+    const alert = textNode('Title').parent!;
+    v.expect(alert.width).toBe(360);
+    v.expect(theme.colors.surface).not.toBe(theme.colors.surfaceRaised);
+    v.expect(alert.color).toBe(theme.colors.surfaceRaised);
     const sheet = find(
       (node) => node.color === 0x1d2937ff && node.width === 1920,
     );
     const popover = find(
-      (node) => node.color === 0x1d2937ff && node.width === 280,
+      (node) =>
+        node.color === theme.colors.surfaceRaised && node.width === 280,
     );
     const drawer = find((node) => node.width === 360 && node.height === 1080);
 
@@ -296,6 +345,118 @@ v.describe('dialog surfaces', () => {
       theme.radius.medium,
       0,
     ]);
+    dispose();
+  });
+});
+
+// The dialogs drew a fixed dark palette whatever the app's theme was.
+v.describe('dialog colours come from the theme', () => {
+  v.it('Alert: panel, text and both actions', async () => {
+    const [destructive, setDestructive] = createSignal(false);
+    const dispose = renderer.render(() => (
+      <lng.ThemeProvider theme={probe}>
+        <Alert
+          visible
+          title="Delete the file?"
+          message="This cannot be undone"
+          confirmLabel="Delete"
+          cancelLabel="Keep"
+          destructive={destructive()}
+        />
+      </lng.ThemeProvider>
+    ));
+    await waitForUpdate();
+    const c = probe.colors;
+    const title = textNode('Delete the file?');
+    v.expect(title.color).toBe(c.text);
+    v.expect(title.parent!.color).toBe(c.surfaceRaised);
+    v.expect(textNode('This cannot be undone').color).toBe(c.textMuted);
+
+    const keep = textNode('Keep');
+    const cancel = keep.parent!;
+    v.expect(keep.color).toBe(c.text);
+    v.expect(cancel.color).toBe(c.surfaceRaised);
+    // The same surface as the panel: a line in the border colour shows it.
+    v.expect(ring(cancel)).toMatchObject({ width: 1, color: c.border });
+
+    const remove = textNode('Delete');
+    const confirm = remove.parent!;
+    v.expect(remove.color).toBe(c.onPrimary);
+    v.expect(confirm.color).toBe(c.primary);
+    setDestructive(true);
+    await waitForUpdate();
+    v.expect(textNode('Delete').parent!.color).toBe(c.danger);
+
+    // Focus is a ring around the action, drawn on the panel: it has to be
+    // a colour the panel is not, in the built-in themes too.
+    for (const [action, color, resting] of [
+      [cancel, c.focus, 1],
+      [textNode('Delete').parent!, c.text, 0],
+    ] as const) {
+      action.states.add('$focus');
+      v.expect(ring(action)).toMatchObject({ width: 2, color });
+      // And the ring goes when focus does.
+      action.states.remove('$focus');
+      v.expect(ring(action).width).toBe(resting);
+    }
+    for (const theme of [lng.lightTheme, lng.darkTheme]) {
+      v.expect(theme.colors.focus).not.toBe(theme.colors.surfaceRaised);
+      v.expect(theme.colors.text).not.toBe(theme.colors.surfaceRaised);
+    }
+    dispose();
+  });
+
+  v.it('Popover, Toast and Menu', async () => {
+    const anchor = { x: 40, y: 40, width: 120, height: 40 };
+    const dispose = renderer.render(() => (
+      <lng.ThemeProvider theme={probe}>
+        <Popover visible anchor={anchor} label="Filters">
+          <text>Inside the popover</text>
+        </Popover>
+        <Toast visible message="Saved" actionLabel="Undo" duration={0} />
+        <Menu
+          visible
+          anchor={anchor}
+          items={[
+            { label: 'Open', checked: true },
+            { label: 'Locked', disabled: true },
+            { label: 'Remove', destructive: true },
+          ]}
+        />
+      </lng.ThemeProvider>
+    ));
+    await waitForUpdate();
+    const c = probe.colors;
+
+    const popover = findAll(
+      renderer.rootNode,
+      (node) =>
+        node.width === 280 && texts(node).includes('Inside the popover'),
+    ).at(-1)!;
+    v.expect(popover.color).toBe(c.surfaceRaised);
+
+    const saved = textNode('Saved');
+    v.expect(saved.color).toBe(c.text);
+    v.expect(saved.parent!.color).toBe(c.surfaceRaised);
+    v.expect(textNode('Undo').color).toBe(c.primary);
+
+    const open = textNode('Open');
+    const row = open.parent!;
+    v.expect(open.color).toBe(c.text);
+    v.expect(textNode('Locked').color).toBe(c.textMuted);
+    v.expect(textNode('Remove').color).toBe(c.danger);
+    // A row is clear until focus reaches it, then the selection tint.
+    v.expect(row.color).toBe(0x00000000);
+    v.expect(textNode('Locked').parent!.color).toBe(0x00000000);
+    row.states.add('$focus');
+    v.expect(row.color).toBe(c.selection);
+    row.states.remove('$focus');
+    // The checked row's bar.
+    const bar = row.children.find(
+      (child) => lng.isElementNode(child) && child.width === 4,
+    ) as lng.ElementNode;
+    v.expect(bar.color).toBe(c.primary);
+    v.expect(bar.alpha).toBe(1);
     dispose();
   });
 });
