@@ -191,6 +191,13 @@ jobs:
           }
           install || { sleep 20; install; }
       - run: bash tests/cli/projects-smoke.sh
+      # The reference app (Sona): its types, and its web and TV builds.
+      - name: Gallery
+        working-directory: apps/gallery
+        run: |
+          pnpm run check
+          pnpm run build
+          pnpm run build:tizen
   apple:
     strategy:
       fail-fast: false
