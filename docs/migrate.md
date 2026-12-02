@@ -85,6 +85,45 @@ What to do:
 
 Not changed: containers with `alignItems`, children with `alignSelf`, containers padded only on the far side (`paddingBottom` in a row, `paddingRight` in a column), and the main axis. See [Layout](/flow/layout.md).
 
+## System bars: one style, named for the glyphs
+
+A breaking change to `applySystemBarStyle` and its `SystemBarStyle`, and the end of the second Android API beside it.
+
+The booleans `lightStatusIcons` and `lightNavigationIcons` are gone. They meant opposite things in the two places that took them: in `applySystemBarStyle`, `true` asked for dark glyphs (Android's "light bar"); in `setSystemBars` from `@solid-multiplatform/platform/android/system`, `true` asked for light glyphs. The style now names the glyph colour, per bar:
+
+```ts
+// before
+applySystemBarStyle({
+  statusBarColor: 0xff101826,
+  lightStatusIcons: false, // light glyphs
+  lightNavigationIcons: false,
+});
+
+// after
+applySystemBarStyle({
+  statusBar: { content: 'light', color: 0x101826ff },
+  navigationBar: { content: 'light' },
+});
+```
+
+| Before                                      | After                                                      |
+| ------------------------------------------- | ---------------------------------------------------------- |
+| `lightStatusIcons: true`                    | `statusBar: { content: 'dark' }`                           |
+| `lightStatusIcons: false`                   | `statusBar: { content: 'light' }`                          |
+| `lightNavigationIcons: true` / `false`      | `navigationBar: { content: 'dark' }` / `'light'`           |
+| `statusBarColor`, `navigationBarColor`      | `statusBar: { color }`, `navigationBar: { color }`         |
+| `setSystemBars({ statusVisible: false })`   | `applySystemBarStyle({ statusBar: { hidden: true } })`     |
+| `setSystemBars({ lightStatusIcons: true })` | `applySystemBarStyle({ statusBar: { content: 'light' } })` |
+
+Also changed:
+
+- A colour is a scene colour, `0xRRGGBBAA`. The type said `0xAARRGGBB`; the web provider read `0xRRGGBBAA` and the Android provider read `0xAARRGGBB`, so no one value was right on both.
+- On a target with no bars, `applySystemBarStyle` does nothing and returns a function that does nothing. It threw a `CapabilityError`.
+- Styles stack, and can be withdrawn in any order. Before, each restore put back whatever was there when its own style was applied, so two screens that swapped left the first screen's bars behind.
+- `setSystemBars` still works and now calls `applySystemBarStyle`, with its own meaning of the booleans. It is deprecated and will be removed with the `/android/system` export; an old field passed to `applySystemBarStyle` is ignored, and TypeScript reports it.
+
+See [System bars](/essentials/system-bars.md).
+
 ## What is new
 
 - Targets beyond browser TVs, a CLI and a project layout: [Getting started](/getting-started.md) and [Targets](/targets/README.md).
