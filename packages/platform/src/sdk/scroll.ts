@@ -18,7 +18,11 @@ export function scrollAxis(initial = 0) {
     const target = clamp(value),
       start = offset();
     if (target === start) return;
-    if (duration <= 0 || viewport().reducedMotion) {
+    if (
+      duration <= 0 ||
+      viewport().reducedMotion ||
+      typeof requestAnimationFrame === 'undefined'
+    ) {
       setOffset(target);
       return;
     }
