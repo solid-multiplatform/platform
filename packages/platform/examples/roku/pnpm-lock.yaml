@@ -1356,19 +1356,13 @@ packages:
     peerDependencies:
       '@nativescript/local-notifications': ^7.0.0
       '@nativescript/secure-storage': ^4.0.2
-      '@solid-devtools/debugger': ^0.28.1
-      '@solid-multiplatform/renderer': 0.3.0-beta.2
+      '@solid-multiplatform/renderer': 0.2.0-preview.2
       '@solidjs/router': ^0.16.1
       solid-js: '*'
-      vite: '>=5'
     peerDependenciesMeta:
       '@nativescript/local-notifications':
         optional: true
       '@nativescript/secure-storage':
-        optional: true
-      '@solid-devtools/debugger':
-        optional: true
-      vite:
         optional: true
 
   '@solid-multiplatform/renderer@file:../../../renderer':
@@ -1385,8 +1379,23 @@ packages:
       '@roku-sdk/solid':
         optional: true
 
+  '@solid-primitives/event-listener@2.4.6':
+    resolution: {integrity: sha512-5I0YJcTVYIWoMmgBSROBZGcz+ymhew/pGTg2dHW74BUjFKsV8Li4bOZYl0YAGP4mHw5o4UBd9/BEesqBci3wxw==}
+    peerDependencies:
+      solid-js: ^1.6.12
+
   '@solid-primitives/list@0.1.2':
     resolution: {integrity: sha512-gAnGUgXN9as0TBr2QAwLqWAbEo0ALqx2VI+lr7B2r8o3QFaFxiz7dw/qOx50Ko7TGcrYxgsYiwc9OYaS+eY89w==}
+    peerDependencies:
+      solid-js: ^1.6.12
+
+  '@solid-primitives/mouse@2.1.7':
+    resolution: {integrity: sha512-TjIIb2UExushzMy7RSQVUr2Hm1lD1ivDjKQgtvXPa2s7jx/wsPWKFU2OGPVISdigdwi61u0TNBi0zwL55Ktutw==}
+    peerDependencies:
+      solid-js: ^1.6.12
+
+  '@solid-primitives/rootless@1.5.4':
+    resolution: {integrity: sha512-TOIZa1VUfVJ+9nkCcRajw3U4t9vBOP1HxX1WHNTbXq32mXwlqTvUnC4CRIilohcryBkT9u2ZkhUDSHRTaGp55g==}
     peerDependencies:
       solid-js: ^1.6.12
 
@@ -1397,6 +1406,16 @@ packages:
 
   '@solid-primitives/scheduled@1.5.3':
     resolution: {integrity: sha512-oNwLE6E6lxJAWrc8QXuwM0k2oU1BnANnkChwMw82aK1j3+mWGJkG1IFe5gCwbV+afYmjI76t9JJV3md/8tLw+g==}
+    peerDependencies:
+      solid-js: ^1.6.12
+
+  '@solid-primitives/static-store@0.1.4':
+    resolution: {integrity: sha512-LgtVaVBtB7EbmS4+M0b8xY5Iq6pUWXBsIC4VgtrFKDGDdyCaDt88sHk0fUlx1Enxm/XZnZyLXJABRoa39RjJqA==}
+    peerDependencies:
+      solid-js: ^1.6.12
+
+  '@solid-primitives/utils@6.4.1':
+    resolution: {integrity: sha512-ISSB5QX1qP2ynrheIpYwc4oKR5Ny4siNuUyf1qZniy+Il+p/PtDB0QK1Dnle8noiHpwRD3gpPdubOC3qI/Zamg==}
     peerDependencies:
       solid-js: ^1.6.12
 
@@ -4808,7 +4827,9 @@ snapshots:
   '@solid-multiplatform/platform@file:../..(@solid-multiplatform/renderer@file:../../../renderer(@roku-sdk/interfaces@2.19.0)(@roku-sdk/rsg-ts@2.19.0)(@roku-sdk/solid@2.19.0))(@solidjs/router@0.16.1(solid-js@1.9.17))(solid-js@1.9.17)':
     dependencies:
       '@solid-multiplatform/renderer': file:../../../renderer(@roku-sdk/interfaces@2.19.0)(@roku-sdk/rsg-ts@2.19.0)(@roku-sdk/solid@2.19.0)
+      '@solid-primitives/event-listener': 2.4.6(solid-js@1.9.17)
       '@solid-primitives/list': 0.1.2(solid-js@1.9.17)
+      '@solid-primitives/mouse': 2.1.7(solid-js@1.9.17)
       '@solid-primitives/scheduled': 1.5.3(solid-js@1.9.17)
       '@solidjs/router': 0.16.1(solid-js@1.9.17)
       solid-js: 1.9.17
@@ -4819,8 +4840,26 @@ snapshots:
       '@roku-sdk/rsg-ts': 2.19.0
       '@roku-sdk/solid': 2.19.0
 
+  '@solid-primitives/event-listener@2.4.6(solid-js@1.9.17)':
+    dependencies:
+      '@solid-primitives/utils': 6.4.1(solid-js@1.9.17)
+      solid-js: 1.9.17
+
   '@solid-primitives/list@0.1.2(solid-js@1.9.17)':
     dependencies:
+      solid-js: 1.9.17
+
+  '@solid-primitives/mouse@2.1.7(solid-js@1.9.17)':
+    dependencies:
+      '@solid-primitives/event-listener': 2.4.6(solid-js@1.9.17)
+      '@solid-primitives/rootless': 1.5.4(solid-js@1.9.17)
+      '@solid-primitives/static-store': 0.1.4(solid-js@1.9.17)
+      '@solid-primitives/utils': 6.4.1(solid-js@1.9.17)
+      solid-js: 1.9.17
+
+  '@solid-primitives/rootless@1.5.4(solid-js@1.9.17)':
+    dependencies:
+      '@solid-primitives/utils': 6.4.1(solid-js@1.9.17)
       solid-js: 1.9.17
 
   '@solid-primitives/scheduled@1.5.2(solid-js@1.9.17)':
@@ -4828,6 +4867,15 @@ snapshots:
       solid-js: 1.9.17
 
   '@solid-primitives/scheduled@1.5.3(solid-js@1.9.17)':
+    dependencies:
+      solid-js: 1.9.17
+
+  '@solid-primitives/static-store@0.1.4(solid-js@1.9.17)':
+    dependencies:
+      '@solid-primitives/utils': 6.4.1(solid-js@1.9.17)
+      solid-js: 1.9.17
+
+  '@solid-primitives/utils@6.4.1(solid-js@1.9.17)':
     dependencies:
       solid-js: 1.9.17
 
