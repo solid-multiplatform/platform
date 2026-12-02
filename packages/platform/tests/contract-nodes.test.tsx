@@ -222,6 +222,22 @@ v.describe('Nodes: .animate(...).start().waitUntilStopped()', () => {
       dispose();
     },
   );
+
+  v.test(
+    'on a node that is not rendered, animate() and chain().start() resolve without animating',
+    async () => {
+      const el = new lng.ElementNode('view');
+      v.expect(el.rendered).toBe(false);
+
+      const controller = el.animate({ x: 100 }, { duration: 30 });
+      v.expect(controller.start()).toBe(controller);
+      v.expect(controller.state).toBe('stopped');
+      await controller.start().waitUntilStopped();
+
+      await el.chain({ x: 10 }, { duration: 30 }).chain({ x: 20 }).start();
+      v.expect(el._animationRunning).toBe(false);
+    },
+  );
 });
 
 v.describe('Nodes: direct writes from handlers reach the renderer node', () => {
@@ -743,7 +759,7 @@ v.describe('Nodes: onAnimation={{ animating, stopped }}', () => {
       v.expect(animating.mock.calls[0]).toEqual(['x', 100]);
       v.expect(stopped).not.toHaveBeenCalled();
 
-      // `stopped` is a timer for duration + delay, not the animation's own end.
+      // `stopped` comes from the animation controller when the run ends.
       await v.vi.waitFor(
         () => v.expect(stopped).toHaveBeenCalledTimes(1),
         ANIMATION_WAIT,
@@ -752,6 +768,48 @@ v.describe('Nodes: onAnimation={{ animating, stopped }}', () => {
       v.expect(stopped.mock.calls[0]).toEqual(['x', 100]);
 
       await v.vi.waitFor(() => v.expect(dom(el).x).toBe(100), ANIMATION_WAIT);
+      dispose();
+    },
+  );
+
+  v.test(
+    'a retargeted transition calls stopped once, when the node reaches the last value, without a timer',
+    async () => {
+      const [x, setX] = s.createSignal(0);
+      let el!: lng.ElementNode;
+      const animating = v.vi.fn();
+      // Records the renderer node's x at the moment `stopped` runs.
+      const stopped = v.vi.fn();
+      const dispose = renderer.render(() => (
+        <view
+          ref={el}
+          x={x()}
+          width={10}
+          height={10}
+          transition={{ x: { duration: 30 } }}
+          onAnimation={{
+            animating,
+            stopped: (name, value) => stopped(name, value, dom(el).x),
+          }}
+        />
+      ));
+
+      const setTimeoutSpy = v.vi.spyOn(globalThis, 'setTimeout');
+      setX(100);
+      setX(200);
+      v.expect(setTimeoutSpy).not.toHaveBeenCalled();
+      setTimeoutSpy.mockRestore();
+      v.expect(animating.mock.calls).toEqual([
+        ['x', 100],
+        ['x', 200],
+      ]);
+
+      await v.vi.waitFor(
+        () => v.expect(stopped).toHaveBeenCalled(),
+        ANIMATION_WAIT,
+      );
+      await new Promise((r) => setTimeout(r, 100));
+      v.expect(stopped.mock.calls).toEqual([['x', 200, 200]]);
       dispose();
     },
   );

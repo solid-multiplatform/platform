@@ -154,26 +154,38 @@ v.describe('KeyboardAvoidingView', () => {
 });
 
 v.describe('SafeArea', () => {
-  v.it('insets every edge by default', async () => {
-    updateViewport({
-      width: 800,
-      height: 600,
-      scale: 1,
-      safeArea: { top: 30, right: 5, bottom: 20, left: 10 },
-      keyboardInset: 0,
-      reducedMotion: false,
-    });
-    let node!: lng.ElementNode;
-    const dispose = renderer.render(() => (
-      <SafeArea ref={(n) => (node = n as lng.ElementNode)} />
-    ));
-    await waitForUpdate();
-    v.expect(node.x).toBe(0);
-    v.expect(node.y).toBe(0);
-    v.expect(node.width).toBe(785);
-    v.expect(node.height).toBe(550);
-    dispose();
-  });
+  v.it(
+    'insets every edge by default: padding keeps the box, its children sit clear of the insets',
+    async () => {
+      updateViewport({
+        width: 800,
+        height: 600,
+        scale: 1,
+        safeArea: { top: 30, right: 5, bottom: 20, left: 10 },
+        keyboardInset: 0,
+        reducedMotion: false,
+      });
+      let node!: lng.ElementNode;
+      let child!: lng.ElementNode;
+      const dispose = renderer.render(() => (
+        <SafeArea ref={(n) => (node = n as lng.ElementNode)}>
+          <view ref={child} width={1} height={1} />
+        </SafeArea>
+      ));
+      await waitForUpdate();
+      // The box itself keeps its frame, so its colour fills behind the bars.
+      v.expect(node.x).toBe(0);
+      v.expect(node.y).toBe(0);
+      v.expect(node.width).toBe(800);
+      v.expect(node.height).toBe(600);
+      // A child at 0,0 lands inside the insets, in a box the size of the safe area.
+      v.expect(child.lng.absX).toBe(10);
+      v.expect(child.lng.absY).toBe(30);
+      v.expect(child.parent!.width).toBe(785);
+      v.expect(child.parent!.height).toBe(550);
+      dispose();
+    },
+  );
 
   v.it('supports a subset of edges and margin mode', async () => {
     updateViewport({
@@ -185,18 +197,23 @@ v.describe('SafeArea', () => {
       reducedMotion: false,
     });
     let node!: lng.ElementNode;
+    let child!: lng.ElementNode;
     const dispose = renderer.render(() => (
       <SafeArea
         edges={['top']}
         mode="margin"
         ref={(n) => (node = n as lng.ElementNode)}
-      />
+      >
+        <view ref={child} width={1} height={1} />
+      </SafeArea>
     ));
     await waitForUpdate();
     v.expect(node.x).toBe(0);
     v.expect(node.y).toBe(30);
     v.expect(node.width).toBe(800);
     v.expect(node.height).toBe(570);
+    v.expect(child.parent).toBe(node);
+    v.expect(child.lng.absY).toBe(30);
     dispose();
   });
 });

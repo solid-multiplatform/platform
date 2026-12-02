@@ -79,3 +79,27 @@ v.describe('normalizeWheelDelta', () => {
     v.expect(scroll.offset()).toBe(0);
   });
 });
+
+v.describe('scrollAxis', () => {
+  v.it(
+    'jumps to the target on a host without requestAnimationFrame (Roku)',
+    () => {
+      const raf = globalThis.requestAnimationFrame;
+      const cancel = globalThis.cancelAnimationFrame;
+      // @ts-expect-error the Roku host has no frame callback
+      delete globalThis.requestAnimationFrame;
+      // @ts-expect-error the Roku host has no frame callback
+      delete globalThis.cancelAnimationFrame;
+      try {
+        const scroll = scrollAxis();
+        scroll.layout(1000, 100);
+        scroll.to(300, 200);
+        v.expect(scroll.offset()).toBe(300);
+        scroll.stop();
+      } finally {
+        globalThis.requestAnimationFrame = raf;
+        globalThis.cancelAnimationFrame = cancel;
+      }
+    },
+  );
+});

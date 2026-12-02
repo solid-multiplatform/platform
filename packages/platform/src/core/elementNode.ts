@@ -78,6 +78,20 @@ let postMutationQueued = false;
 let nextActiveElement: ElementNode | null = null;
 let deferredFocusElement: ElementNode | null = null;
 const layoutQueue = new Set<ElementNode>();
+
+/**
+ * What `animate()` returns for a node that is not rendered: nothing animates,
+ * and the run counts as already stopped, so `chain().start()` and any
+ * `waitUntilStopped()` caller go on at once.
+ */
+const stoppedAnimation: SceneAnimationController = {
+  state: 'stopped',
+  start: () => stoppedAnimation,
+  stop: () => stoppedAnimation,
+  pause: () => stoppedAnimation,
+  restore: () => stoppedAnimation,
+  waitUntilStopped: () => Promise.resolve(),
+};
 const elementDeleteQueue: ElementNode[] = [];
 
 export function enqueueDelete(node: ElementNode, n: number): void {
@@ -529,6 +543,8 @@ export interface ElementNode
     | undefined;
   _animationQueueSettings?: AnimationSettings;
   _animationRunning?: boolean;
+  /** Per prop, the latest transition run that may report `onAnimation.stopped`. */
+  _animationRuns?: Record<string, number>;
   _animationSettings?: AnimationSettings;
   _aspectRatio?: number;
   /** The accessibility props set on this node. */
@@ -1057,6 +1073,7 @@ export class ElementNode {
     this._animationQueue = undefined;
     this._animationQueueSettings = undefined;
     this._animationRunning = undefined;
+    this._animationRuns = undefined;
     this._animationSettings = undefined;
     this._aspectRatio = undefined;
     this._a11y = undefined;
@@ -1388,7 +1405,7 @@ export class ElementNode {
         value,
         animationSettings || this.animationSettings || {},
       );
-      this._fireAnimationEvents(name, value, animationSettings);
+      this._fireAnimationEvents(name, value, result);
       return result;
     }
 
@@ -1398,17 +1415,21 @@ export class ElementNode {
   _fireAnimationEvents(
     name: string,
     value: number,
-    animationSettings?: AnimationSettings,
+    controller: SceneAnimationController,
   ) {
     if (!this.onAnimation) return;
-    const settings = animationSettings || this.animationSettings;
     const { animating, stopped } = this.onAnimation;
     if (animating) {
       animating.call(this, name, value);
     }
     if (stopped) {
-      const total = (settings?.duration ?? 0) + (settings?.delay ?? 0);
-      setTimeout(() => stopped.call(this, name, value), total);
+      // A later transition of the same prop retargets or replaces this run;
+      // only the latest one reports `stopped`.
+      const runs = (this._animationRuns ??= {});
+      const run = (runs[name] = (runs[name] ?? 0) + 1);
+      void controller.waitUntilStopped().then(() => {
+        if (runs[name] === run) stopped.call(this, name, value);
+      });
     }
   }
 
@@ -1418,7 +1439,7 @@ export class ElementNode {
   ): SceneAnimationController {
     if (!this.rendered) {
       if (isDev) console.log('NOT RENDERED! CANNOT ANIMATE');
-      return { start: () => {} } as SceneAnimationController;
+      return stoppedAnimation;
     }
     return (this.lng as SceneNode).animate(
       props,

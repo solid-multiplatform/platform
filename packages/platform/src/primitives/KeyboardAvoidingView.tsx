@@ -63,7 +63,15 @@ export type SafeAreaEdge = 'top' | 'right' | 'bottom' | 'left';
 export interface SafeAreaProps {
   /** Edges to inset. Defaults to all four. */
   edges?: SafeAreaEdge[];
-  /** `padding` shrinks the box; `margin` offsets it inside its parent. */
+  /**
+   * Both modes keep the children clear of the insets.
+   * - `padding` (default): the box keeps its frame, so its colour fills behind
+   *   the bars; the children sit in an inner box the size of the safe area.
+   *   Because they are laid out in that inner box, `display: "flex"` in
+   *   `style` applies to the outer box, not to the children: put a
+   *   `Row`/`Column` inside, or use `mode="margin"`.
+   * - `margin`: the box itself moves inside the insets and shrinks to fit.
+   */
   mode?: 'padding' | 'margin';
   x?: number;
   y?: number;
@@ -86,28 +94,32 @@ export function SafeArea(props: SafeAreaProps): JSX.Element {
   const side = (edge: SafeAreaEdge) =>
     edges().includes(edge) ? area()[edge] : 0;
   const margin = () => props.mode === 'margin';
+  const width = () => props.width ?? viewport().width;
+  const height = () => props.height ?? viewport().height;
+  const innerWidth = () => Math.max(0, width() - side('left') - side('right'));
+  const innerHeight = () =>
+    Math.max(0, height() - side('top') - side('bottom'));
   return (
     <view
       ref={props.ref}
       x={(props.x ?? 0) + (margin() ? side('left') : 0)}
       y={(props.y ?? 0) + (margin() ? side('top') : 0)}
-      width={Math.max(
-        0,
-        (props.width ?? viewport().width) -
-          side('left') -
-          side('right'),
-      )}
-      height={Math.max(
-        0,
-        (props.height ?? viewport().height) -
-          side('top') -
-          side('bottom'),
-      )}
+      width={margin() ? innerWidth() : width()}
+      height={margin() ? innerHeight() : height()}
       style={props.style}
     >
-      {props.children}
+      {margin() ? (
+        props.children
+      ) : (
+        <view
+          x={side('left')}
+          y={side('top')}
+          width={innerWidth()}
+          height={innerHeight()}
+        >
+          {props.children}
+        </view>
+      )}
     </view>
   );
 }
-
-
