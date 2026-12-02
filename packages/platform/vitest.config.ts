@@ -41,6 +41,8 @@ export default defineConfig(() => ({
           exclude: [...shared, 'tests/host/**'],
           // One renderer for every file in a worker: tests/setup.ts.
           isolate: false,
+          // Shared scene state is put back after every file.
+          setupFiles: ['./tests/reset.ts'],
         },
       },
       {

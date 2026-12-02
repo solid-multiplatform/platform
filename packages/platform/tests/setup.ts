@@ -3,6 +3,7 @@ import * as v from 'vitest';
 import { installServices } from '../src/sdk/registry.ts';
 import { webServices } from '../src/hosts/web-services/index.ts';
 import { setCapabilities } from '../src/sdk/capabilities.ts';
+import { trackRoot } from './roots.ts';
 
 lng.Config.domRendererEnabled = true;
 
@@ -25,9 +26,8 @@ globalThis.MutationObserver = class MockMutationObserver {
   disconnect() {}
 } as any;
 
-// Every test file starts as the web target. Capabilities are module state:
-// a file that set a television and reset it left the next file without a
-// target, and focus behaviour followed the leftovers.
+// This module runs once per worker, so this sets the first file's target;
+// tests/reset.ts puts it back after every file.
 setCapabilities('web');
 
 export const root = document.createElement('div');
@@ -48,7 +48,14 @@ if (!document.fonts) {
 // jsdom stands in for a browser: unit tests get the browser's services.
 installServices(webServices);
 
-export const renderer = lng.createRenderer(undefined, root);
+const scene = lng.createRenderer(undefined, root);
+
+/** The shared renderer. A root a file leaves mounted is disposed when the file ends. */
+export const renderer = {
+  ...scene,
+  render: (code: Parameters<typeof scene.render>[0]) =>
+    trackRoot(scene.render(code)),
+};
 
 export const waitForUpdate = () => {
   return v.vi.waitFor(() => {
