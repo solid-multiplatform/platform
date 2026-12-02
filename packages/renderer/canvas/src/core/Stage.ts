@@ -342,10 +342,15 @@ export class Stage {
       imageDecodeConcurrency,
     });
 
-    // Wait for the Texture Manager to initialize
-    // once it does, request a render
+    // The texture manager is ready once it has probed `createImageBitmap`,
+    // which can be long after the first frames. Images that were queued
+    // behind the probe are uploaded then, and need a frame. With none
+    // waiting there is nothing new to draw: a scene that has gone idle in
+    // the meantime must stay asleep, not be woken for an empty frame.
     this.txManager.on('initialized', () => {
-      this.requestRender();
+      if (this.txManager.hasUpdates() === true) {
+        this.requestRender();
+      }
     });
 
     this.txMemManager = new TextureMemoryManager(this, textureMemory);

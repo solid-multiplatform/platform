@@ -1227,7 +1227,7 @@
             },
             "android": {
               "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; appearance flags set, cleared and restored; 35 rows, 0 failed)"
+              "evidence": "docs/evidence/2026-12-02-android-system-bars-phone.md (API 36 phone emulator; the glyph colour and the visibility of each bar set and restored, read from the window manager; `color` applies below Android 15 only and was not run there)"
             }
           }
         },

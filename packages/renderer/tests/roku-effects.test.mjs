@@ -35,8 +35,13 @@ function plan(name, props, more = {}) {
   });
 }
 
+// These tests read what one flush wrote. A flush writes for `flushBudgetMs`
+// of wall time (8 ms by default) and leaves the rest of the dirty nodes to the
+// next one, so on a busy machine one `flush()` is not the whole scene. The
+// scenes here get a budget that cannot run out; roku-flush-budget.test.mjs
+// covers the budget itself, on a clock the test moves.
 function scene(t, settings = {}) {
-  const renderer = new SceneGraphRenderer(settings, createElement('group'));
+  const renderer = new SceneGraphRenderer({ flushBudgetMs: Infinity, ...settings }, createElement('group'));
   t.after(() => renderer.destroy());
   return renderer;
 }
@@ -402,8 +407,13 @@ test('animating shader props changes the Effect in place and creates nothing', a
   const target = { radius: 24, 'border-w': 6, 'border-color': BLUE };
   Object.assign(style, target);
   const controller = node.animate({ shaderProps: target }, { duration: 200 }).start();
-  await new Promise((resolve) => setTimeout(resolve, 80));
-  // Under way: between the values it had and the ones it is going to.
+  // Under way: between the values it had and the ones it is going to. The
+  // test moves the animation 80 of its 200 ms itself, as the renderer's frame
+  // clock would (a tick, then a flush). Sleeping 80 ms and reading says where
+  // the animation is only when the timer fires on time: on a busy machine it
+  // fired after the animation had ended.
+  renderer.animator.tick(80);
+  renderer.flush();
   const midway = effect.props.borderRadius;
   assert.ok(midway > 8 && midway < 24, 'radius midway is ' + midway);
   await controller.waitUntilStopped();
