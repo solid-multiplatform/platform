@@ -305,7 +305,9 @@ test('this repository: what CI runs and what it skips', () => {
   const runs = blockingRuns();
   const jobs = (file) =>
     (runs.get(file) ?? []).map((j) => `${j.workflow}: ${j.job}`).sort();
+  // projects-smoke.sh runs in both, with the desktop runtime in the second.
   assert.deepEqual(jobs('packages/platform/tests/cli/browser-smoke.mjs'), [
+    'desktop-runtime.yml: linux',
     'test.yml: projects',
   ]);
   assert.deepEqual(jobs('apps/showcase/tests/showcase.e2e.mjs'), [
@@ -315,5 +317,7 @@ test('this repository: what CI runs and what it skips', () => {
   assert.ok(jobs('packages/platform/tests/focus-visibility.test.tsx').length);
   // The title bar test is skipped in the suite and may fail as its own step.
   assert.deepEqual(jobs('packages/host-desktop/tests/chrome/run.mjs'), []);
-  assert.deepEqual(jobs('packages/platform/tests/cli/desktop-smoke.sh'), []);
+  assert.deepEqual(jobs('packages/platform/tests/cli/desktop-smoke.sh'), [
+    'desktop-runtime.yml: linux',
+  ]);
 });
