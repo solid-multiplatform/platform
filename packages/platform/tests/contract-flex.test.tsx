@@ -514,8 +514,8 @@ const cases: FlexCase[] = [
     },
     kids: [A(), B()],
     expected: res(false, { w: 300, h: 100 }, [
-      { x: 180, y: U, w: 50, h: 50 },
-      { x: 230, y: U, w: 60, h: 40 },
+      { x: 180, y: 10, w: 50, h: 50 },
+      { x: 230, y: 10, w: 60, h: 40 },
     ]),
   },
   {
@@ -528,8 +528,8 @@ const cases: FlexCase[] = [
     },
     kids: [A(), B()],
     expected: res(false, { w: 300, h: 100 }, [
-      { x: 95, y: U, w: 50, h: 50 },
-      { x: 145, y: U, w: 60, h: 40 },
+      { x: 95, y: 10, w: 50, h: 50 },
+      { x: 145, y: 10, w: 60, h: 40 },
     ]),
   },
   {
@@ -542,8 +542,8 @@ const cases: FlexCase[] = [
     },
     kids: [A(), B()],
     expected: res(false, { w: 300, h: 100 }, [
-      { x: 10, y: U, w: 50, h: 50 },
-      { x: 230, y: U, w: 60, h: 40 },
+      { x: 10, y: 10, w: 50, h: 50 },
+      { x: 230, y: 10, w: 60, h: 40 },
     ]),
   },
   {
@@ -556,8 +556,8 @@ const cases: FlexCase[] = [
     },
     kids: [A(), B()],
     expected: res(false, { w: 310, h: 100 }, [
-      { x: 70, y: U, w: 50, h: 50 },
-      { x: 180, y: U, w: 60, h: 40 },
+      { x: 70, y: 10, w: 50, h: 50 },
+      { x: 180, y: 10, w: 60, h: 40 },
     ]),
   },
   {
@@ -570,8 +570,8 @@ const cases: FlexCase[] = [
     },
     kids: [A(), B()],
     expected: res(false, { w: 300, h: 100 }, [
-      { x: 52.5, y: U, w: 50, h: 50 },
-      { x: 187.5, y: U, w: 60, h: 40 },
+      { x: 52.5, y: 10, w: 50, h: 50 },
+      { x: 187.5, y: 10, w: 60, h: 40 },
     ]),
   },
   {
@@ -584,8 +584,8 @@ const cases: FlexCase[] = [
     },
     kids: [A(), B()],
     expected: res(true, { w: 200, h: 110 }, [
-      { x: U, y: 10, w: 50, h: 50 },
-      { x: U, y: 60, w: 60, h: 40 },
+      { x: 10, y: 10, w: 50, h: 50 },
+      { x: 10, y: 60, w: 60, h: 40 },
     ]),
   },
 
@@ -1139,6 +1139,65 @@ describe('contract: flex props, details', () => {
 // ---------------------------------------------------------------------------
 
 describe('contract: flex through the renderer', () => {
+  it('padding offsets children on both axes without an alignItems', async () => {
+    let item!: lng.ElementNode;
+    let label!: lng.ElementNode;
+    const dispose = renderer.render(() => (
+      <view display="flex" flexDirection="column" padding={20} width={400}>
+        <view ref={item} width={100} height={50} />
+        <text ref={label}>hello</text>
+      </view>
+    ));
+    await waitForUpdate();
+    expect(item.x).toBe(20);
+    expect(item.y).toBe(20);
+    expect(label.x).toBe(20);
+    dispose();
+  });
+
+  // The breaking half of that rule (docs/migrate.md): a position authored on
+  // the cross axis is replaced by the padded edge, in a row and in a column.
+  // A margin moves the child from that edge; `flexItem={false}` keeps the
+  // authored position.
+  it('padding replaces an authored cross-axis position; a margin or flexItem={false} keeps the offset', async () => {
+    let inRow!: lng.ElementNode;
+    let inColumn!: lng.ElementNode;
+    let margined!: lng.ElementNode;
+    let free!: lng.ElementNode;
+    const dispose = renderer.render(() => (
+      <>
+        <view display="flex" height={300} padding={10}>
+          <view ref={inRow} y={40} width={50} height={50} />
+          <view ref={margined} marginTop={30} width={50} height={50} />
+          <view ref={free} flexItem={false} y={40} width={50} height={50} />
+        </view>
+        <view display="flex" flexDirection="column" width={300} padding={10}>
+          <view ref={inColumn} x={40} width={50} height={50} />
+        </view>
+      </>
+    ));
+    await waitForUpdate();
+    expect(inRow.y).toBe(10);
+    expect(inColumn.x).toBe(10);
+    expect(margined.y).toBe(40);
+    expect(free.y).toBe(40);
+    dispose();
+  });
+
+  // The rule follows the padding on the side the children start from: a
+  // container padded only on the far cross side still leaves `y` alone.
+  it('padding only on the far cross side leaves an authored position alone', async () => {
+    let a!: lng.ElementNode;
+    const dispose = renderer.render(() => (
+      <view display="flex" height={300} paddingBottom={10}>
+        <view ref={a} y={40} width={50} height={50} />
+      </view>
+    ));
+    await waitForUpdate();
+    expect(a.y).toBe(40);
+    dispose();
+  });
+
   it('margin arrays offset the item', async () => {
     let item!: lng.ElementNode;
     const dispose = renderer.render(() => (
@@ -1586,7 +1645,7 @@ describe('contract: flex padding in fitted cross size', () => {
     dispose();
   });
 
-  it('an explicit height is kept, and without alignItems the children keep their own y', async () => {
+  it('an explicit height is kept, and children start at the padded edge', async () => {
     let row!: lng.ElementNode;
     let a!: lng.ElementNode;
     const dispose = renderer.render(() => (
@@ -1596,7 +1655,7 @@ describe('contract: flex padding in fitted cross size', () => {
     ));
     await waitForUpdate();
     expect(row.height).toBe(300);
-    expect([a.x, a.y]).toEqual([10, 0]);
+    expect([a.x, a.y]).toEqual([10, 10]);
     dispose();
   });
 
@@ -1628,7 +1687,7 @@ describe('contract: flex padding in fitted cross size', () => {
     ));
     await waitForUpdate();
     expect([col.width, col.height]).toEqual([800, 110]);
-    expect([a.x, a.y]).toEqual([0, 10]);
+    expect([a.x, a.y]).toEqual([10, 10]);
     // 800 - 10 - 60
     expect([b.x, b.y]).toEqual([730, 60]);
     dispose();
@@ -1683,8 +1742,8 @@ describe('contract: flex grow and shrink inside padding', () => {
     // free = 300 - 20 - 50 - 60 = 170; B ends at 290 = 300 - 10.
     expect(r).toEqual(
       res(false, { w: 300, h: 100 }, [
-        { x: 10, y: U, w: 220, h: 50 },
-        { x: 230, y: U, w: 60, h: 40 },
+        { x: 10, y: 10, w: 220, h: 50 },
+        { x: 230, y: 10, w: 60, h: 40 },
       ]),
     );
   });

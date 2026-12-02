@@ -65,6 +65,39 @@ again with the measured sizes.
 - `flexCrossBoundary`: `'fixed'` keeps the cross-axis size. The default is to
   contain.
 
+### Where children start
+
+On the main axis the container always places its children, from its padded
+edge: a child's own `x` in a row (or `y` in a column) is replaced.
+
+On the cross axis it depends on the container:
+
+- With `alignItems`, or `alignSelf` on the child, the child is placed inside
+  the padded box.
+- Without them, a container padded on the side its children start from
+  (`paddingTop` in a row, `paddingLeft` in a column) places every child at
+  that padded edge, as `alignItems: 'flexStart'` would. A `y` written on a
+  child of such a row, or an `x` on a child of such a column, is replaced.
+  As with `alignItems`, the container needs a size on the cross axis.
+- Without them and without that padding, the child keeps the cross-axis
+  position it was given. This is what the `y={19}` in the flex grow example
+  below relies on.
+
+To offset one child inside a padded container, give it a margin
+(`marginTop`, `marginLeft`): margins are added to the padded edge. To take a
+child out of the layout altogether, set `flexItem={false}`.
+
+```tsx
+<view display="flex" height={300} padding={10}>
+  {/* y is 10: the padded edge. An authored y would be replaced. */}
+  <view width={50} height={50} />
+  {/* y is 40: the padded edge plus the margin. */}
+  <view width={50} height={50} marginTop={30} />
+  {/* y is 40: not a flex item, so it keeps its own position. */}
+  <view width={50} height={50} y={40} flexItem={false} />
+</view>
+```
+
 ### Item props
 
 - `flexGrow`: share of the free space this item takes.
