@@ -129,6 +129,14 @@ export interface ShaderType<P extends object = Record<string, unknown>> {
    * cycle.
    */
   time?: boolean | ((renderer: ShaderClock, props: P) => number | null);
+  /**
+   * The quad erases instead of painting: what was drawn before it loses
+   * the fragment's alpha (`dst * (1 - alpha)`), colour and alpha alike, so
+   * the page behind the canvas shows through. The fragment's colour is
+   * not used. Its ops are drawn with their own blend function and never
+   * batch with another program's.
+   */
+  erase?: boolean;
   /** Replaces the default batch checks between two node handles (1.10). */
   canBatch?: (a: object, b: object) => boolean;
   /** WebGL1 extensions the shader needs, enabled before it compiles (1.10). */

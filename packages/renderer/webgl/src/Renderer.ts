@@ -167,9 +167,10 @@ export class Renderer extends RendererCore {
     shaders.host = {
       viewport: backend.viewport,
       resizable: s.resizable,
-      register: (vertex, fragment, extensions, table, time, name) => {
+      register: (vertex, fragment, extensions, table, time, name, erase) => {
         const id = backend.registerProgram(vertex, fragment, extensions, name);
         const program = backend.programs[id]!;
+        program.erase = erase;
         program.table = table;
         program.bindSystem(nodes, time);
         return id;

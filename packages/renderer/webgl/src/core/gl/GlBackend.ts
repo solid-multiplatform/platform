@@ -211,6 +211,7 @@ export class GlBackend {
     for (let i = 0; i < n; i++) {
       const program = programs[opProgram[i]!]!;
       ctx.useProgram(program.handle);
+      ctx.erase(program.erase);
       // No GL texture yet (a placeholder): white, so the quad draws its
       // colour; an unbound texture samples black.
       ctx.bindTexture(textures[opTexture[i]!] ?? white);
