@@ -257,9 +257,13 @@
             "status": "preview"
           },
           "cells": {
-            "web,desktop-linux": {
+            "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/focus-visibility.test.tsx (test.yml: unit; a pointer click focuses without the `$focus` state, a key turns it on, and a focused Button follows the policy) and apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the same keys and pointer drive the built showcase in Chromium)"
+              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the same keys and pointer drive the built showcase in Chromium and WebKit) with packages/platform/tests/focus-visibility.test.tsx (test.yml: unit; a pointer click focuses without the `$focus` state, a key turns it on, and a focused Button follows the policy)"
+            },
+            "desktop-linux": {
+              "status": "preview",
+              "note": "The policy is tested in jsdom and in the showcase in a browser; no test in the desktop runtime checks it."
             },
             "tizen,webos,vizio,roku,android-tv,apple-tv": {
               "status": "preview",
@@ -340,7 +344,7 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/scene-pointer.test.tsx (test.yml: unit; enter/leave fire once per crossing, the cursor follows `cursorStyle`, a secondary click reaches the nearest `onPointerContext` and is not a click, a disabled control stops it, and Escape cancels a drag; with contract-row-column.test.tsx, contract-tooltip.test.ts and contract-scroll-gestures.test.ts for wheel/page steps, tooltip delay and delta normalisation) and apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; a real mouse hovers a control, right-clicks a menu and drives it with ArrowDown and Enter, Escape closes it, the wheel scrolls the virtual list, a drag selects and copies a paragraph, and the scene stays idle for 2 s afterwards)"
+              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; in Chromium and WebKit a real mouse hovers a control, right-clicks a menu and drives it with ArrowDown and Enter, Escape closes it, the wheel scrolls the virtual list, a drag selects and copies a paragraph, and the scene stays idle for 2 s afterwards) with packages/platform/tests/scene-pointer.test.tsx (test.yml: unit; enter/leave fire once per crossing, the cursor follows `cursorStyle`, a secondary click reaches the nearest `onPointerContext` and is not a click, a disabled control stops it, and Escape cancels a drag; with contract-row-column.test.tsx, contract-tooltip.test.ts and contract-scroll-gestures.test.ts for wheel/page steps, tooltip delay and delta normalisation)"
             },
             "desktop-linux": {
               "status": "preview",
@@ -687,6 +691,10 @@
             "desktop-linux": {
               "status": "tested",
               "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; the window is unmapped and mapped and subscribers see inactive then active)"
+            },
+            "desktop-windows,desktop-macos": {
+              "status": "preview",
+              "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
             }
           }
         },
@@ -769,6 +777,10 @@
             "desktop-linux": {
               "status": "tested",
               "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; the launch URL arrives as the app's first link)"
+            },
+            "desktop-windows,desktop-macos": {
+              "status": "preview",
+              "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
             }
           }
         },
@@ -899,6 +911,10 @@
             "desktop-linux": {
               "status": "tested",
               "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; the clipboard round-trips)"
+            },
+            "desktop-windows,desktop-macos": {
+              "status": "preview",
+              "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
             }
           }
         },
@@ -991,6 +1007,10 @@
             "desktop-linux": {
               "status": "tested",
               "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; platform desktop, OS linux, app version and the system version)"
+            },
+            "desktop-windows,desktop-macos": {
+              "status": "preview",
+              "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
             }
           }
         },
@@ -1019,6 +1039,14 @@
             "desktop-linux": {
               "status": "tested",
               "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; the service agrees with the machine's power state, with or without a battery)"
+            },
+            "desktop-windows,desktop-macos": {
+              "status": "preview",
+              "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
+            },
+            "android-tv": {
+              "status": "preview",
+              "note": "Offered on a TV only when the app asks for previews (`ANDROID_TV_PREVIEW_SERVICES` in `providers/android/manifest.ts`); the TV emulator could not check it."
             }
           }
         },
@@ -1059,6 +1087,10 @@
             "desktop-linux": {
               "status": "tested",
               "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; deviceMemoryGb from the system and an app threshold)"
+            },
+            "desktop-windows,desktop-macos": {
+              "status": "preview",
+              "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
             }
           }
         },
@@ -1108,6 +1140,10 @@
             "desktop-linux": {
               "status": "tested",
               "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; the screen saver is inhibited and allowed again)"
+            },
+            "desktop-windows,desktop-macos": {
+              "status": "preview",
+              "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
             }
           }
         },
@@ -1144,6 +1180,10 @@
             "desktop-linux": {
               "status": "tested",
               "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; an https URL reaches xdg-open, while file and program schemes are refused)"
+            },
+            "desktop-windows,desktop-macos": {
+              "status": "preview",
+              "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
             }
           }
         },
@@ -1245,6 +1285,10 @@
             "desktop-linux": {
               "status": "tested",
               "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; the system language fr-FR reaches the service and i18n)"
+            },
+            "desktop-windows,desktop-macos": {
+              "status": "preview",
+              "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
             }
           }
         },
@@ -1282,6 +1326,10 @@
             "desktop-linux": {
               "status": "tested",
               "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a theme change reaches subscribers until they stop)"
+            },
+            "desktop-windows,desktop-macos": {
+              "status": "preview",
+              "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
             }
           }
         },
@@ -1322,6 +1370,10 @@
             "desktop-linux": {
               "status": "tested",
               "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a shortcut with the system modifier is raised)"
+            },
+            "desktop-windows,desktop-macos": {
+              "status": "preview",
+              "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
             }
           }
         },
@@ -1378,6 +1430,10 @@
             "apple-tv": {
               "status": "tested",
               "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe sets metadata, a state and a command handler in a simulator)"
+            },
+            "roku": {
+              "status": "preview",
+              "note": "`rokuServices` installs it (`packages/platform/hosts/roku/services.ts`); no device run has checked it."
             }
           }
         },
@@ -1442,6 +1498,10 @@
             "android-tv": {
               "status": "device",
               "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; 20 decoder types and Widevine/ClearKey; 35 rows, 0 failed)"
+            },
+            "roku": {
+              "status": "preview",
+              "note": "`rokuServices` installs it (`packages/platform/hosts/roku/services.ts`); no device run has checked it."
             }
           }
         },
@@ -1462,6 +1522,10 @@
             "android": {
               "status": "preview",
               "note": "Written but not device-verified."
+            },
+            "android-tv": {
+              "status": "preview",
+              "note": "Written but not verified on a device (`ANDROID_PREVIEW_SERVICES` in `providers/android/manifest.ts`); offered only when the app asks for previews."
             }
           }
         },
@@ -1506,6 +1570,10 @@
             "desktop-linux": {
               "status": "tested",
               "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; text is written where the save dialog said)"
+            },
+            "desktop-windows,desktop-macos": {
+              "status": "preview",
+              "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
             }
           }
         },
@@ -1530,6 +1598,14 @@
             "desktop-linux": {
               "status": "tested",
               "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; text and bytes are picked, and cancel returns nothing)"
+            },
+            "desktop-windows,desktop-macos": {
+              "status": "preview",
+              "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
+            },
+            "android-tv": {
+              "status": "preview",
+              "note": "Written but not verified on a device (`ANDROID_PREVIEW_SERVICES` in `providers/android/manifest.ts`); offered only when the app asks for previews."
             }
           }
         },
@@ -1559,6 +1635,10 @@
             "desktop-linux": {
               "status": "tested",
               "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; read, write, list, stat and remove, and escaped paths are refused)"
+            },
+            "desktop-windows,desktop-macos": {
+              "status": "preview",
+              "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
             }
           }
         },
@@ -1607,6 +1687,10 @@
             "android": {
               "status": "device",
               "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; values read and the connection held only while watched; 35 rows, 0 failed)"
+            },
+            "android-tv": {
+              "status": "preview",
+              "note": "Offered on a TV only when the app asks for previews (`ANDROID_TV_PREVIEW_SERVICES` in `providers/android/manifest.ts`); the TV emulator could not check it."
             }
           }
         },
@@ -1739,6 +1823,10 @@
               "status": "device",
               "evidence": "docs/evidence/2026-11-19-roku-video.md (TCL 50S435, Roku OS 16.0.4; VIDEO RESULT passed=16 failed=0 -- opens paused at 3 s, plays, pauses/resumes, Fwd seeks, reaches the end, maps a 404 to prepare-failed with the firmware code and message, teardown pending=0; runner packages/platform/tests/roku-device/run-video.mjs, public HTTPS source)",
               "note": "The adapter owns a SceneGraph Video node beneath the app surface; the player is never stacked above the UI. DRM was not exercised (no licence server); per-player volume is not available (mute only)."
+            },
+            "desktop-linux,desktop-windows,desktop-macos": {
+              "status": "unavailable",
+              "note": "`packages/video/desktop.mjs` drives mpv through `node:net` and `node:child_process` and needs `host.window.nativeVideoId`; the Rust + Hermes desktop runtime has none of them, and the package README says it does not run there."
             }
           }
         }
@@ -1882,8 +1970,8 @@
               "evidence": "packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; the plugin's component is asserted inside the channel zip)"
             },
             "desktop-linux": {
-              "status": "tested",
-              "evidence": "packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; `plugins run desktop` prints the plugin's result)"
+              "status": "preview",
+              "note": "`tests/cli/projects-smoke.sh` runs `plugins run desktop` only when the machine has a desktop runtime; the `projects` job builds none, so CI skips that step."
             },
             "android-tv": {
               "status": "tested",
