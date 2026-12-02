@@ -90,9 +90,10 @@ jobs:
             sudo apt-get update -o Acquire::Retries=5 ||
               sleep 15 && sudo apt-get update -o Acquire::Retries=5
             pnpm exec playwright install --with-deps chromium firefox webkit
-            # Firefox draws WebGL with Mesa's software rasteriser, and only
-            # when it has an X display (tests/webgl/firefox-launch.mjs).
-            sudo apt-get install -y -o Acquire::Retries=5 xvfb libgl1-mesa-dri libegl-mesa0 libglx-mesa0
+            # Firefox draws WebGL with Mesa's software rasteriser through EGL
+            # (libegl1), and only when it has an X display
+            # (tests/webgl/firefox-launch.mjs).
+            sudo apt-get install -y -o Acquire::Retries=5 xvfb libegl1 libegl-mesa0 libgl1-mesa-dri libglx-mesa0
           }
           install || { sleep 20; install; }
       - name: WebGL and Canvas in Chromium, Firefox and WebKit
@@ -135,10 +136,11 @@ jobs:
             pnpm --dir apps/showcase exec playwright install --with-deps ${{ matrix.engine }}
           }
           install || { sleep 20; install; }
-      # Firefox draws WebGL with Mesa's software rasteriser, and only when it
-      # has an X display (tests/webgl/firefox-launch.mjs).
+      # Firefox draws WebGL with Mesa's software rasteriser through EGL
+      # (libegl1, which Firefox's own dependencies do not include), and only
+      # when it has an X display (tests/webgl/firefox-launch.mjs).
       - if: matrix.engine == 'firefox'
-        run: sudo apt-get install -y -o Acquire::Retries=5 xvfb libgl1-mesa-dri libegl-mesa0 libglx-mesa0
+        run: sudo apt-get install -y -o Acquire::Retries=5 xvfb libegl1 libegl-mesa0 libgl1-mesa-dri libglx-mesa0
       - if: matrix.engine != 'firefox'
         run: pnpm --dir apps/showcase run test:${{ matrix.engine }}
       - if: matrix.engine == 'firefox'
