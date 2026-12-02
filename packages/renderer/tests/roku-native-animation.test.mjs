@@ -15,7 +15,7 @@ registerHooks({
   },
 });
 const { createElement } = await import(sdk);
-const { SceneGraphRenderer, CompositorAnimation } = await import('../dist/roku/index.js');
+const { SceneGraphRenderer, CompositorAnimation, compositorEasing, nearestNativeEasing } = await import('../dist/roku/index.js');
 
 const realTimeout = globalThis.setTimeout;
 const sleep = (ms) => new Promise((resolve) => realTimeout(resolve, ms));
@@ -158,4 +158,55 @@ test('a loop stays on the JS clock', async (t) => {
   assert.equal(renderer.animator.running, true);
   controller.stop();
   assert.equal(controller.state, 'stopped');
+});
+
+// The easing name goes to `Animation.easeFunction` as it is. These are the
+// names the device has; one it does not know is not reported as an error.
+const ROKU_EASE_FUNCTIONS = new Set([
+  'linear',
+  'inQuad', 'inCubic', 'inQuartic', 'inQuintic', 'inExpo',
+  'outQuad', 'outCubic', 'outQuartic', 'outQuintic', 'outExpo',
+  'inOutQuad', 'inOutCubic', 'inOutQuartic', 'inOutQuintic', 'inOutExpo',
+]);
+
+test('a bezier near a SceneGraph curve takes that curve, and the framework defaults map as documented', () => {
+  const easing = (value) => compositorEasing({ duration: 200, easing: value });
+  // Row and Column's default transitions: packages/platform handleNavigation.ts.
+  assert.equal(easing('cubic-bezier(0.2, 0, 0, 1)'), 'outCubic');
+  assert.equal(easing('cubic-bezier(0.2, 1, 0.8, 1)'), 'outCubic');
+  assert.equal(easing('cubic-bezier(0.3, 0, 0.2, 1)'), 'outQuad');
+  // Nearest is outQuad at 9.9% RMS, past the tolerance: the JavaScript clock keeps it exact.
+  assert.equal(easing('cubic-bezier(0.4, 0, 0.2, 1)'), undefined);
+  // The CSS keywords' own beziers.
+  assert.equal(easing('cubic-bezier(0.42, 0, 0.58, 1)'), 'inOutQuad');
+  assert.equal(easing('cubic-bezier(0, 0, 1, 1)'), 'linear');
+  // An overshoot is no named curve, though outQuintic is within the tolerance on average.
+  assert.equal(easing('cubic-bezier(0.34, 1.56, 0.64, 1)'), undefined);
+  assert.equal(easing('cubic-bezier(nonsense)'), undefined);
+  assert.equal(easing('steps(4)'), undefined);
+});
+
+test('every easing sent to the device is one of its own names', () => {
+  const grid = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
+  let matched = 0;
+  for (const x1 of grid)
+    for (const y1 of grid)
+      for (const x2 of grid)
+        for (const y2 of grid) {
+          const name = nearestNativeEasing(`cubic-bezier(${x1}, ${y1}, ${x2}, ${y2})`);
+          if (name === undefined) continue;
+          matched++;
+          assert.ok(ROKU_EASE_FUNCTIONS.has(name), `${name} is not a SceneGraph easeFunction`);
+        }
+  assert.ok(matched > 0);
+  for (const keyword of ['linear', 'ease', 'ease-in', 'ease-out', 'ease-in-out', 'cubicOut']) {
+    const name = compositorEasing({ duration: 200, easing: keyword });
+    assert.ok(ROKU_EASE_FUNCTIONS.has(name), `${keyword} maps to ${name}`);
+  }
+});
+
+test('a setting the device cannot run keeps the JavaScript clock whatever the easing', () => {
+  for (const extra of [{ delay: 10 }, { loop: true }, { repeat: 2 }, { stopMethod: 'reverse' }]) {
+    assert.equal(compositorEasing({ duration: 200, easing: 'cubic-bezier(0.2, 0, 0, 1)', ...extra }), undefined);
+  }
 });
