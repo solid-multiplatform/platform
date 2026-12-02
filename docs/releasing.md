@@ -52,4 +52,4 @@ node scripts/release.mjs pack release
 
 The release job runs the unit tests. It does not run the browser, project, Apple or Android jobs; those run on the commit through `test.yml` and `android.yml` before you tag. No release step runs on a physical device. The [feature matrix](/features.md) is the statement of what is tested where.
 
-`apple-artifacts.yml` and `desktop-artifacts.yml` build downloadable simulator and desktop packages when started by hand. They are not part of a release.
+`apple-artifacts.yml` builds downloadable simulator packages when started by hand. It is not part of a release. The desktop runtime archives come from `desktop-runtime.yml`.

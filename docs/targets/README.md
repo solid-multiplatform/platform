@@ -38,9 +38,11 @@ The workflow `test.yml` ("Foundation") runs on every push to `main` and every pu
 - `unit`: the platform unit tests in jsdom on the DOM backend, the CLI variant tests, the frame-timeline parser tests, `tests/native/*.test.mjs`, and the video package tests.
 - `browser`: the WebGL suite (`tests/webgl`) in headless Chromium and WebKit (WebGL, Canvas and the Roku backend on a fake SDK), then the Canvas against WebGL pixel comparison. `browser-firefox` runs the same suite in Firefox and does not block a merge.
 - `showcase`: the showcase app's keyboard, mouse, ARIA, probe and idle checks, once per engine. Chromium and WebKit block a merge; Firefox does not.
-- `projects`: `tests/cli/projects-smoke.sh`. It packs the platform, runs `init`, and builds and checks web, Tizen (modern and legacy), webOS, Vizio, PS4 and Roku. The browser builds are driven in desktop Chromium. The desktop steps (adding the host, `plugins run desktop`, `build desktop`) run only on a machine with a desktop runtime; this job builds none, so they are skipped.
+- `projects`: `tests/cli/projects-smoke.sh`. It packs the platform, runs `init`, and builds and checks web, Tizen (modern and legacy), webOS, Vizio, PS4 and Roku. The browser builds are driven in desktop Chromium. The desktop steps (adding the host, `plugins run desktop`, `build desktop`) run only on a machine with a desktop runtime; this job builds none, so they are skipped here, and the `linux` job of `desktop-runtime.yml` runs the same script with a runtime. It then type-checks the gallery (`apps/gallery`) and builds it for the web and Tizen.
 - `apple`: `tests/cli/apple-smoke.sh` for `ios` and `apple-tv` on macOS: builds the generated app, launches it in the simulator, then runs the services probe.
 
-The workflow `android.yml` ("Android plugins") has two jobs: `android` builds the generated Android TV app and inspects the APK; `android-services` runs the service probe on an emulator and is not required yet.
+The workflow `android.yml` ("Android plugins") has two jobs: `android` builds the generated Android TV app and the generated phone app (one matrix entry each) and inspects each APK; `android-services` runs the service probe on a phone emulator.
 
-`apple-artifacts.yml` and `desktop-artifacts.yml` run only when started by hand. They produce downloadable packages and are not test evidence.
+The workflow `desktop-runtime.yml` ("Desktop runtime") also runs on every push to `main` and every pull request. Its `linux` job builds the runtime and runs the desktop host suite (`packages/host-desktop/tests/run.sh`), `tests/cli/desktop-smoke.sh`, `tests/cli/projects-smoke.sh` with the runtime (so the desktop plugin runs and the desktop target builds), and the gallery's first frame. The `macos` and `windows` jobs run on a pull request only when `packages/host-desktop` or the workflow changed.
+
+`apple-artifacts.yml` runs only when started by hand. It produces downloadable packages and is not test evidence.
