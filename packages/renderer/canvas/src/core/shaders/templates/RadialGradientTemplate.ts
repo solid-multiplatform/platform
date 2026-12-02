@@ -1,4 +1,5 @@
 import type { CoreShaderType } from '../../renderers/CoreShaderNode.js';
+import { validateArrayLength4 } from '../utils.js';
 
 /**
  * Properties of the {@link RadialGradient} shader
@@ -30,6 +31,14 @@ export interface RadialGradientProps {
    * center point of where the RadialGradientEffect is drawn
    */
   pivot: [number, number];
+  /**
+   * The node's corner radii, in pixels: a number, or up to four from the
+   * top-left clockwise. The gradient, and the node under it, is clipped to
+   * them.
+   *
+   * @default 0
+   */
+  radius?: number | number[];
 }
 
 export const RadialGradientTemplate: CoreShaderType<RadialGradientProps> = {
@@ -62,5 +71,13 @@ export const RadialGradientTemplate: CoreShaderType<RadialGradientProps> = {
     w: 50,
     h: 50,
     pivot: [0.5, 0.5],
+    radius: {
+      default: [0, 0, 0, 0],
+      resolve(value) {
+        return value !== undefined
+          ? validateArrayLength4(value)
+          : [0, 0, 0, 0];
+      },
+    },
   },
 };

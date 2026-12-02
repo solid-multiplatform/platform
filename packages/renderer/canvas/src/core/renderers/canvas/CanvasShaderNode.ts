@@ -37,8 +37,20 @@ export class CanvasShaderNode<
     super(shaderKey, config, stage, props);
     this.applySNR = config.saveAndRestore || false;
     this.render = config.render;
-    if (config.update !== undefined) {
-      this.installUpdater(config.update);
+    const update = config.update;
+    if (update !== undefined) {
+      // The values the updater computes are cached by value key and shared
+      // with every node of the same props and size. An updater may replace
+      // `computed` instead of filling it (the gradients do): move what it
+      // made into the object the cache holds, or the next such node adopts
+      // an empty one and its `render` throws mid-frame.
+      this.installUpdater((node) => {
+        const values = this.computed;
+        update.call(this, node);
+        if (this.computed !== values) {
+          this.computed = Object.assign(values, this.computed);
+        }
+      });
     }
   }
 

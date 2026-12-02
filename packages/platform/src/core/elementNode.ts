@@ -346,6 +346,19 @@ const assignShaderProp = (
   }
 };
 
+/**
+ * A gradient's props with the node's corner radius. A gradient is the node's
+ * shader, so it rounds the node's corners itself: the backend's gradient
+ * takes `radius` as the rounded shaders do. A `radius` the gradient's own
+ * props carry is kept.
+ */
+const gradientProps = (props: unknown, radius: unknown): IRendererShaderProps =>
+  (radius == null ||
+  props == null ||
+  (props as { radius?: unknown }).radius !== undefined
+    ? props
+    : { ...(props as object), radius }) as IRendererShaderProps;
+
 // The shader types convertToShader makes, by feature bits.
 const BORDER_FEATURE = 1;
 const SHADOW_FEATURE = 2;
@@ -1104,7 +1117,9 @@ export class ElementNode {
         // eslint-disable-next-line no-self-assign -- lng.shader is a setter, force style update
         this.lng.shader = this.lng.shader;
       }
-    } else {
+    } else if (this.lng.shader?.props !== target) {
+      // A shader built before render (a gradient) took the write on its own
+      // props: putting that bag in its place would drop the shader.
       this.lng.shader = target;
     }
   }
@@ -1139,7 +1154,12 @@ export class ElementNode {
         ? 'radialGradient'
         : undefined;
     if (gradient !== undefined) {
-      this.shader = [gradient, v[gradient] as IRendererShaderProps];
+      const rounded =
+        typeof v.rounded === 'object' ? v.rounded.radius : v.rounded;
+      this.shader = [
+        gradient,
+        gradientProps(v[gradient], v.borderRadius || rounded),
+      ];
       return;
     }
     let target = this.lng.shader || {};
@@ -2263,7 +2283,9 @@ ACCESSIBILITY_PROPS.forEach((key) => {
 export function createRawShaderAccessor<T>(key: keyof StyleEffects) {
   return {
     set(this: ElementNode, value: T) {
-      this.shader = [key, value as unknown as IRendererShaderProps];
+      // `borderRadius` set before the gradient: the gradient takes it. Set
+      // after, it is written to the gradient's props like any shader's.
+      this.shader = [key, gradientProps(value, this._effects?.rounded)];
     },
 
     get(this: ElementNode) {

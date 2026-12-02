@@ -1,4 +1,5 @@
 import type { CoreShaderType } from '../../renderers/CoreShaderNode.js';
+import { validateArrayLength4 } from '../utils.js';
 
 /**
  * Properties of the {@link LinearGradient} shader
@@ -20,6 +21,14 @@ export interface LinearGradientProps {
    * Array of color stops
    */
   stops: number[];
+  /**
+   * The node's corner radii, in pixels: a number, or up to four from the
+   * top-left clockwise. The gradient, and the node under it, is clipped to
+   * them.
+   *
+   * @default 0
+   */
+  radius?: number | number[];
 }
 
 export const LinearGradientTemplate: CoreShaderType<LinearGradientProps> = {
@@ -50,5 +59,13 @@ export const LinearGradientTemplate: CoreShaderType<LinearGradientProps> = {
       },
     },
     angle: 0,
+    radius: {
+      default: [0, 0, 0, 0],
+      resolve(value) {
+        return value !== undefined
+          ? validateArrayLength4(value)
+          : [0, 0, 0, 0];
+      },
+    },
   },
 };

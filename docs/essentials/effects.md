@@ -47,15 +47,40 @@ You can pass the same props together through `effects`:
 ```
 
 `effects` reads `rounded`, `borderRadius`, `border`, the four side borders and
-`shadow`. It does not read gradients. Set those with their own props. Inside
+`shadow`. With a `linearGradient` or `radialGradient` in it, the node takes the
+gradient and its `borderRadius` or `rounded`, and the rest is not drawn. Inside
 `effects` the border thickness is typed as `w`; the standalone `border` prop
 takes `width`.
 
 ## Gradients
 
 `linearGradient` and `radialGradient` are props of their own. Each one sets the
-node's shader, so a gradient replaces a border, radius or shadow on the same
-node. Put the gradient on a child if you need both.
+node's shader, so a gradient replaces a border or shadow on the same node. Put
+the gradient on a child if you need both.
+
+A gradient keeps the node's corner radius. `borderRadius` (or `rounded`) on the
+same node masks the gradient, and the node's own colour or image under it, to
+the rounded box. It does not matter which of the two is written first, or
+whether they are props or in a `style`; an array of radii rounds each corner on
+its own.
+
+```tsx
+<view
+  width={300}
+  height={300}
+  borderRadius={[24, 24, 0, 0]}
+  linearGradient={{ colors: [0x2b3a67ff, 0x0d1220ff], angle: 0 }}
+/>
+```
+
+The WebGL and Canvas 2D backends both draw it this way
+(`packages/platform/tests/webgl/gradient-radius.test.tsx` reads the pixels of
+each). The Roku backend takes the same radius; it was not run on a device for
+this.
+
+On the WebGL backend a gradient draws at most 9 colours, or 8 on a node with a
+corner radius: a fragment shader is only promised 16 uniform vectors. Colours
+past that are not drawn, and the renderer logs a warning once.
 
 ```tsx
 import { deg2Rad } from '@solid-multiplatform/platform';

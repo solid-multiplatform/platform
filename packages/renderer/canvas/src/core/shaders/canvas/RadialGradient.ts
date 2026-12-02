@@ -1,8 +1,10 @@
 import type { CanvasShaderType } from '../../renderers/canvas/CanvasShaderNode.js';
+import type { Vec4 } from '../../renderers/webgl/internal/ShaderUtils.js';
 import {
   RadialGradientTemplate,
   type RadialGradientProps,
 } from '../templates/RadialGradientTemplate.js';
+import { clipRadius, roundRect } from './utils/render.js';
 
 export interface ComputedRadialGradientValues {
   pivotX: number;
@@ -11,6 +13,8 @@ export interface ComputedRadialGradientValues {
   scaleY: number;
   size: number;
   colors: string[];
+  /** The corner radii to clip to; null when the node is square. */
+  radius: Vec4 | null;
 }
 
 export const RadialGradient: CanvasShaderType<
@@ -37,14 +41,23 @@ export const RadialGradient: CanvasShaderType<
       scaleY,
       size: Math.min(pWidth, pHeight),
       colors: props.colors.map((value) => this.toColorString(value)),
+      radius: clipRadius(props.radius, node.w, node.h),
     };
   },
   render(ctx, node, renderContext) {
-    renderContext();
-    const { scaleX, scaleY, pivotX, pivotY, colors, size } = this
+    const { scaleX, scaleY, pivotX, pivotY, colors, size, radius } = this
       .computed as ComputedRadialGradientValues;
     const { tx, ty } = node.globalTransform!;
     const { w, h } = node.props;
+    // The gradient is the node's shader, so it rounds the node's corners
+    // itself: the node's own content and the gradient are both clipped.
+    if (radius !== null) {
+      ctx.save();
+      ctx.beginPath();
+      roundRect(ctx, tx, ty, w, h, radius);
+      ctx.clip();
+    }
+    renderContext();
     let x = tx + pivotX;
     let y = ty + pivotY;
     const stops = this.props!.stops;
@@ -58,6 +71,9 @@ export const RadialGradient: CanvasShaderType<
 
       ctx.fillStyle = gradient;
       ctx.fillRect(tx, ty, w, h);
+      if (radius !== null) {
+        ctx.restore();
+      }
       return;
     }
 
@@ -75,5 +91,8 @@ export const RadialGradient: CanvasShaderType<
     ctx.fillRect(tx / scaleX, ty / scaleY, w / scaleX, h / scaleY);
 
     ctx.restore();
+    if (radius !== null) {
+      ctx.restore();
+    }
   },
 };
