@@ -815,6 +815,7 @@ v.describe('package.json exports', () => {
       './crash',
       './responsive',
       './media',
+      './video',
       './sections',
       './geolocation',
       './biometrics',

@@ -1,0 +1,224 @@
+// `<Video>` in the scene, with a fake surface and a fake player in the
+// service registry: what it asks the host and the engine for, where it puts
+// the surface, and that nothing of it is left after it unmounts. The real
+// surface, shader and engine are in tests/webgl/video.test.tsx.
+import * as v from 'vitest';
+import { createSignal } from 'solid-js';
+import * as lng from '@solid-multiplatform/platform';
+import { createFakePlayer } from '../../video/fake.mjs';
+import { Video } from '../../video/scene.mjs';
+import {
+  CapabilityError,
+  installServices,
+  resetServices,
+} from '../src/sdk/registry.js';
+import { webServices } from '../src/hosts/web-services/index.js';
+import { renderer } from './setup.js';
+
+const GOOD = 'https://media.test/film.webm';
+const GONE = 'https://media.test/gone.webm';
+
+const scene = renderer.renderer as unknown as {
+  emit(event: string, data?: unknown): void;
+  eventListeners: Map<string, Set<unknown>>;
+};
+const listening = (event: string) => scene.eventListeners.get(event)?.size ?? 0;
+// The services resolve as promises, and so does a load.
+const settle = async () => {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+};
+
+type Rect = { x: number; y: number; width: number; height: number };
+
+function host() {
+  const surfaces: { placed: Rect[]; released: boolean }[] = [];
+  const players: ReturnType<typeof createFakePlayer>[] = [];
+  const remove = installServices({
+    videoSurface: {
+      create() {
+        const surface = {
+          container: {},
+          placed: [] as Rect[],
+          released: false,
+          place: (rect: Rect) => void surface.placed.push({ ...rect }),
+          release: () => void (surface.released = true),
+        };
+        surfaces.push(surface);
+        return surface;
+      },
+    },
+    videoPlayer: {
+      create: () => {
+        const player = createFakePlayer({ failures: { [GONE]: 'not-found' } });
+        players.push(player);
+        return player;
+      },
+    },
+  } as never);
+  return { surfaces, players, remove };
+}
+
+v.describe('<Video>', () => {
+  let fakes: ReturnType<typeof host>;
+  v.beforeEach(() => {
+    fakes = host();
+  });
+  v.afterEach(() => {
+    fakes.remove();
+  });
+
+  v.it(
+    'takes one surface and one player, and cuts the scene over them',
+    async () => {
+      let node!: lng.ElementNode;
+      const players: unknown[] = [];
+      const dispose = renderer.render(() => (
+        <view x={100} y={50}>
+          <Video
+            ref={node}
+            x={20}
+            y={10}
+            width={640}
+            height={360}
+            borderRadius={24}
+            onPlayer={(player) => players.push(player)}
+          />
+        </view>
+      ));
+      // Until the host answers, the node draws nothing.
+      v.expect(node.color).not.toBe(0xffffffff);
+      v.expect(node.lng.shader?.shaderType).not.toBe('cutout');
+      await settle();
+      v.expect(fakes.surfaces).toHaveLength(1);
+      v.expect(fakes.players).toHaveLength(1);
+      v.expect(players).toEqual(fakes.players);
+      const shader = node.lng.shader as unknown as {
+        shaderType: string;
+        props: { radius: number };
+      };
+      v.expect(shader.shaderType).toBe('cutout');
+      v.expect(shader.props.radius).toBe(24);
+      v.expect(node.color).toBe(0xffffffff);
+      // The surface is where the node is, in scene coordinates.
+      v.expect(fakes.surfaces[0]!.placed).toEqual([
+        { x: 120, y: 60, width: 640, height: 360 },
+      ]);
+      dispose();
+    },
+  );
+
+  v.it(
+    'loads its source, plays it when asked, and loads the next one',
+    async () => {
+      const [src, setSrc] = createSignal<string | undefined>(GOOD);
+      const states: string[] = [];
+      const dispose = renderer.render(() => (
+        <Video
+          src={src()}
+          autoplay
+          width={320}
+          height={180}
+          onSnapshot={(snapshot) => states.push(snapshot.state)}
+        />
+      ));
+      await settle();
+      const player = fakes.players[0]!;
+      v.expect(states).toEqual(['loading', 'paused', 'playing']);
+      player.advance(3);
+      v.expect(player.snapshot.position).toBe(3);
+
+      setSrc({ src: GOOD, startAt: 5 } as never);
+      await settle();
+      v.expect(player.snapshot.state).toBe('playing');
+      v.expect(player.snapshot.position).toBe(5);
+
+      setSrc(undefined);
+      await settle();
+      v.expect(player.snapshot.state).toBe('idle');
+      dispose();
+    },
+  );
+
+  v.it('moves the surface when a frame finds the node elsewhere', async () => {
+    const [x, setX] = createSignal(0);
+    const dispose = renderer.render(() => (
+      <view x={x()}>
+        <Video width={320} height={180} />
+      </view>
+    ));
+    await settle();
+    const surface = fakes.surfaces[0]!;
+    v.expect(surface.placed).toHaveLength(1);
+    // A frame with the node where it was: nothing to do.
+    scene.emit('frameTick', {});
+    scene.emit('idle');
+    v.expect(surface.placed).toHaveLength(1);
+    setX(200);
+    v.expect(surface.placed).toHaveLength(1);
+    scene.emit('frameTick', {});
+    v.expect(surface.placed.at(-1)).toEqual({
+      x: 200,
+      y: 0,
+      width: 320,
+      height: 180,
+    });
+    dispose();
+  });
+
+  v.it('leaves nothing behind when it unmounts', async () => {
+    const frames = listening('frameTick');
+    const idles = listening('idle');
+    const dispose = renderer.render(() => (
+      <Video src={GOOD} autoplay width={320} height={180} />
+    ));
+    await settle();
+    v.expect(listening('frameTick')).toBe(frames + 1);
+    v.expect(listening('idle')).toBe(idles + 1);
+    dispose();
+    v.expect(fakes.players[0]!.snapshot.state).toBe('disposed');
+    v.expect(fakes.surfaces[0]!.released).toBe(true);
+    v.expect(listening('frameTick')).toBe(frames);
+    v.expect(listening('idle')).toBe(idles);
+  });
+
+  v.it('unmounted before the host answered, it takes nothing', async () => {
+    const dispose = renderer.render(() => <Video src={GOOD} />);
+    dispose();
+    await settle();
+    v.expect(fakes.surfaces).toHaveLength(0);
+    v.expect(fakes.players).toHaveLength(0);
+  });
+
+  v.it('reports a source that cannot be loaded', async () => {
+    const errors: { name: string; code: string }[] = [];
+    const dispose = renderer.render(() => (
+      <Video
+        src={GONE}
+        autoplay
+        onError={(error) => errors.push(error as never)}
+      />
+    ));
+    await settle();
+    v.expect(errors).toHaveLength(1);
+    v.expect(errors[0]).toMatchObject({
+      name: 'PlayerError',
+      code: 'not-found',
+    });
+    v.expect(fakes.players[0]!.snapshot.state).toBe('error');
+    dispose();
+  });
+
+  v.it('reports a host that has no video surface', async () => {
+    resetServices();
+    const errors: unknown[] = [];
+    const dispose = renderer.render(() => (
+      <Video src={GOOD} onError={(error) => errors.push(error)} />
+    ));
+    await settle();
+    v.expect(errors).toHaveLength(1);
+    v.expect(errors[0]).toBeInstanceOf(CapabilityError);
+    v.expect((errors[0] as CapabilityError).capability).toBe('videoSurface');
+    dispose();
+    installServices(webServices);
+  });
+});
