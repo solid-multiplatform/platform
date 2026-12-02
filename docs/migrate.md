@@ -58,6 +58,33 @@ These still carry the old project's name on `main`. Use them as they are. They w
 - The Node.js desktop host (`packages/platform/hosts/desktop`) is gone. An app's desktop build now runs in the Rust runtime that embeds Hermes, and no Node process starts the app. Install the host package into the app with `solid-platform add desktop`, then `corepack pnpm install`; the CLI builds bytecode through it. See [Desktop](/targets/desktop.md).
 - The exports `@solid-multiplatform/platform/services/desktop` and `@solid-multiplatform/platform/editor/desktop` were removed with that host. They were host internals; apps use the SDK (`menus`, `update`, text fields through `TextField`) which the desktop host now provides.
 
+## Flex: padding offsets children on the cross axis
+
+A breaking change to flex layout. A flex container that is padded on the side its children start from (`paddingTop` in a row, `paddingLeft` in a column) and has no `alignItems` now places its children at that padded edge. Before, only a row that takes its height from its children did so; a row with a height of its own, and every column, left the cross-axis position of each child alone, so padded text touched the container's edge unless the app moved it.
+
+What changes for an app is a child with a cross-axis position of its own inside such a container: the position is replaced.
+
+```tsx
+<view display="flex" height={300} padding={10}>
+  <view width={50} height={50} />
+  <view width={50} height={50} y={40} />
+</view>
+```
+
+- Before: the first child is at `y` 0 and the second at `y` 40.
+- After: both are at `y` 10, the padded edge.
+
+The same holds for `x` in a padded column: `<view display="flex" flexDirection="column" padding={10}>` now starts its children at `x` 10, and a child's own `x` is replaced.
+
+What to do:
+
+- A child that was moved by hand to clear the padding (`x={10}` beside `padding={10}`): remove the position. It now starts at the padded edge.
+- A child that needs an offset of its own: use `marginTop` in a row or `marginLeft` in a column. A margin is added to the padded edge, so `y={40}` under `padding={10}` becomes `marginTop={30}`.
+- A child that is not part of the layout (a badge, a background): set `flexItem={false}`. It keeps its own `x` and `y`.
+- A container that should not move its children: it has no padding on that side, or it sets no `display: 'flex'`.
+
+Not changed: containers with `alignItems`, children with `alignSelf`, containers padded only on the far side (`paddingBottom` in a row, `paddingRight` in a column), and the main axis. See [Layout](/flow/layout.md).
+
 ## What is new
 
 - Targets beyond browser TVs, a CLI and a project layout: [Getting started](/getting-started.md) and [Targets](/targets/README.md).
