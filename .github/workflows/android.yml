@@ -10,7 +10,13 @@ concurrency:
   group: android-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  # The generated app for each form: the TV (leanback) and the phone.
   android:
+    name: android (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [android-tv, android]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -41,6 +47,8 @@ jobs:
       # One retry: the script starts from a fresh directory each time, and a
       # failed artifact download succeeds on the second attempt.
       - working-directory: packages/platform
+        env:
+          ANDROID_TARGET: ${{ matrix.target }}
         run: bash tests/cli/android-smoke.sh || bash tests/cli/android-smoke.sh
 
   # Runs the service providers' device checks on a phone emulator. This job
