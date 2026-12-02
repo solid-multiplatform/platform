@@ -244,7 +244,7 @@ function readGradient(name: string, props: any): GradientStyle | null {
 /** The effects a shader's kind and flat props describe. */
 export function readStyle(name: string, props: any): EffectStyle {
   const p = props || {};
-  if (name === 'holePunch' || name === 'radialProgress') reportGap(name + ' has no SceneGraph equivalent');
+  if (name === 'holePunch' || name === 'radialProgress' || name === 'cutout') reportGap(name + ' has no SceneGraph equivalent');
   const radius = p.radius !== undefined && p.radius !== null ? toVec4(p.radius) : null;
   return {
     radius: radius && radius.some((r) => r > 0) ? radius : null,

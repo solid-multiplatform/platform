@@ -148,6 +148,8 @@ export class Program {
    * content needs.
    */
   lastParams: Float32Array | null = null;
+  /** Its quads erase what is under them (ShaderType.erase). */
+  erase = false;
   /**
    * Uploads the program's per-op system uniforms for the op whose first
    * node is `node` (bindSystem installs it); null when the program uses

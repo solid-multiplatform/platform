@@ -486,3 +486,8 @@ test('an image format a Poster cannot decode fails; nothing stands in for it', a
   assert.equal(node.src, 'pkg:/assets/image-1.ktx');
   assert.ok(effectGaps().some((gap) => /cannot decode ktx/.test(gap)));
 });
+
+test('a cutout is reported as a gap: SceneGraph cannot erase what is under a node', () => {
+  plan('cutout', { radius: 12 });
+  assert.ok(effectGaps().includes('cutout has no SceneGraph equivalent'));
+});
