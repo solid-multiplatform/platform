@@ -1352,8 +1352,8 @@
               "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; the keyEvents service raises ArrowRight on keyup; HOST RESULT passed=48 failed=0)"
             },
             "android": {
-              "status": "preview",
-              "note": "Written but not device-verified; the phone probe reports it unavailable."
+              "status": "unavailable",
+              "note": "The phone host passes no key target to `androidServices` (`hosts/nativescript/application.mjs`), so the service is absent."
             },
             "android-tv": {
               "status": "preview",

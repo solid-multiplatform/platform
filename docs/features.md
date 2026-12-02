@@ -18,9 +18,9 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | ----------- | ----- |
 | tested      | 149   |
 | device      | 72    |
-| preview     | 474   |
+| preview     | 473   |
 | in progress | 0     |
-| no          | 436   |
+| no          | 437   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
@@ -30,7 +30,7 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `vizio`           | 5      | 0      | 56      | 0           | 26  |
 | `ps4`             | 6      | 0      | 24      | 0           | 57  |
 | `roku`            | 5      | 17     | 16      | 0           | 49  |
-| `android`         | 0      | 33     | 33      | 0           | 21  |
+| `android`         | 0      | 33     | 32      | 0           | 22  |
 | `android-tv`      | 5      | 22     | 27      | 0           | 33  |
 | `ios`             | 29     | 0      | 26      | 0           | 32  |
 | `apple-tv`        | 21     | 0      | 20      | 0           | 46  |
@@ -163,7 +163,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/registry.ts`). `tested
 | `appReview` (`src/sdk/device.ts`)        | no      | no      | no      | no      | no      | no      | preview | no         | tested  | no       | no            | no              | no            |
 | `locale` (`src/sdk/i18n.ts`)             | tested  | preview | preview | preview | no      | device  | device  | device     | tested  | tested   | tested        | preview         | preview       |
 | `colorScheme` (`src/sdk/theme.tsx`)      | tested  | preview | preview | preview | no      | no      | device  | device     | tested  | tested   | tested        | preview         | preview       |
-| `keyEvents` (`src/sdk/shortcuts.ts`)     | tested  | preview | preview | preview | no      | device  | preview | preview    | tested  | tested   | tested        | preview         | preview       |
+| `keyEvents` (`src/sdk/shortcuts.ts`)     | tested  | preview | preview | preview | no      | device  | no      | preview    | tested  | tested   | tested        | preview         | preview       |
 | `audio` (`src/sdk/audio.ts`)             | preview | preview | preview | preview | no      | no      | device  | device     | no      | no       | no            | no              | no            |
 | `mediaSession` (`src/sdk/media.ts`)      | preview | preview | preview | preview | no      | preview | device  | device     | tested  | tested   | no            | no              | no            |
 | `fullscreen` (`src/sdk/media.ts`)        | preview | preview | preview | preview | no      | no      | device  | preview    | no      | no       | no            | no              | no            |
@@ -213,7 +213,7 @@ Notes:
 - `locale` (`src/sdk/i18n.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `colorScheme` (`src/sdk/theme.tsx`), apple-tv: The service answers. A simulator appearance change was not reported, so live updates stay unverified on tvOS.
 - `colorScheme` (`src/sdk/theme.tsx`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
-- `keyEvents` (`src/sdk/shortcuts.ts`), android: Written but not device-verified; the phone probe reports it unavailable.
+- `keyEvents` (`src/sdk/shortcuts.ts`), android: The phone host passes no key target to `androidServices` (`hosts/nativescript/application.mjs`), so the service is absent.
 - `keyEvents` (`src/sdk/shortcuts.ts`), android-tv: The ArrowDown shortcut did not fire on the TV emulator (the keydown arrived).
 - `keyEvents` (`src/sdk/shortcuts.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `audio` (`src/sdk/audio.ts`), web: The showcase probe reports unverified: it plays sound.
