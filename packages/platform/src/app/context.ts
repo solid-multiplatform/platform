@@ -39,4 +39,9 @@ export const AppScope = createContext<{
    * wrapper. It comes from the `HostScope` `mountApp` provides.
    */
   text?: EditorHost;
+  /**
+   * Where the target serves the staged icons (`./icons`, `file:///app/icons`,
+   * `pkg:/icons`). From the app's settings, like its fonts.
+   */
+  icons?: string;
 }>();

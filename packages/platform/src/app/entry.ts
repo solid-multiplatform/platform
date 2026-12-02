@@ -30,6 +30,12 @@ export interface AppSettings extends AppOptions {
   designSize?: DesignSize;
   /** `system` (the default) follows the device; or a theme from `defineTheme`. */
   theme?: 'system' | 'light' | 'dark' | Theme;
+  /**
+   * Where the target serves the icons its build staged. The generated entry
+   * sets it; an app started by hand that serves them elsewhere than
+   * `./icons` sets it itself.
+   */
+  icons?: string;
 }
 
 export function appEntry(
@@ -41,6 +47,7 @@ export function appEntry(
   const {
     designSize,
     theme = 'system',
+    icons,
     ...options
   } = { ...settings, ...overrides };
   // Text without a family draws in the project's first font.
@@ -53,7 +60,7 @@ export function appEntry(
     // wrap them in `Controls`.
     const text = useContext(HostScope)?.text;
     return createComponent(AppScope.Provider, {
-      value: { plugins, designSize, text },
+      value: { plugins, designSize, text, icons },
       get children() {
         return createComponent(ThemeProvider, {
           // A named scheme still follows the high-contrast and text-scale

@@ -11,6 +11,7 @@ import {
   nativeComponent,
   rokuComponentEntry,
 } from './app-entry.mjs';
+import { iconPlace, stageIcons } from './icons.mjs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
@@ -223,7 +224,9 @@ function buildTarget(root, target, dev, legacy) {
       );
     // One component, one startApp call: the runtime bundles the entry and
     // runs it.
-    const settings = appSettings(root, 'desktop', "'./fonts'");
+    // The icons go beside the script as the fonts do: one more `--assets`.
+    const icons = stageIcons(root, 'desktop');
+    const settings = appSettings(root, 'desktop', "'./fonts'", icons.base);
     write(
       path.join(work, 'entry.tsx'),
       settings.imports +
@@ -239,6 +242,8 @@ function buildTarget(root, target, dev, legacy) {
         '--out',
         out,
         ...(hasFonts ? ['--assets', fonts] : []),
+        '--assets',
+        icons.dir,
         ...(dev === true ? [] : ['--bytecode', '--minify']),
       ],
       work,
@@ -252,6 +257,8 @@ function buildTarget(root, target, dev, legacy) {
           'run',
           path.join(out, 'app.js'),
           ...(hasFonts ? ['--assets', fonts] : []),
+          '--assets',
+          icons.dir,
         ],
         work,
       );
@@ -294,8 +301,15 @@ function buildTarget(root, target, dev, legacy) {
   // Android, Android TV, iOS and tvOS run a component through `startApp` on
   // their `HostDefinition`; Roku installs its renderer and mounts directly.
   const nativeForm = NATIVE_FORMS[target];
+  // Where this target serves the icons: the app's settings carry the base,
+  // as they do the fonts. The files are staged further down.
   const settings = app.component
-    ? appSettings(root, target, legacy ? undefined : fonts)
+    ? appSettings(
+        root,
+        target,
+        legacy ? undefined : fonts,
+        iconPlace(target).base,
+      )
     : undefined;
   write(
     path.join(work, 'main.ts'),
@@ -367,12 +381,6 @@ export function mount(host = { target: '${target}' }) {
       path.join(root, 'assets/fonts'),
       browser ? path.join(dir, 'public/fonts') : path.join(work, 'fonts'),
     );
-  else if (rokuFont && existsSync(path.join(dir, 'fonts/Lato-OFL.txt')))
-    // The licence travels with the font into the package.
-    copy(
-      path.join(dir, 'fonts/Lato-OFL.txt'),
-      path.join(work, 'assets/fonts/Lato-OFL.txt'),
-    );
   if (target === 'android-tv' || target === 'android')
     android(root, work, plugins, target);
   command(
@@ -387,6 +395,16 @@ export function mount(host = { target: '${target}' }) {
     dir,
   );
   if (target === 'roku') roku(work, plugins, dir);
+  // What follows goes into `work/assets` on Roku, after the plugin compile:
+  // that is its staging directory, which it empties before it fills it.
+  if (rokuFont && existsSync(path.join(dir, 'fonts/Lato-OFL.txt')))
+    // The licence travels with the font into the package.
+    copy(
+      path.join(dir, 'fonts/Lato-OFL.txt'),
+      path.join(work, 'assets/fonts/Lato-OFL.txt'),
+    );
+  // The framework's icons and the app's own.
+  stageIcons(root, target);
   if (target === 'apple-tv' || target === 'ios') {
     const swiftDir = path.join(work, 'swift');
     mkdirSync(swiftDir, { recursive: true });

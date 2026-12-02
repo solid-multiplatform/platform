@@ -25,6 +25,28 @@ function requireWebpack() {
 }
 
 /**
+ * Carries the icons the build staged in `work/icons` (the framework's and
+ * the app's own) into the app bundle as `icons`, beside the fonts the app's
+ * own webpack.config.js copies. It is added here, not in that file, so an
+ * app scaffolded before the icons existed gets them without editing it.
+ * `noErrorOnMissing`: a build that staged none still builds.
+ *
+ * @param {import('webpack-chain')} config
+ * @param {string} [project] The target directory the build runs in.
+ */
+function copyIcons(config, project = process.cwd()) {
+  if (!config.plugins.has('CopyWebpackPlugin')) return;
+  config.plugin('CopyWebpackPlugin').tap((args) => {
+    args[0].patterns.push({
+      from: require('node:path').join(project, 'work/icons'),
+      to: 'icons',
+      noErrorOnMissing: true,
+    });
+    return args;
+  });
+}
+
+/**
  * Adds what a SolidTV app needs to a webpack-chain config: Solid JSX
  * compilation for @solid-multiplatform/platform's renderer, browser export conditions, the
  * polyfill's optional-module ignore, vite's `import.meta.env`, and on
@@ -53,6 +75,8 @@ function chainSolidTV(config, options) {
       ? options.moduleName
       : '@solid-multiplatform/platform';
   const { DefinePlugin, IgnorePlugin } = requireWebpack();
+
+  copyIcons(config);
 
   // vite's import.meta.env, which @solid-multiplatform/platform and apps built with vite
   // read, is webpack's own since 5.1xx: a map it merges member definitions
@@ -146,4 +170,4 @@ function chainSolidTV(config, options) {
   ]);
 }
 
-module.exports = { chainSolidTV };
+module.exports = { chainSolidTV, copyIcons };

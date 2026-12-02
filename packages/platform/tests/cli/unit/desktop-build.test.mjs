@@ -51,9 +51,12 @@ test('dev desktop runs the script it just built', (t) => {
   const [built, ran] = calls(root);
   assert.equal(built[0], 'build');
   assert.ok(!built.includes('--bytecode'));
+  // The script it built, with the staged icons as its assets.
   assert.deepEqual(ran, [
     'run',
     path.join(root, 'targets/desktop/work/bundle/app.js'),
+    '--assets',
+    path.join(root, 'targets/desktop/work/icons'),
   ]);
 });
 

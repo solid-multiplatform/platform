@@ -38,6 +38,7 @@
   - [Dynamic](/primitives/dynamic.md)
   - [Visible](/primitives/visible.md)
   - [Image](/primitives/image.md)
+  - [Icons](/primitives/icons.md)
   - [Marquee](/primitives/marquee.md)
   - [borderBox](/primitives/borderBox.md)
   - [createBlurredImage](/primitives/createBlurredImage.md)
