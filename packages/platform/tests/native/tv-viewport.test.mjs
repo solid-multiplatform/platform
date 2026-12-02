@@ -1,0 +1,222 @@
+// The TV hosts' viewport binding: Android TV and tvOS report their safe area
+// in the scene's design units, and binding it leaves the scene's size, scale
+// and renderer settings exactly as the renderer resolved them before.
+//
+// Runs after `pnpm build`, like the other tests in this directory: the
+// binding imports the built viewport module, the same one read here.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { updateViewport, viewport } from '../../dist/src/sdk/viewport.js';
+import { Config } from '../../dist/src/core/config.js';
+import { bindTVViewport } from '../../hosts/nativescript/tv-viewport.mjs';
+
+const zero = { top: 0, right: 0, bottom: 0, left: 0 };
+
+/** A NativeScript root that records what is registered on it. */
+function fakeRoot(native) {
+  const listeners = new Map();
+  return {
+    ...native,
+    listeners,
+    on(name, fn) {
+      listeners.set(name, fn);
+    },
+    off(name, fn) {
+      if (listeners.get(name) === fn) listeners.delete(name);
+    },
+  };
+}
+
+/** `android.*` as the binding reads it: API 36, insets per type mask. */
+function fakeAndroid({ width, height, bars = zero, cutout = zero }) {
+  const SYSTEM_BARS = 1;
+  const CUTOUT = 2;
+  const merge = (a, b) =>
+    Object.fromEntries(
+      Object.keys(zero).map((edge) => [edge, Math.max(a[edge], b[edge])]),
+    );
+  globalThis.android = {
+    os: { Build: { VERSION: { SDK_INT: 36 } } },
+    view: {
+      WindowInsets: {
+        Type: { systemBars: () => SYSTEM_BARS, displayCutout: () => CUTOUT },
+      },
+    },
+    provider: { Settings: { Global: { getFloat: () => 1 } } },
+  };
+  return {
+    android: {
+      getWidth: () => width,
+      getHeight: () => height,
+      getContext: () => ({ getContentResolver: () => ({}) }),
+      getRootWindowInsets: () => ({
+        getInsets: (mask) =>
+          mask === SYSTEM_BARS
+            ? bars
+            : mask === CUTOUT
+              ? cutout
+              : merge(bars, cutout),
+      }),
+    },
+  };
+}
+
+const noSettings = () => ({});
+
+test('Android TV reports the window insets in scene units and keeps the scene', () => {
+  Config.rendererOptions = {};
+  const root = fakeRoot(
+    fakeAndroid({
+      width: 3840,
+      height: 2160,
+      bars: { top: 0, right: 0, bottom: 96, left: 0 },
+    }),
+  );
+  let observed = false;
+  const stop = bindTVViewport(root, 'android-tv', noSettings, () => {
+    observed = true;
+    return () => {};
+  });
+
+  const v = viewport();
+  assert.equal(v.width, 1920);
+  assert.equal(v.height, 1080);
+  // What the Android TV platform resolves for a 4K surface: 2 pixels a unit.
+  assert.equal(v.scale, 2);
+  assert.equal(v.framebufferWidth, 3840);
+  assert.deepEqual(v.insets.systemBars, { ...zero, bottom: 48 });
+  assert.deepEqual(v.safeArea, { ...zero, bottom: 48 });
+  assert.deepEqual(v.insets.displayCutout, zero);
+  assert.deepEqual(v.insets.ime, zero);
+  // The renderer settings are the app's: not written, so not changed.
+  assert.deepEqual(Config.rendererOptions, {});
+  // One layout listener; no UIKit observer, no orientation or keyboard.
+  assert.deepEqual([...root.listeners.keys()], ['layoutChanged']);
+  assert.equal(observed, false);
+  stop();
+  assert.equal(root.listeners.size, 0);
+});
+
+test('Android TV with the emulator zero insets reports a zero safe area', () => {
+  Config.rendererOptions = {};
+  const stop = bindTVViewport(
+    fakeRoot(fakeAndroid({ width: 1920, height: 1080 })),
+    'android-tv',
+    noSettings,
+  );
+  assert.deepEqual(viewport().insets.safeArea, zero);
+  assert.equal(viewport().scale, 1);
+  stop();
+});
+
+test('an app design size and pixel ratio are the units of the insets', () => {
+  // A 1280x720 design on a 1080p panel: 1.5 pixels a unit.
+  const settings = { appWidth: 1280, appHeight: 720 };
+  Config.rendererOptions = settings;
+  const stop = bindTVViewport(
+    fakeRoot(
+      fakeAndroid({
+        width: 1920,
+        height: 1080,
+        bars: { top: 30, right: 0, bottom: 0, left: 60 },
+      }),
+    ),
+    'android-tv',
+    () => Config.rendererOptions,
+  );
+  assert.equal(viewport().width, 1280);
+  assert.equal(viewport().height, 720);
+  assert.equal(viewport().scale, 1.5);
+  assert.deepEqual(viewport().safeArea, {
+    top: 20,
+    right: 0,
+    bottom: 0,
+    left: 40,
+  });
+  assert.deepEqual(Config.rendererOptions, { appWidth: 1280, appHeight: 720 });
+  stop();
+
+  // An app that names its own ratio draws at it, whatever the surface.
+  Config.rendererOptions = { devicePhysicalPixelRatio: 1 };
+  const again = bindTVViewport(
+    fakeRoot(fakeAndroid({ width: 3840, height: 2160 })),
+    'android-tv',
+    () => Config.rendererOptions,
+  );
+  assert.equal(viewport().scale, 1);
+  again();
+});
+
+test('tvOS reports the overscan safe area and follows UIKit changes', () => {
+  Config.rendererOptions = {};
+  globalThis.UIAccessibilityIsReduceMotionEnabled = () => false;
+  const ios = {
+    bounds: { size: { width: 1920, height: 1080 } },
+    safeAreaInsets: { top: 60, right: 80, bottom: 60, left: 80 },
+  };
+  const root = fakeRoot({ ios });
+  let onInsets;
+  let released = false;
+  const stop = bindTVViewport(root, 'apple-tv', noSettings, (view, update) => {
+    assert.equal(view, ios);
+    onInsets = update;
+    return () => {
+      released = true;
+    };
+  });
+
+  assert.equal(viewport().width, 1920);
+  assert.equal(viewport().height, 1080);
+  // tvOS draws the scene at the renderer's default ratio of 1.
+  assert.equal(viewport().scale, 1);
+  assert.deepEqual(viewport().safeArea, {
+    top: 60,
+    right: 80,
+    bottom: 60,
+    left: 80,
+  });
+  assert.deepEqual(viewport().insets.systemBars, zero);
+  assert.deepEqual(Config.rendererOptions, {});
+
+  ios.safeAreaInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+  onInsets();
+  assert.deepEqual(viewport().safeArea, zero);
+
+  assert.deepEqual([...root.listeners.keys()], ['layoutChanged']);
+  stop();
+  assert.equal(released, true);
+  assert.equal(root.listeners.size, 0);
+});
+
+test('a layout pass before the view is measured publishes nothing', () => {
+  Config.rendererOptions = {};
+  const before = viewport();
+  const stop = bindTVViewport(
+    fakeRoot(fakeAndroid({ width: 0, height: 0 })),
+    'android-tv',
+    noSettings,
+  );
+  assert.equal(viewport(), before);
+  stop();
+});
+
+test('a fixed scene is described, never resized or reconfigured', () => {
+  Config.rendererOptions = {};
+  const resized = [];
+  const scene = { resize: (...size) => resized.push(size) };
+  updateViewport(
+    {
+      width: 1920,
+      height: 1080,
+      scale: 3,
+      safeArea: zero,
+      keyboardInset: 0,
+      reducedMotion: false,
+      fixedScene: true,
+    },
+    scene,
+  );
+  assert.equal(viewport().scale, 3);
+  assert.deepEqual(resized, []);
+  assert.deepEqual(Config.rendererOptions, {});
+});

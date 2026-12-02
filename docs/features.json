@@ -432,6 +432,31 @@
           }
         },
         {
+          "id": "safe-area",
+          "feature": "Safe area and insets (`viewport().insets`)",
+          "default": {
+            "status": "preview"
+          },
+          "cells": {
+            "tizen,webos,vizio,ps4": {
+              "status": "unavailable",
+              "note": "`bindTVViewport` (`hosts/web-tv/viewport.mjs`) publishes a zero safe area: a TV browser reports no overscan margin."
+            },
+            "roku": {
+              "status": "unavailable",
+              "note": "The Roku host publishes no viewport; the insets keep their zero defaults."
+            },
+            "android-tv": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-02-android-tv-viewport.md (API 36 TV emulator; the scene's 1920x1080 design at the display's scale, and a zero safe area matching the window's inset sources, none)"
+            },
+            "apple-tv": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the services probe fails unless the 1920x1080 scene reports a safe area on every edge in a tvOS simulator)"
+            }
+          }
+        },
+        {
           "id": "accessibility",
           "feature": "Accessibility semantics (`src/sdk/semantics.ts`)",
           "default": {

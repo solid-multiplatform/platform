@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1144 cells: 88 features on 13 targets.
+1157 cells: 89 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 150   |
-| device      | 72    |
-| preview     | 485   |
+| tested      | 151   |
+| device      | 73    |
+| preview     | 491   |
 | in progress | 0     |
-| no          | 437   |
+| no          | 442   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 38     | 0      | 31      | 0           | 19  |
-| `tizen`           | 5      | 0      | 58      | 0           | 25  |
-| `webos`           | 6      | 0      | 57      | 0           | 25  |
-| `vizio`           | 5      | 0      | 57      | 0           | 26  |
-| `ps4`             | 6      | 0      | 25      | 0           | 57  |
-| `roku`            | 5      | 17     | 17      | 0           | 49  |
-| `android`         | 0      | 33     | 33      | 0           | 22  |
-| `android-tv`      | 5      | 22     | 28      | 0           | 33  |
-| `ios`             | 29     | 0      | 27      | 0           | 32  |
-| `apple-tv`        | 21     | 0      | 21      | 0           | 46  |
-| `desktop-linux`   | 30     | 0      | 27      | 0           | 31  |
-| `desktop-windows` | 0      | 0      | 52      | 0           | 36  |
-| `desktop-macos`   | 0      | 0      | 52      | 0           | 36  |
+| `web`             | 38     | 0      | 32      | 0           | 19  |
+| `tizen`           | 5      | 0      | 58      | 0           | 26  |
+| `webos`           | 6      | 0      | 57      | 0           | 26  |
+| `vizio`           | 5      | 0      | 57      | 0           | 27  |
+| `ps4`             | 6      | 0      | 25      | 0           | 58  |
+| `roku`            | 5      | 17     | 17      | 0           | 50  |
+| `android`         | 0      | 33     | 34      | 0           | 22  |
+| `android-tv`      | 5      | 23     | 28      | 0           | 33  |
+| `ios`             | 29     | 0      | 28      | 0           | 32  |
+| `apple-tv`        | 22     | 0      | 21      | 0           | 46  |
+| `desktop-linux`   | 30     | 0      | 28      | 0           | 31  |
+| `desktop-windows` | 0      | 0      | 53      | 0           | 36  |
+| `desktop-macos`   | 0      | 0      | 53      | 0           | 36  |
 
 ## Rendering backends
 
@@ -73,6 +73,7 @@ Notes:
 | Markdown and agent chat (`Markdown`, `ChatMessage`, `@solid-multiplatform/platform/markdown`) | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Screen history with keyed focus restore (`createScreenHistory`)                               | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | no            | no              | no            |
 | Desktop window chrome (`<TitleBar>`, `desktop.titleBar`)                                      | no      | no      | no      | no      | no      | no      | no      | no         | no      | no       | preview       | preview         | preview       |
+| Safe area and insets (`viewport().insets`)                                                    | preview | no      | no      | no      | no      | no      | preview | device     | preview | tested   | preview       | preview         | preview       |
 | Accessibility semantics (`src/sdk/semantics.ts`)                                              | tested  | no      | no      | no      | no      | no      | no      | no         | no      | no       | tested        | no              | no            |
 | Shapes, borders, gradients and shadows                                                        | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Animation (`animateProp`, transitions)                                                        | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | preview       | preview         | preview       |
@@ -111,6 +112,8 @@ Notes:
 - Desktop window chrome (`<TitleBar>`, `desktop.titleBar`), desktop-linux: `packages/host-desktop/tests/chrome/run.mjs` drives it in a borderless window under Openbox in Xvfb (drags, every edge and corner resizes, controls keep their presses, close, insets, the native fallbacks, and an idle run with no timers or frames once settled). CI runs it only as a `continue-on-error` step of `desktop-runtime.yml: linux`, and the host suite skips it there, so a failure does not block a merge.
 - Desktop window chrome (`<TitleBar>`, `desktop.titleBar`), desktop-windows: The hit test maps to `HTCAPTION`/`HT*`, so the OS owns move, resize, snap and the title-bar double-click. Built in CI; no CI job opens a window there, and DWM snap/multi-monitor DPI/RDP are unverified.
 - Desktop window chrome (`<TitleBar>`, `desktop.titleBar`), desktop-macos: SDL on Cocoa ignores the `RESIZE_*` hit-test results and a borderless window has no traffic lights: a borderless custom mode runs but is untested, and real macOS chrome waits for an AppKit phase (see handoff/title-bar-design.md).
+- Safe area and insets (`viewport().insets`), tizen, webos, vizio, ps4: `bindTVViewport` (`hosts/web-tv/viewport.mjs`) publishes a zero safe area: a TV browser reports no overscan margin.
+- Safe area and insets (`viewport().insets`), roku: The Roku host publishes no viewport; the insets keep their zero defaults.
 - Accessibility semantics (`src/sdk/semantics.ts`), desktop-windows, desktop-macos: No accessibility adapter is implemented for these systems: the runtime builds and runs its headless tests, but `__solid.a11y` is absent.
 - Shapes, borders, gradients and shadows, web: Tested through the renderer. `startApp(webHost(...))` registers the default shaders.
 - Shapes, borders, gradients and shadows, roku: Rounded corners, borders, gradients, four-corner colours and shadows; the forced image-fallback tier also passed 26/26.
@@ -349,6 +352,7 @@ Notes:
 - Touch scrolling (`scroll="touch"` on Row and Column), web: packages/platform/tests/webgl/touch-scroll.test.tsx (test.yml: browser; pointer events drag a Row, it flings, snaps and stops; the suite runs in the Chromium, Firefox and WebKit browser projects)
 - Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; in Chromium and WebKit a real mouse hovers a control, right-clicks a menu and drives it with ArrowDown and Enter, Escape closes it, the wheel scrolls the virtual list, a drag selects and copies a paragraph, and the scene stays idle for 2 s afterwards) with packages/platform/tests/scene-pointer.test.tsx (test.yml: unit; enter/leave fire once per crossing, the cursor follows `cursorStyle`, a secondary click reaches the nearest `onPointerContext` and is not a click, a disabled control stops it, and Escape cancels a drag; with contract-row-column.test.tsx, contract-tooltip.test.ts and contract-scroll-gestures.test.ts for wheel/page steps, tooltip delay and delta normalisation)
 - Screen history with keyed focus restore (`createScreenHistory`), web: packages/platform/tests/webgl/screen-history.test.tsx (test.yml: browser; a keyed card opens a detail route, the data is reordered in `restore`, and hardware Back focuses the same card in Chromium, Firefox and WebKit)
+- Safe area and insets (`viewport().insets`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the services probe fails unless the 1920x1080 scene reports a safe area on every edge in a tvOS simulator)
 - Accessibility semantics (`src/sdk/semantics.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase (chromium, firefox, webkit); a real keyboard walk checks the ARIA mirror at every step in each engine)
 - Accessibility semantics (`src/sdk/semantics.ts`), desktop-linux: packages/host-desktop/tests/a11y/run.mjs (desktop-runtime.yml: linux; the runtime's AT-SPI adapter over AccessKit is read from a test accessibility bus and its actions are invoked)
 - Shapes, borders, gradients and shadows, web: packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; shader cases, then `tests/visual/run.mjs` compares Canvas and WebGL pixels)
@@ -462,6 +466,7 @@ Notes:
 - Host contract (`startApp` / `HostDefinition`), android-tv: docs/evidence/2026-11-18-android-starter-tv.md (API 36 TV emulator; a generated starter whose entry calls `startApp(nativeHost({ form: 'tv' }), ...)` ran and rendered)
 - Text rendering, roku: docs/evidence/2026-11-18-roku-text.md (TCL 50S435, Roku OS 16.0.4; TEXT RESULT passed=23 failed=0)
 - Focus and key handling, roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; focus moves, Select activates, Back is consumed, Play maps through `rokuKeyMap`; HOST RESULT passed=48 failed=0)
+- Safe area and insets (`viewport().insets`), android-tv: docs/evidence/2026-12-02-android-tv-viewport.md (API 36 TV emulator; the scene's 1920x1080 design at the display's scale, and a zero safe area matching the window's inset sources, none)
 - Shapes, borders, gradients and shadows, roku: docs/evidence/2026-11-18-roku-visual.md (TCL 50S435, Roku OS 16.0.4; VISUAL DONE tier=device passed=26 failed=0)
 - Animation (`animateProp`, transitions), roku: docs/evidence/2026-11-18-roku-motion.md (TCL 50S435, Roku OS 16.0.4; x/y/alpha run on the SceneGraph render thread; PASS paused, move land, interrupt land, paused alpha, restored, chain, no timers while animating or after settling, native run ended after 5036 ms)
 - `/app` components the starter uses (`Screen`, `Text`, `Button`), android: docs/evidence/2026-11-18-android-starter-phone.md (generated starter on an API 36 phone emulator: `Pressed 3 times`)

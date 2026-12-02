@@ -6,7 +6,7 @@ import {
 } from '@solid-multiplatform/platform/viewport';
 
 let SafeAreaObserver;
-function observeSafeArea(view, update) {
+export function observeSafeArea(view, update) {
   SafeAreaObserver ??= UIView.extend(
     {
       safeAreaInsetsDidChange() {
