@@ -6,7 +6,7 @@ Target names: `ios`, `apple-tv`.
 
 - Backend: the WebGL backend on a native canvas surface.
 - Host: a NativeScript app. `nativeHost({ form: 'ios' | 'tvOS' })` from `hosts/nativescript` is a `HostDefinition`: the generated entry is `startApp(nativeHost(...), App, options)`. The host supplies `keys` and `text`; there is no fake `document`. Router history is kept in memory by the host. Accessibility semantics are absent on native, not stubbed.
-- Services: `mobileServices(namespace, extensions)` from `@solid-multiplatform/platform/services/native`.
+- Services: the host installs `appleServices({ form })` (`hosts/nativescript/providers/apple/manifest.ts`) when it starts; a service tvOS cannot provide is absent from the TV map. An app can still install `mobileServices(namespace, extensions)` from `@solid-multiplatform/platform/services/native` itself.
 - CLI target: `targets/ios` or `targets/apple-tv`, a NativeScript project. A plugin is one Swift class shared by both targets; the build copies plugin Swift sources into `work/swift`.
 
 ## Build
@@ -26,7 +26,7 @@ Building for a physical iPhone or Apple TV needs your own signing identity and i
 - The same build is launched a second time with a services probe. It checks every installed service through the registry and fails on a service that does not work: 22 passed on iOS and 14 on tvOS. `simctl openurl` delivery and, on tvOS, a live colour-scheme change are reported as warnings and stay unverified.
 - `unit` job: `tests/apple-providers.test.mjs` and `tests/apple-signing.test.mjs`, in Node with fakes. `tests/host/native-host.test.ts` checks that `nativeHost` forwards an established history and creates one when the bootstrap supplies none.
 
-The feature matrix marks these simulator checks `tested`: they are CI runs on the target. `device` is reserved for recorded runs outside CI, whose evidence is kept under `handoff/`; there are no Apple runs of that kind.
+The feature matrix marks these simulator checks `tested`: they are CI runs on the target. `device` is reserved for recorded runs outside CI, each cited by a record under [`docs/evidence/`](/evidence/README.md); there are no Apple runs of that kind.
 
 What this does not cover:
 

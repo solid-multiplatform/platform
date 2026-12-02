@@ -6,7 +6,7 @@ Target names: `android` (phones and tablets), `android-tv`.
 
 - Backend: the WebGL backend on a native GL surface. The scene is not a WebView.
 - Host: a NativeScript app. `nativeHost({ form: 'phone' | 'tv' })` from `hosts/nativescript` is a `HostDefinition`: the generated entry is `startApp(nativeHost(...), App, options)`. The host supplies `keys` through its `KeyBridge` and `text` through the device editor; there is no fake `document`. `runAndroidTV` creates the scene canvas as a **SurfaceView** by default; pass `{ surface: 'texture-view' }` for the old path. Accessibility semantics are absent on native, not stubbed.
-- Services: `mobileServices(namespace, extensions)` from `@solid-multiplatform/platform/services/native` returns the providers for the app to install. `androidPermission(name)` is in `@solid-multiplatform/platform/permissions/android`.
+- Services: the host installs `androidServices({ form, app })` from `@solid-multiplatform/platform/services/android` when it starts (see `packages/platform/hosts/native-features.md`). An app can still install `mobileServices(namespace, extensions)` from `@solid-multiplatform/platform/services/native`; its providers take precedence for the services it provides. `androidPermission(name)` is in `@solid-multiplatform/platform/permissions/android`.
 - CLI target: `targets/android-tv` or `targets/android`, a NativeScript project. Plugins are Gradle modules: `plugin new <name> --android-kind kotlin|sidecar|service|jni`.
 
 ## Build
@@ -54,7 +54,7 @@ No test builds the `android` (phone) target. No CI job draws a scene on Android.
 
 ## Device procedures
 
-`node packages/platform/tests/native-device/android-probe.mjs verify --serial <emulator> --form phone|tv` installs the probe app, runs every default service, checks each from outside the app with `adb`, restores what it changed and removes the probe. The runs recorded on 2026-11-18 used an API 36 phone emulator and an API 36 TV emulator: 35 rows each, none failed, twice. Their JSON and text tables are under `handoff/android-device/` and are the evidence for the `device` cells in the [feature matrix](/features.md). The same directory holds screenshots of a freshly generated starter on both emulators, with its button counting three presses.
+`node packages/platform/tests/native-device/android-probe.mjs verify --serial <emulator> --form phone|tv` installs the probe app, runs every default service, checks each from outside the app with `adb`, restores what it changed and removes the probe. The runs recorded on 2026-11-18 used an API 36 phone emulator and an API 36 TV emulator: 35 rows each, none failed, twice. Screenshots of a freshly generated starter on both emulators, with its button counting three presses, were taken the same day with `tests/native-device/android-starter.mjs`. The raw output of these runs is not in the repository; a redacted record of each is under [`docs/evidence/`](/evidence/README.md), and those records are the evidence for the `device` cells in the [feature matrix](/features.md).
 
 `packages/platform/tests/performance` holds the Android TV frame-timing procedure. It needs a physical TV and is described in [Performance](/performance.md). `node packages/platform/tests/cli/android-tv-device-check.mjs` reads a device's model and focus state when `ANDROID_SERIAL` is set.
 

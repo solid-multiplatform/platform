@@ -1,0 +1,30 @@
+# Device run records
+
+A `device` cell in the [feature matrix](../features.md) cites one of these records. A record is a redacted summary of one run on a physical device, an emulator or a simulator: when it ran, on what, which script produced the result and what it reported. The raw output (logs, result tables, screenshots, traces) stays outside the repository, because it can carry device serials and addresses.
+
+`node scripts/feature-matrix.mjs --check` (`pnpm docs:check`) fails when a `device` cell cites a record that does not exist, that lacks a field below, whose script is not in the repository, that contains an IP address, a MAC address or a device serial, or that does not list the cell's target.
+
+| Field   | What it holds                                                                                      |
+| ------- | -------------------------------------------------------------------------------------------------- |
+| Date    | The day of the run, `YYYY-MM-DD`.                                                                  |
+| Targets | The matrix targets the run covers, each in backticks.                                              |
+| Device  | `physical`, `emulator` or `simulator`, then the model or system image. No serial, name or address. |
+| OS      | The OS or firmware version.                                                                        |
+| Script  | The script in this repository that produced the result, in backticks, then its arguments.          |
+| Result  | What the script reported: pass and fail counts where it prints them.                               |
+| Source  | Where the result was first written down in the repository: a document or a commit.                 |
+
+To add one, run the script, copy the versions and counts from its output into a new file named `<date>-<target>-<what>.md` with the table above, and cite it from each cell it verifies: `"evidence": "docs/evidence/<file>.md (what the run showed for this feature)"`. A cell whose run cannot be repeated or recorded is `preview`.
+
+## Records
+
+- [Roku scene conformance on a TV](2026-11-18-roku-conformance.md)
+- [Roku shapes and effects on a TV](2026-11-18-roku-visual.md)
+- [Roku text on a TV](2026-11-18-roku-text.md)
+- [Roku host on a TV](2026-11-18-roku-host.md)
+- [Roku render-thread motion on a TV](2026-11-18-roku-motion.md)
+- [Roku video adapter on a TV](2026-11-19-roku-video.md)
+- [Android services on a phone emulator](2026-11-18-android-services-phone.md)
+- [Android services on a TV emulator](2026-11-18-android-services-tv.md)
+- [Generated starter on a phone emulator](2026-11-18-android-starter-phone.md)
+- [Generated starter on a TV emulator](2026-11-18-android-starter-tv.md)

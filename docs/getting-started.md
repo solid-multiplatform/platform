@@ -32,7 +32,7 @@ corepack pnpm install
 ```
 
 - The directory must not exist. Its name becomes the app name: lowercase letters, digits and hyphens, starting with a letter, at most 50 characters.
-- `--targets` is a comma-separated list of `web`, `tizen`, `webos`, `vizio`, `roku`, `android-tv`, `android`, `apple-tv`, `ios`, `desktop`. The default is `web`. A `desktop` app additionally needs its host and runtime: run `solid-platform add desktop <release.tgz>` (or `add desktop none` for the runtime only) and then `corepack pnpm install`.
+- `--targets` is a comma-separated list of `web`, `tizen`, `webos`, `vizio`, `ps4`, `roku`, `android-tv`, `android`, `apple-tv`, `ios`, `desktop`. The default is `web`. A `desktop` app additionally needs its host and runtime: run `solid-platform add desktop <release.tgz>` (or `add desktop none` for the runtime only) and then `corepack pnpm install`.
 - `init` packs the platform and renderer packages into the app's `vendor/` directory and depends on them by file path. The app builds without a registry.
 
 Inside the app, the CLI is the `platform` script. `build`, `dev` and `check` have their own scripts:

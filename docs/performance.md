@@ -119,7 +119,7 @@ For the block case outside its 1000.37 ms block: 3522 intervals, p95 18.19 ms, w
 - 4K and other display modes, and run-to-run variance (one pass per case here).
 - Idle-scene wake behaviour: the workload animates continuously and this firmware emits no explicit `idle` slice; `consumeAllTasks`/`observer.callback` counts are recorded but are not an idle test. The conformance suite's idle counter remains the idle gate.
 
-The Roku host, shapes, text, conformance and motion runs were recorded on a physical TV on 2026-11-18; the evidence is under `handoff/roku-device/`. `x`, `y` and `alpha` animate on the SceneGraph render thread through `Animation` + `FloatFieldInterpolator`, and the motion harness passed 9/9 with no JavaScript timer armed while animating or after settling. Colour, `scale`, delay, loop and unknown easing still fall back to the JavaScript clock. Frame pacing during animation is now measured on the render thread by the Perfetto path above.
+The Roku host, shapes, text, conformance and motion runs were recorded on a physical TV on 2026-11-18; a record of each run is under [`docs/evidence/`](/evidence/README.md). `x`, `y` and `alpha` animate on the SceneGraph render thread through `Animation` + `FloatFieldInterpolator`, and the motion harness passed 9/9 with no JavaScript timer armed while animating or after settling. Colour, `scale`, delay, loop and unknown easing still fall back to the JavaScript clock. Frame pacing during animation is now measured on the render thread by the Perfetto path above.
 
 ## TV focus and scrolling (tvOS guidance)
 

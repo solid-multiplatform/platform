@@ -7,6 +7,7 @@ import {
   evidencePath,
   expand,
   load,
+  parseRecord,
   render,
   statuses,
   validate,
@@ -30,11 +31,31 @@ const matrix = (cell, extra = {}) => ({
     },
   ],
 });
-const present = () => true;
+const record = (fields = {}) =>
+  Object.entries({
+    Date: '2026-11-18',
+    Targets: '`web`',
+    Device: 'emulator: an API 36 phone',
+    OS: 'Android 16 (API 36)',
+    Script: '`tests/run.mjs`',
+    Result: '35 passed, 0 failed',
+    Source: 'docs/targets/android.md',
+    ...fields,
+  })
+    .filter(([, v]) => v !== undefined)
+    .map(([k, v]) => `| ${k} | ${v} |`)
+    .join('\n');
+const unitJob = [{ workflow: 'test.yml', job: 'unit' }];
+// Everything exists, runs in test.yml: unit, and the one record is valid.
+const ok = {
+  exists: () => true,
+  runs: () => unitJob,
+  record: (file) => (file === 'docs/evidence/run.md' ? record() : undefined),
+};
 
 test('a tested cell without evidence is rejected', () => {
   assert.match(
-    validate(matrix({ status: 'tested' }), present).join('\n'),
+    validate(matrix({ status: 'tested' }), ok).join('\n'),
     /row \/ web: tested without evidence/,
   );
 });
@@ -45,69 +66,151 @@ test('a tested cell whose evidence path is missing is rejected', () => {
     evidence: 'packages/nowhere/missing.test.ts (test.yml: unit)',
   });
   assert.match(
-    validate(data).join('\n'),
+    validate(data, { ...ok, exists: () => false }).join('\n'),
     /evidence path does not exist: packages\/nowhere\/missing\.test\.ts/,
   );
-  assert.deepEqual(validate(data, present), []);
+  assert.deepEqual(validate(data, ok), []);
 });
 
 test('evidence outside the repository is rejected', () => {
-  for (const evidence of ['/etc/hostname', '../outside.test.ts'])
-    assert.equal(validate(matrix({ status: 'tested', evidence })).length, 1);
+  for (const evidence of [
+    '/etc/hostname (test.yml: unit)',
+    '../a.ts (test.yml: unit)',
+  ])
+    assert.match(
+      validate(matrix({ status: 'tested', evidence }), ok).join('\n'),
+      /evidence path does not exist/,
+    );
+});
+
+test('a tested cell whose file no blocking pull-request job runs is rejected', () => {
+  const data = matrix({
+    status: 'tested',
+    evidence: 'tests/cli/desktop-smoke.sh (test.yml: unit; a first frame)',
+  });
+  assert.match(
+    validate(data, { ...ok, runs: () => [] }).join('\n'),
+    /row \/ web: no blocking pull-request job runs tests\/cli\/desktop-smoke\.sh/,
+  );
+});
+
+test('a tested cell must name a workflow and job that run the file', () => {
+  const named = (evidence) =>
+    validate(matrix({ status: 'tested', evidence }), ok).join('\n');
+  assert.equal(named('tests/a.test.ts (test.yml: unit; checks a)'), '');
+  assert.match(
+    named('tests/a.test.ts (the host suite runs it)'),
+    /must name the workflow and job that run it/,
+  );
+  assert.match(
+    named('tests/a.test.ts (test.yml: browser; checks a)'),
+    /test\.yml: browser does not run tests\/a\.test\.ts; it runs in test\.yml: unit/,
+  );
+  assert.match(
+    named('tests/a.test.ts (other.yml: unit)'),
+    /other\.yml: unit does not run/,
+  );
 });
 
 test('an unknown status is rejected', () => {
   assert.match(
-    validate(matrix({ status: 'shipped' }), present).join('\n'),
+    validate(matrix({ status: 'shipped' }), ok).join('\n'),
     /unknown status "shipped"/,
   );
 });
 
 test('evidence on a cell that is not tested or a device run is rejected', () => {
   assert.match(
-    validate(matrix({ status: 'preview', evidence: 'README.md' })).join('\n'),
+    validate(matrix({ status: 'preview', evidence: 'README.md' }), ok).join(
+      '\n',
+    ),
     /only a tested or device cell has evidence/,
   );
 });
 
 test('a device cell without evidence is rejected', () => {
   assert.match(
-    validate(matrix({ status: 'device' }), present).join('\n'),
+    validate(matrix({ status: 'device' }), ok).join('\n'),
     /row \/ web: device without evidence/,
   );
 });
 
-test('device evidence outside handoff/ is rejected', () => {
+test('device evidence must be a run record under docs/evidence/', () => {
   for (const evidence of [
+    'handoff/roku-device/result.txt (device run)',
     'packages/platform/tests/a.test.ts (job)',
-    '/handoff/a.txt',
-    'handoff/../outside.txt',
+    'docs/evidence/../../outside.md',
   ])
     assert.match(
-      validate(matrix({ status: 'device', evidence }), present).join('\n'),
-      /device evidence must be under handoff\//,
+      validate(matrix({ status: 'device', evidence }), ok).join('\n'),
+      /device evidence must be a run record under docs\/evidence\//,
     );
+  assert.match(
+    validate(
+      matrix({ status: 'device', evidence: 'docs/evidence/gone.md (run)' }),
+      ok,
+    ).join('\n'),
+    /device run record does not exist: docs\/evidence\/gone\.md/,
+  );
+  assert.deepEqual(
+    validate(
+      matrix({ status: 'device', evidence: 'docs/evidence/run.md (35 rows)' }),
+      ok,
+    ),
+    [],
+  );
 });
 
-test('device evidence is accepted when handoff/ is absent and checked when present', () => {
-  const data = matrix({
-    status: 'device',
-    evidence: 'handoff/run/result.txt (device run)',
+test('a device cell must be on a target its record lists', () => {
+  const data = matrix(undefined, {
+    cells: {
+      'web,roku': { status: 'device', evidence: 'docs/evidence/run.md' },
+    },
   });
-  assert.deepEqual(validate(data, present, () => true), []);
-  assert.match(
-    validate(data, present, () => false).join('\n'),
-    /device evidence file does not exist: handoff\/run\/result\.txt/,
-  );
+  assert.deepEqual(validate(data, ok), [
+    'Group / row / roku: docs/evidence/run.md is not a run on roku',
+  ]);
+});
+
+test('a run record states every field, and no identifiers', () => {
+  const targets = ['web', 'roku'];
+  const exists = (file) => file === 'tests/run.mjs';
+  const errors = (fields, extra = '') =>
+    parseRecord(record(fields) + extra, targets, exists).errors;
+  assert.deepEqual(errors({}), []);
+  assert.deepEqual(errors({ OS: undefined }), ['no OS']);
+  assert.deepEqual(errors({ Date: 'November' }), [
+    'Date is not YYYY-MM-DD: November',
+  ]);
+  assert.deepEqual(errors({ Targets: '`tv`' }), ['unknown target "tv"']);
+  assert.deepEqual(errors({ Device: 'a TV' }), [
+    'Device must start with physical, emulator or simulator',
+  ]);
+  assert.deepEqual(errors({ Script: '`tests/gone.mjs`' }), [
+    'Script names no file in the repository: `tests/gone.mjs`',
+  ]);
+  assert.deepEqual(errors({}, '\nThe TV was at 192.168.1.20.'), [
+    'contains an IP address',
+  ]);
+  assert.deepEqual(errors({}, '\nadb -s emulator-5554'), [
+    'contains a device serial',
+  ]);
+  assert.deepEqual(errors({}, '\nMAC 00:1a:2b:3c:4d:5e'), [
+    'contains a MAC address',
+  ]);
 });
 
 test('a row must cover every target', () => {
   assert.match(
-    validate(matrix({ status: 'preview' }, { default: undefined })).join('\n'),
+    validate(matrix({ status: 'preview' }, { default: undefined }), ok).join(
+      '\n',
+    ),
     /row \/ roku: no cell and the row has no default/,
   );
   assert.match(
-    validate(matrix({ status: 'preview' }, { cells: { tv: {} } })).join('\n'),
+    validate(matrix({ status: 'preview' }, { cells: { tv: {} } }), ok).join(
+      '\n',
+    ),
     /unknown target "tv"/,
   );
 });
@@ -116,7 +219,7 @@ test('a key lists several targets and the default fills the rest', () => {
   const data = matrix(undefined, {
     cells: { 'web,roku': { status: 'preview', note: 'Both.' } },
   });
-  const { groups, errors } = expand(data);
+  const { groups, errors } = expand(data, ok);
   assert.deepEqual(errors, []);
   assert.equal(groups[0].rows[0].cells.roku.note, 'Both.');
   assert.equal(evidencePath(' a/b.test.ts (job)'), 'a/b.test.ts');
@@ -127,7 +230,7 @@ test('the render states the counts per status and lists the evidence', () => {
     status: 'tested',
     evidence: 'tests/a.test.ts (test.yml: unit)',
   });
-  const markdown = render(data, present);
+  const markdown = render(data, ok);
   assert.match(markdown, /2 cells: 1 features on 2 targets\./);
   assert.match(markdown, /\| tested \| 1 \|/);
   assert.match(markdown, /\| device \| 0 \|/);
@@ -139,16 +242,16 @@ test('the render states the counts per status and lists the evidence', () => {
 test('a device cell is counted and listed as a device run', () => {
   const data = matrix({
     status: 'device',
-    evidence: 'handoff/run/result.txt (device run)',
+    evidence: 'docs/evidence/run.md (35 rows, 0 failed)',
   });
-  const { total } = count(expand(data, present, () => true));
+  const { total } = count(expand(data, ok));
   assert.equal(total.device, 1);
-  const markdown = render(data, present, () => true);
+  const markdown = render(data, ok);
   assert.match(markdown, /\| device \| 1 \|/);
   assert.match(markdown, /\| `web` \| 0 \| 1 \| 0 \| 0 \| 0 \|/);
   assert.match(
     markdown,
-    /### Device runs\n\n- Feature, web: handoff\/run\/result\.txt/,
+    /### Device runs\n\n- Feature, web: docs\/evidence\/run\.md/,
   );
 });
 

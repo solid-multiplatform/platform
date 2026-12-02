@@ -60,6 +60,7 @@ corepack pnpm dev web
 | `packages/host-desktop` | `@solid-multiplatform/host-desktop` | The Rust + Hermes desktop runtime and its host definition.                                                  |
 | `packages/video`        | `@solid-multiplatform/video`        | Optional playback adapters: Media3, AVPlayer, Roku SceneGraph, mpv, web.                                    |
 | `apps/showcase`         | showcase                            | The kitchen-sink app: every primitive and service, and a device probe.                                      |
+| `apps/gallery`          | gallery                             | One small music library shown as a phone app, a TV app and a desktop app from one source.                   |
 | `docs/`                 | —                                   | The documentation site.                                                                                     |
 
 ## Verifying a checkout

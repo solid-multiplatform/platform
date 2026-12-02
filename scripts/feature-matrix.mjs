@@ -5,17 +5,28 @@
 //   node scripts/feature-matrix.mjs --check   fail if it is out of date or the
 //                                             data breaks the evidence rule
 //
-// The evidence rule: a `tested` cell must name an automated test file that
-// exists in this repository; a `device` cell must name a recorded run kept
-// under `handoff/`. Everything else is `preview` (implemented, no test on
-// that target), `in-progress` (in an open pull request) or `unavailable`.
+// The evidence rule, checked by `--check` and in CI:
+//
+// - A `tested` cell names, first, a test file or script in this repository,
+//   then in parentheses the workflow and job that run it:
+//   `path (test.yml: unit; what it checks)`. A blocking pull-request job of
+//   that workflow must run the file (scripts/ci-runs.mjs decides; a path that
+//   is only mentioned, or run by a `continue-on-error` job or step, does not
+//   count).
+// - A `device` cell names a committed run record under `docs/evidence/` whose
+//   targets include the cell's target (see docs/evidence/README.md).
+//
+// Everything else is `preview` (implemented, no test on that target),
+// `in-progress` (in an open pull request) or `unavailable`.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { blockingRuns } from './ci-runs.mjs';
 
 export const root = fileURLToPath(new URL('../', import.meta.url));
 export const dataFile = path.join(root, 'docs/features.json');
 export const outputFile = path.join(root, 'docs/features.md');
+export const evidenceDirectory = 'docs/evidence/';
 
 export const statuses = [
   'tested',
@@ -41,61 +52,96 @@ export function evidencePath(evidence) {
   return evidence.trim().split(/\s+/)[0] ?? '';
 }
 
+/** The workflow and job a tested cell's evidence names: `(test.yml: unit`. */
+export function namedJob(evidence) {
+  const m = evidence.match(/^\S+ \(([\w.-]+\.ya?ml): ([\w-]+)/);
+  return m ? { workflow: m[1], job: m[2] } : undefined;
+}
+
+const safePath = (file) =>
+  file !== '' && !path.isAbsolute(file) && !file.split('/').includes('..');
+
 const inRepository = (file) =>
-  file !== '' &&
-  !path.isAbsolute(file) &&
-  !file.split('/').includes('..') &&
-  existsSync(path.join(root, file));
+  safePath(file) && existsSync(path.join(root, file));
 
-/** The handoff directory, when this machine keeps one beside the checkout. */
-export function handoffDirectory(base = root) {
-  for (const candidate of [
-    path.join(base, 'handoff'),
-    path.join(base, '..', 'handoff'),
-  ])
-    if (existsSync(candidate)) return candidate;
-  return undefined;
-}
+let ciRuns;
+/** The jobs that run a file, computed once from .github/workflows. */
+const runInCi = (file) => (ciRuns ??= blockingRuns(root)).get(file) ?? [];
 
-/** Whether an evidence string names something under `handoff/`. */
-export function isHandoffEvidence(evidence) {
-  const file = evidencePath(evidence);
-  return (
-    file.startsWith('handoff/') &&
-    file.length > 'handoff/'.length &&
-    !path.isAbsolute(file) &&
-    !file.split('/').includes('..')
-  );
-}
+/** The fields every device run record states. */
+export const recordFields = [
+  'Date',
+  'Targets',
+  'Device',
+  'OS',
+  'Script',
+  'Result',
+  'Source',
+];
 
 /**
- * The default device-evidence check. It validates the shape everywhere and,
- * when this machine keeps a `handoff/` folder, that the named file is there.
- * CI has no such folder, so a device cell is not a CI failure there.
+ * Parses a device run record: a Markdown table of `| Field | Value |` rows.
+ * Returns `{ fields, errors }`; `exists` checks the script path.
  */
-export function inHandoff(evidence, base = root) {
-  if (!isHandoffEvidence(evidence)) return false;
-  const directory = handoffDirectory(base);
-  if (!directory) return true;
-  return existsSync(
-    path.join(directory, evidencePath(evidence).slice('handoff/'.length)),
+export function parseRecord(text, targets, exists = inRepository) {
+  const fields = {};
+  for (const line of text.split('\n')) {
+    const m = line.match(/^\|\s*([A-Za-z]+)\s*\|\s*(.*?)\s*\|\s*$/);
+    if (m && recordFields.includes(m[1])) fields[m[1]] = m[2];
+  }
+  const errors = [];
+  for (const field of recordFields)
+    if (!fields[field]) errors.push(`no ${field}`);
+  if (fields.Date && !/^\d{4}-\d{2}-\d{2}$/.test(fields.Date))
+    errors.push(`Date is not YYYY-MM-DD: ${fields.Date}`);
+  const listed = [...(fields.Targets ?? '').matchAll(/`([^`]+)`/g)].map(
+    (m) => m[1],
   );
+  if (fields.Targets && !listed.length)
+    errors.push('Targets lists no `target`');
+  for (const target of listed)
+    if (!targets.includes(target)) errors.push(`unknown target "${target}"`);
+  if (fields.Device && !/^(physical|emulator|simulator)\b/.test(fields.Device))
+    errors.push('Device must start with physical, emulator or simulator');
+  const script = fields.Script?.match(/`([^`\s]+)/)?.[1];
+  if (fields.Script && !(script && exists(script)))
+    errors.push(`Script names no file in the repository: ${fields.Script}`);
+  // Device identifiers and addresses never go into the repository.
+  if (/\b(?:\d{1,3}\.){3}\d{1,3}\b/.test(text))
+    errors.push('contains an IP address');
+  if (/\b[0-9a-f]{2}(?::[0-9a-f]{2}){5}\b/i.test(text))
+    errors.push('contains a MAC address');
+  if (/\bemulator-\d+\b|\bserial(?: number)?\s*[:=]/i.test(text))
+    errors.push('contains a device serial');
+  return { fields, targets: listed, errors };
 }
+
+const readRecord = (file) =>
+  safePath(file) && existsSync(path.join(root, file))
+    ? readFileSync(path.join(root, file), 'utf8')
+    : undefined;
+
+/**
+ * The checks `expand` applies. Tests replace them: `exists(path)` says
+ * whether a repository path exists, `runs(path)` lists the blocking
+ * pull-request jobs that run it, `record(path)` returns a run record's text.
+ */
+export const repositoryChecks = {
+  exists: inRepository,
+  runs: runInCi,
+  record: readRecord,
+};
 
 /**
  * Expands every row to one cell per target and collects what is wrong with
- * the data. `exists` answers whether a test evidence path is in the
- * repository; `deviceExists` answers whether a device evidence file is in the
- * local `handoff/` folder.
+ * the data.
  */
-export function expand(
-  data,
-  exists = inRepository,
-  deviceExists = inHandoff,
-) {
+export function expand(data, checks = repositoryChecks) {
+  const { exists, runs, record } = { ...repositoryChecks, ...checks };
   const errors = [];
   const targets = Array.isArray(data.targets) ? data.targets : [];
   if (!targets.length) errors.push('No targets');
+  const records = new Map();
   const ids = new Set();
   const groups = [];
   for (const group of data.groups ?? []) {
@@ -128,32 +174,68 @@ export function expand(
           errors.push(`${at}: unknown status "${cell.status}"`);
           continue;
         }
-        if (cell.status === 'tested') {
-          if (typeof cell.evidence !== 'string' || !cell.evidence.trim())
-            errors.push(`${at}: tested without evidence`);
-          else if (!exists(evidencePath(cell.evidence)))
-            errors.push(
-              `${at}: evidence path does not exist: ${evidencePath(cell.evidence)}`,
-            );
-          continue;
-        }
-        if (cell.status === 'device') {
-          if (typeof cell.evidence !== 'string' || !cell.evidence.trim())
-            errors.push(`${at}: device without evidence`);
-          else if (!isHandoffEvidence(cell.evidence))
-            errors.push(
-              `${at}: device evidence must be under handoff/: ${evidencePath(cell.evidence)}`,
-            );
-          else if (!deviceExists(cell.evidence))
-            errors.push(
-              `${at}: device evidence file does not exist: ${evidencePath(cell.evidence)}`,
-            );
-          continue;
-        }
-        if (cell.evidence !== undefined)
+        if (cell.status === 'tested' || cell.status === 'device') {
+          if (typeof cell.evidence !== 'string' || !cell.evidence.trim()) {
+            errors.push(`${at}: ${cell.status} without evidence`);
+            continue;
+          }
+        } else if (cell.evidence !== undefined) {
           errors.push(
             `${at}: only a tested or device cell has evidence; use note`,
           );
+          continue;
+        }
+        const file = cell.evidence && evidencePath(cell.evidence);
+        if (cell.status === 'tested') {
+          if (!safePath(file) || !exists(file)) {
+            errors.push(`${at}: evidence path does not exist: ${file}`);
+            continue;
+          }
+          const jobs = runs(file);
+          if (!jobs.length) {
+            errors.push(
+              `${at}: no blocking pull-request job runs ${file}; mark it preview, or run it in CI`,
+            );
+            continue;
+          }
+          const named = namedJob(cell.evidence);
+          if (!named)
+            errors.push(
+              `${at}: evidence must name the workflow and job that run it: "${file} (<workflow>.yml: <job>; ...)"`,
+            );
+          else if (
+            !jobs.some(
+              (j) => j.workflow === named.workflow && j.job === named.job,
+            )
+          )
+            errors.push(
+              `${at}: ${named.workflow}: ${named.job} does not run ${file}; it runs in ${jobs.map((j) => `${j.workflow}: ${j.job}`).join(', ')}`,
+            );
+        }
+        if (cell.status === 'device') {
+          if (!file.startsWith(evidenceDirectory) || !safePath(file)) {
+            errors.push(
+              `${at}: device evidence must be a run record under ${evidenceDirectory}: ${file}`,
+            );
+            continue;
+          }
+          if (!records.has(file)) {
+            const text = record(file);
+            records.set(
+              file,
+              text === undefined
+                ? { missing: true }
+                : parseRecord(text, targets, exists),
+            );
+          }
+          const parsed = records.get(file);
+          if (parsed.missing)
+            errors.push(`${at}: device run record does not exist: ${file}`);
+          else if (parsed.errors.length)
+            errors.push(`${at}: ${file}: ${parsed.errors.join('; ')}`);
+          else if (!parsed.targets.includes(target))
+            errors.push(`${at}: ${file} is not a run on ${target}`);
+        }
       }
       rows.push({ id: row.id, feature: row.feature, cells });
     }
@@ -163,12 +245,8 @@ export function expand(
 }
 
 /** The problems with the data; empty when it is valid. */
-export function validate(
-  data,
-  exists = inRepository,
-  deviceExists = inHandoff,
-) {
-  return expand(data, exists, deviceExists).errors;
+export function validate(data, checks = repositoryChecks) {
+  return expand(data, checks).errors;
 }
 
 export function count(matrix) {
@@ -203,15 +281,15 @@ function byText(matrix, row, pick) {
 }
 
 /** The markdown, before formatting. */
-export function render(data, exists = inRepository, deviceExists = inHandoff) {
-  const matrix = expand(data, exists, deviceExists);
+export function render(data, checks = repositoryChecks) {
+  const matrix = expand(data, checks);
   const { total, perTarget } = count(matrix);
   const cells = statuses.reduce((sum, s) => sum + total[s], 0);
   const out = [
     '# Feature matrix',
     '<!-- Generated by scripts/feature-matrix.mjs from docs/features.json. Do not edit; change the JSON and run `node scripts/feature-matrix.mjs`. -->',
-    'A cell says `tested` only when an automated test in this repository runs that feature on that target; it says `device` only when a recorded run on a physical device or emulator is named. The evidence, and whether the run used a device, an emulator or a simulator, is listed under [Evidence](#evidence). No `tested` cell claims a physical device.',
-    '- **tested**: an automated test runs it on that target.\n- **device**: a recorded run on the physical device or emulator verified it; the evidence under `handoff/` is named in the cell.\n- **preview**: implemented on main, with no automated test on that target.\n- **in progress**: in an open pull request, not on main.\n- **no**: not implemented on that target.',
+    'A cell says `tested` only when an automated test in this repository runs that feature on that target and a blocking pull-request job in `.github/workflows` runs that test; it says `device` only when it cites a committed record of a run on a physical device, an emulator or a simulator. The evidence, and whether the run used a device, an emulator or a simulator, is listed under [Evidence](#evidence). No `tested` cell claims a physical device.',
+    '- **tested**: an automated test runs it on that target.\n- **device**: a recorded run on a physical device, an emulator or a simulator verified it; the cell cites the record of the run under [`docs/evidence/`](evidence/README.md).\n- **preview**: implemented on main, with no automated test on that target.\n- **in progress**: in an open pull request, not on main.\n- **no**: not implemented on that target.',
     '## Counts',
     `${cells} cells: ${matrix.groups.reduce((n, g) => n + g.rows.length, 0)} features on ${matrix.targets.length} targets.`,
     table(
@@ -257,7 +335,7 @@ export function render(data, exists = inRepository, deviceExists = inHandoff) {
   }
   out.push(
     '## Evidence',
-    'A `tested` cell names the test file that covers it, the workflow and job that run it, and what it checks. A `device` cell names a recorded run kept under `handoff/`; that folder is local, so the generator checks the shape of the path, not what the run contains.',
+    "`node scripts/feature-matrix.mjs --check` (`pnpm docs:check`, in the `lint` job) enforces this list. A `tested` cell names the test file that covers it, then the workflow and job that run it, and what it checks; the check fails unless that job runs the file on pull requests, without `continue-on-error`, through commands whose failure fails the job (`scripts/ci-runs.mjs`). A workflow limited by a `paths` filter counts: `desktop-runtime.yml` runs only on pull requests that change `packages/host-desktop`. A `device` cell names a run record under `docs/evidence/`: the date, the target, the OS version, whether a physical device, an emulator or a simulator ran it, the script and the result. The check fails if the record is missing a field, names a script that is not in the repository, or does not list the cell's target. The raw output of device runs is not in the repository.",
   );
   if (evidence.length) out.push('### Tested', evidence.join('\n'));
   if (device.length) out.push('### Device runs', device.join('\n'));

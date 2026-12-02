@@ -14,8 +14,8 @@ Each page below says what the target is built from, how it is tested, and what i
 
 ## The words used here
 
-- **Tested**: an automated test in this repository exercises the feature on that target, and the page names the test and the CI job.
-- **Device**: a recorded run on the physical device or emulator verified the feature outside CI. The evidence is kept under `handoff/` and named in the feature matrix.
+- **Tested**: an automated test in this repository exercises the feature on that target, and a blocking pull-request CI job runs it; the page names the test and the CI job. `pnpm docs:check` fails a `tested` cell whose test no such job runs.
+- **Device**: a recorded run on a physical device, an emulator or a simulator verified the feature outside CI. The matrix cell cites a redacted record of the run under [`docs/evidence/`](/evidence/README.md).
 - **Preview**: the code is on `main`, but no automated test runs it on that target.
 - **In progress**: the work is in an open pull request, not on `main`.
 - **Unavailable**: not implemented on that target.
@@ -27,7 +27,7 @@ Each page below says what the target is built from, how it is tested, and what i
 - Desktop on Windows and macOS.
 - Push notifications end to end.
 
-A test that needs a physical device is not run by CI. The device runs that were recorded by hand (Roku TV and Android emulators) are kept outside the repository under `handoff/`, and their result files are the evidence for `device` cells. The device procedures are described in [Performance](/performance.md) and the per-target pages.
+A test that needs a physical device is not run by CI. The raw output of the device runs recorded by hand (Roku TV and Android emulators) is kept outside the repository; a redacted record of each run under [`docs/evidence/`](/evidence/README.md) is the evidence for `device` cells. The device procedures are described in [Performance](/performance.md) and the per-target pages.
 
 ## CI jobs
 
@@ -36,8 +36,9 @@ The workflow `test.yml` ("Foundation") runs on every push to `main` and every pu
 - `lint`: Prettier, oxlint, and a syntax check of every host, CLI and video module.
 - `renderer`: builds and tests `packages/renderer`.
 - `unit`: the platform unit tests in jsdom on the DOM backend, the CLI variant tests, the frame-timeline parser tests, `tests/native/*.test.mjs`, and the video package tests.
-- `browser`: `pnpm test:webgl` in headless Chromium (WebGL, Canvas and the Roku backend on a fake SDK), the showcase app's keyboard, mouse, ARIA, probe and idle checks, then the Canvas against WebGL pixel comparison.
-- `projects`: `tests/cli/projects-smoke.sh`. It packs the platform, runs `init`, and builds and checks web, Tizen (modern and legacy), webOS, Vizio, Roku and the desktop plugin fixture. The browser builds are driven in desktop Chromium.
+- `browser`: the WebGL suite (`tests/webgl`) in headless Chromium and WebKit (WebGL, Canvas and the Roku backend on a fake SDK), then the Canvas against WebGL pixel comparison. `browser-firefox` runs the same suite in Firefox and does not block a merge.
+- `showcase`: the showcase app's keyboard, mouse, ARIA, probe and idle checks, once per engine. Chromium and WebKit block a merge; Firefox does not.
+- `projects`: `tests/cli/projects-smoke.sh`. It packs the platform, runs `init`, and builds and checks web, Tizen (modern and legacy), webOS, Vizio, PS4 and Roku. The browser builds are driven in desktop Chromium. The desktop steps (adding the host, `plugins run desktop`, `build desktop`) run only on a machine with a desktop runtime; this job builds none, so they are skipped.
 - `apple`: `tests/cli/apple-smoke.sh` for `ios` and `apple-tv` on macOS: builds the generated app, launches it in the simulator, then runs the services probe.
 
 The workflow `android.yml` ("Android plugins") has two jobs: `android` builds the generated Android TV app and inspects the APK; `android-services` runs the service probe on an emulator and is not required yet.

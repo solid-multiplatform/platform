@@ -4,13 +4,15 @@ Solid Multiplatform runs one SolidJS scene on many targets. The scene is not DOM
 
 ## Packages
 
-The repository is a pnpm workspace with three packages. They are versioned together.
+The repository is a pnpm workspace with four packages, versioned together, and two private apps.
 
 - `@solid-multiplatform/renderer` (`packages/renderer`): the scene contract (`contracts.ts`) and the drawing backends that satisfy it: `webgl/`, `canvas/` (Canvas 2D), `roku/` (SceneGraph) and `dom/` (a test backend for jsdom). `conformance/` holds the behaviour cases every backend must pass.
 - `@solid-multiplatform/platform` (`packages/platform`): everything an app imports. `src/core` has `ElementNode`, flex layout and focus. `src/primitives` has `Row`, `Column`, virtual lists and the router bindings. `src/sdk` has the device services. `src/host.ts` is the host contract; hosts are in `src/hosts` and `hosts/`. `cli/` is the `solid-platform` CLI.
-- `@solid-multiplatform/video` (`packages/video`): optional playback adapters. The other two packages do not depend on it.
+- `@solid-multiplatform/video` (`packages/video`): optional playback adapters. The renderer and the platform do not depend on it.
+- `@solid-multiplatform/host-desktop` (`packages/host-desktop`): the desktop runtime in Rust embedding Hermes (`native/`), its host definition and services (`src/`), and the build tool the CLI's `desktop` target calls (`cli/`). The package is private: it is versioned and packed with the others and attached to a release.
+- `apps/showcase` and `apps/gallery`: apps built from the packages, used by the tests and as examples. They are not released.
 
-The layout is mid-restructure. Hosts and the CLI still live inside the platform package.
+The layout is mid-restructure. Apart from the desktop host, hosts and the CLI still live inside the platform package.
 
 ## The three contracts
 

@@ -8,11 +8,14 @@ Solid Multiplatform: one SolidJS (universal renderer) scene on Roku, browser TVs
 
 This is a pnpm workspace (Node 24, pnpm via Corepack):
 
-| Package                         | Path                | Contents                                                                                                                                                                                                                 |
-| ------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `@solid-multiplatform/renderer` | `packages/renderer` | `contracts.ts` (the scene contract), `webgl/` (Lightning-derived v2), `canvas/` (v1 Canvas 2D), `roku/` (SceneGraph on the device's Hermes), `dom/` (jsdom test backend), `conformance/` (cases every backend must pass) |
-| `@solid-multiplatform/platform` | `packages/platform` | `src/core` (ElementNode, layout, focus), `src/primitives`, `src/sdk` (services), `src/hosts` + `hosts/` (per-target hosts), `cli/` (`solid-platform`), `examples/`, `bench/`, `tests/`                                   |
-| `@solid-multiplatform/video`    | `packages/video`    | Optional playback adapters: Media3, AVPlayer, Roku Video node, mpv, web                                                                                                                                                  |
+| Package                             | Path                    | Contents                                                                                                                                                                                                                 |
+| ----------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `@solid-multiplatform/renderer`     | `packages/renderer`     | `contracts.ts` (the scene contract), `webgl/` (Lightning-derived v2), `canvas/` (v1 Canvas 2D), `roku/` (SceneGraph on the device's Hermes), `dom/` (jsdom test backend), `conformance/` (cases every backend must pass) |
+| `@solid-multiplatform/platform`     | `packages/platform`     | `src/core` (ElementNode, layout, focus), `src/primitives`, `src/sdk` (services), `src/hosts` + `hosts/` (per-target hosts), `cli/` (`solid-platform`), `examples/`, `bench/`, `tests/`                                   |
+| `@solid-multiplatform/video`        | `packages/video`        | Optional playback adapters: Media3, AVPlayer, Roku Video node, mpv, web                                                                                                                                                  |
+| `@solid-multiplatform/host-desktop` | `packages/host-desktop` | The desktop runtime in Rust embedding Hermes (`native/`), its host and services (`src/`), and the build tool for the `desktop` target (`cli/`). Private; versioned with the others                                       |
+
+`apps/showcase` and `apps/gallery` are apps built from the packages (the showcase is the end-to-end test app); they are not released.
 
 The structure is mid-restructure. The plan and its phase order are in the pull requests titled "Phase N"; hosts and the CLI become their own packages later. Do not add new code to patterns the plan removes: `setXPort` setters, browser-API fallbacks inside `src/sdk`, fake `document`/`window` shims, `.lng` access from primitives.
 
