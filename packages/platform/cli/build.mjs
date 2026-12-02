@@ -243,13 +243,14 @@ function buildTarget(root, target, dev, legacy) {
       ],
       work,
     );
+    // A dev build is the script alone; bytecode is made only without dev.
     if (dev === true)
       command(
         process.execPath,
         [
           cli,
           'run',
-          path.join(out, 'app.hbc'),
+          path.join(out, 'app.js'),
           ...(hasFonts ? ['--assets', fonts] : []),
         ],
         work,

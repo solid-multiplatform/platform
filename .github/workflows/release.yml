@@ -59,6 +59,8 @@ jobs:
         run: |
           # Pre-releases go to the "next" tag so "latest" stays a stable version.
           if [[ "$TAG" == *-* ]]; then tag=next; else tag=latest; fi
-          for archive in release/*.tgz; do
+          # Private packages (the desktop host) are release assets only.
+          archives=$(node scripts/release.mjs publishable release)
+          for archive in $archives; do
             npm publish "$archive" --access public --tag "$tag" --provenance
           done

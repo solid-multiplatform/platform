@@ -3,10 +3,14 @@
 //   node scripts/release.mjs set <version>     write <version> to every package
 //   node scripts/release.mjs check <tag>       fail unless every package is at <tag> (vX.Y.Z)
 //   node scripts/release.mjs pack <directory>  pack every package and write SHA256SUMS
+//   node scripts/release.mjs publishable <directory>
+//                                              print the packed archives npm may publish
 //
 // The desktop host is packed too, as solid-multiplatform-host-desktop-<version>.tgz:
-// it carries the build tool for the native runtime. It is not published to npm
-// (the runtime is a release asset), so only the first three are published.
+// it carries the build tool for the native runtime. It is "private": it is a
+// GitHub release asset beside the runtime archives, never published to npm.
+// `publishable` reads each archive's own package.json, so whatever is private
+// there is left out.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -72,8 +76,21 @@ if (command === 'set') {
     );
   writeFileSync(path.join(out, 'SHA256SUMS'), sums.join('\n') + '\n');
   console.log(sums.join('\n'));
+} else if (command === 'publishable') {
+  const out = path.resolve(argument ?? 'release');
+  for (const file of readdirSync(out)
+    .filter((name) => name.endsWith('.tgz'))
+    .sort()) {
+    const archive = path.join(out, file);
+    const pkg = JSON.parse(
+      execFileSync('tar', ['-xzOf', archive, 'package/package.json'], {
+        encoding: 'utf8',
+      }),
+    );
+    if (!pkg.private) console.log(archive);
+  }
 } else {
   throw new Error(
-    'Usage: release.mjs set <version> | check <tag> | pack <directory>',
+    'Usage: release.mjs set <version> | check <tag> | pack <directory> | publishable <directory>',
   );
 }
