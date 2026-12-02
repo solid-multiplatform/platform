@@ -6,7 +6,7 @@ Target names: `ios`, `apple-tv`.
 
 - Backend: the WebGL backend on a native canvas surface.
 - Host: a NativeScript app. `nativeHost({ form: 'ios' | 'tvOS' })` from `hosts/nativescript` is a `HostDefinition`: the generated entry is `startApp(nativeHost(...), App, options)`. The host supplies `keys` and `text`; there is no fake `document`. Router history is kept in memory by the host. Accessibility semantics are absent on native, not stubbed.
-- Services: `mobileServices(namespace, extensions)` from `@solid-multiplatform/platform/services/native`.
+- Services: the host installs `appleServices({ form })` (`hosts/nativescript/providers/apple/manifest.ts`) when it starts; a service tvOS cannot provide is absent from the TV map. An app can still install `mobileServices(namespace, extensions)` from `@solid-multiplatform/platform/services/native` itself.
 - CLI target: `targets/ios` or `targets/apple-tv`, a NativeScript project. A plugin is one Swift class shared by both targets; the build copies plugin Swift sources into `work/swift`.
 
 ## Build

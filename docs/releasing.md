@@ -1,6 +1,6 @@
 # Releasing
 
-The three packages (`renderer`, `platform`, `video`) are versioned together. A release is a git tag. The workflow `.github/workflows/release.yml` does the rest, with the helper `scripts/release.mjs`.
+The four packages (`renderer`, `platform`, `video`, `host-desktop`) are versioned together. A release is a git tag. The workflow `.github/workflows/release.yml` does the rest, with the helper `scripts/release.mjs`.
 
 ## Cut a release
 
@@ -10,7 +10,7 @@ The three packages (`renderer`, `platform`, `video`) are versioned together. A r
    node scripts/release.mjs set 0.3.0-beta.1
    ```
 
-   This writes the version to the three `package.json` files. It also sets the platform's peer dependency on the renderer to the same version: the platform names the exact renderer it was built and tested with.
+   This writes the version to the four `package.json` files. It also sets the platform's peer dependency on the renderer to the same version: the platform names the exact renderer it was built and tested with.
 
 2. Commit the change and merge it to `main`.
 

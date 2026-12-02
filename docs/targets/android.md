@@ -6,7 +6,7 @@ Target names: `android` (phones and tablets), `android-tv`.
 
 - Backend: the WebGL backend on a native GL surface. The scene is not a WebView.
 - Host: a NativeScript app. `nativeHost({ form: 'phone' | 'tv' })` from `hosts/nativescript` is a `HostDefinition`: the generated entry is `startApp(nativeHost(...), App, options)`. The host supplies `keys` through its `KeyBridge` and `text` through the device editor; there is no fake `document`. `runAndroidTV` creates the scene canvas as a **SurfaceView** by default; pass `{ surface: 'texture-view' }` for the old path. Accessibility semantics are absent on native, not stubbed.
-- Services: `mobileServices(namespace, extensions)` from `@solid-multiplatform/platform/services/native` returns the providers for the app to install. `androidPermission(name)` is in `@solid-multiplatform/platform/permissions/android`.
+- Services: the host installs `androidServices({ form, app })` from `@solid-multiplatform/platform/services/android` when it starts (see `packages/platform/hosts/native-features.md`). An app can still install `mobileServices(namespace, extensions)` from `@solid-multiplatform/platform/services/native`; its providers take precedence for the services it provides. `androidPermission(name)` is in `@solid-multiplatform/platform/permissions/android`.
 - CLI target: `targets/android-tv` or `targets/android`, a NativeScript project. Plugins are Gradle modules: `plugin new <name> --android-kind kotlin|sidecar|service|jni`.
 
 ## Build
