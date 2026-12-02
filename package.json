@@ -20,7 +20,8 @@
     "lint-staged": "^17.0.4",
     "oxlint": "^1.88.0",
     "oxlint-tsgolint": "^7.0.2004",
-    "prettier": "^3.8.3"
+    "prettier": "^3.8.3",
+    "yaml": "^2.8.4"
   },
   "lint-staged": {
     "*.ts": [
