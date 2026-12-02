@@ -78,6 +78,20 @@ let postMutationQueued = false;
 let nextActiveElement: ElementNode | null = null;
 let deferredFocusElement: ElementNode | null = null;
 const layoutQueue = new Set<ElementNode>();
+
+/**
+ * What `animate()` returns for a node that is not rendered: nothing animates,
+ * and the run counts as already stopped, so `chain().start()` and any
+ * `waitUntilStopped()` caller go on at once.
+ */
+const stoppedAnimation: SceneAnimationController = {
+  state: 'stopped',
+  start: () => stoppedAnimation,
+  stop: () => stoppedAnimation,
+  pause: () => stoppedAnimation,
+  restore: () => stoppedAnimation,
+  waitUntilStopped: () => Promise.resolve(),
+};
 const elementDeleteQueue: ElementNode[] = [];
 
 export function enqueueDelete(node: ElementNode, n: number): void {
@@ -1425,7 +1439,7 @@ export class ElementNode {
   ): SceneAnimationController {
     if (!this.rendered) {
       if (isDev) console.log('NOT RENDERED! CANNOT ANIMATE');
-      return { start: () => {} } as SceneAnimationController;
+      return stoppedAnimation;
     }
     return (this.lng as SceneNode).animate(
       props,

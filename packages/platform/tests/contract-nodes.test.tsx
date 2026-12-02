@@ -222,6 +222,22 @@ v.describe('Nodes: .animate(...).start().waitUntilStopped()', () => {
       dispose();
     },
   );
+
+  v.test(
+    'on a node that is not rendered, animate() and chain().start() resolve without animating',
+    async () => {
+      const el = new lng.ElementNode('view');
+      v.expect(el.rendered).toBe(false);
+
+      const controller = el.animate({ x: 100 }, { duration: 30 });
+      v.expect(controller.start()).toBe(controller);
+      v.expect(controller.state).toBe('stopped');
+      await controller.start().waitUntilStopped();
+
+      await el.chain({ x: 10 }, { duration: 30 }).chain({ x: 20 }).start();
+      v.expect(el._animationRunning).toBe(false);
+    },
+  );
 });
 
 v.describe('Nodes: direct writes from handlers reach the renderer node', () => {
