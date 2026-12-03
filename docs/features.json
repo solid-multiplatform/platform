@@ -538,6 +538,15 @@
               "note": "Runs on the JavaScript clock, not on the render thread. Tested on a fake of the Roku SDK only (`packages/platform/tests/webgl/conformance-roku.test.tsx`); it has not run on a device."
             }
           }
+        },
+        {
+          "id": "reduced-motion",
+          "feature": "Reduced motion (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`)",
+          "default": {
+            "status": "preview",
+            "note": "Decided in core, in one place, and covered by `packages/platform/tests/contract-reduced-motion.test.tsx` in jsdom; no test turns the preference on on a target."
+          },
+          "cells": {}
         }
       ]
     },
