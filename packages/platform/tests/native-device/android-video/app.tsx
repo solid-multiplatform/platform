@@ -203,6 +203,7 @@ export default function App() {
 
   async function backgroundPlayback() {
     const current = player!;
+    if (!current.capabilities.backgroundAudio) return;
     await driver('start-background');
     await current.setRate(0.5);
     await current.setBackgroundAudio(true);
@@ -271,7 +272,15 @@ export default function App() {
           onPlayer={(created) => (player = created)}
           onSnapshot={(next) => (snapshot = next)}
           onError={(error) => errors.push(String(error))}
-        />
+        >
+          <view
+            x={BOX.width / 2 - 16}
+            y={12}
+            width={32}
+            height={32}
+            color={RED}
+          />
+        </Video>
       </Show>
     </view>
   );
