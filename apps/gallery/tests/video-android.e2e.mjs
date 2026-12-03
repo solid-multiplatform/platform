@@ -78,7 +78,8 @@ const pinned = () =>
         line.includes(id) &&
         line.includes('mode=pinned'),
     );
-const ownSession = () => mediaSessionRecords(shell('dumpsys media_session'), id);
+const ownSession = () =>
+  mediaSessionRecords(shell('dumpsys media_session'), id);
 const playing = () => {
   const session = ownSession();
   return (
@@ -117,12 +118,21 @@ try {
   assert.ok(scale > 0 && app.height > app.width, 'portrait phone density');
   const clipHeight = Math.round(((app.width / scale - 40) * 9) / 16);
   const controlsY = (170 + clipHeight) * scale;
+  const content = app.width / scale - 40;
+  const playWidth = Math.min(132, content / 2 - 12);
+  const pipWidth = Math.min(176, content - playWidth - 12);
+  const playX = (20 + playWidth / 2) * scale;
+  const pipX = (20 + playWidth + 12 + pipWidth / 2) * scale;
   tap(app.width * 0.3, app.height - 78 * scale);
-  await until(
-    () => ownSession().includes('Studio session'),
-    'the clip loaded on the Watch screen',
-  );
-  tap(86 * scale, controlsY);
+  await until(() => {
+    const session = ownSession();
+    return (
+      session.includes('Studio session') &&
+      /state=PlaybackState\s*\{state=(?:PAUSED\(2\)|2)[, }]/.test(session) &&
+      Number(/buffered position=(\d+)/.exec(session)?.[1]) > 0
+    );
+  }, 'the clip loaded on the Watch screen');
+  tap(playX, controlsY);
   await until(playing, 'the Watch clip playing');
   await until(() => {
     const sample = screenshot().pixel(
@@ -133,7 +143,7 @@ try {
   }, 'the clip visible through the scene');
   save('watch');
 
-  tap(248 * scale, controlsY);
+  tap(pipX, controlsY);
   await until(pinned, 'picture-in-picture from the Watch button');
   save('pip');
   shell(`am start -n ${launcher}`);
@@ -143,7 +153,7 @@ try {
   );
 
   if (!playing()) {
-    tap(86 * scale, controlsY);
+    tap(playX, controlsY);
     await until(playing, 'restart the clip');
   }
   shell('input keyevent KEYCODE_HOME');
