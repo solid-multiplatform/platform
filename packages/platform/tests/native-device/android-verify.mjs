@@ -934,9 +934,11 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
         if (useMenu) {
           // Tap the stock phone PiP menu's fullscreen control. Bringing the
           // task forward with a VIEW intent can leave its PiP crop on screen.
-          const bounds =
-            /^\s*mBounds=Rect\((\d+), (\d+) - (\d+), (\d+)\)/m.exec(pinnedTask);
-          expect(bounds, 'the pinned task has no bounds');
+          const bounds = await until('pinned task bounds', () =>
+            /^\s*mBounds=Rect\((\d+), (\d+) - (\d+), (\d+)\)/m.exec(
+              pinned() ?? '',
+            ),
+          );
           const [left, top, right, bottom] = bounds.slice(1).map(Number);
           const tap = `input tap ${Math.round((left + right) / 2)} ${Math.round((top + bottom) / 2)}`;
           await sleep(700);
