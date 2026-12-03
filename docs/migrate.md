@@ -101,3 +101,6 @@ The WebGL backend already behaved as below. The others changed to match it, and 
 - **Roku: `restore()` stops the animation.** It used to keep the controller running. A controller's `state` is `'stopped'` before `start()`, not `'scheduled'`.
 - **Canvas: `repeat` and `repeatDelay` work.** They were ignored, so an animation with `repeat: 3` played once. `ease-out-sine` was the `ease-in-sine` curve and is now its own.
 - **Canvas: `waitUntilStopped()` belongs to one run.** A prop animated a second time with the same settings object resolved at once, so `onAnimation.stopped` fired when the second transition started, not when it ended.
+- **Roku: between two plays of a `repeat` the prop rests at the end value.** It used to jump back to the start value at once and wait there.
+- **Roku: a `loop` waits `delay` before every lap**, not `repeatDelay`, and `stopMethod: 'reverse'` waits `delay` before the way back. For a pause between the laps of a loop, set `delay`.
+- **Roku: `start()` on an animation that has ended plays it again.** It used to do nothing.

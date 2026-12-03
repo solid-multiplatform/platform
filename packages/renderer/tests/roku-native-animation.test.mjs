@@ -137,6 +137,34 @@ test('a native run reports its progress and speed by the clock', async (t) => {
   assert.equal(controller.progress, 0);
 });
 
+test('start() on a native run that is over plays it again from where it began', async (t) => {
+  const { host, sinks } = nativeHost();
+  const renderer = scene(t, host);
+  const node = renderer.createNode({ x: 10, y: 20, w: 40, h: 40, color: 0xff0000ff, parent: renderer.root });
+  renderer.flush();
+
+  const controller = node.animate({ x: 90 }, { duration: 1000, easing: 'linear' }).start();
+  const sink = sinks[0];
+  const requests = [];
+  const send = sink.send;
+  sink.send = function (action, serial, to, duration, easing, reply, from) {
+    requests.push({ action, to, duration, from });
+    return send.apply(this, arguments);
+  };
+  sink.reply({ serial: sink.serial, state: 'stopped', value: 90 });
+  assert.equal(controller.state, 'stopped');
+  assert.equal(node.x, 90);
+
+  controller.start();
+  assert.equal(controller.state, 'running');
+  // The render thread is told where to begin; without `from` it would begin at 90, where the node rests.
+  assert.deepEqual(requests, [{ action: 'start', to: 90, duration: 1000, from: 10 }]);
+  assert.equal(node.x, 10);
+  sink.reply({ serial: sink.serial, state: 'stopped', value: 90 });
+  assert.equal(controller.state, 'stopped');
+  assert.equal(node.x, 90);
+});
+
 test('stop, pause, resume and restore reach the sink', async (t) => {
   const { host, sinks } = nativeHost();
   const renderer = scene(t, host);
