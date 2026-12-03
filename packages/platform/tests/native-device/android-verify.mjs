@@ -1152,7 +1152,16 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       // scene and its dispatcher: start from a fresh probe.
       await app.restart();
     }
-    await front();
+    // A system Back at the root returns to the preceding task. Arrange for
+    // that task to be Home before asserting TYPE_RETURN_TO_HOME; an earlier
+    // share or Settings probe can otherwise legitimately yield TYPE_CROSS_TASK.
+    const homeComponent = shell('cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME').trim().split('\n').at(-1);
+    const homePackage = homeComponent.split('/')[0];
+    expect(homeComponent.includes('/'), 'could not resolve the launcher activity');
+    shell(`am force-stop ${id}`);
+    shell('input keyevent KEYCODE_HOME');
+    await until('launcher foreground before the Back check', () => topActivity()[1] === homePackage);
+    await app.restart();
     const predictive = boot.sdk >= 33;
     const held = await record('back-hold');
     expect(app.read(held).value.wants === true, 'a held handler not wanted');
