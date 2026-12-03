@@ -46,11 +46,11 @@ On a physical Pixel 7 Pro the first version of this request did not take: the de
 
 - `android` job (`android.yml`): `tests/cli/android-smoke.sh` creates an `android-tv` app (and, in the second matrix entry, an `android` phone app: `ANDROID_TARGET=android`) with `init`, adds the video package and one plugin of each Android kind, builds it twice, and inspects the APK: the plugin metadata, the video layout resource, and JNI and sidecar libraries for three ABIs. CI passes no emulator serial, so the script stops there. The app is not launched in CI.
 - The same script, given an emulator serial, installs the APK, starts it and checks the results of the Kotlin, JNI, service and sidecar plugins and of native playback with captions. That part runs only when you run it yourself.
-- `android-services` job (`android.yml`): runs `node tests/native-device/android-probe.mjs verify --form phone` on an API 35 emulator. A failing check fails the workflow.
+- `android-services` job (`android.yml`): runs `node tests/native-device/android-probe.mjs verify --form phone` on an API 35 emulator. A failing check fails the workflow. The phone service cells of the [feature matrix](/features.md) are `tested` from this job, except `mediaSession`, whose check fails too often there to count (it keeps its recorded run).
 - `unit` job: `tests/native/*.test.mjs` test the host's GL context options, key mapping, scaling, rotation and HTTP buffering in Node with fakes. `tests/host/native-host.test.ts` checks that `nativeHost` forwards an established history and creates one when the bootstrap supplies none.
 - Router history is supplied by the host and kept in memory; an unhandled Back goes one entry back before it leaves the app.
 
-No test builds the `android` (phone) target. No CI job draws a scene on Android.
+No CI job draws a scene on Android, and none runs anything on an Android TV emulator: the TV service cells rest on the recorded runs below.
 
 ## Device procedures
 
@@ -60,7 +60,7 @@ No test builds the `android` (phone) target. No CI job draws a scene on Android.
 
 ## Not verified
 
-- `keyEvents` on Android TV: the ArrowDown shortcut did not fire on the TV emulator. It stays `preview`, and so does `keyEvents` on the phone.
+- `keyEvents` on Android TV: the ArrowDown shortcut did not fire on the TV emulator. It stays `preview`. The phone host passes no key target, so `keyEvents` is absent there.
 - `camera`, `filePicker` and `biometrics` are written but not device-verified. `request` has no provider because the runtime's `fetch` has no time bound.
 - Accessibility semantics are absent on Android and Android TV; `AccessibilityNodeProvider` is not implemented.
 - The Android TV frame gate is **not met in the strict sense**. The lost-frame defect is fixed: with the SurfaceView default, three 10-minute mixed passes on a physical TV rendered no frame the compositor failed to latch. A few late latches (6, 6 and 1 two-refresh intervals, clustered at trace start or just after the gallery transition) remain, and the canvas plugin's native frame callback still wakes the main thread 60 times a second while the scene is idle. See [Performance](/performance.md).
