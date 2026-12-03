@@ -64,6 +64,7 @@ export type {
   LinearGradientProps,
   RadialGradientProps,
   HolePunchProps,
+  CutoutProps,
   EdgeFadeProps,
   RadialProgressProps,
   BlurProps,

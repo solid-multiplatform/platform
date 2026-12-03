@@ -18,8 +18,13 @@ registerHooks({
 const { createElement } = await import(sdk);
 const { SceneGraphRenderer } = await import('../dist/roku/index.js');
 
+// These tests read what one flush wrote. A flush writes for `flushBudgetMs`
+// of wall time (8 ms by default) and leaves the rest of the dirty nodes to the
+// next one, so on a busy machine one `flush()` is not the whole scene. The
+// scenes here get a budget that cannot run out; roku-flush-budget.test.mjs
+// covers the budget itself, on a clock the test moves.
 function scene(t) {
-  const renderer = new SceneGraphRenderer({}, createElement('group'));
+  const renderer = new SceneGraphRenderer({ flushBudgetMs: Infinity }, createElement('group'));
   t.after(() => renderer.destroy());
   return renderer;
 }
@@ -303,7 +308,7 @@ test('the renderer and node methods the contract names', async (t) => {
   assert.equal(c.parent, parent);
 
   const controller = a.animate({ x: 50, mount: 1 }, { duration: 0 });
-  assert.equal(controller.state, 'scheduled');
+  assert.equal(controller.state, 'stopped');
   controller.start();
   await controller.waitUntilStopped();
   assert.deepEqual([a.x, a.mountX, a.mountY], [50, 1, 1]);

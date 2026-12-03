@@ -60,6 +60,7 @@ export interface ProgramHost {
     table: UniformTable,
     time: ((node: number) => number) | null,
     name: string,
+    erase: boolean,
   ): number;
   /** Bit i set when SYSTEM_UNIFORMS[i] is active in `program`. */
   systemMask(program: number): number;
@@ -299,6 +300,11 @@ export class ShaderRegistry {
    * warning, for a name not registered (1.10 returned its default shader).
    * Nothing compiles here: a program compiles when a node first packs it.
    */
+  /** Whether a type is registered under `name`. */
+  has(name: string): boolean {
+    return this.byName[name] !== undefined;
+  }
+
   create(name: string, props?: Record<string, unknown>): ShaderNode | null {
     const rec = this.byName[name];
     if (rec === undefined) {
@@ -604,6 +610,7 @@ export class ShaderRegistry {
         new UniformTable(),
         null,
         name,
+        false,
       );
     } catch (error) {
       if (failure === null) {
@@ -830,6 +837,7 @@ export class ShaderRegistry {
         slot.table,
         rec.timeOf,
         slot.variant === '' ? rec.name : rec.name + ':' + slot.variant,
+        type.erase === true,
       );
       // Kept dense (program ids grow from 0): perOpMatch reads them.
       const masks = this.masks;

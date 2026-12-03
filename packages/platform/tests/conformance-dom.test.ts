@@ -7,12 +7,33 @@ import {
 } from '@solid-multiplatform/renderer/dom';
 import './setup.js';
 
+// Frame and timer callbacks requested so far, by anyone in the page.
+let scheduledCallbacks = 0;
+const raf = window.requestAnimationFrame.bind(window);
+const timeout = window.setTimeout.bind(window);
+window.requestAnimationFrame = (callback) => {
+  scheduledCallbacks++;
+  return raf(callback);
+};
+window.setTimeout = ((
+  handler: TimerHandler,
+  ms?: number,
+  ...args: unknown[]
+) => {
+  scheduledCallbacks++;
+  return timeout(handler, ms, ...args);
+}) as typeof window.setTimeout;
+
 for (const c of sceneConformance({
   create() {
     const target = document.body.appendChild(document.createElement('div'));
     return new DOMRendererMain({ appWidth: 1920, appHeight: 1080 }, target);
   },
-  settle: () => new Promise((resolve) => setTimeout(resolve, 0)),
+  // Two animation frames, each followed by a macrotask.
+  async settle() {
+    for (let i = 0; i < 2; i++)
+      await new Promise<void>((resolve) => raf(() => timeout(resolve, 0)));
+  },
   childrenOf(node) {
     const parent = node as unknown as DOMNode;
     const divs = Array.from(parent.div.children);
@@ -20,5 +41,6 @@ for (const c of sceneConformance({
       (a, b) => divs.indexOf(a.div) - divs.indexOf(b.div),
     );
   },
+  scheduled: () => scheduledCallbacks,
 }))
   test('DOM backend: ' + c.name, c.run);

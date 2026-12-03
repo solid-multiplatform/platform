@@ -236,7 +236,9 @@ export const serviceTable: Record<ServiceName, ServiceSpec> = {
     call: 'applySystemBarStyle(style), then its restore function',
     judge: 'a restore function is returned and runs',
     probe: () => {
-      const restore = applySystemBarStyle({ statusBarColor: 0xff0b1118 });
+      const restore = applySystemBarStyle({
+        statusBar: { color: 0x0b1118ff },
+      });
       if (typeof restore !== 'function') return failed('no restore function');
       restore();
       return ok('applied and restored');
