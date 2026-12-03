@@ -86,19 +86,23 @@ class RokuMotionSink implements MotionSink {
     duration: number,
     easing: string,
     reply: (feedback: MotionFeedback) => void,
+    from?: number,
   ): void {
     this.reply = reply;
     this.serial = serial;
     this.motion.current[this.key] = this;
     if (action === 'start') this.motion.node.holdNativeMotion(this.key);
     // The component takes seconds; the platform's durations are milliseconds.
-    setProp(this.motion.node.dom, this.key + 'Request', {
+    const request: Record<string, unknown> = {
       serial,
       action,
       to: target,
       duration: Math.max(0, duration) / 1000,
       easing,
-    });
+    };
+    // A run played again begins where it first began, not where it rests.
+    if (from !== undefined) request.from = from;
+    setProp(this.motion.node.dom, this.key + 'Request', request);
   }
 
   feedback(event: MotionFeedback): void {

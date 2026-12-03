@@ -58,6 +58,7 @@ These still carry the old project's name on `main`. Use them as they are. They w
 - The Node.js desktop host (`packages/platform/hosts/desktop`) is gone. An app's desktop build now runs in the Rust runtime that embeds Hermes, and no Node process starts the app. Install the host package into the app with `solid-platform add desktop`, then `corepack pnpm install`; the CLI builds bytecode through it. See [Desktop](/targets/desktop.md).
 - The exports `@solid-multiplatform/platform/services/desktop` and `@solid-multiplatform/platform/editor/desktop` were removed with that host. They were host internals; apps use the SDK (`menus`, `update`, text fields through `TextField`) which the desktop host now provides.
 - Picture-in-picture moved from `FullscreenPort.pictureInPicture` and `enterPictureInPicture` to the video player. Call `player.enterPip()` when `player.capabilities.pip` is true. On Android, set `video.pictureInPicture: true` in the app config so the CLI declares support in the manifest. See [Video](/video.md#picture-in-picture).
+- `PlatformCapabilities` (`useCapabilities()` and a host's `capabilities`) no longer has `insets` or `haptics`. They were fixed per target and disagreed with the hosts. `insets` was `true` on Android TV and tvOS, whose hosts report no insets. `haptics` said nothing about whether a haptics service was installed, and nothing read either flag. Use `serviceAvailable('haptics') === 'available'` (`@solid-multiplatform/platform/services`) instead of `haptics`. Read `viewport().insets` (`@solid-multiplatform/platform/viewport`) instead of `insets`; the insets are zero where the host reports none. A host that set either flag in its `capabilities` should remove it.
 
 ## Flex: padding offsets children on the cross axis
 
@@ -141,3 +142,6 @@ The WebGL backend already behaved as below. The others changed to match it, and 
 - **Roku: `restore()` stops the animation.** It used to keep the controller running. A controller's `state` is `'stopped'` before `start()`, not `'scheduled'`.
 - **Canvas: `repeat` and `repeatDelay` work.** They were ignored, so an animation with `repeat: 3` played once. `ease-out-sine` was the `ease-in-sine` curve and is now its own.
 - **Canvas: `waitUntilStopped()` belongs to one run.** A prop animated a second time with the same settings object resolved at once, so `onAnimation.stopped` fired when the second transition started, not when it ended.
+- **Roku: between two plays of a `repeat` the prop rests at the end value.** It used to jump back to the start value at once and wait there.
+- **Roku: a `loop` waits `delay` before every lap**, not `repeatDelay`, and `stopMethod: 'reverse'` waits `delay` before the way back. For a pause between the laps of a loop, set `delay`.
+- **Roku: `start()` on an animation that has ended plays it again.** It used to do nothing.

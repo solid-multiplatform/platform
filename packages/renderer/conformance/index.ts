@@ -809,10 +809,77 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
         const at = `${elapsed.toFixed(0)} ms into a 50 ms play and a 300 ms wait`;
         equal(counter.laps, 0, 'plays begun after the first, ' + at);
         if (controller.state === 'stopped') fail('stopped ' + at);
+        // Between the plays the prop rests where the first one ended.
+        if (elapsed > 50 + MARGIN) equal(node.x, 100, 'x ' + at);
       },
     );
     await within(controller.waitUntilStopped(), PATIENCE, 'the second play');
     equal(node.x, 100, 'x at the end');
+  });
+
+  add('delay comes before every lap and before the way back', async (r) => {
+    let looping!: SceneNode;
+    let turning!: SceneNode;
+    let loop!: SceneAnimationController;
+    let turn!: SceneAnimationController;
+    let held: number | undefined;
+    // Each plays 50 ms after a 300 ms delay, then waits 300 ms again: the
+    // loop before its second lap, the other before it comes back.
+    await alongside(
+      r,
+      650,
+      () => {
+        held = undefined;
+        looping = box(r, r.root, 0);
+        turning = box(r, r.root, 20);
+        loop = looping.animate(
+          { x: 100 },
+          { duration: 50, delay: 300, loop: true },
+        );
+        turn = turning.animate(
+          { x: 100 },
+          { duration: 50, delay: 300, stopMethod: 'reverse' },
+        );
+        return [loop, turn];
+      },
+      (elapsed) => {
+        if (elapsed < 350 + MARGIN || elapsed > 650 - MARGIN) return;
+        const at = `${elapsed.toFixed(0)} ms in, during the second delay`;
+        if (held === undefined) held = looping.x;
+        equal(looping.x, held, 'x of the loop ' + at);
+        equal(turning.x, 100, 'x before the way back, ' + at);
+      },
+    );
+    loop.stop();
+    await within(turn.waitUntilStopped(), PATIENCE, 'the way back');
+    equal(turning.x, 20, 'x after the way back');
+  });
+
+  add('start() on a run that is over plays it again', async (r) => {
+    const node = box(r, r.root, 0);
+    const controller = node
+      .animate({ x: 1000 }, { duration: LONG, easing: 'linear' })
+      .start();
+    await until(() => node.x > 0, 'x leaving 0');
+    controller.stop();
+    // Moved away while stopped: the second run begins where the first did.
+    node.x = 500;
+    controller.start();
+    if (controller.state === 'stopped')
+      fail('start() left a stopped controller stopped');
+    await until(() => node.x !== 500, 'x moving again');
+    if (!(node.x < 100)) fail(`the second run began at ${node.x}, not at 0`);
+    controller.stop();
+
+    // One that ran to its end, too.
+    const short = node.animate({ y: 50 }, { duration: 1 }).start();
+    await within(short.waitUntilStopped(), PATIENCE, 'the first end');
+    equal(node.y, 50, 'y after the first run');
+    short.start();
+    if (short.state === 'stopped')
+      fail('start() left a finished controller stopped');
+    await within(short.waitUntilStopped(), PATIENCE, 'the second end');
+    equal(node.y, 50, 'y after the second run');
   });
 
   add('a spring follows its equation and lands on the target', async (r) => {
