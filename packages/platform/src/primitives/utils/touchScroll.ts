@@ -139,8 +139,8 @@ export function bindTouchScroll(
     onOffset(value) {
       if (ready) writeAxis(base - value);
     },
-    // A fling or a glide is one animation of the node in the renderer: no
-    // frame runs here for it, and the position is not written from here.
+    // The renderer moves the node during a fling, glide or bounce. Direct
+    // manipulation and changes to the logical offset use onOffset.
     driver: {
       animate: (offset, duration, easing) =>
         node.animate({ [axis]: base - offset }, { duration, easing }).start(),
