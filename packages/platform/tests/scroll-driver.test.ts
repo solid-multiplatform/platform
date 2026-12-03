@@ -1,0 +1,331 @@
+// The scroll engine with a driver: a fling or a glide is one animation the
+// driver runs (the renderer, for a node), on the path the engine would have
+// stepped a frame at a time. Each case runs a twin engine without a driver
+// on the same fake clock and compares the two.
+import { describe, expect, test } from 'vitest';
+import { createScrollEngine, type ScrollDriver } from '../src/sdk/scroll.js';
+
+function fakeClock() {
+  let time = 0;
+  let next = 1;
+  let requested = 0;
+  const frames = new Map<number, () => void>();
+  return {
+    now: () => time,
+    raf: (callback: () => void) => {
+      const id = next++;
+      requested++;
+      frames.set(id, callback);
+      return id;
+    },
+    cancelRaf: (id: number) => {
+      frames.delete(id);
+    },
+    advance(ms: number) {
+      time += ms;
+      const due = [...frames.values()];
+      frames.clear();
+      for (const callback of due) callback();
+    },
+    pending: () => frames.size,
+    requested: () => requested,
+  };
+}
+
+interface Run {
+  from: number;
+  to: number;
+  duration: number;
+  began: number;
+  stopped: boolean;
+  /** The offset the animation shows `ms` after it began. */
+  at(ms: number): number;
+  /** Ends the run on its target, as the renderer does. */
+  finish(): Promise<void>;
+}
+
+/** A driver that records its runs; `position` is where the content is. */
+function fakeDriver(clock: ReturnType<typeof fakeClock>) {
+  const runs: Run[] = [];
+  const state = { position: 0, runs };
+  const driver: ScrollDriver = {
+    animate(to, duration, easing) {
+      const from = state.position;
+      let resolve!: () => void;
+      const done = new Promise<void>((r) => (resolve = r));
+      const run: Run = {
+        from,
+        to,
+        duration,
+        began: clock.now(),
+        stopped: false,
+        at: (ms) => from + (to - from) * easing(Math.min(1, ms / duration)),
+        async finish() {
+          state.position = to;
+          resolve();
+          await done;
+          await Promise.resolve();
+        },
+      };
+      runs.push(run);
+      return {
+        stop() {
+          run.stopped = true;
+          state.position = run.at(clock.now() - run.began);
+          resolve();
+          return this;
+        },
+        waitUntilStopped: () => done,
+      };
+    },
+    read: () => state.position,
+  };
+  return { driver, state };
+}
+
+/** A driven engine and its stepped twin, on clocks that move together. */
+function pair(content: number, visible: number, snap?: number) {
+  const clock = fakeClock();
+  const twinClock = fakeClock();
+  const { driver, state } = fakeDriver(clock);
+  let settles = 0;
+  const driven = createScrollEngine({
+    axis: 'x',
+    snap,
+    driver,
+    // As the touch binding does: the engine's own writes move the content.
+    onOffset: (value) => (state.position = value),
+    onSettle: () => settles++,
+    now: clock.now,
+    raf: clock.raf,
+    cancelRaf: clock.cancelRaf,
+  });
+  const twin = createScrollEngine({
+    axis: 'x',
+    snap,
+    now: twinClock.now,
+    raf: twinClock.raf,
+    cancelRaf: twinClock.cancelRaf,
+  });
+  driven.layout(content, visible);
+  twin.layout(content, visible);
+  const advance = (ms: number) => {
+    clock.advance(ms);
+    twinClock.advance(ms);
+  };
+  /** A drag of `distance` in three moves 16 ms apart, then release. */
+  const fling = (distance: number) => {
+    for (const engine of [driven, twin]) engine.dragAxis('start', 0);
+    for (let i = 1; i <= 3; i++) {
+      advance(16);
+      for (const engine of [driven, twin])
+        engine.dragAxis('move', (-distance * i) / 3);
+    }
+    for (const engine of [driven, twin]) engine.dragAxis('end', -distance);
+  };
+  return {
+    clock,
+    twinClock,
+    driven,
+    twin,
+    state,
+    advance,
+    fling,
+    settles: () => settles,
+  };
+}
+
+describe('scroll engine with a driver', () => {
+  test('a fling is one animation on the path the engine steps, and no frame', async () => {
+    const p = pair(10_000, 1_000);
+    p.fling(120);
+    const requested = p.clock.requested();
+    expect(p.state.runs).toHaveLength(1);
+    const run = p.state.runs[0]!;
+    expect(p.driven.settled()).toBe(false);
+
+    // Frame by frame, the animation is where the stepped engine is.
+    let frames = 0;
+    while (p.twinClock.pending() > 0 && frames++ < 1000) {
+      p.advance(16);
+      const elapsed = p.clock.now() - run.began;
+      if (elapsed < run.duration)
+        expect(Math.abs(run.at(elapsed) - p.twin.offset())).toBeLessThan(0.5);
+    }
+    expect(frames).toBeGreaterThan(30);
+    expect(run.to).toBe(p.twin.offset());
+    // The stepped engine stops on the first frame past the same moment.
+    expect(Math.abs(frames * 16 - run.duration)).toBeLessThan(17);
+
+    // The engine asked for no frame, and wrote its offset only at the end.
+    expect(p.clock.requested()).toBe(requested);
+    expect(p.clock.pending()).toBe(0);
+    expect(p.driven.offset()).toBe(run.from);
+    await run.finish();
+    expect(p.driven.offset()).toBe(run.to);
+    expect(p.driven.settled()).toBe(true);
+    expect(p.settles()).toBe(1);
+  });
+
+  test('velocity() follows the decay while the driver flies', () => {
+    const p = pair(10_000, 1_000);
+    p.fling(120);
+    for (let i = 0; i < 20; i++) {
+      p.advance(16);
+      expect(p.driven.velocity()).toBeCloseTo(p.twin.velocity(), 6);
+    }
+  });
+
+  test('a snap fling lands on the slot the stepped engine lands on', async () => {
+    const p = pair(10_000, 1_000, 220);
+    p.fling(120);
+    expect(p.state.runs).toHaveLength(1);
+    const run = p.state.runs[0]!;
+    let frames = 0;
+    while (p.twinClock.pending() > 0 && frames++ < 1000) p.advance(16);
+    expect(run.to).toBe(p.twin.offset());
+    expect(run.to % 220).toBe(0);
+    await run.finish();
+    expect(p.driven.offset()).toBe(run.to);
+  });
+
+  test('a fling that meets an edge flies to it, then bounces as the stepped one does', async () => {
+    // 200 units of travel before the end.
+    const p = pair(1_200, 1_000);
+    p.fling(150);
+    expect(p.state.runs).toHaveLength(1);
+    const run = p.state.runs[0]!;
+    expect(run.to).toBe(200);
+
+    // To the edge the two agree; the twin crosses it inside one frame.
+    let peak = 0;
+    let speedAtEdge = 0;
+    while (p.clock.now() - run.began + 16 < run.duration) {
+      p.advance(16);
+      const elapsed = p.clock.now() - run.began;
+      expect(Math.abs(run.at(elapsed) - p.twin.offset())).toBeLessThan(0.5);
+    }
+    p.advance(16);
+    speedAtEdge = p.twin.velocity();
+    expect(p.twin.offset()).toBe(200);
+
+    // The animation ends at the edge: the engine takes over with the speed
+    // the content has there, and runs the bounce on frames.
+    await run.finish();
+    expect(p.driven.offset()).toBe(200);
+    expect(p.driven.velocity()).toBeCloseTo(speedAtEdge, 3);
+    expect(p.clock.pending()).toBe(1);
+    let frames = 0;
+    while (p.clock.pending() > 0 && frames++ < 1000) {
+      p.clock.advance(16);
+      peak = Math.max(peak, p.driven.offset());
+    }
+    let twinPeak = 200;
+    frames = 0;
+    while (p.twinClock.pending() > 0 && frames++ < 1000) {
+      p.twinClock.advance(16);
+      twinPeak = Math.max(twinPeak, p.twin.offset());
+    }
+    expect(peak).toBeGreaterThan(201);
+    expect(Math.abs(peak - twinPeak)).toBeLessThan(1);
+    expect(p.driven.offset()).toBe(200);
+    expect(p.twin.offset()).toBe(200);
+    expect(p.driven.settled()).toBe(true);
+    expect(p.state.runs).toHaveLength(1);
+  });
+
+  test('to() with a duration is one animation that ends when the stepped glide does', async () => {
+    const p = pair(10_000, 1_000);
+    p.driven.to(600, 180);
+    p.twin.to(600, 180);
+    expect(p.state.runs).toHaveLength(1);
+    const run = p.state.runs[0]!;
+    expect(run.to).toBe(600);
+    expect(p.clock.pending()).toBe(0);
+    let frames = 0;
+    while (p.twinClock.pending() > 0 && frames++ < 1000) {
+      p.advance(16);
+      const elapsed = p.clock.now() - run.began;
+      if (elapsed < run.duration)
+        expect(Math.abs(run.at(elapsed) - p.twin.offset())).toBeLessThan(0.5);
+    }
+    expect(Math.abs(frames * 16 - run.duration)).toBeLessThan(17);
+    await run.finish();
+    expect(p.driven.offset()).toBe(600);
+    expect(p.settles()).toBe(1);
+  });
+
+  test('a finger takes the content where it is, and stops the animation', () => {
+    const p = pair(10_000, 1_000);
+    p.fling(120);
+    const run = p.state.runs[0]!;
+    p.advance(160);
+    const there = run.at(160);
+    p.driven.dragAxis('start', 0);
+    expect(run.stopped).toBe(true);
+    expect(p.driven.offset()).toBeCloseTo(there, 6);
+    expect(p.driven.velocity()).toBe(0);
+    // A drag from there moves from there.
+    p.driven.dragAxis('move', -10);
+    expect(p.driven.offset()).toBeCloseTo(there + 10, 6);
+    p.driven.dragAxis('cancel', -10);
+  });
+
+  test('a glide takes a fling over from where the content is', async () => {
+    const p = pair(10_000, 1_000);
+    p.fling(120);
+    const first = p.state.runs[0]!;
+    p.advance(160);
+    p.driven.to(0, 180);
+    expect(first.stopped).toBe(true);
+    expect(p.state.runs).toHaveLength(2);
+    const second = p.state.runs[1]!;
+    expect(second.from).toBeCloseTo(first.at(160), 6);
+    expect(second.to).toBe(0);
+    // The fling that was stopped does not settle the engine when it ends.
+    await Promise.resolve();
+    expect(p.driven.settled()).toBe(false);
+    await second.finish();
+    expect(p.driven.offset()).toBe(0);
+    expect(p.settles()).toBe(1);
+  });
+
+  test('focus reveal during a fling uses the current renderer offset', async () => {
+    const p = pair(10_000, 1_000);
+    p.fling(120);
+    const fling = p.state.runs[0]!;
+    p.advance(200);
+    const current = fling.at(200);
+    p.state.position = current;
+    expect(current).toBeGreaterThan(300);
+    expect(p.driven.offset()).toBe(fling.from);
+
+    p.driven.reveal(current + 900, current + 950, 1_000, 180);
+    expect(p.state.runs).toHaveLength(1);
+    expect(fling.stopped).toBe(false);
+    expect(p.driven.offset()).toBe(fling.from);
+
+    p.driven.reveal(200, 250, 1_000, 180);
+    expect(fling.stopped).toBe(true);
+    expect(p.state.runs).toHaveLength(2);
+    const reveal = p.state.runs[1]!;
+    expect(reveal.from).toBeCloseTo(current, 6);
+    expect(reveal.to).toBe(200);
+    await reveal.finish();
+    expect(p.driven.offset()).toBe(200);
+    expect(p.clock.requested()).toBe(0);
+  });
+
+  test('content that shrinks under a flight stops it inside the new bounds', () => {
+    const p = pair(10_000, 1_000);
+    p.fling(120);
+    const run = p.state.runs[0]!;
+    expect(run.to).toBeGreaterThan(50);
+    p.advance(32);
+    // The content is now only 20 units longer than the view.
+    p.driven.layout(1_020, 1_000);
+    expect(run.stopped).toBe(true);
+    expect(p.driven.offset()).toBeLessThanOrEqual(20);
+    expect(p.driven.settled()).toBe(true);
+  });
+});
