@@ -4,7 +4,121 @@
 
 Which target plays what, and how that was checked, is in the [feature matrix](/features.md). The contract does not change that: a capability an engine does not have is reported as absent, not hidden.
 
-This page describes the contract. The `<Video>` scene component, picture-in-picture and background audio are built on it and are not in the package yet; until they are, an engine reports `pip`, `autoPip` and `backgroundAudio` as `false`.
+`<Video>` puts a player in the scene. It is on the web today; the other targets get it as their hosts get a video surface. Picture-in-picture is on the web and on Android. Background audio, and picture-in-picture elsewhere, are not in the package yet; until they are, an engine reports them as `false` in its capabilities.
+
+## `<Video>`
+
+```tsx
+import { Video } from '@solid-multiplatform/video/scene';
+
+<Video
+  src="https://example.com/film.m3u8"
+  autoplay
+  x={160}
+  y={90}
+  width={1280}
+  height={720}
+  borderRadius={24}
+  onPlayer={(player) => setPlayer(player)}
+  onSnapshot={(snapshot) => setPosition(snapshot.position)}
+  onError={(error) => setFailure(error)}
+>
+  <Controls />
+</Video>;
+```
+
+The video is not drawn by the scene. The host puts a surface **under** the scene, the target's engine fills it, and the `<Video>` node cuts the scene open at its own rectangle, so the video is seen through it. That is the same on every target, and it has three consequences:
+
+- The node's children, and anything painted after it, draw **over** the video. Controls, captions and a scrim are ordinary scene nodes.
+- The cut erases everything painted before the node, so a `<Video>` works on a screen with an opaque background.
+- The scene does not redraw while the video plays. A playing video costs the scene no frames.
+
+| Prop           | Meaning                                                                                                              |
+| -------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `src`          | A URL, or a [source](#play-something). Changing it loads the new one; without one the player stops.                  |
+| `autoplay`     | Play as soon as the source has loaded.                                                                               |
+| `borderRadius` | Corner radius of the video: a number, or four.                                                                       |
+| `mediaSession` | `{ title, artist?, album?, artwork? }`: puts the player in the system's media controls. See [below](#media-session). |
+| `onPlayer`     | Called once with the [player](#the-snapshot), when the surface and the engine exist.                                 |
+| `onSnapshot`   | Called with each new snapshot.                                                                                       |
+| `onError`      | A load or play that failed, or a host with no video. Without it the failure is an unhandled rejection.               |
+
+Position and size are the node's own props (`x`, `y`, `width`, `height`, flex props), as on a `<view>`. `color` and `shader` belong to the cut and are ignored.
+
+A browser lets a page start a video **with sound** only from a user's gesture. For `autoplay` without one, mute first: `onPlayer={(player) => player.setMuted(true)}`. Otherwise `onError` gets a `PlayerError` with the code `autoplay-blocked`, and the app shows a play button.
+
+### Media session
+
+With `mediaSession`, the player appears in the system's media controls: the lock screen, a notification, a headset's or a remote's keys, a browser's media hub.
+
+```tsx
+<Video
+  src={film.url}
+  mediaSession={{ title: film.title, artist: film.studio, artwork: film.art }}
+/>
+```
+
+Play, pause, stop and seek from there reach the player, and its state, position and speed are shown there. It goes through the host's `mediaSession` [service](/services.md). Without the prop nothing is wired, and on a host with no such service the prop does nothing. A playing position is not reported on every tick: the system moves it forward itself, and is told when playback starts or stops, changes speed, or jumps.
+
+### Picture-in-picture
+
+```tsx
+<Show when={player()?.capabilities.pip}>
+  <Button onPress={() => player()!.enterPip().catch(showWhy)}>
+    Picture in picture
+  </Button>
+</Show>
+```
+
+`snapshot.pip` is true while the video is in its own window, however it got there or left: the system's own close button counts. Hide the controls that make no sense there.
+
+A browser enters picture-in-picture only while it handles a user's gesture, so call `enterPip` from the press itself. Outside one it rejects with a `PlayerError` whose code is `not-allowed`.
+
+On **Android** the app's activity has to declare that it can be shown small. An app made with the CLI asks for it in `solid-platform.config.json`, and the build writes the manifest entry:
+
+```json
+{ "video": { "pictureInPicture": true } }
+```
+
+Without it, or on a device without the feature (a TV), `capabilities.pip` is `false`. With it:
+
+- `enterPip()` gives the system the video's shape and the place it is on screen, so the window grows out of the video. `exitPip()` brings the app back to full screen.
+- Android shrinks the whole app, not the video. While the mode lasts the video takes the app's window over and the scene is not shown; the host has paused it, so the scene draws nothing there. When the mode ends the scene is back with the video in its place.
+- `setAutoPip(true)` (Android 12 and later; `capabilities.autoPip`) lets the system enter by itself when the person leaves the app **while the video plays**. A paused video stays behind.
+
+### Set-up, once per target
+
+`<Video>` needs two services. The host provides `videoSurface`. The target's engine is the `videoPlayer` service.
+
+**An app made with the CLI needs nothing.** When the app depends on the video package (`solid-platform add video …`), the generated entry of a target installs that target's engine.
+
+An app with entries of its own installs it there, once:
+
+```ts
+// main.web.tsx
+import { installServices } from '@solid-multiplatform/platform/services';
+
+installServices({
+  videoPlayer: () =>
+    import('@solid-multiplatform/video/web').then((m) => m.webVideo),
+});
+```
+
+Written as a function, the engine (on the web: hls.js and the browser decoders) is loaded when the first `<Video>` mounts, not at start-up.
+
+| Target                    | `videoSurface`               | `videoPlayer`                                                                                              |
+| ------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Web (WebGL and Canvas 2D) | `webHost`, `canvasHost`      | `webVideo` from `@solid-multiplatform/video/web`                                                           |
+| Android, Android TV       | `runAndroid`, `runAndroidTV` | `androidVideo` from `@solid-multiplatform/video/android` (Media3)                                          |
+| Tizen, webOS, Vizio, PS4  | the same host as web         | `webVideo`, where the TV plays through a `<video>` element. Not run on a TV, and not installed by the CLI. |
+| iOS, tvOS, Roku, desktop  | not yet                      | not yet. Use the engine directly, [as below](#get-a-player).                                               |
+
+### Limits
+
+- The surface follows the node from the renderer's frame events. While the node moves (a scroll, an animation) the surface is one frame behind it.
+- A scaled or rotated `<Video>` is not followed: the surface takes the node's position and its unscaled size.
+- A `<Video>` that is hidden but still mounted keeps its surface. Unmount it.
+- On Roku the scene cannot be cut (`cutout` is an effect gap there).
 
 ## Get a player
 
@@ -116,6 +230,7 @@ Two kinds, both rejections:
 | `not-found`          | The URL no longer serves the media: missing, or expired.         |
 | `unsupported-format` | The device cannot decode the container or a codec.               |
 | `autoplay-blocked`   | The browser allows playback only from a user gesture.            |
+| `not-allowed`        | The system allows this only from a user gesture, or not now.     |
 | `engine-unavailable` | The engine is not part of this build.                            |
 | `load-failed`        | The engine could not open or play the source and said no more.   |
 | `seek-failed`        | The position is not a number, or the engine could not seek.      |

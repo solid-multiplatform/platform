@@ -8,6 +8,12 @@ import { Application, Utils } from '@nativescript/core';
 import { installServices } from '@solid-multiplatform/platform/services';
 import { androidServices } from '../nativescript/providers/android/manifest.ts';
 
+// A layout under the canvas for a playback engine, made on first use.
+const videoSurface = (root, canvas) => () =>
+  import('../nativescript/video-surface.mjs').then((m) =>
+    m.nativeVideoSurface(root, canvas),
+  );
+
 export function runAndroid(loadApp, { services } = {}) {
   runNativeApp(
     'android',
@@ -19,13 +25,14 @@ export function runAndroid(loadApp, { services } = {}) {
       const stopBack = bindAndroidBack(history, back);
       // The device's services, installed once. Nothing in them runs until
       // the app first uses one.
-      const removeServices = installServices(
-        androidServices({
+      const removeServices = installServices({
+        ...androidServices({
           ...services,
           form: 'phone',
           app: Application.android,
         }),
-      );
+        videoSurface: videoSurface(root, canvas),
+      });
       Utils.android.setDarkModeHandler({ handler: lightBarGlyphs });
       const stopViewport = bindMobileViewport(root, 'android');
       const touch = bindSceneTouch(canvas, 'android');
