@@ -1,12 +1,30 @@
 import { GridLayout } from '@nativescript/core';
 import { IOSHelper } from '@nativescript/core/ui/core/view';
 
-// UIKit queries these preferences on the root view controller. Keep the
-// NativeScript layout controller so it still measures and attaches our view.
+// Keep NativeScript's layout controller intact. A native UIKit container
+// answers the window preferences and embeds that controller as its child.
 let SceneController;
+class PhoneGrid extends GridLayout {
+  initNativeView() {
+    super.initNativeView();
+    this.contentController.view.addSubview(this.ios);
+  }
+}
 export function createPhoneRoot() {
-  SceneController ??= IOSHelper.UILayoutViewController.extend(
+  SceneController ??= UIViewController.extend(
     {
+      viewDidLoad() {
+        UIViewController.prototype.viewDidLoad.call(this);
+        const content = this.contentController;
+        this.addChildViewController(content);
+        content.view.frame = this.view.bounds;
+        content.view.autoresizingMask = 2 | 16;
+        this.view.addSubview(content.view);
+        content.didMoveToParentViewController(this);
+      },
+      get preferredStatusBarStyle() {
+        return this.contentController.preferredStatusBarStyle;
+      },
       get prefersStatusBarHidden() {
         return this.sceneStatusHidden ?? false;
       },
@@ -16,9 +34,12 @@ export function createPhoneRoot() {
     },
     { name: 'SolidPhoneSceneController' },
   );
-  const root = new GridLayout();
+  const root = new PhoneGrid();
   const controller = SceneController.new();
-  controller.owner = new WeakRef(root);
+  root.contentController = IOSHelper.UILayoutViewController.initWithOwner(
+    new WeakRef(root),
+  );
+  controller.contentController = root.contentController;
   root.viewController = controller;
   return root;
 }
