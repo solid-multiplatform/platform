@@ -2,6 +2,7 @@
 // uses each service the Apple host installed through the registry and writes
 // one result per service to Documents/services-probe.json. The file is
 // rewritten after every service, so a crash still leaves the earlier results.
+import { checkPhoneSemantics } from './semantics.mjs';
 import {
   installedServices,
   loadService,
@@ -28,7 +29,10 @@ function expect(condition: boolean, message: string): void {
 const wait = (milliseconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
-export async function runServicesProbe(form: 'phone' | 'tv'): Promise<void> {
+export async function runServicesProbe(
+  form: 'phone' | 'tv',
+  host: object,
+): Promise<void> {
   const results: Record<string, unknown> = {};
   const file =
     NSSearchPathForDirectoriesInDomains(
@@ -49,6 +53,8 @@ export async function runServicesProbe(form: 'phone' | 'tv'): Promise<void> {
     write();
   };
 
+  if (form === 'phone')
+    await check('sceneSemantics', () => checkPhoneSemantics(host));
   results.form = form;
   results.installed = installedServices();
   results.unavailable = (

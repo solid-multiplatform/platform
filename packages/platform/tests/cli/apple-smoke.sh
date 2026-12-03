@@ -24,6 +24,7 @@ cp "$framework/tests/cli/apple-media-fixture.ts" src/media-fixture.ts
 cp "$probe/app.ts" src/app.tsx
 cp "$probe/services-probe.ts" src/services-probe.ts
 cp "$probe/../mobile-scene/app.tsx" src/mobile-scene.tsx
+cp "$probe/semantics.mjs" src/semantics.mjs
 # The URL scheme the probe's deep link arrives on.
 for plist in "targets/$target"/App_Resources/*/Info.plist; do
   /usr/libexec/PlistBuddy \
