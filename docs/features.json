@@ -579,7 +579,7 @@
             },
             "android": {
               "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-starter-phone.md (generated starter on an API 36 phone emulator: `Pressed 3 times`)"
+              "evidence": "docs/evidence/2026-12-03-android-starter-phone.md (generated starter on an API 36 phone emulator; the screen renders and three taps update the button and count)"
             },
             "android-tv": {
               "status": "device",
@@ -630,7 +630,7 @@
             },
             "android": {
               "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-starter-phone.md (a freshly generated starter on an API 36 phone emulator)"
+              "evidence": "docs/evidence/2026-12-03-android-starter-phone.md (generated starter on an API 36 phone emulator; launch, three taps and rotation)"
             },
             "android-tv": {
               "status": "device",
