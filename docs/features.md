@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1144 cells: 88 features on 13 targets.
+1157 cells: 89 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
 | tested      | 150   |
 | device      | 72    |
-| preview     | 485   |
+| preview     | 498   |
 | in progress | 0     |
 | no          | 437   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 38     | 0      | 31      | 0           | 19  |
-| `tizen`           | 5      | 0      | 58      | 0           | 25  |
-| `webos`           | 6      | 0      | 57      | 0           | 25  |
-| `vizio`           | 5      | 0      | 57      | 0           | 26  |
-| `ps4`             | 6      | 0      | 25      | 0           | 57  |
-| `roku`            | 5      | 17     | 17      | 0           | 49  |
-| `android`         | 0      | 33     | 33      | 0           | 22  |
-| `android-tv`      | 5      | 22     | 28      | 0           | 33  |
-| `ios`             | 29     | 0      | 27      | 0           | 32  |
-| `apple-tv`        | 21     | 0      | 21      | 0           | 46  |
-| `desktop-linux`   | 30     | 0      | 27      | 0           | 31  |
-| `desktop-windows` | 0      | 0      | 52      | 0           | 36  |
-| `desktop-macos`   | 0      | 0      | 52      | 0           | 36  |
+| `web`             | 38     | 0      | 32      | 0           | 19  |
+| `tizen`           | 5      | 0      | 59      | 0           | 25  |
+| `webos`           | 6      | 0      | 58      | 0           | 25  |
+| `vizio`           | 5      | 0      | 58      | 0           | 26  |
+| `ps4`             | 6      | 0      | 26      | 0           | 57  |
+| `roku`            | 5      | 17     | 18      | 0           | 49  |
+| `android`         | 0      | 33     | 34      | 0           | 22  |
+| `android-tv`      | 5      | 22     | 29      | 0           | 33  |
+| `ios`             | 29     | 0      | 28      | 0           | 32  |
+| `apple-tv`        | 21     | 0      | 22      | 0           | 46  |
+| `desktop-linux`   | 30     | 0      | 28      | 0           | 31  |
+| `desktop-windows` | 0      | 0      | 53      | 0           | 36  |
+| `desktop-macos`   | 0      | 0      | 53      | 0           | 36  |
 
 ## Rendering backends
 
@@ -77,6 +77,7 @@ Notes:
 | Shapes, borders, gradients and shadows                                                        | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Animation (`animateProp`, transitions)                                                        | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Spring animations (`spring` in the animation settings)                                        | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
+| Reduced motion (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`)        | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 
 Notes:
 
@@ -116,6 +117,7 @@ Notes:
 - Shapes, borders, gradients and shadows, roku: Rounded corners, borders, gradients, four-corner colours and shadows; the forced image-fallback tier also passed 26/26.
 - Animation (`animateProp`, transitions), roku: x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and an easing with no SceneGraph curve near it fall back to the JavaScript clock. Frame pacing during animation has not been measured. Since that run the JavaScript clock's `repeat`, `repeatDelay` (the prop rests at the end value), the `delay` before each lap of a loop, `stopMethod`, `restore`, `start()` on a finished animation (it plays again; on the render thread the request now says where from) and easing names were changed to match the other backends, and `ease` maps to `outQuad` on the render thread; those are tested on a fake of the Roku SDK and have not run on a device.
 - Spring animations (`spring` in the animation settings), roku: Runs on the JavaScript clock, not on the render thread. Tested on a fake of the Roku SDK only (`packages/platform/tests/webgl/conformance-roku.test.tsx`); it has not run on a device.
+- Reduced motion (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`), web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: Decided in core, in one place, and covered by `packages/platform/tests/contract-reduced-motion.test.tsx` in jsdom; no test turns the preference on on a target.
 
 ## App authoring surface
 
