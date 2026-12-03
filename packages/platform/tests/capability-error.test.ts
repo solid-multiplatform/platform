@@ -52,4 +52,21 @@ v.describe('CapabilityError', () => {
       v.expect(other instanceof PlayerCapabilityError).toBe(false);
     }
   });
+
+  v.it('subclasses keep their own instance checks', () => {
+    class ServiceUnavailable extends CapabilityError {}
+    class PlaybackUnavailable extends PlayerCapabilityError {}
+    const service = new CapabilityError('videoSurface');
+    const playback = new PlayerCapabilityError('pip');
+    for (const error of [service, playback]) {
+      v.expect(error).not.toBeInstanceOf(ServiceUnavailable);
+      v.expect(error).not.toBeInstanceOf(PlaybackUnavailable);
+    }
+    const customService = new ServiceUnavailable('videoSurface');
+    v.expect(customService).toBeInstanceOf(ServiceUnavailable);
+    v.expect(customService).toBeInstanceOf(PlayerCapabilityError);
+    const customPlayback = new PlaybackUnavailable('pip');
+    v.expect(customPlayback).toBeInstanceOf(PlaybackUnavailable);
+    v.expect(customPlayback).toBeInstanceOf(CapabilityError);
+  });
 });
