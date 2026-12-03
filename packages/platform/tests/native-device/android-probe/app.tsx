@@ -42,6 +42,7 @@ import {
   exitFullscreen,
 } from '@solid-multiplatform/platform/media';
 import { createPermissions } from '@solid-multiplatform/platform/permissions';
+import { SafeArea } from '@solid-multiplatform/platform/primitives';
 import {
   sensorAvailable,
   watchSensor,
@@ -67,6 +68,7 @@ import {
   bindColorScheme,
   useColorScheme,
 } from '@solid-multiplatform/platform/theme';
+import { viewport } from '@solid-multiplatform/platform/viewport';
 
 declare const android: any;
 declare const java: any;
@@ -194,6 +196,7 @@ export function mount(
   const permissions = createPermissions(androidPermissions(app));
   let player: AudioPlayer | undefined;
   let restoreBars: (() => void) | undefined;
+  let field: any;
   let stopSession: (() => void) | undefined;
 
   const steps: Record<string, Step> = {
@@ -245,6 +248,38 @@ export function mount(
     battery: () => device.batteryState(),
     memory: () => device.deviceMemory(),
     display: () => ({ ...displayInfo(), current: displayRefreshRate() }),
+    viewport: () => viewport(),
+    // The software keyboard, raised by a native text field of the probe's
+    // own: what the host reports for it is the subject, not the field.
+    keyboard: (args) => {
+      const activity = app.foregroundActivity ?? app.startActivity;
+      const keyboard = activity.getSystemService(
+        android.content.Context.INPUT_METHOD_SERVICE,
+      );
+      if (args.show === '1') {
+        field ??= new android.widget.EditText(activity);
+        if (!field.getParent())
+          activity.addContentView(
+            field,
+            new android.view.ViewGroup.LayoutParams(1, 1),
+          );
+        // Once the field is attached and laid out: asked earlier, the
+        // system has no focused editor to serve yet and does nothing.
+        field.post(
+          new java.lang.Runnable({
+            run() {
+              field.requestFocus();
+              keyboard.showSoftInput(field, 0);
+            },
+          }),
+        );
+        return true;
+      }
+      if (!field) return false;
+      keyboard.hideSoftInputFromWindow(field.getWindowToken(), 0);
+      field.getParent()?.removeView(field);
+      return true;
+    },
     keepAwake: async (args) => {
       await device.keepAwake(args.on === '1');
       return args.on === '1';
@@ -689,9 +724,17 @@ export function mount(
     Config.fontSettings = { fontFamily: 'Lato', fontSize: 32 };
   }
   const { render } = createRenderer();
+  // The window in one colour, edge to edge, and the safe area in another:
+  // the driver finds both in a screenshot. Numbers, not "#rrggbbaa": the
+  // generated webpack configuration does not convert colour strings.
   const dispose = render(() => (
-    <view width={1920} height={1080} color="#101820ff">
-      <text x={48} y={48} color="#ffffffff">
+    <view
+      width={viewport().width}
+      height={viewport().height}
+      color={0x101820ff}
+    >
+      <SafeArea mode="margin" style={{ color: 0x1f6f5cff }} />
+      <text x={48} y={viewport().insets.safeArea.top + 48} color={0xffffffff}>
         Android service probe
       </text>
     </view>

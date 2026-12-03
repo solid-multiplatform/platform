@@ -8,6 +8,7 @@
 // change a device-wide setting (battery override, wifi and data, night mode,
 // the virtual sensors) only read, and say so in their row.
 import { createServer } from 'node:http';
+import { viewportCheck } from './android-viewport.mjs';
 import {
   ANDROID_SERVICES,
   androidServiceSupported,
@@ -1204,9 +1205,31 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       rows.push(row);
       console.error(`${row.status.padEnd(14)} ${service}`);
     }
+    // Not a service: what the phone host reports as the viewport.
+    if (form === 'phone' && (!only || only.includes('viewport'))) {
+      const started = Date.now();
+      const row = { service: 'viewport', gate: 'host', status: 'pass' };
+      try {
+        row.detail = await viewportCheck({
+          emulator,
+          app,
+          shared,
+          until,
+          expect,
+          restoring,
+        });
+      } catch (error) {
+        row.status = 'fail';
+        row.detail = error.message.split('\n')[0];
+      }
+      await restore();
+      row.ms = Date.now() - started;
+      rows.push(row);
+      console.error(`${row.status.padEnd(14)} viewport`);
+    }
     // Back is the phone host's, not a service: a row of its own. Android TV
     // delivers Back through its key handler and is not changed by it.
-    if (form === 'phone') {
+    if (form === 'phone' && (!only || only.includes('back'))) {
       const started = Date.now();
       const row = { service: 'back', gate: 'host', status: 'pass', detail: '' };
       try {

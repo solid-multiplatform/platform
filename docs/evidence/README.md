@@ -35,3 +35,6 @@ To add one, run the script, copy the versions and counts from its output into a 
 - [Android phone Back with predictive back, API 36 emulator](2026-12-02-android-back-phone-36.md)
 - [Android phone Back below API 33, API 30 emulator](2026-12-02-android-back-phone-30.md)
 - [Android system bars across a theme change, on a phone emulator](2026-12-03-android-system-bars-phone.md)
+- [Android viewport and insets on a phone emulator](2026-12-03-android-viewport-phone.md)
+- [Android viewport and insets on an Android 10 phone emulator](2026-12-03-android-viewport-phone-api29.md)
+- [Generated starter and status bar on a phone emulator](2026-12-03-android-starter-phone.md)
