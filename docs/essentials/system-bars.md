@@ -59,3 +59,5 @@ A target with no bars to style does nothing and returns a function that does not
 On Android a bar the app has not styled follows the system: dark glyphs in light mode, light glyphs in dark mode. A `content` the app applied stays when the user switches between the two.
 
 From Android 15 an app is drawn edge to edge and both bars are transparent: draw the colour you want behind a bar in the scene. Where the bars are, per edge, is in `useViewport().insets.systemBars`.
+
+A generated phone app with a fixed theme uses light glyphs for a dark theme and dark glyphs for a light theme. A screen can override either bar with `applySystemBarStyle`. The default system theme follows the device.
