@@ -1,4 +1,5 @@
 import type { TextureError } from '../core/textures/TextureError.js';
+import type { SpringSettings } from '../../../common/spring.js';
 import type { TimingFunction } from './easing.js';
 
 export interface Dimensions {
@@ -121,6 +122,13 @@ export interface IAnimationController {
    */
   waitUntilStopped(): Promise<void>;
   readonly state: AnimationControllerState;
+  /** How much of the current play has run, from 0 to 1; 0 when stopped. */
+  readonly progress: number;
+  /**
+   * The speed of the first animated prop now, in its units per second; 0
+   * unless the run is under way.
+   */
+  readonly velocity: number;
 }
 
 export interface AnimationSettings {
@@ -132,6 +140,11 @@ export interface AnimationSettings {
   repeatDelay: number;
   stopMethod: 'reverse' | false;
   adaptiveDuration: boolean;
+  /**
+   * Move as a spring does (common/spring.ts): the spring gives the duration
+   * and the easing, and `duration` and `easing` are not used.
+   */
+  spring: Partial<SpringSettings>;
 }
 
 /**

@@ -132,26 +132,93 @@ export type SceneAnimatableProps = Partial<
   > & { scale: number; mount: number; pivot: number }
 >;
 
-export interface SceneAnimationSettings {
-  duration: number;
-  delay: number;
-  /** An easing name, or a function from progress to eased progress. */
-  easing: string | ((progress: number) => number);
-  loop: boolean;
-  repeat: number;
-  repeatDelay: number;
-  stopMethod: 'reverse' | false;
+/**
+ * A mass on a damped spring pulls the prop to its target. Every backend
+ * samples the one solver in `common/spring.ts`.
+ */
+export interface SceneSpring {
+  /** Force per unit of displacement. Higher is faster. Default 170. */
+  stiffness: number;
+  /** Force per unit of velocity. Lower bounces more. Default 26. */
+  damping: number;
+  /** Default 1. */
+  mass: number;
+  /** The starting velocity, in the prop's units per second. Default 0. */
+  velocity: number;
 }
 
+/**
+ * Every backend runs these the same way; the conformance suite holds each
+ * to it. Times are in ms.
+ */
+export interface SceneAnimationSettings {
+  /** The length of one play. */
+  duration: number;
+  /** The wait before the first play. */
+  delay: number;
+  /**
+   * A name, a CSS `cubic-bezier(x1, y1, x2, y2)` string, or a function from
+   * progress to eased progress. The names are `linear`, `step-start`,
+   * `step-end`, and the CSS curves `ease`, `ease-in`, `ease-out`,
+   * `ease-in-out` and `ease-in-`, `ease-out-`, `ease-in-out-` followed by
+   * `sine`, `cubic`, `circ` or `back`. An unknown name eases linearly.
+   */
+  easing: string | ((progress: number) => number);
+  /** Play again and again until `stop()`. */
+  loop: boolean;
+  /** How many times to play. 0 and 1 play once. */
+  repeat: number;
+  /** The wait between two plays of a `repeat`. */
+  repeatDelay: number;
+  /**
+   * `'reverse'`: having reached the target, play back to the start and stop
+   * there. With `loop`, back and forth.
+   */
+  stopMethod: 'reverse' | false;
+  /**
+   * Move as a spring does. The spring decides how long a play takes and how
+   * it eases: `duration` and `easing` are not used. `{}` is the default
+   * spring, which does not overshoot.
+   */
+  spring: Partial<SceneSpring>;
+}
+
+/**
+ * What `animate` and `animateProp` return. `animate` returns it not started:
+ * `state` is `'stopped'` and nothing moves until `start()`.
+ */
 export interface SceneAnimationController {
+  /** Starts the run, or resumes it after `pause()`. */
   start(): SceneAnimationController;
+  /** Ends the run. The props stay where they are. */
   stop(): SceneAnimationController;
+  /** Holds the props where they are until `start()`. Schedules nothing. */
   pause(): SceneAnimationController;
-  /** Puts the animated props back to their values from before the run. */
+  /**
+   * Ends the run and puts the animated props back to their values from
+   * before it, also when the run has already ended.
+   */
   restore(): SceneAnimationController;
-  /** Resolves when the current run stops, naturally or through `stop()`. */
+  /**
+   * Resolves when the current run stops: at its end, or through `stop()` or
+   * `restore()`. At once when no run is under way. Each run has its own.
+   */
   waitUntilStopped(): Promise<void>;
+  /**
+   * `'stopped'` before `start()` and after the run; `'scheduled'` from
+   * `start()` to the first frame of a backend that has one; `'running'`;
+   * `'paused'`.
+   */
   readonly state: 'scheduled' | 'running' | 'paused' | 'stopped';
+  /** How much of the current play has run, from 0 to 1; 0 when stopped. */
+  readonly progress: number;
+  /**
+   * The speed of the animated prop now, in its units per second, signed;
+   * 0 unless the run is under way. For an `animate()` of several props, the
+   * first one given. A gesture reads it to take a moving node over, and a
+   * spring that replaces a moving animation starts with it.
+   */
+  readonly velocity: number;
 }
 
 /**
@@ -181,11 +248,17 @@ export interface SceneNode extends SceneNodeProps {
    * `before` is null. A child that is already a child is moved.
    */
   insertBefore(child: SceneNode, before: SceneNode | null): void;
+  /** A controller that animates `props` from where they are once started. */
   animate(
     props: SceneAnimatableProps,
     settings: Partial<SceneAnimationSettings>,
   ): SceneAnimationController;
-  /** Animates one numeric prop; replaces a running animation of that prop. */
+  /**
+   * Animates one numeric prop, started. A running animation of that prop is
+   * replaced: the prop goes on from where it is, and the controller of the
+   * replaced one is this one or is stopped. A spring goes on at the speed
+   * the prop had too; its `velocity` setting is for a prop at rest.
+   */
   animateProp(
     name: string,
     value: number,
@@ -236,6 +309,23 @@ export interface SceneFont {
   [option: string]: unknown;
 }
 
+/**
+ * What a backend can do, declared so that nothing has to be probed.
+ */
+export interface SceneCapabilities {
+  /**
+   * The effect kinds `createShader` makes, as of now: a backend whose
+   * shader types are registered after it is made lists them once they are.
+   */
+  readonly effects: readonly SceneEffectKind[];
+  /**
+   * The props an animation can move off the JavaScript thread (on Roku's
+   * render thread: `x`, `y`, `alpha`), so that it goes on while JavaScript
+   * is busy. Empty for a backend that animates in its own frame loop.
+   */
+  readonly compositorProps: readonly (keyof SceneAnimatableProps)[];
+}
+
 /** Renderer events. `idle` fires when a frame ends with nothing left to draw. */
 export type SceneRendererEvent = 'idle' | 'fpsUpdate' | 'frameTick';
 
@@ -244,9 +334,13 @@ export interface SceneRenderer<
   TextNode extends SceneTextNode = SceneTextNode,
 > {
   readonly root: Node;
+  readonly capabilities: SceneCapabilities;
   createNode(props?: Partial<SceneNodeProps<Node>>): Node;
   createTextNode(props?: Partial<SceneTextProps<Node>>): TextNode;
-  /** Null when the backend has no shader of that kind. */
+  /**
+   * Null when the backend has no shader of that kind. For the kinds of
+   * `SceneEffectKind`, `capabilities.effects` says so without asking.
+   */
   createShader(
     kind: SceneEffectKind | (string & {}),
     props?: Record<string, any>,

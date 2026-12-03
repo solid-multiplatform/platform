@@ -11,7 +11,7 @@ This applies to app code, to primitives, to hosts and to backends.
 
 ## What enforces it
 
-- The scene conformance suite has the case "an idle scene schedules nothing". It runs for WebGL, Canvas and the Roku backend in the `browser` CI job, with a counter that wraps `requestAnimationFrame` and `setTimeout` (`packages/platform/tests/webgl/conformance-harness.ts`).
+- The scene conformance suite has the case "an idle scene schedules nothing", and four more for animations: nothing is scheduled once an animation has ended or was stopped, while it is paused, or when it was never started. They run for WebGL, Canvas and the Roku backend in the `browser` CI job, with a counter that wraps `requestAnimationFrame` and `setTimeout` (`packages/platform/tests/webgl/conformance-harness.ts`), and for the DOM test backend in the `unit` job.
 - `packages/renderer/tests/canvas-idle-loop.test.mjs` checks the Canvas frame loop one wake source at a time: asleep before the event, exactly one frame after it.
 - The service registry constructs nothing at install time (`packages/platform/tests/contract-registry.test.ts`).
 - Review. A change that adds a timer, an observer or a subscription must show that it stops when the scene is idle.

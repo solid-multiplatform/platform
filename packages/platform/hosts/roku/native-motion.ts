@@ -126,6 +126,7 @@ class RokuMotionSink implements MotionSink {
  */
 export function createRokuMotionHost(): SceneGraphHost {
   return {
+    compositorProps: ['x', 'y', 'alpha'],
     createNativeAnimation(node, key, target, settings) {
       if (!node.nativeMotionRoot || !isMotionKey(key)) return undefined;
       if (!Number.isFinite(target)) return undefined;

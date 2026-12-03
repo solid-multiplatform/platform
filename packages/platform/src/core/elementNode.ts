@@ -86,6 +86,8 @@ const layoutQueue = new Set<ElementNode>();
  */
 const stoppedAnimation: SceneAnimationController = {
   state: 'stopped',
+  progress: 0,
+  velocity: 0,
   start: () => stoppedAnimation,
   stop: () => stoppedAnimation,
   pause: () => stoppedAnimation,

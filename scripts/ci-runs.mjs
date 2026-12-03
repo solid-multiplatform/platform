@@ -1,15 +1,19 @@
 #!/usr/bin/env node
 // Which repository files a blocking pull-request job runs.
 //
-//   node scripts/ci-runs.mjs [file...]   print the jobs that run each file
+//   node scripts/ci-runs.mjs [file...]   print the jobs that run each file, and
+//                                        why a run proves nothing (if it does not)
 //
-// A file counts as run only when a green pull-request run proves that it ran
-// and passed: the workflow triggers on `pull_request`, the job and step are
-// not `continue-on-error` and carry no condition that cannot be shown true,
-// and the step reaches the file through commands whose failure fails the
-// step. Steps are followed through shell scripts, npm and pnpm scripts,
-// `node`, `node --test`, `python`, `swift` and Vitest (asked with `vitest list
-// --filesOnly`). Code inside a branch counts only when every branch that can
+// A file counts as run only when a green run of every pull request proves
+// that it ran and passed: the workflow triggers on `pull_request` with no
+// path, branch or event filter that leaves some pull requests out; the job
+// and step are not `continue-on-error` and carry no condition that cannot be
+// shown true (a job gated on another job's output, such as which files
+// changed, is such a condition, and so is needing a job that has one); and
+// the step reaches the file through commands whose failure fails the step.
+// Steps are followed through shell scripts, an action's script input (the
+// emulator runner's `script:`), npm and pnpm scripts, `node`, `node --test`,
+// `python`, `swift` and Vitest (asked with `vitest list --filesOnly`). Code inside a branch counts only when every branch that can
 // pass runs it. A path mentioned anywhere else (a comment, an argument, a
 // copied fixture) does not count. What the analysis cannot resolve, it does
 // not count. It proves that a file runs, not that every line in it does.
@@ -30,7 +34,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 
 export const root = fileURLToPath(new URL('../', import.meta.url));
-// The checkout being analysed; blockingRuns sets it for the duration of a run.
+// The checkout being analysed; pullRequestRuns sets it for the duration of a run.
 let checkout = root;
 
 const UNKNOWN = '\u0000';
@@ -1343,9 +1347,13 @@ export function evaluate(value, matrix) {
   return undefined;
 }
 
-/** Replaces `${{ matrix.x }}` with its value and any other expression with UNKNOWN. */
-export function interpolate(text, matrix) {
+/**
+ * Replaces `${{ matrix.x }}` with its value, `${{ github.workspace }}` with
+ * the checkout, and any other expression with UNKNOWN.
+ */
+export function interpolate(text, matrix, workspace = UNKNOWN) {
   return String(text).replace(/\$\{\{\s*([^}]*?)\s*\}\}/g, (_, expr) => {
+    if (expr === 'github.workspace') return workspace;
     const m = expr.match(/^matrix\.([\w-]+)$/);
     return m && Object.hasOwn(matrix, m[1]) ? String(matrix[m[1]]) : UNKNOWN;
   });
@@ -1381,17 +1389,124 @@ export function combinations(matrix) {
   return combos;
 }
 
-const triggersOnPullRequest = (on) => {
-  if (typeof on === 'string') return on === 'pull_request';
-  if (Array.isArray(on)) return on.includes('pull_request');
-  return on !== null && typeof on === 'object' && 'pull_request' in on;
+const pullRequestTrigger = (on) => {
+  if (typeof on === 'string') return on === 'pull_request' ? {} : undefined;
+  if (Array.isArray(on)) return on.includes('pull_request') ? {} : undefined;
+  if (on === null || typeof on !== 'object' || !('pull_request' in on))
+    return undefined;
+  return on.pull_request ?? {};
 };
 
+/** The branch pull requests target. */
+const baseBranch = 'main';
+const asList = (value) => (Array.isArray(value) ? value : [value]);
+
 /**
- * Every file a blocking pull-request job proves ran, mapped to the jobs that
- * run it as `{ workflow, job }`.
+ * Why a workflow with this `pull_request` trigger runs on only some pull
+ * requests against main, or undefined when it runs on every one. A
+ * `paths-ignore` that lists only other workflow files is no limit: a pull
+ * request that changes nothing else changes nothing this workflow tests.
  */
-export function blockingRuns(base = root) {
+export function triggerCondition(trigger, workflowFile) {
+  if (trigger.paths !== undefined)
+    return `only when a pull request changes ${asList(trigger.paths).join(', ')}`;
+  const ignored = trigger['paths-ignore'];
+  if (
+    ignored !== undefined &&
+    !asList(ignored).every(
+      (p) =>
+        /^\.github\/workflows\/[\w.-]+\.ya?ml$/.test(p) &&
+        path.basename(p) !== workflowFile,
+    )
+  )
+    return `not when a pull request changes only ${asList(ignored).join(', ')}`;
+  if (
+    trigger.branches !== undefined &&
+    !asList(trigger.branches).some((b) => path.matchesGlob(baseBranch, b))
+  )
+    return `only on pull requests against ${asList(trigger.branches).join(', ')}`;
+  if (
+    trigger['branches-ignore'] !== undefined &&
+    asList(trigger['branches-ignore']).some((b) =>
+      path.matchesGlob(baseBranch, b),
+    )
+  )
+    return `not on pull requests against ${baseBranch}`;
+  if (
+    trigger.types !== undefined &&
+    !['opened', 'synchronize'].every((t) => asList(trigger.types).includes(t))
+  )
+    return `only on pull request events ${asList(trigger.types).join(', ')}`;
+  return undefined;
+}
+
+/**
+ * Actions that run a shell script given as an input. The emulator runner
+ * runs each non-empty line that does not start with `#` as `sh -c <line>` in
+ * `working-directory`; a failing line fails the step.
+ */
+const scriptActions = {
+  'reactivecircus/android-emulator-runner': {
+    inputs: ['pre-emulator-launch-script', 'script'],
+    cwd: 'working-directory',
+  },
+};
+
+/** The files a pass of this step proves ran. */
+function stepRuns(step, { base, matrix, defaults, env, windows }) {
+  const stepEnv = { ...env, ...stringValues(step.env, matrix, base) };
+  const at = (dir) => path.resolve(base, interpolate(dir ?? '.', matrix, base));
+  if (typeof step.run === 'string') {
+    const shellName =
+      step.shell ?? defaults.shell ?? (windows ? 'pwsh' : 'bash');
+    if (shellName !== 'bash' && shellName !== 'sh') return new Set();
+    // GitHub runs a step's text with `bash -eo pipefail`.
+    return runScriptText(
+      interpolate(step.run, matrix, base),
+      shell({
+        cwd: at(step['working-directory'] ?? defaults['working-directory']),
+        env: {},
+      }),
+      stepEnv,
+      [],
+      { errexit: true, pipefail: true },
+    );
+  }
+  const name = String(step.uses ?? '')
+    .split('@')[0]
+    .toLowerCase();
+  const action = scriptActions[name];
+  if (!action) return new Set();
+  const inputs = step.with ?? {};
+  let proven = new Set();
+  for (const input of action.inputs) {
+    if (typeof inputs[input] !== 'string') continue;
+    const lines = interpolate(inputs[input], matrix, base)
+      .split(/\r\n|\n|\r/)
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith('#'));
+    for (const line of lines)
+      proven = union(
+        proven,
+        runScriptText(
+          line,
+          shell({ cwd: at(inputs[action.cwd]), env: {} }),
+          stepEnv,
+          [],
+        ),
+      );
+  }
+  return proven;
+}
+
+/**
+ * Every file a pull-request job runs, mapped to its runs as
+ * `{ workflow, job, when }`. `when` says why that run does not prove the
+ * file on every pull request: a path filter, a condition (such as a job
+ * gated on another job's output), or `continue-on-error`. A run without
+ * `when` is a blocking job that runs on every pull request.
+ */
+export function pullRequestRuns(base = root) {
   checkout = base;
   try {
     return collect(base);
@@ -1400,8 +1515,43 @@ export function blockingRuns(base = root) {
   }
 }
 
+/** The runs that prove a file: blocking, on every pull request. */
+export function blockingRuns(base = root) {
+  const runs = new Map();
+  for (const [file, entries] of pullRequestRuns(base)) {
+    const proving = entries.filter((r) => !r.when);
+    if (proving.length) runs.set(file, proving);
+  }
+  return runs;
+}
+
+/** Why a job, or a job it needs, may not run on a pull request. */
+function jobCondition(jobs, jobId, matrix, seen = new Set()) {
+  const job = jobs[jobId];
+  if (!job || seen.has(jobId)) return 'needs a job that is not defined';
+  seen.add(jobId);
+  if (job.if !== undefined && evaluate(job.if, matrix) !== true)
+    return `only when ${String(job.if).trim()}`;
+  // A job is skipped when a job it needs is skipped.
+  for (const need of job.needs === undefined ? [] : asList(job.needs)) {
+    const why = jobCondition(jobs, need, {}, seen);
+    if (why) return `after ${need}, which runs ${why}`;
+  }
+  return undefined;
+}
+
 function collect(base) {
   const runs = new Map();
+  const record = (file, entry) => {
+    const entries = runs.get(file) ?? [];
+    const same = entries.find(
+      (r) => r.workflow === entry.workflow && r.job === entry.job,
+    );
+    if (!same) entries.push(entry);
+    // One proving run of the job is enough.
+    else if (same.when && !entry.when) delete same.when;
+    runs.set(file, entries);
+  };
   const directory = path.join(base, '.github/workflows');
   const files = existsSync(directory)
     ? readdirSync(directory)
@@ -1412,60 +1562,46 @@ function collect(base) {
     const workflow = parseYaml(
       readFileSync(path.join(directory, workflowFile), 'utf8'),
     );
-    if (!triggersOnPullRequest(workflow?.on)) continue;
-    for (const [jobId, job] of Object.entries(workflow.jobs ?? {})) {
+    const trigger = pullRequestTrigger(workflow?.on);
+    if (!trigger) continue;
+    const filtered = triggerCondition(trigger, workflowFile);
+    const jobs = workflow.jobs ?? {};
+    for (const [jobId, job] of Object.entries(jobs)) {
       if (job.uses) continue;
-      const combos = combinations(job.strategy?.matrix) ?? [];
-      for (const matrix of combos) {
-        if (job.if !== undefined && evaluate(job.if, matrix) !== true) continue;
-        const allowed = evaluate(job['continue-on-error'] ?? false, matrix);
-        if (allowed !== false) continue;
-        const windows = /windows/i.test(
-          interpolate(job['runs-on'] ?? '', matrix),
-        );
-        const defaults = {
-          ...workflow.defaults?.run,
-          ...job.defaults?.run,
-        };
-        const env = {
-          CI: 'true',
-          GITHUB_ACTIONS: 'true',
-          ...stringValues(workflow.env, matrix),
-          ...stringValues(job.env, matrix),
+      for (const matrix of combinations(job.strategy?.matrix) ?? []) {
+        const mayFail =
+          evaluate(job['continue-on-error'] ?? false, matrix) !== false;
+        const jobWhen =
+          filtered ??
+          jobCondition(jobs, jobId, matrix) ??
+          (mayFail ? 'in a job that may fail (continue-on-error)' : undefined);
+        const context = {
+          base,
+          matrix,
+          windows: /windows/i.test(interpolate(job['runs-on'] ?? '', matrix)),
+          defaults: { ...workflow.defaults?.run, ...job.defaults?.run },
+          env: {
+            CI: 'true',
+            GITHUB_ACTIONS: 'true',
+            GITHUB_WORKSPACE: base,
+            ...stringValues(workflow.env, matrix, base),
+            ...stringValues(job.env, matrix, base),
+          },
         };
         for (const step of job.steps ?? []) {
-          if (typeof step.run !== 'string') continue;
-          if (step.if !== undefined && evaluate(step.if, matrix) !== true)
-            continue;
-          if (evaluate(step['continue-on-error'] ?? false, matrix) !== false)
-            continue;
-          const shellName =
-            step.shell ?? defaults.shell ?? (windows ? 'pwsh' : 'bash');
-          if (shellName !== 'bash' && shellName !== 'sh') continue;
-          const cwd = path.resolve(
-            base,
-            interpolate(
-              step['working-directory'] ?? defaults['working-directory'] ?? '.',
-              matrix,
-            ),
-          );
-          const stepEnv = { ...env, ...stringValues(step.env, matrix) };
-          // GitHub runs a step's text with `bash -eo pipefail`.
-          const proven = runScriptText(
-            interpolate(step.run, matrix),
-            shell({ cwd, env: {} }),
-            stepEnv,
-            [],
-            { errexit: true, pipefail: true },
-          );
-          for (const file of proven) {
-            const list = runs.get(file) ?? [];
-            if (
-              !list.some((r) => r.workflow === workflowFile && r.job === jobId)
-            )
-              list.push({ workflow: workflowFile, job: jobId });
-            runs.set(file, list);
-          }
+          const stepWhen =
+            step.if !== undefined && evaluate(step.if, matrix) !== true
+              ? `in a step that runs only when ${String(step.if).trim()}`
+              : evaluate(step['continue-on-error'] ?? false, matrix) !== false
+                ? 'in a step that may fail (continue-on-error)'
+                : undefined;
+          const when = jobWhen ?? stepWhen;
+          for (const file of stepRuns(step, context))
+            record(file, {
+              workflow: workflowFile,
+              job: jobId,
+              ...(when ? { when } : {}),
+            });
         }
       }
     }
@@ -1473,10 +1609,10 @@ function collect(base) {
   return runs;
 }
 
-function stringValues(object, matrix) {
+function stringValues(object, matrix, workspace) {
   const out = {};
   for (const [k, v] of Object.entries(object ?? {}))
-    out[k] = interpolate(String(v), matrix);
+    out[k] = interpolate(String(v), matrix, workspace);
   return out;
 }
 
@@ -1484,12 +1620,15 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
 ) {
-  const runs = blockingRuns();
+  const runs = pullRequestRuns();
   const wanted = process.argv.slice(2);
   for (const file of wanted.length ? wanted : [...runs.keys()].sort()) {
     const jobs = runs.get(file) ?? [];
+    const named = jobs.map(
+      (j) => `${j.workflow}: ${j.job}${j.when ? ` (${j.when})` : ''}`,
+    );
     console.log(
-      `${file}: ${jobs.length ? jobs.map((j) => `${j.workflow}: ${j.job}`).join(', ') : 'not run by a blocking pull-request job'}`,
+      `${file}: ${named.length ? named.join(', ') : 'not run by a pull-request job'}`,
     );
   }
 }

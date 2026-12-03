@@ -1,3 +1,8 @@
+import type { SceneCapabilities } from '../../../contracts.js';
+import {
+  EFFECT_KINDS,
+  NO_COMPOSITOR_PROPS,
+} from '../../../common/effects.js';
 import type { ExtractProps, TextureMap } from '../core/CoreTextureManager.js';
 import { EventEmitter } from '../common/EventEmitter.js';
 import { ENABLE_INSPECTOR } from '../utils.js';
@@ -1238,6 +1243,15 @@ export class RendererMain extends EventEmitter {
     return this.stage.shManager.createShader(shType, props) as CoreShaderNode<
       NonNullable<ExtractShaderProps<ShType>>
     >;
+  }
+
+  /** What this backend can do (the scene contract's `SceneCapabilities`). */
+  get capabilities(): SceneCapabilities {
+    const shaders = this.stage.shManager;
+    return {
+      effects: EFFECT_KINDS.filter((kind) => shaders.hasShaderType(kind)),
+      compositorProps: NO_COMPOSITOR_PROPS,
+    };
   }
 
   /**
