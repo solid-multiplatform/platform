@@ -37,6 +37,8 @@ export interface EngineFeatures {
   autoPip?: { set(enabled: boolean): void | Promise<void> };
   /** `setBackgroundAudio`. */
   backgroundAudio?: { set(enabled: boolean): void | Promise<void> };
+  /** The engine publishes system media controls while background audio is enabled. */
+  systemControls?: boolean;
 }
 
 /**

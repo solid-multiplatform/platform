@@ -277,6 +277,43 @@ v.describe('<Video>', () => {
     },
   );
 
+  v.it(
+    'uses one media session while the engine handles background audio',
+    async () => {
+      const player = createFakePlayer({
+        capabilities: { systemControls: true },
+      });
+      const states: string[] = [];
+      const remove = installServices({
+        videoPlayer: { create: () => player },
+        mediaSession: {
+          setMetadata: () => {},
+          setPlaybackState: (state) => void states.push(state),
+          setActionHandler: () => {},
+        },
+      });
+      const dispose = renderer.render(() => (
+        <Video src={GOOD} mediaSession={{ title: 'Film' }} />
+      ));
+      try {
+        await settle();
+        v.expect(states.at(-1)).toBe('paused');
+        await player.setBackgroundAudio(true);
+        await settle();
+        v.expect(states.at(-1)).toBe('none');
+        const unbound = states.length;
+        await player.play();
+        v.expect(states).toHaveLength(unbound);
+        await player.setBackgroundAudio(false);
+        await settle();
+        v.expect(states.at(-1)).toBe('playing');
+      } finally {
+        dispose();
+        remove();
+      }
+    },
+  );
+
   v.it('on a backend that cannot erase, the node stays empty', async () => {
     // What SceneGraph declares: every effect but `cutout`.
     const declared = Object.getOwnPropertyDescriptor(scene, 'capabilities');

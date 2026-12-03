@@ -172,13 +172,28 @@ export function androidManifestRequirements(services, form, options = {}) {
  * activity may be shown in a small window. A TV has no such window.
  */
 export function androidVideoRequirements(video, form) {
+  const background = video?.backgroundPlayback === true;
   return {
-    permissions: [],
+    permissions: background
+      ? ['FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_MEDIA_PLAYBACK'].map(
+          (name) => ({
+            name: permission(name),
+          }),
+        )
+      : [],
     features: [],
     queries: [],
     providers: [],
     resources: {},
-    services: [],
+    services: background
+      ? [
+          {
+            name: 'dev.solidmultiplatform.video.PlaybackService',
+            foregroundServiceType: 'mediaPlayback',
+            action: 'androidx.media3.session.MediaSessionService',
+          },
+        ]
+      : [],
     activity:
       video?.pictureInPicture && form === 'phone'
         ? { 'android:supportsPictureInPicture': 'true' }
@@ -239,11 +254,28 @@ export function applyAndroidManifestRequirements(xml, requirements) {
           `      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/${escape(provider.resource)}" />\n` +
           '    </provider>',
       );
-  for (const service of requirements.services)
-    if (!named('service', service.name))
+  for (const service of requirements.services) {
+    if (named('service', service.name)) continue;
+    const attributes = [
+      `android:name="${escape(service.name)}"`,
+      service.permission &&
+        `android:permission="${escape(service.permission)}"`,
+      'android:exported="false"',
+      service.foregroundServiceType &&
+        `android:foregroundServiceType="${escape(service.foregroundServiceType)}"`,
+    ]
+      .filter(Boolean)
+      .join(' ');
+    if (service.action)
       inside.push(
-        `    <service android:name="${escape(service.name)}" android:permission="${escape(service.permission)}" android:exported="false" />`,
+        `    <service ${attributes}>\n` +
+          '      <intent-filter>\n' +
+          `        <action android:name="${escape(service.action)}" />\n` +
+          '      </intent-filter>\n' +
+          '    </service>',
       );
+    else inside.push(`    <service ${attributes} />`);
+  }
   const insert = (text, marker, lines) => {
     if (!lines.length) return text;
     const at = text.indexOf(marker);

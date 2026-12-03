@@ -4,7 +4,7 @@
 
 Which target plays what, and how that was checked, is in the [feature matrix](/features.md). The contract does not change that: a capability an engine does not have is reported as absent, not hidden.
 
-`<Video>` puts a player in the scene. It is on the web today; the other targets get it as their hosts get a video surface. Picture-in-picture is on the web and on Android. Background audio, and picture-in-picture elsewhere, are not in the package yet; until they are, an engine reports them as `false` in its capabilities.
+`<Video>` puts a player in the scene on the web and Android. Both support picture-in-picture where the device and browser allow it. Android also supports opt-in background audio.
 
 ## `<Video>`
 
@@ -86,6 +86,18 @@ Without it, or on a device without the feature (a TV), `capabilities.pip` is `fa
 - Android shrinks the whole app, not the video. While the mode lasts the video takes the app's window over and the scene is not shown; the host has paused it, so the scene draws nothing there. When the mode ends the scene is back with the video in its place.
 - `setAutoPip(true)` (Android 12 and later; `capabilities.autoPip`) lets the system enter by itself when the person leaves the app **while the video plays**. A paused video stays behind.
 
+### Background playback on Android
+
+To let an Android player continue after the user leaves the app, enable it in the app config for the build:
+
+```json
+{ "video": { "backgroundPlayback": true } }
+```
+
+The CLI adds the Media3 playback service and foreground-service permissions. Enable the setting on a player with `await player.setBackgroundAudio(true)` when `player.capabilities.backgroundAudio` is true. With the setting off, Android pauses playback when the activity stops. A video in picture-in-picture can keep playing.
+
+Media3 owns the system media session while background playback is enabled. Set the title, artist, album, and artwork on `Source.metadata`. For a `<Video>`, its `mediaSession` prop supplies the initial metadata when the source has none. Stopping or disposing the player releases the session.
+
 ### Background playback on the web
 
 Web background playback is a preview. The browser decides whether playback keeps going in a hidden tab. The engine reports `capabilities.backgroundAudio: false`, and `setBackgroundAudio()` rejects with a `CapabilityError`.
@@ -162,14 +174,15 @@ stop();
 
 A source is the media itself:
 
-| Field     | Meaning                                                                                             |
-| --------- | --------------------------------------------------------------------------------------------------- |
-| `src`     | The URL of a file or a manifest.                                                                    |
-| `type`    | The MIME type, when the URL's extension does not say: `application/vnd.apple.mpegurl`, `video/mp4`. |
-| `headers` | Request headers for the media. Needs the `headers` capability.                                      |
-| `drm`     | A licence per key system: `{ widevine: { licenseUrl } }`. Needs that system in `capabilities.drm`.  |
-| `startAt` | Where to start, in seconds.                                                                         |
-| `live`    | A live stream.                                                                                      |
+| Field      | Meaning                                                                                             |
+| ---------- | --------------------------------------------------------------------------------------------------- |
+| `src`      | The URL of a file or a manifest.                                                                    |
+| `type`     | The MIME type, when the URL's extension does not say: `application/vnd.apple.mpegurl`, `video/mp4`. |
+| `headers`  | Request headers for the media. Needs the `headers` capability.                                      |
+| `drm`      | A licence per key system: `{ widevine: { licenseUrl } }`. Needs that system in `capabilities.drm`.  |
+| `startAt`  | Where to start, in seconds.                                                                         |
+| `live`     | A live stream.                                                                                      |
+| `metadata` | Title, artist, album, and artwork for the engine's system media session.                            |
 
 ## The snapshot
 

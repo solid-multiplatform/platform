@@ -4,7 +4,30 @@ import { PlayerError } from './contract.mjs';
 import { NativePlayer, PlayerOperationError } from './native.mjs';
 import { pendingAndroidDriver } from './android-driver.mjs';
 
-function bindEngine(root, bounds, context, player, emit, preparedView) {
+function mediaItem(url, metadata) {
+  const { MediaItem, MediaMetadata } = androidx.media3.common;
+  if (!metadata) return MediaItem.fromUri(url);
+  const details = new MediaMetadata.Builder().setTitle(metadata.title);
+  if (metadata.artist !== undefined) details.setArtist(metadata.artist);
+  if (metadata.album !== undefined) details.setAlbumTitle(metadata.album);
+  const artwork = metadata.artwork?.[0]?.src;
+  if (artwork) details.setArtworkUri(android.net.Uri.parse(artwork));
+  return new MediaItem.Builder()
+    .setUri(url)
+    .setMediaMetadata(details.build())
+    .build();
+}
+
+function bindEngine(
+  root,
+  bounds,
+  context,
+  player,
+  emit,
+  preparedView,
+  playback,
+  metadata,
+) {
   class Surface extends View {
     createNativeView() {
       if (preparedView) {
@@ -165,13 +188,18 @@ function bindEngine(root, bounds, context, player, emit, preparedView) {
         if (view.android) loaded();
         else view.once('loaded', loaded);
         player.addListener(listener);
-        player.setMediaItem(androidx.media3.common.MediaItem.fromUri(url));
+        player.setMediaItem(mediaItem(url, metadata));
+        playback?.attach(player);
         if (!disposed) player.prepare();
       });
     },
     selectAudioTrack: (id) => select(1, id),
     selectTextTrack: (id) => select(3, id),
-    play: () => player.play(),
+    play() {
+      if (playback && !playback.canPlay())
+        throw new PlayerError('not-allowed', 'Background playback is disabled');
+      player.play();
+    },
     pause: () => player.pause(),
     seek(s) {
       player.seekTo(Math.round(s * 1000));
@@ -218,6 +246,7 @@ function bindEngine(root, bounds, context, player, emit, preparedView) {
         new PlayerOperationError('invalid-state', 'Playback interrupted'),
       );
       failed = ready = undefined;
+      playback?.detach(player);
       player.removeListener(listener);
       view.off('loaded', loaded);
       // Detach and stop pulling frames first. Media3's release() blocks on its
@@ -238,7 +267,10 @@ function bindEngine(root, bounds, context, player, emit, preparedView) {
   };
 }
 
-export function createAndroidPlayer(root, { target = 'android', bounds } = {}) {
+export function createAndroidPlayer(
+  root,
+  { target = 'android', bounds, playback } = {},
+) {
   // Kept across sources: each source has an ExoPlayer of its own.
   let rate = 1;
   // The ExoPlayer of the source that is loaded.
@@ -246,12 +278,21 @@ export function createAndroidPlayer(root, { target = 'android', bounds } = {}) {
   const player = new NativePlayer(
     target,
     'media3',
-    (_request, emit) => {
+    (request, emit) => {
       const context = Application.android.context;
       const bind = (engine, view) => {
         if (rate !== 1) engine.setPlaybackSpeed(rate);
         media3 = engine;
-        return bindEngine(root, bounds, context, engine, emit, view);
+        return bindEngine(
+          root,
+          bounds,
+          context,
+          engine,
+          emit,
+          view,
+          playback,
+          request.metadata,
+        );
       };
       const factory =
         globalThis.dev?.solidmultiplatform?.video?.AndroidPlayerFactory;
@@ -298,6 +339,65 @@ export function createAndroidPlayer(root, { target = 'android', bounds } = {}) {
       : undefined;
   };
   return player;
+}
+
+function backgroundPlayback(app) {
+  const service = globalThis.dev?.solidmultiplatform?.video?.PlaybackService;
+  const available = !!service?.isDeclared(app.context);
+  let enabled = false;
+  let stopped = false;
+  let current;
+  const mainActivity = () => app.startActivity ?? app.foregroundActivity;
+  const onStarted = ({ activity }) => {
+    if (activity === mainActivity()) stopped = false;
+  };
+  const onStopped = ({ activity }) => {
+    if (activity !== mainActivity() || activity.isInPictureInPictureMode?.())
+      return;
+    stopped = true;
+    if (!enabled) current?.pause();
+  };
+  app.on('activityStarted', onStarted);
+  app.on('activityStopped', onStopped);
+  const share = (engine) => {
+    try {
+      service.attach(app.context, engine);
+    } catch (cause) {
+      throw new PlayerError(
+        'not-allowed',
+        'Could not start background playback',
+        cause,
+      );
+    }
+  };
+  return {
+    available,
+    attach(engine) {
+      current = engine;
+      if (enabled) share(engine);
+    },
+    detach(engine) {
+      if (current !== engine) return;
+      if (enabled) service.detach(engine);
+      current = undefined;
+    },
+    canPlay: () => enabled || !stopped,
+    set(value) {
+      if (enabled === value) return;
+      if (current) {
+        if (value) share(current);
+        else {
+          if (stopped) current.pause();
+          service.detach(current);
+        }
+      }
+      enabled = value;
+    },
+    dispose() {
+      app.off('activityStarted', onStarted);
+      app.off('activityStopped', onStopped);
+    },
+  };
 }
 
 // ActivityInfo.FLAG_SUPPORTS_PICTURE_IN_PICTURE, which is hidden.
@@ -430,9 +530,19 @@ function pictureInPicture(engine, surface) {
  */
 export const androidVideo = {
   create(surface) {
-    const engine = createAndroidPlayer(surface.container);
+    const playback = backgroundPlayback(Application.android);
+    const engine = createAndroidPlayer(surface.container, { playback });
+    const dispose = engine.dispose.bind(engine);
+    engine.dispose = () => {
+      playback.dispose();
+      return dispose();
+    };
     return adaptPlayer(engine, {
       rate: { set: (rate) => engine.setRate(rate) },
+      ...(playback.available && {
+        backgroundAudio: { set: playback.set },
+        systemControls: true,
+      }),
       ...pictureInPicture(engine, surface),
     });
   },

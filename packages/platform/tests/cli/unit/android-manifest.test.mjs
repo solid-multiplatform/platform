@@ -60,6 +60,28 @@ test('video.pictureInPicture lets the phone activity be shown small', (t) => {
   assert.equal(plain.read(), generated);
 });
 
+test('video.backgroundPlayback writes the Media3 service and permissions once', (t) => {
+  const phone = app(t, 'android');
+  const settings = config({ video: { backgroundPlayback: true } });
+  const written = applyAndroidConfig(phone.root, 'android', settings);
+  const manifest = phone.read();
+  assert.deepEqual(written.added, [
+    'uses-permission android.permission.FOREGROUND_SERVICE',
+    'uses-permission android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
+    'service dev.solidmultiplatform.video.PlaybackService',
+    'action androidx.media3.session.MediaSessionService',
+  ]);
+  assert.match(
+    manifest,
+    /<service android:name="dev\.solidmultiplatform\.video\.PlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback">\s*<intent-filter>\s*<action android:name="androidx\.media3\.session\.MediaSessionService" \/>\s*<\/intent-filter>\s*<\/service>/,
+  );
+  assert.deepEqual(
+    applyAndroidConfig(phone.root, 'android', settings).added,
+    [],
+  );
+  assert.equal(phone.read(), manifest);
+});
+
 test('the services the config lists get their manifest entries, once', (t) => {
   const phone = app(t, 'android');
   const settings = config({
