@@ -20,7 +20,11 @@ Linux is the only system verified end to end, with a window and the real scene. 
 | Connectivity              | NetworkManager over D-Bus                              | not implemented (service absent)                       | not implemented (service absent)                                      |
 | `system.info().osVersion` | distribution and kernel                                | `SystemVersion.plist`                                  | absent (no Windows version API is linked)                             |
 
-The scene's GL surface is OpenGL ES 3 on every system, so the WebGL shaders compile as written. macOS has no OpenGL ES implementation of its own: SDL's Cocoa backend reaches ES through EGL, which macOS does not ship. A window therefore needs an EGL implementation SDL can load (ANGLE), pointed at with `SDL_VIDEO_EGL_DRIVER`; without one the runtime exits with a message saying so, and `--headless` works. On Windows, SDL uses the driver's EGL implementation if one is installed, and otherwise the WGL ES profile (`WGL_EXT_create_context_es2_profile`), which many drivers offer; this is not verified on a hosted runner, which has no GPU.
+The scene's GL surface is OpenGL ES 3. On macOS, supply ANGLE's `libEGL.dylib`
+and `libGLESv2.dylib` using `SDL_EGL_LIBRARY` and `SDL_OPENGL_LIBRARY`.
+Windows can use a native WGL ES profile. To select ANGLE on Windows, set
+`SDL_OPENGL_ES_DRIVER=1` and point the two library variables to its DLLs.
+The headless runtime requires no GL driver. [SDL OpenGL ES driver hint](https://wiki.libsdl.org/SDL3/SDL_HINT_OPENGL_ES_DRIVER)
 
 macOS binaries are ad-hoc signed by the linker; no developer certificate is involved. Windows builds use the console subsystem, so a packaged app shows a console window when started; this is not hidden yet.
 
@@ -96,7 +100,7 @@ Hermes on Linux has no `Intl`. The runtime supplies it from ICU4X (`packages/hos
 
 ## How it is tested
 
-- `packages/host-desktop/native/tests/run.sh` runs the runtime's own scripts (timers, decodes, errors, fatal start, bytecode) headless, then the two tests that need a window. `SOLID_DESKTOP_HEADLESS_ONLY=1` skips the window tests, which is what the macOS and Windows CI jobs do.
+- `packages/host-desktop/native/tests/run.sh` runs the runtime's headless tests and two windowed tests. macOS and Windows CI runs the windowed cases separately with the ANGLE libraries from the workspace's pinned Playwright Chromium. The tests check pixels, OpenGL bindings and idle scheduling.
 - `packages/host-desktop/tests/run.sh` is the full host suite on Linux: Rust tests, the platform adapter, the web-standard globals, the real scene against Chromium, an app through the host (input, text fields, services, idle, closing), the scene's window chrome (`tests/chrome`: a borderless window whose bar drags and whose edges resize under a real window manager, the fallbacks, the insets, and an idle run), a packaged app moved and run from its archive, accessibility over AT-SPI and the session services.
 - `packages/platform/tests/cli/desktop-smoke.sh` packs the platform and the host, generates an app, installs the host, builds bytecode, and runs it under `xvfb-run` with the runtime's `--first-frame-exit`: the runtime prints `first frame presented` and ends, so no window is left open. It skips with one line when `xvfb-run` or a built runtime is absent.
 - `packages/platform/tests/cli/projects-smoke.sh` runs the desktop plugin and builds the desktop target of the generated app when a runtime is available (no window).

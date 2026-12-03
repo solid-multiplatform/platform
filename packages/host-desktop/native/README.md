@@ -44,11 +44,11 @@ bash tests/run.sh
 | Link libraries | libstdc++, pthread, dl, m              | libc++, libc++abi, CoreFoundation, Foundation          | msvcprt, winmm, psapi, dbghelp, advapi32, user32, shell32, ole32, ws2_32                     |
 | SDL drivers    | Wayland, X11, KMSDRM, offscreen, dummy | Cocoa                                                  | Win32, WGL, D3D, EGL                                                                         |
 
-The scene asks for an OpenGL ES 3 context on every system. macOS has no OpenGL ES of its own; SDL's Cocoa backend reaches it through EGL, and macOS ships no EGL, so a window needs an EGL implementation (ANGLE) named by `SDL_VIDEO_EGL_DRIVER`. Without one, `--headless` works and a window ends with a message saying what is missing. Windows uses an installed EGL implementation when there is one and the driver's WGL ES profile otherwise.
+The scene asks for an OpenGL ES 3 context. A macOS window uses ANGLE via SDL's Cocoa EGL backend. Set `SDL_EGL_LIBRARY` and `SDL_OPENGL_LIBRARY` to the EGL and GLES libraries. Windows can use a native WGL ES profile or ANGLE, which SDL selects with `SDL_OPENGL_ES_DRIVER=1`. A `--headless` run needs no GL driver.
 
 Accessibility (AccessKit/AT-SPI), notifications and connectivity are D-Bus services and exist only on Linux; on macOS and Windows those features are accepted by Cargo but install nothing, and the host omits `__solid.a11y` and the `notifications` and `connectivity` services. `system.info().osVersion` is absent on Windows.
 
-`tests/run.sh` runs the headless scripts everywhere; the two tests that open a window use `xvfb-run` on Linux. `SOLID_DESKTOP_HEADLESS_ONLY=1` skips them, which is what the macOS and Windows CI jobs do.
+`tests/run.sh` runs the headless scripts everywhere. Its two windowed tests use `xvfb-run` on Linux. macOS and Windows CI run those tests with `tests/windowed.mjs`, using the ANGLE libraries from the workspace's pinned Playwright Chromium.
 
 ## Run
 
