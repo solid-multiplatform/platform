@@ -85,6 +85,7 @@ export function canvasHost(
       return scene;
     },
     (fonts) => loadCanvasFonts(scene, fonts),
+    () => scene.stage.shManager.registerShaderType('cutout', shaders.Cutout),
   );
 }
 

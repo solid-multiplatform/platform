@@ -33,6 +33,7 @@ const roku = process.argv.includes('--roku');
 const targetName = roku ? 'roku' : ios ? 'ios' : tv ? 'android-tv' : 'android';
 const arch = arm64 ? 'arm64' : 'x86_64';
 const abi = arm64 ? 'arm64-v8a' : 'x86_64';
+// Use a distinct scratch directory for each concurrent native build.
 const scratch =
   process.env.GALLERY_SCRATCH ??
   (roku
@@ -71,6 +72,28 @@ run(
     targetName,
   ],
   repo,
+);
+
+// The Watch screen imports `<Video>`. The scratch app gets the video package
+// as an app does: a packed archive through `solid-platform add video`.
+step('Adding the video package');
+const videoArchive = execFileSync(
+  'npm',
+  ['pack', '--ignore-scripts', '--pack-destination', scratch],
+  { cwd: path.join(repo, 'packages/video'), env, encoding: 'utf8' },
+)
+  .trim()
+  .split('\n')
+  .pop();
+run(
+  process.execPath,
+  [
+    path.join(repo, 'packages/platform/cli/main.mjs'),
+    'add',
+    'video',
+    path.join(scratch, videoArchive),
+  ],
+  scratch,
 );
 
 step('Copying the gallery sources');

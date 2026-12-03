@@ -42,6 +42,13 @@ name (`src/family.ts`).
   the album grid as columns of generated covers. `Column`, `Row`, `Cover`
   (gradient + shapes), `Marquee`-safe single-line titles, `GhostButton`,
   `GradientButton`, `IconButton`.
+- **Watch** — a studio session on video: one `<Video>` from
+  `@solid-multiplatform/video`, with the scene's own controls (play and pause,
+  picture-in-picture where the engine has it, a clock and a progress line) and
+  the player in the system's media controls. The clip is generated
+  (`public/media`). It plays on the web today; on a host with no video
+  surface yet the screen says so. `pnpm run test:video` drives it in Chromium
+  from the built bundle.
 - **Create playlist** — the form in context: `TextField` (single and
   multiline), radio group, palette choice, `DatePicker`, `Select`, a track
   list with selection, `Alert` for discard, `Toast` on create, and every

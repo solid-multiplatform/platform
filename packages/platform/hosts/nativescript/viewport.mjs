@@ -7,7 +7,7 @@ import {
 import { readAndroidInsets } from './android-insets.mjs';
 
 let SafeAreaObserver;
-function observeSafeArea(view, update) {
+export function observeSafeArea(view, update) {
   SafeAreaObserver ??= UIView.extend(
     {
       safeAreaInsetsDidChange() {
