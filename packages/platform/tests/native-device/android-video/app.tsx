@@ -21,8 +21,12 @@ import { Video } from '@solid-multiplatform/video/scene';
 import { createSignal, onMount, Show } from 'solid-js';
 
 const CLIP = 'asset:///app/green.webm';
-/** Where the video is, in scene units. */
-const BOX = { x: 40, y: 120, width: 320, height: 180 };
+/** Fit a 16:9 video within the viewport, with red space on both sides. */
+function videoBox(viewportWidth: number) {
+  const x = 40;
+  const width = Math.min(320, Math.floor((viewportWidth - 2 * x) / 16) * 16);
+  return { x, y: 120, width, height: (width * 9) / 16 };
+}
 const RED = 0xff0000ff;
 
 // Timers that last: every interval, and a timeout with a delay. Counted for
@@ -61,7 +65,7 @@ interface Result {
   capabilities?: unknown;
   conformance: { name: string; error?: string }[];
   scene?: {
-    box: typeof BOX;
+    box: ReturnType<typeof videoBox>;
     viewport: { width: number; height: number };
     state: string;
     position: number;
@@ -77,6 +81,7 @@ interface Result {
 
 export default function App() {
   const viewport = useViewport;
+  const box = () => videoBox(viewport().width);
   const [scene, setScene] = createSignal(false);
   const result: Result = { conformance: [] };
   const file = File.fromPath(knownFolders.documents().path + '/video.json');
@@ -184,7 +189,7 @@ export default function App() {
       await wait(100);
     }
     result.scene = {
-      box: BOX,
+      box: box(),
       viewport: { width: viewport().width, height: viewport().height },
       state: snapshot?.state ?? 'none',
       position: snapshot?.position ?? 0,
@@ -214,7 +219,7 @@ export default function App() {
     <view width={viewport().width} height={viewport().height} color={RED}>
       <Show when={scene()}>
         <Video
-          {...BOX}
+          {...box()}
           src={CLIP}
           autoplay
           onPlayer={(created) => (player = created)}
