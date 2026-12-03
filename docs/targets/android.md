@@ -52,7 +52,7 @@ On a physical Pixel 7 Pro the first version of this request did not take: the de
 - `unit` job: `tests/native/*.test.mjs` test the host's GL context options, key mapping, scaling, rotation, the TV viewport, inset reading and HTTP buffering in Node with fakes. `tests/host/native-host.test.ts` checks that `nativeHost` forwards an established history and creates one when the bootstrap supplies none.
 - Router history is supplied by the host and kept in memory; an unhandled Back goes one entry back before it leaves the app.
 
-The Android TV service cells use the emulator runs recorded below.
+The Android TV build job also boots an API 36 TV emulator and runs the service and viewport checks. Its wired Ethernet connection stays active while the connectivity callback is registered and removed.
 
 ## System bars and insets on a phone
 

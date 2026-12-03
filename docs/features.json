@@ -334,8 +334,8 @@
               "note": "The Roku host publishes no viewport; the insets keep their zero defaults."
             },
             "android-tv": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-12-02-android-tv-viewport.md (API 36 TV emulator; the scene's 1920x1080 design at the display's scale, and a zero safe area matching the window's inset sources, none)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks viewport on an API 36 TV emulator)"
             },
             "apple-tv": {
               "status": "tested",
@@ -693,8 +693,8 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the XML holds the value and reads back after a force-stop)"
             },
             "android-tv": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; the XML holds the value and reads back after a force-stop; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks settings on an API 36 TV emulator)"
             },
             "ios": {
               "status": "tested",
@@ -726,8 +726,8 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: ciphertext in prefs, no plaintext, decrypts after a restart)"
             },
             "android-tv": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; ciphertext in prefs, plaintext grep 0, decrypts after restart; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks secureStorage on an API 36 TV emulator)"
             },
             "ios": {
               "status": "tested",
@@ -766,8 +766,8 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: events [true,false,true,false])"
             },
             "android-tv": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; events [true,false,true,false]; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks lifecycle on an API 36 TV emulator)"
             },
             "ios": {
               "status": "tested",
@@ -810,8 +810,8 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: offline then online events; no callback after dispose)"
             },
             "android-tv": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; events [false,true], listener released after dispose; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks connectivity on an API 36 TV emulator)"
             },
             "ios": {
               "status": "tested",
@@ -850,8 +850,8 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: cold and warm VIEW intents)"
             },
             "android-tv": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; cold and warm VIEW intents; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks links on an API 36 TV emulator)"
             },
             "ios": {
               "status": "tested",
@@ -935,8 +935,8 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: scheduled an hour out, ran when forced)"
             },
             "android-tv": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; scheduled an hour out and ran when forced; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks jobs on an API 36 TV emulator)"
             },
             "ios": {
               "status": "preview",
@@ -990,8 +990,8 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a round trip)"
             },
             "android-tv": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; round trip; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks clipboard on an API 36 TV emulator)"
             },
             "ios": {
               "status": "tested",
@@ -1026,8 +1026,8 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the chooser appears and Back dismisses it)"
             },
             "android-tv": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; the chooser started its only target; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks share on an API 36 TV emulator)"
             },
             "ios": {
               "status": "preview",
@@ -1083,8 +1083,8 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: platform, app version, model and OS version)"
             },
             "android-tv": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; platform tv, appVersion, model, osVersion; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks deviceInfo on an API 36 TV emulator)"
             },
             "ios": {
               "status": "tested",
@@ -1163,8 +1163,8 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: deviceMemoryGb from MemTotal)"
             },
             "android-tv": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; 1.9 GiB from MemTotal; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks memory on an API 36 TV emulator)"
             },
             "ios": {
               "status": "tested",
@@ -1221,8 +1221,8 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the window flag on, then off)"
             },
             "android-tv": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; window flag on and off; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks keepAwake on an API 36 TV emulator)"
             },
             "ios": {
               "status": "tested",
@@ -1261,8 +1261,8 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a browser activity on top, then the probe brought back)"
             },
             "android-tv": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; browser activity on top, probe brought back; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks openExternal on an API 36 TV emulator)"
             },
             "ios": {
               "status": "tested",
@@ -1368,8 +1368,8 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a BCP 47 language tag)"
             },
             "android-tv": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; language tag en-US; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks locale on an API 36 TV emulator)"
             },
             "ios": {
               "status": "tested",
@@ -1408,8 +1408,8 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: dark and light events, none after dispose)"
             },
             "android-tv": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; reports dark, none after dispose; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks colorScheme on an API 36 TV emulator)"
             },
             "ios": {
               "status": "tested",
@@ -1493,8 +1493,8 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: audio focus held while playing, released on stop)"
             },
             "android-tv": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; focus held while playing and released on stop; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks audio on an API 36 TV emulator)"
             }
           }
         },
@@ -1517,8 +1517,8 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: metadata and a playback state set, a dispatched pause delivered, then released)"
             },
             "android-tv": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; metadata, a dispatched pause, then released; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks mediaSession on an API 36 TV emulator)"
             },
             "ios": {
               "status": "tested",
@@ -1593,8 +1593,8 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: decoder types and the DRM systems (Widevine, ClearKey))"
             },
             "android-tv": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; 20 decoder types and Widevine/ClearKey; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks mediaCapabilities on an API 36 TV emulator)"
             },
             "roku": {
               "status": "preview",
@@ -1661,8 +1661,8 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: save() to Downloads; saveUrl() from a host server over adb reverse)"
             },
             "android-tv": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; save() to Downloads and saveUrl() over adb reverse; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks download on an API 36 TV emulator)"
             },
             "desktop-linux": {
               "status": "tested",
@@ -1718,8 +1718,8 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a round trip; traversals and a symlink escape refused)"
             },
             "android-tv": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; round trip and five refused traversals or symlink escapes; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks fileSystem on an API 36 TV emulator)"
             },
             "ios": {
               "status": "tested",

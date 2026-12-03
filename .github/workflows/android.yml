@@ -54,6 +54,30 @@ jobs:
           ANDROID_TARGET: ${{ matrix.target }}
         run: bash tests/cli/android-smoke.sh || bash tests/cli/android-smoke.sh
 
+      - if: matrix.target == 'android-tv'
+        name: Allow the TV emulator to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - if: matrix.target == 'android-tv'
+        name: Verify the generated app on Android TV
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: android-tv
+          profile: tv_1080p
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot-save
+          working-directory: packages/platform
+          script: node tests/native-device/android-probe.mjs verify --serial emulator-5554 --form tv --dir "$RUNNER_TEMP/probe-tv" --out "$RUNNER_TEMP/android-tv-services/verify-tv.json"
+      - if: always() && matrix.target == 'android-tv'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-tv-services
+          path: ${{ runner.temp }}/android-tv-services
+          if-no-files-found: ignore
+
   # Runs the service providers' device checks on a phone emulator.
   android-services:
     runs-on: ubuntu-24.04

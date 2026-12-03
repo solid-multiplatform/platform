@@ -166,7 +166,7 @@ export function mount(
   _plugins: unknown,
   fontRoot?: string,
   _input?: unknown,
-  host?: { target?: string },
+  host?: { target?: string; keys?: EventTarget },
 ) {
   const form = host?.target === 'android-tv' ? 'tv' : 'phone';
   const mount = ++sceneMounts;
@@ -191,7 +191,7 @@ export function mount(
           delayMs: 3600000,
         },
       },
-      keyTarget: form === 'tv' ? (globalThis as any).document : undefined,
+      keyTarget: form === 'tv' ? host?.keys : undefined,
       preview: true,
     }),
   );
