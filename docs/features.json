@@ -1865,6 +1865,27 @@
       "title": "Video",
       "rows": [
         {
+          "id": "video-background",
+          "feature": "Background audio through the player (`setBackgroundAudio`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "web": {
+              "status": "preview",
+              "note": "The browser controls playback in a hidden tab. The engine reports background audio as unavailable through the contract. See the manual procedure in docs/video.md."
+            },
+            "android": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-03-android-video-background-phone.md (API 36 phone emulator; position advances after Home, Media3 provides the foreground service and now-playing metadata, and Home pauses playback when background audio is off)"
+            },
+            "android-tv": {
+              "status": "preview",
+              "note": "Shares the Media3 playback service with the phone."
+            }
+          }
+        },
+        {
           "id": "video",
           "feature": "Playback adapter (`packages/video`)",
           "default": {
@@ -1879,7 +1900,7 @@
             "android": {
               "status": "tested",
               "evidence": "packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; runs player conformance on Media3 in a generated app, including the idle timer check)",
-              "note": "Rate, volume, audio and text tracks, picture-in-picture. No quality selection, DRM configuration or background playback behind the contract yet."
+              "note": "Rate, volume, audio and text tracks, picture-in-picture, and opt-in background audio. Quality selection and DRM configuration are pending."
             },
             "ios,apple-tv": {
               "status": "tested",

@@ -83,6 +83,7 @@ export function adaptPlayer(engine, features = {}) {
     pip: !!features.pip,
     autoPip: !!features.autoPip,
     backgroundAudio: !!features.backgroundAudio,
+    ...(features.systemControls && { systemControls: true }),
   });
 
   const listeners = new Set();
@@ -253,6 +254,7 @@ export function adaptPlayer(engine, features = {}) {
             // the engine's own duration is the title's.
             adoptEngineDuration: true,
             authorization: withHeaders ? { headers } : undefined,
+            ...(source.metadata && { metadata: source.metadata }),
           }),
         );
       } catch (failure) {

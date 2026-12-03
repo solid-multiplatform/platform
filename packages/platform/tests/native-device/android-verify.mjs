@@ -12,6 +12,7 @@ import {
   ANDROID_SERVICES,
   androidServiceSupported,
 } from '../../hosts/nativescript/providers/android/requirements.mjs';
+import { mediaSessionRecords } from './android-media-session.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -676,28 +677,7 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
     },
     async mediaSession() {
       const sessions = () => tryShell('dumpsys media_session');
-      // The probe's own session records: a line `<tag> <package>/<tag>/<n>
-      // (userId=<n>)` and the lines indented under it. Not every block that
-      // mentions the package: the dump ends with "Audio playback", which
-      // names the probe once it has played audio (the audio check), and it
-      // follows the last record, which may be another app's active session.
-      const own = () => {
-        const lines = sessions().split(/\r?\n/);
-        const records = [];
-        lines.forEach((line, at) => {
-          const header = /^(\s*)\S.* (\S+?)\/\S+ \(userId=\d+\)$/.exec(line);
-          if (header?.[2] !== id) return;
-          let end = at + 1;
-          while (
-            end < lines.length &&
-            lines[end].trim() &&
-            /^\s*/.exec(lines[end])[0].length > header[1].length
-          )
-            end++;
-          records.push(lines.slice(at, end).join('\n'));
-        });
-        return records.join('\n');
-      };
+      const own = () => mediaSessionRecords(sessions(), id);
       const name = await record('media-session');
       await until('active session with metadata', () => {
         const dump = own();

@@ -21,6 +21,10 @@ import { Video } from '@solid-multiplatform/video/scene';
 import { createSignal, onMount, Show } from 'solid-js';
 
 const CLIP = 'asset:///app/green.webm';
+const SOURCE = {
+  src: CLIP,
+  metadata: { title: 'Solid Video Probe', artist: 'Media3' },
+};
 /** Fit a 16:9 video within the viewport, with red space on both sides. */
 function videoBox(viewportWidth: number) {
   const x = 40;
@@ -61,6 +65,7 @@ interface Result {
   };
   /** Each step as it is reached; the driver reads them in order. */
   pip?: { available: boolean; auto: boolean; steps: string[] };
+  background?: { phase: string; before?: number; after?: number };
   done?: boolean;
   failure?: string;
 }
@@ -187,11 +192,57 @@ export default function App() {
     result.scene.later = snapshot?.position ?? 0;
   }
 
+  async function backgroundPlayback() {
+    const current = player!;
+    await driver('start-background');
+    await current.setRate(0.5);
+    await current.setBackgroundAudio(true);
+    await current.seek(0);
+    await current.play();
+    await reach(() => snapshot?.state === 'playing', 'background clip playing');
+    const background = (result.background = { phase: 'enabled' });
+    save();
+
+    // Sample after the driver has confirmed that Home is in front.
+    await driver('home-with-background');
+    const before = current.snapshot.position;
+    await reach(
+      () => current.snapshot.position > before + 0.25,
+      'position advancing while the app is in the background',
+    );
+    Object.assign(background, {
+      phase: 'advanced',
+      before,
+      after: current.snapshot.position,
+    });
+    save();
+
+    await driver('return-from-background');
+    await current.stop();
+    background.phase = 'stopped';
+    save();
+    await driver('stopped-checked');
+
+    await current.setBackgroundAudio(false);
+    await current.load(SOURCE);
+    await current.play();
+    await reach(() => snapshot?.state === 'playing', 'foreground clip playing');
+    background.phase = 'disabled';
+    save();
+
+    await reach(() => snapshot?.state === 'paused', 'pause on Home');
+    background.phase = 'paused';
+    save();
+    await driver('pause-checked');
+    await current.stop();
+  }
+
   onMount(() => {
     save();
     conformance()
       .then(watch)
       .then(pictureInPicture)
+      .then(backgroundPlayback)
       .catch((error: Error) => {
         result.failure = String(error.stack ?? error);
       })
@@ -206,7 +257,7 @@ export default function App() {
       <Show when={scene()}>
         <Video
           {...box()}
-          src={CLIP}
+          src={SOURCE}
           autoplay
           onPlayer={(created) => (player = created)}
           onSnapshot={(next) => (snapshot = next)}
