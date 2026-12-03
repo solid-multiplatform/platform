@@ -4,18 +4,49 @@ import { PlayerError } from './contract.mjs';
 import { NativePlayer, PlayerOperationError } from './native.mjs';
 import { pendingAndroidDriver } from './android-driver.mjs';
 
-function mediaItem(url, metadata) {
+const AUDIO = 1;
+const VIDEO = 2;
+const TEXT = 3;
+const MIME = { hls: 'application/x-mpegURL', dash: 'application/dash+xml' };
+
+function drmSchemes() {
+  const common = androidx.media3.common.C;
+  return {
+    widevine: common.WIDEVINE_UUID,
+    playready: common.PLAYREADY_UUID,
+    clearkey: common.CLEARKEY_UUID,
+  };
+}
+
+function mediaItem(url, { metadata, drm, deliveryFormat }) {
   const { MediaItem, MediaMetadata } = androidx.media3.common;
-  if (!metadata) return MediaItem.fromUri(url);
-  const details = new MediaMetadata.Builder().setTitle(metadata.title);
-  if (metadata.artist !== undefined) details.setArtist(metadata.artist);
-  if (metadata.album !== undefined) details.setAlbumTitle(metadata.album);
-  const artwork = metadata.artwork?.[0]?.src;
-  if (artwork) details.setArtworkUri(android.net.Uri.parse(artwork));
-  return new MediaItem.Builder()
-    .setUri(url)
-    .setMediaMetadata(details.build())
-    .build();
+  const mimeType = MIME[deliveryFormat];
+  if (!metadata && !drm && !mimeType) return MediaItem.fromUri(url);
+  const item = new MediaItem.Builder().setUri(url);
+  if (mimeType) item.setMimeType(mimeType);
+  if (metadata) {
+    const details = new MediaMetadata.Builder().setTitle(metadata.title);
+    if (metadata.artist !== undefined) details.setArtist(metadata.artist);
+    if (metadata.album !== undefined) details.setAlbumTitle(metadata.album);
+    const artwork = metadata.artwork?.[0]?.src;
+    if (artwork) details.setArtworkUri(android.net.Uri.parse(artwork));
+    item.setMediaMetadata(details.build());
+  }
+  if (drm) {
+    const config = new MediaItem.DrmConfiguration.Builder(
+      drmSchemes()[drm.system],
+    )
+      .setLicenseUri(drm.license.licenseUrl)
+      .setForceDefaultLicenseUri(true);
+    const headers = Object.entries(drm.license.headers ?? {});
+    if (headers.length) {
+      const map = new java.util.HashMap();
+      for (const [name, value] of headers) map.put(name, value);
+      config.setLicenseRequestHeaders(map);
+    }
+    item.setDrmConfiguration(config.build());
+  }
+  return item.build();
 }
 
 function bindEngine(
@@ -26,7 +57,7 @@ function bindEngine(
   emit,
   preparedView,
   playback,
-  metadata,
+  request,
 ) {
   class Surface extends View {
     createNativeView() {
@@ -85,6 +116,7 @@ function bindEngine(
       },
     });
   let trackMap = new Map();
+  let selectedQualityId;
   const tracks = () => {
     const groups = player.getCurrentTracks().getGroups();
     const snapshot = {
@@ -93,17 +125,29 @@ function bindEngine(
       selectedAudioId: null,
       selectedTextId: null,
     };
+    const qualities = [];
     trackMap = new Map();
     for (let g = 0; g < groups.size(); g++) {
       const group = groups.get(g),
         type = group.getType();
-      if (type !== 1 && type !== 3) continue;
+      if (type !== AUDIO && type !== VIDEO && type !== TEXT) continue;
       for (let i = 0; i < group.length; i++) {
         const f = group.getTrackFormat(i),
-          kind = type === 1 ? 'audio' : 'text',
+          kind = type === AUDIO ? 'audio' : type === TEXT ? 'text' : 'video',
           id = kind + ':' + g + ':' + i;
         const available = group.isTrackSupported(i);
         trackMap.set(id, { group, i, type, available });
+        if (kind === 'video') {
+          if (available && f.width > 0 && f.height > 0)
+            qualities.push({
+              id,
+              label: f.label ?? f.height + 'p',
+              width: f.width,
+              height: f.height,
+              bitrate: Math.max(0, f.averageBitrate ?? 0, f.peakBitrate ?? 0),
+            });
+          continue;
+        }
         snapshot[kind].push({
           id,
           label: f.label ?? f.language ?? kind,
@@ -111,17 +155,19 @@ function bindEngine(
           available,
         });
         if (group.isTrackSelected(i))
-          snapshot[type === 1 ? 'selectedAudioId' : 'selectedTextId'] = id;
+          snapshot[type === AUDIO ? 'selectedAudioId' : 'selectedTextId'] = id;
       }
     }
-    emit({ tracks: snapshot });
+    if (!qualities.some((quality) => quality.id === selectedQualityId))
+      selectedQualityId = undefined;
+    emit({ tracks: snapshot, qualities, selectedQualityId });
   };
   const select = (type, id) => {
     const builder = player
       .getTrackSelectionParameters()
       .buildUpon()
       .clearOverridesOfType(type);
-    if (id === null) builder.setTrackTypeDisabled(type, true);
+    if (id === null) builder.setTrackTypeDisabled(type, type !== VIDEO);
     else {
       const found = trackMap.get(id);
       if (!found?.available || found.type !== type)
@@ -188,13 +234,19 @@ function bindEngine(
         if (view.android) loaded();
         else view.once('loaded', loaded);
         player.addListener(listener);
-        player.setMediaItem(mediaItem(url, metadata));
+        player.setMediaItem(mediaItem(url, request));
         playback?.attach(player);
         if (!disposed) player.prepare();
       });
     },
-    selectAudioTrack: (id) => select(1, id),
-    selectTextTrack: (id) => select(3, id),
+    selectAudioTrack: (id) => select(AUDIO, id),
+    selectTextTrack: (id) => select(TEXT, id),
+    selectQuality(id) {
+      const quality = id === 'auto' ? null : id;
+      select(VIDEO, quality);
+      selectedQualityId = quality ?? undefined;
+      emit({ selectedQualityId });
+    },
     play() {
       if (playback && !playback.canPlay())
         throw new PlayerError('not-allowed', 'Background playback is disabled');
@@ -291,7 +343,7 @@ export function createAndroidPlayer(
           emit,
           view,
           playback,
-          request.metadata,
+          request,
         );
       };
       const factory =
@@ -320,6 +372,7 @@ export function createAndroidPlayer(
       canSelectAudioTrack: true,
     },
   );
+  player.selectQuality = (id) => player.perform('selectQuality', id);
   /** Playback speed, for the loaded source and every later one. */
   player.setRate = async (value) => {
     rate = value;
@@ -537,7 +590,15 @@ export const androidVideo = {
       playback.dispose();
       return dispose();
     };
+    const drm = Object.entries(drmSchemes())
+      .filter(([, uuid]) =>
+        androidx.media3.exoplayer.drm.FrameworkMediaDrm.isCryptoSchemeSupported(
+          uuid,
+        ),
+      )
+      .map(([system]) => system);
     return adaptPlayer(engine, {
+      drm,
       rate: { set: (rate) => engine.setRate(rate) },
       ...(playback.available && {
         backgroundAudio: { set: playback.set },

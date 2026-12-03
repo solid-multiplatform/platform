@@ -170,6 +170,13 @@ export function adaptPlayer(engine, features = {}) {
     held.pip = active;
     if (!disposed) publish(engine.snapshot);
   });
+  const unwatchSource = features.sourceErrors?.subscribe((error) => {
+    if (disposed) return;
+    generation++;
+    refused = { code: error.code, message: error.message };
+    publish(engine.snapshot);
+    void engine.stop().catch(() => {});
+  });
   // A setting a feature keeps: stored once the feature has taken it.
   const hold = async (name, value) => {
     need(name);
@@ -257,7 +264,11 @@ export function adaptPlayer(engine, features = {}) {
         // An engine may refuse a source before it touches its state, and so
         // keep playing the one before. The contract releases that one and
         // reports the failure.
-        if (failure.code !== 'aborted' && engine.snapshot === before) {
+        if (
+          failure.code !== 'aborted' &&
+          started === generation &&
+          (engine.snapshot === before || engine.snapshot.state !== 'error')
+        ) {
           await engine.stop().catch(() => {});
           if (started === generation) {
             refused = { code: failure.code, message: failure.message };
@@ -309,6 +320,7 @@ export function adaptPlayer(engine, features = {}) {
       disposed = true;
       unsubscribe();
       unwatch?.();
+      unwatchSource?.();
       held.pip = false;
       try {
         await run(generation, () => engine.dispose());
