@@ -10,7 +10,13 @@ concurrency:
   group: android-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  # The generated app for each form: the TV (leanback) and the phone.
   android:
+    name: android (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [android-tv, android]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -36,19 +42,22 @@ jobs:
           restore-keys: gradle-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      # One retry: a download has arrived as an unreadable archive.
       - run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'emulator' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+          packages=('emulator' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1')
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "${packages[@]}" ||
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "${packages[@]}"
       # One retry: the script starts from a fresh directory each time, and a
       # failed artifact download succeeds on the second attempt.
       - working-directory: packages/platform
+        env:
+          ANDROID_TARGET: ${{ matrix.target }}
         run: bash tests/cli/android-smoke.sh || bash tests/cli/android-smoke.sh
 
-  # Runs the service providers' device checks on a phone emulator. This job
-  # has never run: it does not fail the workflow until it has been seen green.
+  # Runs the service providers' device checks on a phone emulator.
   android-services:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    continue-on-error: true
     env:
       GRADLE_OPTS: -Dorg.gradle.workers.max=2 -Dorg.gradle.daemon=false
     steps:
@@ -70,8 +79,11 @@ jobs:
           restore-keys: gradle-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      # One retry: a download has arrived as an unreadable archive.
       - run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+          packages=('platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1')
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "${packages[@]}" ||
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "${packages[@]}"
       - name: Allow the emulator to use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

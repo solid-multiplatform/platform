@@ -1,0 +1,303 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { adaptPlayer } from '../adapt.mjs';
+import { playerConformance } from '../conformance.mjs';
+import { CapabilityError, IDLE_SNAPSHOT, PlayerError } from '../contract.mjs';
+import { createFakePlayer } from '../fake.mjs';
+import { PlayerOperationError } from '../native.mjs';
+import * as upstream from '../upstream/index.js';
+import { nativeSim } from './native-sim.mjs';
+
+const source = { src: 'https://media.test/title.mp4' };
+const missing = { src: 'https://media.test/missing.mp4' };
+
+// Pending timers, counted by wrapping the globals for the life of this file.
+const pending = new Set();
+for (const kind of ['Timeout', 'Interval']) {
+  const set = globalThis['set' + kind];
+  const clear = globalThis['clear' + kind];
+  globalThis['set' + kind] = (callback, ...rest) => {
+    const handle = set(
+      (...args) => {
+        if (kind === 'Timeout') pending.delete(handle);
+        callback(...args);
+      },
+      ...rest,
+    );
+    pending.add(handle);
+    return handle;
+  };
+  globalThis['clear' + kind] = (handle) => {
+    pending.delete(handle);
+    clear(handle);
+  };
+}
+
+test('the fake player passes the conformance suite', async (t) => {
+  let player;
+  const harness = {
+    create: () =>
+      (player = createFakePlayer({
+        audioTracks: [
+          { id: 'en', label: 'English', language: 'en' },
+          { id: 'fr', label: 'Français', language: 'fr' },
+        ],
+        textTracks: [{ id: 'cc', label: 'English' }],
+        qualities: [
+          { id: '720', label: '720p', width: 1280, height: 720, bitrate: 3e6 },
+        ],
+        failures: { [missing.src]: 'not-found' },
+      })),
+    source,
+    missing,
+    async elapse(seconds) {
+      player.advance(seconds);
+    },
+    tolerance: 0,
+    scheduled: () => pending.size,
+  };
+  for (const c of playerConformance(harness)) await t.test(c.name, c.run);
+});
+
+test('the fake player without capabilities passes it too', async (t) => {
+  let player;
+  const harness = {
+    create: () =>
+      (player = createFakePlayer({
+        failures: { [missing.src]: 'network' },
+        capabilities: {
+          rate: false,
+          volume: false,
+          mute: false,
+          audioTracks: false,
+          textTracks: false,
+          quality: false,
+          headers: false,
+          drm: [],
+          pip: false,
+          autoPip: false,
+          backgroundAudio: false,
+        },
+      })),
+    source,
+    missing,
+    async elapse(seconds) {
+      player.advance(seconds);
+    },
+  };
+  for (const c of playerConformance(harness)) await t.test(c.name, c.run);
+});
+
+test('NativePlayer behind adaptPlayer passes the conformance suite', async (t) => {
+  let sim;
+  const harness = {
+    create() {
+      sim = nativeSim({ failures: { [missing.src]: 'expired-source' } });
+      return adaptPlayer(sim.player);
+    },
+    source,
+    missing,
+    elapse: (seconds) => sim.elapse(seconds),
+    tolerance: 0,
+    scheduled: () => pending.size,
+  };
+  for (const c of playerConformance(harness)) await t.test(c.name, c.run);
+});
+
+test('capabilities come from what the engine declares', () => {
+  const plain = adaptPlayer(nativeSim().player).capabilities;
+  assert.deepEqual(plain, {
+    engine: 'sim',
+    rate: false,
+    volume: true,
+    mute: true,
+    audioTracks: true,
+    textTracks: true,
+    quality: false,
+    headers: false,
+    drm: [],
+    pip: false,
+    autoPip: false,
+    backgroundAudio: false,
+  });
+  // Roku's declaration: mute only, and request headers.
+  const roku = adaptPlayer(
+    nativeSim({
+      features: { canSetVolume: false, canUseRequestHeaders: true },
+    }).player,
+  ).capabilities;
+  assert.equal(roku.volume, false);
+  assert.equal(roku.mute, true);
+  assert.equal(roku.headers, true);
+});
+
+test('the vendored browser and Tizen players are engines', () => {
+  const media = {
+    addEventListener() {},
+    removeEventListener() {},
+    pause() {},
+  };
+  const vizio = adaptPlayer(new upstream.VizioHtml5Adapter(media));
+  assert.equal(vizio.capabilities.engine, 'HTMLMediaElement');
+  assert.equal(vizio.capabilities.volume, true);
+  assert.equal(vizio.capabilities.textTracks, true);
+  assert.equal(vizio.capabilities.quality, true);
+  assert.equal(vizio.capabilities.headers, false);
+  assert.equal(vizio.snapshot, IDLE_SNAPSHOT);
+  const tizen = adaptPlayer(new upstream.TizenAvplayAdapter({}));
+  assert.equal(
+    tizen.capabilities.engine,
+    upstream.TIZEN_AVPLAY_CAPABILITIES.engine,
+  );
+  assert.equal(tizen.snapshot.state, 'idle');
+});
+
+test('load hands the engine the media itself', async () => {
+  const sim = nativeSim({ features: { canUseRequestHeaders: true } });
+  const player = adaptPlayer(sim.player);
+  await player.load({
+    src: 'https://media.test/live',
+    type: 'application/vnd.apple.mpegurl',
+    headers: { authorization: 'Bearer test' },
+    live: true,
+  });
+  const request = sim.opened[0];
+  assert.equal(request.url, 'https://media.test/live');
+  assert.equal(request.kind, 'live');
+  assert.equal(request.paused, true);
+  assert.equal(request.deliveryFormat, 'hls');
+  assert.equal(request.adoptEngineDuration, true);
+  assert.deepEqual(request.authorization, {
+    headers: { authorization: 'Bearer test' },
+  });
+  assert.equal(player.snapshot.live, true);
+  await player.dispose();
+});
+
+test('an engine error becomes a PlayerError with the engine error as its cause', async () => {
+  const codes = {
+    'connection-failed': 'network',
+    'authorization-failed': 'unauthorized',
+    'expired-source': 'not-found',
+    'unsupported-format': 'unsupported-format',
+    'engine-unavailable': 'engine-unavailable',
+    'prepare-failed': 'load-failed',
+    'performance-limited': 'unknown',
+  };
+  for (const [from, to] of Object.entries(codes)) {
+    const player = adaptPlayer(
+      nativeSim({ failures: { [source.src]: from } }).player,
+    );
+    const error = await player.load(source).catch((caught) => caught);
+    assert.ok(error instanceof PlayerError, from);
+    assert.equal(error.code, to, from);
+    assert.ok(error.cause instanceof PlayerOperationError, from);
+    assert.equal(player.snapshot.error.code, to, from);
+    await player.dispose();
+  }
+});
+
+test('volume and mute set before a source reach the driver of each source', async () => {
+  const sim = nativeSim();
+  const player = adaptPlayer(sim.player);
+  await player.setVolume(0.25);
+  await player.setMuted(true);
+  assert.deepEqual(sim.calls, []);
+  await player.load(source);
+  await player.load(source);
+  assert.deepEqual(sim.calls, [
+    ['volume', 0.25],
+    ['muted', true],
+    ['volume', 0.25],
+    ['muted', true],
+  ]);
+  await player.dispose();
+});
+
+test('tracks the device cannot play are not listed', async () => {
+  const player = adaptPlayer(nativeSim().player);
+  await player.load(source);
+  assert.deepEqual(player.snapshot.audioTracks, [
+    { id: 'audio:en', label: 'English', language: 'en' },
+    { id: 'audio:fr', label: 'Français', language: 'fr' },
+  ]);
+  const listed = player.snapshot.audioTracks;
+  await player.selectTextTrack('text:en');
+  assert.equal(player.snapshot.audioTracks, listed);
+  await assert.rejects(player.selectAudioTrack('audio:dts'), {
+    code: 'unsupported',
+  });
+  await player.dispose();
+});
+
+// An engine of the vendored shape that the test drives by hand.
+function manualEngine(open) {
+  const listeners = new Set();
+  const engine = {
+    capabilities: { engine: 'manual' },
+    snapshot: upstream.IDLE_SNAPSHOT,
+    publish(patch) {
+      engine.snapshot = { ...engine.snapshot, ...patch };
+      for (const listener of listeners) listener(engine.snapshot);
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      listener(engine.snapshot);
+      return () => listeners.delete(listener);
+    },
+    open,
+    stopped: 0,
+    async stop() {
+      engine.stopped++;
+      engine.publish({ state: 'stopped' });
+    },
+    async dispose() {},
+  };
+  return engine;
+}
+
+test('a source the engine refuses before it changes state still ends in error', async () => {
+  // The vendored browser players reject a URL they will not fetch (not
+  // http or https) before they start a session, and keep the one before.
+  const engine = manualEngine(async (request) => {
+    if (!request.url.startsWith('https:'))
+      throw new PlayerOperationError(
+        'authorization-unsupported',
+        'This media delivery requires a secure gateway.',
+      );
+    engine.publish({ state: 'paused', kind: 'vod' });
+  });
+  const player = adaptPlayer(engine);
+  await player.load(source);
+  for (const stopped of [1, 2]) {
+    await assert.rejects(player.load({ src: 'blob:test' }), {
+      name: 'PlayerError',
+      code: 'unsupported',
+    });
+    assert.equal(engine.stopped, stopped, 'the source before is released');
+    assert.equal(player.snapshot.state, 'error');
+    assert.equal(player.snapshot.error.code, 'unsupported');
+  }
+  await player.load(source);
+  assert.equal(player.snapshot.state, 'paused');
+  assert.equal(player.snapshot.error, null);
+});
+
+test('an overtaken load rejects even when the engine resolves it', async () => {
+  // The vendored Vizio player resolves the open a later one replaced.
+  const engine = manualEngine(async () => {
+    engine.publish({ state: 'paused', kind: 'vod' });
+  });
+  const player = adaptPlayer(engine);
+  const first = player.load(source);
+  const second = player.load(source);
+  await assert.rejects(first, { name: 'PlayerError', code: 'aborted' });
+  await second;
+});
+
+test('a capability error names the capability', () => {
+  const error = new CapabilityError('pip');
+  assert.equal(error.name, 'CapabilityError');
+  assert.equal(error.capability, 'pip');
+  assert.equal(error.message, 'Unavailable capability: pip');
+});

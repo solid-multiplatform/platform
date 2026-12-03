@@ -34,11 +34,16 @@ async function press(...names: string[]) {
   }
 }
 
-async function mount(ui: () => s.JSX.Element) {
-  const dispose = renderer.render(() => {
+/** Renders `ui` and returns before the event loop turns: no timer has run. */
+function start(ui: () => s.JSX.Element) {
+  return renderer.render(() => {
     useFocusManager(undefined, keys as unknown as KeyEventTarget);
     return ui();
   }) as unknown as () => void;
+}
+
+async function mount(ui: () => s.JSX.Element) {
+  const dispose = start(ui);
   await flush();
   return dispose;
 }
@@ -131,7 +136,11 @@ v.describe('LazyRow', () => {
     'upCount without sync ramps up to upCount (one item per ~16ms) when buffer < upCount; sync mounts upCount at once',
     async () => {
       let row!: lng.ElementNode;
-      dispose = await mount(() => (
+      // The ramp is a 16 ms timer, so the count before its first step is
+      // read before the event loop turns. Read after a wait, even one of
+      // 0 ms, it is a race with that timer: on a busy machine the wait came
+      // back after the 16 ms had passed and the row already had 3.
+      dispose = start(() => (
         <view width={1920} height={1080}>
           <LazyRow ref={row} autofocus each={twenty} upCount={3} buffer={1}>
             {(item) => <view id={`l${item()}`} width={200} height={100} />}

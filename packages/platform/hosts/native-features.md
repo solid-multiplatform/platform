@@ -1,6 +1,6 @@
 # Native host features
 
-The phone host uses logical display units, Android system and IME insets, and a native input surface. Import `setSystemBars` from `@solid-multiplatform/platform/android/system` after mount and call its disposer when the screen exits. `lightStatusIcons` and `lightNavigationIcons` describe the glyph color. Android reports bar placement through the viewport.
+The phone host uses logical display units, Android system and IME insets, and a native input surface. Style the status and navigation bars with `applySystemBarStyle` (see `docs/essentials/system-bars.md`); `setSystemBars` from `@solid-multiplatform/platform/android/system` is deprecated and calls it. Android reports bar placement through the viewport.
 
 For a credential form, mount `Controls` around `TextField`, give each editor its own accessible label, and use `purpose="username"`, `"current-password"` or `"new-password"`. Pass `browserControls(form)` on the web or `nativeControls(host.root, host.target)` on mobile. Supply each control's rectangle in the host's logical units. The native/browser field handles composition and autofill. Associated Domains on Apple and Digital Asset Links on Android belong to the app. Grant access through the OS password provider. Store API tokens via secure storage after authentication.
 

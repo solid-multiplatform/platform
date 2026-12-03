@@ -14,6 +14,7 @@ export const FLOAT = 0x1406;
 export const COLOR_BUFFER_BIT = 0x4000;
 export const SCISSOR_TEST = 0x0c11;
 export const BLEND = 0x0be2;
+export const ZERO = 0;
 export const ONE = 1;
 export const ONE_MINUS_SRC_ALPHA = 0x0303;
 export const RGBA = 0x1908;
@@ -73,6 +74,7 @@ export class GlContext {
   private texture: WebGLTexture | null = null;
   private arrayBuffer: WebGLBuffer | null = null;
   private scissorOn = false;
+  private eraseOn = false;
   private sx = 0;
   private sy = 0;
   private sw: number;
@@ -457,6 +459,18 @@ export class GlContext {
   /** The context is lost: every call is a no-op and every query answers null. */
   isLost(): boolean {
     return this.gl.isContextLost();
+  }
+
+  /**
+   * Erase instead of paint: the destination keeps `1 - alpha` of itself and
+   * takes nothing from the source. Off is premultiplied source-over.
+   */
+  erase(on: boolean): void {
+    if (this.eraseOn === on) {
+      return;
+    }
+    this.eraseOn = on;
+    this.gl.blendFunc(on === true ? ZERO : ONE, ONE_MINUS_SRC_ALPHA);
   }
 
   scissorTest(on: boolean): void {
