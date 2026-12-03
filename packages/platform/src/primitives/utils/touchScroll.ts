@@ -139,6 +139,13 @@ export function bindTouchScroll(
     onOffset(value) {
       if (ready) writeAxis(base - value);
     },
+    // The renderer moves the node during a fling, glide or bounce. Direct
+    // manipulation and changes to the logical offset use onOffset.
+    driver: {
+      animate: (offset, duration, easing) =>
+        node.animate({ [axis]: base - offset }, { duration, easing }).start(),
+      read: () => base - (node[axis] || 0),
+    },
   });
 
   function sync() {
@@ -165,7 +172,9 @@ export function bindTouchScroll(
     inset = parentStart - clipStart + base;
     viewportSize = visible;
     engine.layout(content, visible, inset);
-    sync();
+    // Layout may run again with the same bounds during a flight. The
+    // engine already handles a flight whose destination no longer fits.
+    if (engine.settled()) sync();
   }
 
   function reveal(child: ElementNode | undefined, duration = 180) {

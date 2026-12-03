@@ -147,6 +147,25 @@ The WebGL backend already behaved as below. The others changed to match it, and 
 - **Roku: `repeat` is the number of plays.** It was the number of plays after the first, so `repeat: 2` played three times. Subtract one from a `repeat` written for Roku.
 - **Roku: `stopMethod: 'reverse'`** plays to the target, then back to the start, and stops. It used to do nothing until `stop()` was called, which then animated back. Call `animate()` towards the starting value where you relied on that.
 - **Roku: `ease`, `ease-in`, `ease-out` and `ease-in-out` are the CSS curves.** They were quadratic curves; `ease` was the same curve as `ease-in-out`, and is now the CSS one, which starts fast. For the old `ease`, use `ease-in-out`. The names `easeIn`, `quadOut`, `cubicInOut` and the like are unchanged.
+
+## `useTransition` attaches to an element
+
+Keep rendering the subtree with `mounted()`. Replace the `alpha()`, `y()` and
+`scale()` bindings with `ref={transition.ref}` on the scene element to animate.
+
+```tsx
+const transition = useTransition({ when: open, type: 'slide-up' });
+
+<Show when={transition.mounted()}>
+  <view ref={transition.ref} y={120} width={400} height={240} />
+</Show>;
+```
+
+Set the visible `alpha`, `y` and `scale` on the element as ordinary props. Use
+`onExited` for exit completion. Code that previously subscribed to `progress()`
+can read the controller's `progress` when driving a custom animation with
+`ElementNode.animate()`.
+
 - **Roku: `restore()` stops the animation.** It used to keep the controller running. A controller's `state` is `'stopped'` before `start()`, not `'scheduled'`.
 - **Canvas: `repeat` and `repeatDelay` work.** They were ignored, so an animation with `repeat: 3` played once. `ease-out-sine` was the `ease-in-sine` curve and is now its own.
 - **Canvas: `waitUntilStopped()` belongs to one run.** A prop animated a second time with the same settings object resolved at once, so `onAnimation.stopped` fired when the second transition started, not when it ended.
