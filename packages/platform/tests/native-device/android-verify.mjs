@@ -8,7 +8,11 @@
 // change a device-wide setting (battery override, wifi and data, night mode,
 // the virtual sensors) only read, and say so in their row.
 import { createServer } from 'node:http';
-import { recreationCheck, viewportCheck } from './android-viewport.mjs';
+import {
+  phoneSceneFault,
+  recreationCheck,
+  viewportCheck,
+} from './android-viewport.mjs';
 import {
   ANDROID_SERVICES,
   androidServiceSupported,
@@ -932,30 +936,59 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       if (has.pictureInPicture && has.sdk >= 26) {
         const pinned = () => {
           const dump = tryShell('dumpsys activity activities');
-          return dump
-            .split(/\n(?=\s*\* Task\{)/)
-            .some(
-              (task) =>
-                task.includes(id) &&
-                /mode=pinned|WINDOWING_MODE_PINNED/i.test(task),
-            );
+          return dump.split(/\n(?=\s*\* Task\{)/).find((task) => {
+            // The activity's previous configuration can still say pinned
+            // while its task is already fullscreen. Use the task header.
+            const header = task.split('\n', 1)[0];
+            return header.includes(id) && /\bmode=pinned\b/i.test(header);
+          });
         };
         await app.step('pip');
         await until('activity pinned', pinned);
-        // Not `am start -W`, which the probe's steps use: it can wait for
-        // ever on an activity that is still entering picture-in-picture.
+        const useMenu = form === 'phone' && has.sdk >= 31;
+        if (useMenu) {
+          // Tap the stock phone PiP menu's fullscreen control. Bringing the
+          // task forward with a VIEW intent can leave its PiP crop on screen.
+          const bounds = await until('pinned task bounds', () =>
+            /^\s*mBounds=Rect\((\d+), (\d+) - (\d+), (\d+)\)/m.exec(
+              pinned() ?? '',
+            ),
+          );
+          const [left, top, right, bottom] = bounds.slice(1).map(Number);
+          const tap = `input tap ${Math.round((left + right) / 2)} ${Math.round((top + bottom) / 2)}`;
+          await sleep(700);
+          shell(tap);
+          await sleep(700);
+          shell(tap);
+        }
         await until(
           'activity out of picture-in-picture and on top',
           () => {
             if (!pinned() && onTop()) return true;
-            shell(
-              `am start -a android.intent.action.VIEW -d 'solidprobe://run/available?id=expand&names=links' ${id} >/dev/null`,
-            );
+            if (!useMenu) {
+              // A waited start can hang while Android is still entering PiP.
+              shell(
+                `am start -a android.intent.action.VIEW -d 'solidprobe://run/available?id=expand&names=links' ${id} >/dev/null`,
+              );
+            }
             return false;
           },
           20000,
           1000,
         );
+        if (form === 'phone') {
+          // The next check recreates the activity by switching the navigation
+          // overlay. Wait until SurfaceFlinger has shown the expanded scene.
+          await until(
+            'scene fills the display after picture-in-picture',
+            () => {
+              const fault = phoneSceneFault(emulator);
+              expect(!fault, fault);
+              return true;
+            },
+            30000,
+          );
+        }
         parts.push('picture-in-picture entered and left');
       }
       expect(parts.length > 0, 'nothing to check on this device');
