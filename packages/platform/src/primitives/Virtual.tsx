@@ -437,7 +437,7 @@ function createVirtual<T>(
 
       lastNavTime = performance.now();
       if (originalPosition !== undefined) {
-        viewRef.lng[axis] = originalPosition;
+        viewRef.setImmediate(axis, originalPosition);
         targetPosition = originalPosition;
       }
 
@@ -483,8 +483,8 @@ function createVirtual<T>(
     }
 
     if (lng.Config.animationsEnabled) {
-      view.lng[axis] = shiftPrevChildPos - active[axis];
-      targetPosition = view.lng[axis] + childSize * slice.shiftBy;
+      view.setImmediate(axis, shiftPrevChildPos - active[axis]);
+      targetPosition = view[axis] + childSize * slice.shiftBy;
       const settings = view.animationSettings;
       if (settings !== shiftSettingsFrom) {
         shiftSettings = {};
@@ -509,8 +509,10 @@ function createVirtual<T>(
         .animate(shiftProps, shiftSettings)
         .start();
     } else {
-      view.lng[axis] =
-        shiftPrevChildPos - active[axis] + childSize * slice.shiftBy;
+      view.setImmediate(
+        axis,
+        shiftPrevChildPos - active[axis] + childSize * slice.shiftBy,
+      );
     }
   }
 
@@ -596,10 +598,10 @@ function createVirtual<T>(
 
       const childSize = computeSize(slice.selected);
       // Original Position is offset to support scrollToIndex
-      originalPosition = originalPosition ?? viewRef.lng[axis];
-      targetPosition = targetPosition ?? viewRef.lng[axis];
+      originalPosition = originalPosition ?? viewRef[axis];
+      targetPosition = targetPosition ?? viewRef[axis];
 
-      viewRef.lng[axis] = (viewRef.lng[axis] || 0) + childSize * -1;
+      viewRef.setImmediate(axis, (viewRef[axis] || 0) - childSize);
     });
   };
 
@@ -610,18 +612,18 @@ function createVirtual<T>(
       doOnce = true;
       if (itemCount() <= props.displaySize) {
         queueMicrotask(() => {
-          originalPosition = viewRef.lng[axis];
-          targetPosition = viewRef.lng[axis];
+          originalPosition = viewRef[axis];
+          targetPosition = viewRef[axis];
         });
         return;
       }
       // offset just for wrap so we keep one item before
       queueMicrotask(() => {
         const childSize = computeSize(slice.selected);
-        viewRef.lng[axis] = (viewRef.lng[axis] || 0) + childSize * -1;
+        viewRef.setImmediate(axis, (viewRef[axis] || 0) - childSize);
         // Original Position is offset to support scrollToIndex
-        originalPosition = viewRef.lng[axis];
-        targetPosition = viewRef.lng[axis];
+        originalPosition = viewRef[axis];
+        targetPosition = viewRef[axis];
       });
     }),
   );
