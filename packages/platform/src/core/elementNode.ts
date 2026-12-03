@@ -123,10 +123,19 @@ function landedAnimation(
     velocity: 0,
     start() {
       if (lands) {
-        before = {};
-        for (const name in props)
-          before[name] =
-            name === 'shaderProps' ? { ...node.shader?.props } : target[name];
+        if (before === undefined) {
+          before = {};
+          for (const name in props) {
+            if (name === 'shaderProps') {
+              const original: Record<string, unknown> = {};
+              if (typeof props.shaderProps === 'object') {
+                for (const key in props.shaderProps)
+                  original[key] = node.shader?.props?.[key];
+              }
+              before[name] = original;
+            } else before[name] = target[name];
+          }
+        }
         write(props);
       }
       return controller;

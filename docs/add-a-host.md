@@ -29,7 +29,7 @@ The host owns the process and the surface lifecycle. `startApp(host, app, option
 
 ## What a host must supply
 
-1. **A target.** `target` is a `PlatformTarget` from `src/sdk/capabilities.ts`: `web`, `tizen`, `webos`, `vizio`, `roku`, `android`, `android-tv`, `ios`, `apple-tv` or `desktop`. Each has default capabilities (input kinds, colour scheme, insets, haptics). Set `capabilities` only for departures from the defaults. A new platform needs a new entry in that file.
+1. **A target.** `target` is a `PlatformTarget` from `src/sdk/capabilities.ts`: `web`, `tizen`, `webos`, `vizio`, `roku`, `android`, `android-tv`, `ios`, `apple-tv` or `desktop`. Each has default capabilities (input kinds, colour scheme, focus visibility). Set `capabilities` only for departures from the defaults. A new platform needs a new entry in that file.
 2. **A surface.** Whatever the backend draws on: a page element, a native view, a SceneGraph group. Call `run` only once it exists.
 3. **A renderer.** `createRenderer(settings)` returns a `SceneRenderer` for the surface. Reuse an existing backend if the platform gives you WebGL or a 2D canvas.
 4. **Keys.** `keys` is a `KeyEventTarget`: an object with `addEventListener` and `removeEventListener` for `keydown` and `keyup`. Deliver remote, keyboard and gamepad keys through it, already in the platform's key names. The app maps names to actions with `options.keyMap`.
