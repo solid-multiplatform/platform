@@ -47,6 +47,7 @@ export { Visible } from '../primitives/Visible.jsx';
 
 // Overlays and feedback.
 export { Modal } from '../primitives/Modal.jsx';
+export { Presence, type PresenceProps } from '../primitives/Presence.jsx';
 export { Toast } from '../primitives/Toast.jsx';
 export { Alert } from '../primitives/Alert.jsx';
 export { Sheet } from '../primitives/Sheet.jsx';
