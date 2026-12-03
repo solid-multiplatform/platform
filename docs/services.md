@@ -14,6 +14,8 @@ Which service is tested on which target is in the [feature matrix](/features.md)
 
 ## Call a service
 
+`error instanceof CapabilityError` is true for every capability error, whichever package made it: the [video package](/video.md) has a class of the same name for its players, and each class recognises the other's errors by their shape (the name `CapabilityError` and a string `capability`).
+
 Most services have SDK functions. Call the function; it finds the port.
 
 ```ts
@@ -127,6 +129,8 @@ The web host (`src/hosts/web.ts`) installs `webServices` and `webAppServices(nam
 - `media.manifest.ts`: `audio`, `fullscreen`, `filePicker`, `download`, `camera`, `microphone`, `mediaSession` (eager); `thumbnails`, `mediaCapabilities` (loaded on first use).
 - `sensors.manifest.ts`: `geolocation`, `sensors`.
 - `webAppServices(namespace, worker?)`: `settings` always. With a service worker registration, `notifications` go through the worker, and `push` and `jobs` are present where the worker supports them.
+
+On a browser TV (`tizen`, `webos`, `vizio`, `ps4`) the web host (`src/hosts/web.ts`) installs `webServices` without `haptics`, `orientation` and `systemBars`, which report `unavailable` there.
 
 Not provided in a browser: `appReview`, `secureStorage`, `fileSystem`, `maps`, `updateDelivery`, `updateSource`, `contacts`, `calendar`, `biometrics`, `menus`. They report `unavailable` there. For maps and update delivery the SDK opens a link through `openExternal` instead.
 

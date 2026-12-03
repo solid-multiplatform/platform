@@ -1,4 +1,5 @@
 import { runNativeApp } from '../nativescript/boot.mjs';
+import { bindTVViewport } from '../nativescript/tv-viewport.mjs';
 import { bindAndroidInput } from './input.android.ts';
 import { bindAndroidCanvas } from './platform.android.ts';
 import { Canvas } from '@nativescript/canvas';
@@ -28,8 +29,14 @@ export function runAndroidTV(
   runNativeApp(
     'android-tv',
     loadApp,
-    (canvas, bridge, _platform, root, history, back) => {
+    (canvas, bridge, platform, root, history, back) => {
       const unbindDisplay = bindAndroidCanvas(canvas, true);
+      // The window's insets in scene units; the scene keeps its design size.
+      const stopViewport = bindTVViewport(
+        root,
+        'android-tv',
+        () => platform.Config.rendererOptions,
+      );
       // The device's services, installed once. Nothing in them runs until
       // the app first uses one. The key bridge is the app's key source, so
       // the key-events service listens on it rather than on a `document`.
@@ -50,15 +57,16 @@ export function runAndroidTV(
       );
       return () => {
         unbindInput();
+        stopViewport();
         unbindDisplay();
         removeServices();
       };
     },
-    () => {
+    (CanvasView) => {
       const previous = Canvas.useSurface;
       try {
         Canvas.useSurface = surface === 'surface-view';
-        const canvas = new Canvas();
+        const canvas = new CanvasView();
         if (Canvas.useSurface) {
           // Put transparent Solid content above ordinary media surfaces and below
           // the window's native controls. Android applies this before attachment.
