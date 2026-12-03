@@ -1281,8 +1281,9 @@ export class RokuNode extends Events {
       existing.controller.retarget(value);
       return existing.controller;
     }
+    const carried = existing ? existing.controller.velocity : 0;
     if (existing) existing.controller.stop();
-    const controller = animator.create(this, { [name]: value }, settings, () => this.renderer.ensureTicker());
+    const controller = animator.create(this, { [name]: value }, settings, () => this.renderer.ensureTicker(), carried);
     this._anims.set(name, { settings, controller });
     return controller.start();
   }

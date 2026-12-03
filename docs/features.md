@@ -4,7 +4,7 @@
 
 A cell says `tested` only when an automated test in this repository runs that feature on that target and a blocking pull-request job in `.github/workflows` runs that test; it says `device` only when it cites a committed record of a run on a physical device, an emulator or a simulator. The evidence, and whether the run used a device, an emulator or a simulator, is listed under [Evidence](#evidence). No `tested` cell claims a physical device.
 
-- **tested**: an automated test runs it on that target.
+- **tested**: an automated test runs it on that target in a blocking pull-request job. For a native target that job uses an emulator or a simulator, never a physical device; a check that a blocking job runs on an emulator makes a cell `tested`, not `device`.
 - **device**: a recorded run on a physical device, an emulator or a simulator verified it; the cell cites the record of the run under [`docs/evidence/`](evidence/README.md).
 - **preview**: implemented on main, with no automated test on that target.
 - **in progress**: in an open pull request, not on main.
@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1144 cells: 88 features on 13 targets.
+1170 cells: 90 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 151   |
-| device      | 72    |
-| preview     | 476   |
+| tested      | 192   |
+| device      | 43    |
+| preview     | 490   |
 | in progress | 0     |
 | no          | 445   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 39     | 0      | 30      | 0           | 19  |
-| `tizen`           | 5      | 0      | 58      | 0           | 25  |
-| `webos`           | 6      | 0      | 57      | 0           | 25  |
-| `vizio`           | 5      | 0      | 57      | 0           | 26  |
-| `ps4`             | 6      | 0      | 25      | 0           | 57  |
-| `roku`            | 5      | 17     | 16      | 0           | 50  |
-| `android`         | 0      | 33     | 32      | 0           | 23  |
-| `android-tv`      | 5      | 22     | 27      | 0           | 34  |
-| `ios`             | 29     | 0      | 26      | 0           | 33  |
-| `apple-tv`        | 21     | 0      | 20      | 0           | 47  |
-| `desktop-linux`   | 30     | 0      | 26      | 0           | 32  |
-| `desktop-windows` | 0      | 0      | 51      | 0           | 37  |
-| `desktop-macos`   | 0      | 0      | 51      | 0           | 37  |
+| `web`             | 41     | 0      | 30      | 0           | 19  |
+| `tizen`           | 5      | 0      | 60      | 0           | 25  |
+| `webos`           | 6      | 0      | 59      | 0           | 25  |
+| `vizio`           | 5      | 0      | 59      | 0           | 26  |
+| `ps4`             | 6      | 0      | 27      | 0           | 57  |
+| `roku`            | 5      | 17     | 18      | 0           | 50  |
+| `android`         | 35     | 4      | 28      | 0           | 23  |
+| `android-tv`      | 5      | 22     | 29      | 0           | 34  |
+| `ios`             | 29     | 0      | 28      | 0           | 33  |
+| `apple-tv`        | 21     | 0      | 22      | 0           | 47  |
+| `desktop-linux`   | 34     | 0      | 24      | 0           | 32  |
+| `desktop-windows` | 0      | 0      | 53      | 0           | 37  |
+| `desktop-macos`   | 0      | 0      | 53      | 0           | 37  |
 
 ## Rendering backends
 
@@ -74,8 +74,10 @@ Notes:
 | Screen history with keyed focus restore (`createScreenHistory`)                               | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | no            | no              | no            |
 | Desktop window chrome (`<TitleBar>`, `desktop.titleBar`)                                      | no      | no      | no      | no      | no      | no      | no      | no         | no      | no       | preview       | preview         | preview       |
 | Accessibility semantics (`src/sdk/semantics.ts`)                                              | tested  | no      | no      | no      | no      | no      | no      | no         | no      | no       | tested        | no              | no            |
+| Framework icons (`IconImage`, `CloseIcon`, `ChevronIcon`)                                     | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Shapes, borders, gradients and shadows                                                        | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Animation (`animateProp`, transitions)                                                        | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | preview       | preview         | preview       |
+| Spring animations (`spring` in the animation settings)                                        | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 
 Notes:
 
@@ -111,9 +113,14 @@ Notes:
 - Desktop window chrome (`<TitleBar>`, `desktop.titleBar`), desktop-windows: The hit test maps to `HTCAPTION`/`HT*`, so the OS owns move, resize, snap and the title-bar double-click. Built in CI; no CI job opens a window there, and DWM snap/multi-monitor DPI/RDP are unverified.
 - Desktop window chrome (`<TitleBar>`, `desktop.titleBar`), desktop-macos: SDL on Cocoa ignores the `RESIZE_*` hit-test results and a borderless window has no traffic lights: a borderless custom mode runs but is untested, and real macOS chrome waits for an AppKit phase (see handoff/title-bar-design.md).
 - Accessibility semantics (`src/sdk/semantics.ts`), desktop-windows, desktop-macos: No accessibility adapter is implemented for these systems: the runtime builds and runs its headless tests, but `__solid.a11y` is absent.
+- Framework icons (`IconImage`, `CloseIcon`, `ChevronIcon`), tizen: `tests/cli/projects-smoke.sh` (test.yml: projects) asserts the icons in the Tizen build, which is driven in desktop Chromium; the drawing is the web backend tested on `web`. No TV hardware.
+- Framework icons (`IconImage`, `CloseIcon`, `ChevronIcon`), webos, vizio, ps4, android, android-tv, ios, apple-tv, desktop-windows, desktop-macos: Every build stages the framework set beside the fonts, and `tests/cli/unit/icons.test.mjs` (test.yml: unit) asserts the staged files for each target in Node; no test draws an icon on this target, and no icon has been seen on a physical device.
+- Framework icons (`IconImage`, `CloseIcon`, `ChevronIcon`), roku: `tests/cli/projects-smoke.sh` (test.yml: projects) asserts the icons in the channel ZIP at `pkg:/icons` and the base in the generated entry; nothing draws one on a Roku, and no icon has been seen on a device.
+- Framework icons (`IconImage`, `CloseIcon`, `ChevronIcon`), desktop-linux: `tests/cli/projects-smoke.sh` (desktop-runtime.yml: linux) asserts the icons in the desktop bundle; no test draws one in the desktop runtime.
 - Shapes, borders, gradients and shadows, web: Tested through the renderer. `startApp(webHost(...))` registers the default shaders.
 - Shapes, borders, gradients and shadows, roku: Rounded corners, borders, gradients, four-corner colours and shadows; the forced image-fallback tier also passed 26/26.
-- Animation (`animateProp`, transitions), roku: x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and unknown easing fall back to the JavaScript clock. Frame pacing during animation has not been measured.
+- Animation (`animateProp`, transitions), roku: x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and an easing with no SceneGraph curve near it fall back to the JavaScript clock. Frame pacing during animation has not been measured. Since that run the JavaScript clock's `repeat`, `stopMethod`, `restore` and easing names were changed to match the other backends, and `ease` maps to `outQuad` on the render thread; those are tested on a fake of the Roku SDK and have not run on a device.
+- Spring animations (`spring` in the animation settings), roku: Runs on the JavaScript clock, not on the render thread. Tested on a fake of the Roku SDK only (`packages/platform/tests/webgl/conformance-roku.test.tsx`); it has not run on a device.
 
 ## App authoring surface
 
@@ -124,7 +131,7 @@ The `/app` entry is the one import an app needs. A cell is `tested` when an auto
 | `/app` components the starter uses (`Screen`, `Text`, `Button`)                            | tested  | preview | preview | preview | preview | preview | device  | device     | preview | preview  | preview       | preview         | preview       |
 | `/app` layout and overlay components (`List`, `Spacer`, `Row`, `Column`, `Grid`, overlays) | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | `/app` hooks (`useHost`, `usePlugin`, `useViewport`, service hooks)                        | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
-| Generated starter app (one component)                                                      | tested  | preview | preview | preview | preview | preview | device  | device     | preview | preview  | preview       | preview         | preview       |
+| Generated starter app (one component)                                                      | tested  | preview | preview | preview | preview | preview | device  | device     | preview | preview  | tested        | preview         | preview       |
 
 Notes:
 
@@ -132,7 +139,6 @@ Notes:
 - `/app` layout and overlay components (`List`, `Spacer`, `Row`, `Column`, `Grid`, overlays), web: Unit tests cover them in jsdom; the generated starter does not use them.
 - `/app` hooks (`useHost`, `usePlugin`, `useViewport`, service hooks), web: Unit tests cover the hooks in jsdom; the generated starter does not exercise the service hooks on a target.
 - Generated starter app (one component), roku: A generated starter ran on a Roku TV, but the run was kept only in a local file that is not in the repository. Repeat it and add a record under `docs/evidence/` to make this `device` again.
-- Generated starter app (one component), desktop-linux: `packages/platform/tests/cli/desktop-smoke.sh` runs `init --targets desktop`, `add desktop <tgz>` and `build desktop`, then runs the bytecode under Xvfb until it prints "first frame presented"; no workflow runs it.
 
 ## SDK services
 
@@ -140,45 +146,45 @@ One row per port declared on `ServiceProviders` (`src/sdk/registry.ts`). `tested
 
 | Feature                                  | web     | tizen   | webos   | vizio   | ps4     | roku    | android | android-tv | ios     | apple-tv | desktop-linux | desktop-windows | desktop-macos |
 | ---------------------------------------- | ------- | ------- | ------- | ------- | ------- | ------- | ------- | ---------- | ------- | -------- | ------------- | --------------- | ------------- |
-| `settings` (`src/sdk/services.ts`)       | tested  | preview | preview | preview | preview | device  | device  | device     | tested  | tested   | tested        | preview         | preview       |
-| `secureStorage` (`src/sdk/services.ts`)  | no      | no      | no      | no      | no      | device  | device  | device     | tested  | tested   | tested        | no              | no            |
-| `lifecycle` (`src/sdk/services.ts`)      | tested  | preview | preview | preview | no      | device  | device  | device     | tested  | tested   | tested        | preview         | preview       |
-| `connectivity` (`src/sdk/services.ts`)   | tested  | preview | preview | preview | no      | device  | device  | device     | tested  | tested   | tested        | no              | no            |
-| `links` (`src/sdk/services.ts`)          | tested  | preview | preview | preview | no      | device  | device  | device     | tested  | tested   | tested        | preview         | preview       |
-| `notifications` (`src/sdk/services.ts`)  | preview | preview | preview | preview | no      | no      | device  | no         | tested  | no       | tested        | no              | no            |
+| `settings` (`src/sdk/services.ts`)       | tested  | preview | preview | preview | preview | device  | tested  | device     | tested  | tested   | tested        | preview         | preview       |
+| `secureStorage` (`src/sdk/services.ts`)  | no      | no      | no      | no      | no      | device  | tested  | device     | tested  | tested   | tested        | no              | no            |
+| `lifecycle` (`src/sdk/services.ts`)      | tested  | preview | preview | preview | no      | device  | tested  | device     | tested  | tested   | tested        | preview         | preview       |
+| `connectivity` (`src/sdk/services.ts`)   | tested  | preview | preview | preview | no      | device  | tested  | device     | tested  | tested   | tested        | no              | no            |
+| `links` (`src/sdk/services.ts`)          | tested  | preview | preview | preview | no      | device  | tested  | device     | tested  | tested   | tested        | preview         | preview       |
+| `notifications` (`src/sdk/services.ts`)  | preview | preview | preview | preview | no      | no      | tested  | no         | tested  | no       | tested        | no              | no            |
 | `push` (`src/sdk/services.ts`)           | preview | no      | no      | no      | no      | no      | no      | no         | preview | no       | no            | no              | no            |
-| `jobs` (`src/sdk/services.ts`)           | preview | no      | no      | no      | no      | no      | device  | device     | preview | no       | no            | no              | no            |
+| `jobs` (`src/sdk/services.ts`)           | preview | no      | no      | no      | no      | no      | tested  | device     | preview | no       | no            | no              | no            |
 | `request` (`src/sdk/services.ts`)        | tested  | preview | preview | preview | no      | device  | no      | no         | no      | no       | tested        | preview         | preview       |
-| `clipboard` (`src/sdk/device.ts`)        | tested  | preview | preview | preview | no      | no      | device  | device     | tested  | no       | tested        | preview         | preview       |
-| `share` (`src/sdk/device.ts`)            | preview | preview | preview | preview | no      | no      | device  | device     | preview | no       | no            | no              | no            |
-| `haptics` (`src/sdk/device.ts`)          | preview | preview | preview | preview | no      | no      | device  | no         | tested  | no       | no            | no              | no            |
-| `deviceInfo` (`src/sdk/device.ts`)       | tested  | preview | preview | preview | no      | device  | device  | device     | tested  | tested   | tested        | preview         | preview       |
-| `battery` (`src/sdk/device.ts`)          | tested  | preview | preview | preview | no      | no      | device  | preview    | tested  | no       | tested        | preview         | preview       |
-| `memory` (`src/sdk/device.ts`)           | tested  | preview | preview | preview | no      | device  | device  | device     | tested  | tested   | tested        | preview         | preview       |
-| `display` (`src/sdk/display.ts`)         | no      | no      | no      | no      | no      | no      | preview | preview    | no      | no       | no            | no              | no            |
-| `keepAwake` (`src/sdk/device.ts`)        | preview | preview | preview | preview | no      | no      | device  | device     | tested  | tested   | tested        | preview         | preview       |
-| `openExternal` (`src/sdk/device.ts`)     | preview | preview | preview | preview | no      | no      | device  | device     | tested  | tested   | tested        | preview         | preview       |
-| `orientation` (`src/sdk/device.ts`)      | preview | preview | preview | preview | no      | no      | device  | no         | tested  | no       | no            | no              | no            |
+| `clipboard` (`src/sdk/device.ts`)        | tested  | preview | preview | preview | no      | no      | tested  | device     | tested  | no       | tested        | preview         | preview       |
+| `share` (`src/sdk/device.ts`)            | preview | preview | preview | preview | no      | no      | tested  | device     | preview | no       | no            | no              | no            |
+| `haptics` (`src/sdk/device.ts`)          | preview | preview | preview | preview | no      | no      | tested  | no         | tested  | no       | no            | no              | no            |
+| `deviceInfo` (`src/sdk/device.ts`)       | tested  | preview | preview | preview | no      | device  | tested  | device     | tested  | tested   | tested        | preview         | preview       |
+| `battery` (`src/sdk/device.ts`)          | tested  | preview | preview | preview | no      | no      | tested  | preview    | tested  | no       | tested        | preview         | preview       |
+| `memory` (`src/sdk/device.ts`)           | tested  | preview | preview | preview | no      | device  | tested  | device     | tested  | tested   | tested        | preview         | preview       |
+| `display` (`src/sdk/display.ts`)         | no      | no      | no      | no      | no      | no      | tested  | preview    | no      | no       | no            | no              | no            |
+| `keepAwake` (`src/sdk/device.ts`)        | preview | preview | preview | preview | no      | no      | tested  | device     | tested  | tested   | tested        | preview         | preview       |
+| `openExternal` (`src/sdk/device.ts`)     | preview | preview | preview | preview | no      | no      | tested  | device     | tested  | tested   | tested        | preview         | preview       |
+| `orientation` (`src/sdk/device.ts`)      | preview | preview | preview | preview | no      | no      | tested  | no         | tested  | no       | no            | no              | no            |
 | `systemBars` (`src/sdk/device.ts`)       | tested  | preview | preview | preview | no      | no      | device  | no         | no      | no       | no            | no              | no            |
 | `appReview` (`src/sdk/device.ts`)        | no      | no      | no      | no      | no      | no      | preview | no         | tested  | no       | no            | no              | no            |
-| `locale` (`src/sdk/i18n.ts`)             | tested  | preview | preview | preview | no      | device  | device  | device     | tested  | tested   | tested        | preview         | preview       |
-| `colorScheme` (`src/sdk/theme.tsx`)      | tested  | preview | preview | preview | no      | no      | device  | device     | tested  | tested   | tested        | preview         | preview       |
+| `locale` (`src/sdk/i18n.ts`)             | tested  | preview | preview | preview | no      | device  | tested  | device     | tested  | tested   | tested        | preview         | preview       |
+| `colorScheme` (`src/sdk/theme.tsx`)      | tested  | preview | preview | preview | no      | no      | tested  | device     | tested  | tested   | tested        | preview         | preview       |
 | `keyEvents` (`src/sdk/shortcuts.ts`)     | tested  | preview | preview | preview | no      | device  | no      | preview    | tested  | tested   | tested        | preview         | preview       |
-| `audio` (`src/sdk/audio.ts`)             | preview | preview | preview | preview | no      | no      | device  | device     | no      | no       | no            | no              | no            |
-| `mediaSession` (`src/sdk/media.ts`)      | preview | preview | preview | preview | no      | preview | device  | device     | tested  | tested   | no            | no              | no            |
-| `fullscreen` (`src/sdk/media.ts`)        | preview | preview | preview | preview | no      | no      | device  | preview    | no      | no       | no            | no              | no            |
+| `audio` (`src/sdk/audio.ts`)             | preview | preview | preview | preview | no      | no      | tested  | device     | no      | no       | no            | no              | no            |
+| `mediaSession` (`src/sdk/media.ts`)      | preview | preview | preview | preview | no      | preview | tested  | device     | tested  | tested   | no            | no              | no            |
+| `fullscreen` (`src/sdk/media.ts`)        | preview | preview | preview | preview | no      | no      | tested  | preview    | no      | no       | no            | no              | no            |
 | `thumbnails` (`src/sdk/media.ts`)        | preview | preview | preview | preview | no      | no      | no      | no         | no      | no       | no            | no              | no            |
-| `mediaCapabilities` (`src/sdk/drm.ts`)   | tested  | preview | preview | preview | no      | preview | device  | device     | no      | no       | no            | no              | no            |
+| `mediaCapabilities` (`src/sdk/drm.ts`)   | tested  | preview | preview | preview | no      | preview | tested  | device     | no      | no       | no            | no              | no            |
 | `camera` (`src/sdk/capture.ts`)          | preview | preview | preview | preview | no      | no      | preview | preview    | no      | no       | no            | no              | no            |
 | `microphone` (`src/sdk/capture.ts`)      | preview | preview | preview | preview | no      | no      | no      | no         | no      | no       | no            | no              | no            |
-| `download` (`src/sdk/download.ts`)       | preview | preview | preview | preview | no      | no      | device  | device     | no      | no       | tested        | preview         | preview       |
+| `download` (`src/sdk/download.ts`)       | preview | preview | preview | preview | no      | no      | tested  | device     | no      | no       | tested        | preview         | preview       |
 | `filePicker` (`src/sdk/files.ts`)        | preview | preview | preview | preview | no      | no      | preview | preview    | no      | no       | tested        | preview         | preview       |
-| `fileSystem` (`src/sdk/files.ts`)        | no      | no      | no      | no      | no      | no      | device  | device     | tested  | tested   | tested        | preview         | preview       |
-| `geolocation` (`src/sdk/geolocation.ts`) | preview | preview | preview | preview | no      | no      | device  | preview    | tested  | no       | no            | no              | no            |
-| `sensors` (`src/sdk/sensors.ts`)         | tested  | preview | preview | preview | no      | no      | device  | preview    | no      | no       | no            | no              | no            |
-| `maps` (`src/sdk/maps.ts`)               | preview | preview | preview | preview | no      | no      | device  | no         | no      | no       | no            | no              | no            |
-| `contacts` (`src/sdk/contacts.ts`)       | preview | preview | preview | preview | no      | no      | device  | no         | no      | no       | no            | no              | no            |
-| `calendar` (`src/sdk/calendar.ts`)       | preview | preview | preview | preview | no      | no      | device  | no         | no      | no       | no            | no              | no            |
+| `fileSystem` (`src/sdk/files.ts`)        | no      | no      | no      | no      | no      | no      | tested  | device     | tested  | tested   | tested        | preview         | preview       |
+| `geolocation` (`src/sdk/geolocation.ts`) | preview | preview | preview | preview | no      | no      | tested  | preview    | tested  | no       | no            | no              | no            |
+| `sensors` (`src/sdk/sensors.ts`)         | tested  | preview | preview | preview | no      | no      | tested  | preview    | no      | no       | no            | no              | no            |
+| `maps` (`src/sdk/maps.ts`)               | preview | preview | preview | preview | no      | no      | tested  | no         | no      | no       | no            | no              | no            |
+| `contacts` (`src/sdk/contacts.ts`)       | preview | preview | preview | preview | no      | no      | tested  | no         | no      | no       | no            | no              | no            |
+| `calendar` (`src/sdk/calendar.ts`)       | preview | preview | preview | preview | no      | no      | tested  | no         | no      | no       | no            | no              | no            |
 | `biometrics` (`src/sdk/biometrics.ts`)   | no      | no      | no      | no      | no      | no      | preview | no         | tested  | no       | no            | no              | no            |
 | `menus` (`src/sdk/menus.ts`)             | no      | no      | no      | no      | no      | no      | no      | no         | no      | no       | preview       | preview         | preview       |
 | `updateDelivery` (`src/sdk/update.ts`)   | no      | no      | no      | no      | no      | no      | no      | no         | no      | no       | preview       | preview         | preview       |
@@ -264,31 +270,29 @@ A command is `tested` for a target when a CI job runs it for that target and che
 
 | Feature                                                   | web     | tizen   | webos   | vizio   | ps4     | roku    | android | android-tv | ios     | apple-tv | desktop-linux | desktop-windows | desktop-macos |
 | --------------------------------------------------------- | ------- | ------- | ------- | ------- | ------- | ------- | ------- | ---------- | ------- | -------- | ------------- | --------------- | ------------- |
-| `solid-platform init`                                     | tested  | tested  | tested  | tested  | tested  | tested  | preview | tested     | tested  | tested   | tested        | preview         | preview       |
-| `solid-platform build <target>`                           | tested  | tested  | tested  | tested  | tested  | tested  | preview | tested     | tested  | tested   | preview       | preview         | preview       |
+| `solid-platform init`                                     | tested  | tested  | tested  | tested  | tested  | tested  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
+| `solid-platform build <target>`                           | tested  | tested  | tested  | tested  | tested  | tested  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `solid-platform dev <web\|desktop>`                       | preview | no      | no      | no      | no      | no      | no      | no         | no      | no       | preview       | preview         | preview       |
 | `solid-platform doctor [target]`                          | tested  | tested  | tested  | tested  | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | `solid-platform run <target>`                             | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | `solid-platform devices`                                  | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
-| `solid-platform plugin new`                               | tested  | tested  | tested  | tested  | preview | tested  | preview | tested     | tested  | tested   | preview       | preview         | preview       |
+| `solid-platform plugin new`                               | tested  | tested  | tested  | tested  | preview | tested  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `solid-platform check [target]`                           | tested  | tested  | tested  | tested  | preview | tested  | preview | preview    | preview | preview  | tested        | preview         | preview       |
 | `solid-platform explain <target> <module>`                | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | `solid-platform package desktop`                          | no      | no      | no      | no      | no      | no      | no      | no         | no      | no       | preview       | preview         | preview       |
 | `solid-platform certify roku <metrics.json>`              | no      | no      | no      | no      | no      | preview | no      | no         | no      | no       | no            | no              | no            |
-| `solid-platform add video <release.tgz>`                  | preview | preview | preview | preview | preview | preview | preview | tested     | tested  | tested   | preview       | preview         | preview       |
-| `solid-platform add desktop [<tarball> \| <url> \| none]` | no      | no      | no      | no      | no      | no      | no      | no         | no      | no       | preview       | preview         | preview       |
+| `solid-platform add video <release.tgz>`                  | preview | preview | preview | preview | preview | preview | tested  | tested     | tested  | tested   | preview       | preview         | preview       |
+| `solid-platform add desktop [<tarball> \| <url> \| none]` | no      | no      | no      | no      | no      | no      | no      | no         | no      | no       | tested        | preview         | preview       |
 
 Notes:
 
-- `solid-platform build <target>`, desktop-linux: `tests/cli/projects-smoke.sh` builds it only when a runtime is present, and no CI job provides one; `tests/cli/desktop-smoke.sh` builds bytecode and proves a first frame on a machine with a runtime.
 - `solid-platform dev <web|desktop>`, web: Implemented for web; no test runs the dev server.
 - `solid-platform dev <web|desktop>`, desktop-linux, desktop-windows, desktop-macos: Builds and starts the app in the Rust + Hermes runtime; no automated test covers the dev window.
 - `solid-platform run <target>`, web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: Device commands ran against faked tools only; no test installs and launches an app with `run`.
 - `solid-platform devices`, web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: Device commands ran against faked tools only; no test lists a real device with this command.
-- `solid-platform plugin new`, desktop-linux: `tests/cli/projects-smoke.sh` runs `plugins run desktop` only when the machine has a desktop runtime; the `projects` job builds none, so CI skips that step.
 - `solid-platform explain <target> <module>`, web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: The resolver has a unit test (tests/cli/variants.test.mjs); the command is not run for a target in CI.
 - `solid-platform package desktop`, desktop-linux, desktop-windows, desktop-macos: The `solid-platform` command is not run in CI; the host's `packageDesktop` is exercised by `packages/host-desktop/tests/package/run.mjs`, and the `Desktop packages` workflow runs only when started by hand.
-- `solid-platform add desktop [<tarball> | <url> | none]`, desktop-linux, desktop-windows, desktop-macos: Installs the host package or downloads a prebuilt runtime. Resolution is unit-tested (`tests/cli/unit/add-desktop.test.mjs`); `tests/cli/projects-smoke.sh` installs it only when a built runtime is present, and no CI job provides one.
+- `solid-platform add desktop [<tarball> | <url> | none]`, desktop-windows, desktop-macos: Resolution is unit-tested (`tests/cli/unit/add-desktop.test.mjs`); no CI job adds the host to an app on Windows or macOS.
 
 ## Packaging
 
@@ -297,7 +301,7 @@ Notes:
 | Web app with service worker and manifest        | preview | no      | no     | no    | no  | no     | no      | no         | no     | no       | no            | no              | no            |
 | Browser TV package (Tizen `.wgt`, webOS `.ipk`) | no      | preview | tested | no    | no  | no     | no      | no         | no     | no       | no            | no              | no            |
 | Roku channel zip                                | no      | no      | no     | no    | no  | tested | no      | no         | no     | no       | no            | no              | no            |
-| Android debug APK                               | no      | no      | no     | no    | no  | no     | preview | tested     | no     | no       | no            | no              | no            |
+| Android debug APK                               | no      | no      | no     | no    | no  | no     | tested  | tested     | no     | no       | no            | no              | no            |
 | Apple simulator app                             | no      | no      | no     | no    | no  | no     | no      | no         | tested | tested   | no            | no              | no            |
 | Desktop archive (`.tar.gz` with runtime)        | no      | no      | no     | no    | no  | no     | no      | no         | no     | no       | tested        | no              | no            |
 
@@ -323,7 +327,7 @@ Notes:
 
 ## Evidence
 
-`node scripts/feature-matrix.mjs --check` (`pnpm docs:check`, in the `lint` job) enforces this list. A `tested` cell names the test file that covers it, then the workflow and job that run it, and what it checks; the check fails unless that job runs the file on pull requests, without `continue-on-error`, through commands whose failure fails the job (`scripts/ci-runs.mjs`). A workflow limited by a `paths` filter counts: `desktop-runtime.yml` runs only on pull requests that change `packages/host-desktop`. A `device` cell names a run record under `docs/evidence/`: the date, the target, the OS version, whether a physical device, an emulator or a simulator ran it, the script and the result. The check fails if the record is missing a field, names a script that is not in the repository, or does not list the cell's target. The raw output of device runs is not in the repository.
+`node scripts/feature-matrix.mjs --check` (`pnpm docs:check`, in the `lint` job) enforces this list. A `tested` cell names the test file that covers it, then the workflow and job that run it, and what it checks; the check fails unless that job runs the file on every pull request, without `continue-on-error`, through commands whose failure fails the job (`scripts/ci-runs.mjs`). A run that happens on some pull requests only is no evidence: a workflow with a `paths` filter, or a job gated on which files changed (the `macos` and `windows` jobs of `desktop-runtime.yml`). A `device` cell names a run record under `docs/evidence/`: the date, the target, the OS version, whether a physical device, an emulator or a simulator ran it, the script and the result. The check fails if the record is missing a field, names a script that is not in the repository, or does not list the cell's target. The raw output of device runs is not in the repository.
 
 ### Tested
 
@@ -352,62 +356,84 @@ Notes:
 - Screen history with keyed focus restore (`createScreenHistory`), web: packages/platform/tests/webgl/screen-history.test.tsx (test.yml: browser; a keyed card opens a detail route, the data is reordered in `restore`, and hardware Back focuses the same card in Chromium, Firefox and WebKit)
 - Accessibility semantics (`src/sdk/semantics.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase (chromium, firefox, webkit); a real keyboard walk checks the ARIA mirror at every step in each engine)
 - Accessibility semantics (`src/sdk/semantics.ts`), desktop-linux: packages/host-desktop/tests/a11y/run.mjs (desktop-runtime.yml: linux; the runtime's AT-SPI adapter over AccessKit is read from a test accessibility bus and its actions are invoked)
+- Framework icons (`IconImage`, `CloseIcon`, `ChevronIcon`), web: packages/platform/tests/webgl/icons.test.tsx (test.yml: browser; a framework icon is loaded from the base the app's settings name, drawn at the node's size and tinted by its colour, on WebGL and Canvas in Chromium, WebKit and Firefox) with tests/cli/projects-smoke.sh (test.yml: projects; the web build serves the five icons and the app's own)
 - Shapes, borders, gradients and shadows, web: packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; shader cases, then `tests/visual/run.mjs` compares Canvas and WebGL pixels)
-- Animation (`animateProp`, transitions), web: packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; the shared conformance suite runs `animate` and `animateProp` to their targets)
+- Animation (`animateProp`, transitions), web: packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; the shared conformance suite checks easing curves at sampled frames, colour, retargeting, pause, stop, restore, loop, repeat, reverse, delays, and that nothing is scheduled once an animation has ended, stopped or paused)
+- Spring animations (`spring` in the animation settings), web: packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; five springs, under-, critically and over-damped, with and without a starting velocity, are compared on each sampled frame with a numerical integration of the spring equation, and land on their targets)
 - `/app` components the starter uses (`Screen`, `Text`, `Button`), web: packages/platform/tests/cli/browser-smoke.mjs (test.yml: projects; the generated starter is built from `/app` and driven with a keyboard and a real pointer in Chromium)
 - Generated starter app (one component), web: packages/platform/tests/cli/browser-smoke.mjs (test.yml: projects; `init` then build web, driven with a keyboard and a real pointer in Chromium)
+- Generated starter app (one component), desktop-linux: packages/platform/tests/cli/desktop-smoke.sh (desktop-runtime.yml: linux; `init --targets desktop`, `add desktop <tgz>` and `build desktop`, then the bytecode presents its first frame under Xvfb; the step fails unless the script reports that it passed)
 - `settings` (`src/sdk/services.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `settings` to report ok in headless Chromium)
+- `settings` (`src/sdk/services.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the XML holds the value and reads back after a force-stop)
 - `settings` (`src/sdk/services.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe writes and reads back in a simulator)
 - `settings` (`src/sdk/services.ts`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe writes and reads back in a simulator)
 - `settings` (`src/sdk/services.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; set, get and remove, and the settings file's contents are checked)
+- `secureStorage` (`src/sdk/services.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: ciphertext in prefs, no plaintext, decrypts after a restart)
 - `secureStorage` (`src/sdk/services.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe sets, reads and removes a secret in a simulator)
 - `secureStorage` (`src/sdk/services.ts`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe sets, reads and removes a secret in a simulator)
 - `secureStorage` (`src/sdk/services.ts`), desktop-linux: packages/host-desktop/tests/services/run.mjs (desktop-runtime.yml: linux; a private session bus with a Secret Service stand-in: round trip, overwrite, removal, a key with odd characters, values hashed not plaintext on disk, absent without the service, nothing built before first use, and a locked collection refused)
 - `lifecycle` (`src/sdk/services.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `lifecycle` to report ok in headless Chromium)
+- `lifecycle` (`src/sdk/services.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: events [true,false,true,false])
 - `lifecycle` (`src/sdk/services.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe waits for active and subscribes in a simulator)
 - `lifecycle` (`src/sdk/services.ts`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe waits for active and subscribes in a simulator)
 - `lifecycle` (`src/sdk/services.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; the window is unmapped and mapped and subscribers see inactive then active)
 - `connectivity` (`src/sdk/services.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `connectivity` to report ok in headless Chromium)
+- `connectivity` (`src/sdk/services.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: offline then online events; no callback after dispose)
 - `connectivity` (`src/sdk/services.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads online() and receives a path update in a simulator)
 - `connectivity` (`src/sdk/services.ts`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe reads online() and receives a path update in a simulator)
 - `connectivity` (`src/sdk/services.ts`), desktop-linux: packages/host-desktop/tests/services/run.mjs (desktop-runtime.yml: linux; a NetworkManager stand-in reports online, then offline and online again from its signal)
 - `links` (`src/sdk/services.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `links` to report ok in headless Chromium)
+- `links` (`src/sdk/services.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: cold and warm VIEW intents)
 - `links` (`src/sdk/services.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe receives the URL the app opens in a simulator)
 - `links` (`src/sdk/services.ts`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe receives the URL the app opens in a simulator)
 - `links` (`src/sdk/services.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; the launch URL arrives as the app's first link)
+- `notifications` (`src/sdk/services.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: refused while revoked; posted and listed by dumpsys notification once granted)
 - `notifications` (`src/sdk/services.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads the permission state in a simulator)
 - `notifications` (`src/sdk/services.ts`), desktop-linux: packages/host-desktop/tests/services/run.mjs (desktop-runtime.yml: linux; three notifications through a stand-in on a test session bus, one replacing another by id)
+- `jobs` (`src/sdk/services.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: scheduled an hour out, ran when forced)
 - `request` (`src/sdk/services.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `request` to report ok in headless Chromium)
 - `request` (`src/sdk/services.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a fetch over the host's request service)
 - `clipboard` (`src/sdk/device.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `clipboard` to report ok with the clipboard permission granted)
+- `clipboard` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a round trip)
 - `clipboard` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe writes and reads back in a simulator)
 - `clipboard` (`src/sdk/device.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; the clipboard round-trips)
+- `share` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the chooser appears and Back dismisses it)
+- `haptics` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a vibration reaches vibrator_manager)
 - `haptics` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe performs an impact in a simulator)
 - `deviceInfo` (`src/sdk/device.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `deviceInfo` to report ok in headless Chromium)
+- `deviceInfo` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: platform, app version, model and OS version)
 - `deviceInfo` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads platform ios, model and OS version in a simulator)
 - `deviceInfo` (`src/sdk/device.ts`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe reads platform tv, model and OS version in a simulator)
 - `deviceInfo` (`src/sdk/device.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; platform desktop, OS linux, app version and the system version)
 - `battery` (`src/sdk/device.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `battery` to report ok in headless Chromium)
+- `battery` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: level and charging state from an override, then reset)
 - `battery` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads the battery state in a simulator)
 - `battery` (`src/sdk/device.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; the service agrees with the machine's power state, with or without a battery)
 - `memory` (`src/sdk/device.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `memory` to report ok in headless Chromium)
+- `memory` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: deviceMemoryGb from MemTotal)
 - `memory` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads deviceMemoryGb in a simulator)
 - `memory` (`src/sdk/device.ts`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe reads deviceMemoryGb in a simulator)
 - `memory` (`src/sdk/device.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; deviceMemoryGb from the system and an app threshold)
+- `display` (`src/sdk/display.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the refresh rate and the supported rates, compared with dumpsys display)
+- `keepAwake` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the window flag on, then off)
 - `keepAwake` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe sets and clears the idle timer in a simulator)
 - `keepAwake` (`src/sdk/device.ts`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe sets and clears the idle timer in a simulator)
 - `keepAwake` (`src/sdk/device.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; the screen saver is inhibited and allowed again)
+- `openExternal` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a browser activity on top, then the probe brought back)
 - `openExternal` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe opens the app's own URL scheme in a simulator)
 - `openExternal` (`src/sdk/device.ts`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe opens the app's own URL scheme in a simulator)
 - `openExternal` (`src/sdk/device.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; an https URL reaches xdg-open, while file and program schemes are refused)
+- `orientation` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: landscape, portrait, then released)
 - `orientation` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe locks both orientations and UIKit refuses the opposite rotation in a simulator)
 - `systemBars` (`src/sdk/device.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `systemBars` to report ok in headless Chromium)
 - `appReview` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe requests a review in a simulator)
 - `locale` (`src/sdk/i18n.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `locale` to report ok in headless Chromium)
+- `locale` (`src/sdk/i18n.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a BCP 47 language tag)
 - `locale` (`src/sdk/i18n.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads a BCP 47 tag in a simulator)
 - `locale` (`src/sdk/i18n.ts`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe reads a BCP 47 tag in a simulator)
 - `locale` (`src/sdk/i18n.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; the system language fr-FR reaches the service and i18n)
 - `colorScheme` (`src/sdk/theme.tsx`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `colorScheme` to report ok in headless Chromium)
+- `colorScheme` (`src/sdk/theme.tsx`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: dark and light events, none after dispose)
 - `colorScheme` (`src/sdk/theme.tsx`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the simulator reported a light/dark change through the service)
 - `colorScheme` (`src/sdk/theme.tsx`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe reads and subscribes in a simulator)
 - `colorScheme` (`src/sdk/theme.tsx`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a theme change reaches subscribers until they stop)
@@ -415,43 +441,57 @@ Notes:
 - `keyEvents` (`src/sdk/shortcuts.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe checks the key target and the primary modifier in a simulator)
 - `keyEvents` (`src/sdk/shortcuts.ts`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe checks the key target and the primary modifier in a simulator)
 - `keyEvents` (`src/sdk/shortcuts.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a shortcut with the system modifier is raised)
+- `audio` (`src/sdk/audio.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: audio focus held while playing, released on stop)
+- `mediaSession` (`src/sdk/media.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: metadata and a playback state set, a dispatched pause delivered, then released)
 - `mediaSession` (`src/sdk/media.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe sets metadata, a state and a command handler in a simulator)
 - `mediaSession` (`src/sdk/media.ts`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe sets metadata, a state and a command handler in a simulator)
+- `fullscreen` (`src/sdk/media.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: immersive on and off; picture-in-picture entered and left)
 - `mediaCapabilities` (`src/sdk/drm.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `mediaCapabilities` to report ok in headless Chromium)
+- `mediaCapabilities` (`src/sdk/drm.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: decoder types and the DRM systems (Widevine, ClearKey))
+- `download` (`src/sdk/download.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: save() to Downloads; saveUrl() from a host server over adb reverse)
 - `download` (`src/sdk/download.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; text is written where the save dialog said)
 - `filePicker` (`src/sdk/files.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; text and bytes are picked, and cancel returns nothing)
+- `fileSystem` (`src/sdk/files.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a round trip; traversals and a symlink escape refused)
 - `fileSystem` (`src/sdk/files.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads, writes, lists, removes and refuses escapes in a simulator)
 - `fileSystem` (`src/sdk/files.ts`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe reads, writes, lists, removes and refuses escapes in a simulator)
 - `fileSystem` (`src/sdk/files.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; read, write, list, stat and remove, and escaped paths are refused)
+- `geolocation` (`src/sdk/geolocation.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a geo fix read once and by a watch; no registration after dispose)
 - `geolocation` (`src/sdk/geolocation.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads a set location and a watched position in a simulator)
 - `sensors` (`src/sdk/sensors.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `sensors` to report ok in headless Chromium)
+- `sensors` (`src/sdk/sensors.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: values read, and the sensor connection held only while watched)
+- `maps` (`src/sdk/maps.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the geo: intent resolved, then the probe brought back)
+- `contacts` (`src/sdk/contacts.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: 2,000 contacts read in pages without a long frame; search finds one)
+- `calendar` (`src/sdk/calendar.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: inserted events read in order within limit and range, then removed)
 - `biometrics` (`src/sdk/biometrics.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe gets the expected not-enrolled refusal in a simulator)
 - Playback adapter (`packages/video`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium the browser engine plays a generated VP9 clip and passes the player conformance suite, the idle-timer case included)
 - Playback adapter (`packages/video`), ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; AVPlayer opens a clip, plays until time advances, pauses and seeks in a simulator, not on a physical device)
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; the surface is under the canvas at the node, the scene is cut over it on WebGL and Canvas 2D, and in Chromium the page shows the clip through the cut while the position advances)
 - `solid-platform init`, web, tizen, webos, vizio, ps4, roku, desktop-linux: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; `init --targets web,desktop,roku,tizen,webos,vizio,ps4` from the packed package on Linux)
-- `solid-platform init`, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android)
+- `solid-platform init`, android, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; `init --targets android-tv` and `init --targets android`, one per matrix entry)
 - `solid-platform init`, ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple)
 - `solid-platform build <target>`, web: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; the build is then loaded in Chromium)
 - `solid-platform build <target>`, tizen: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; build and build --legacy, each then loaded in Chromium)
 - `solid-platform build <target>`, webos, vizio: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; each build is driven in Chromium; the webOS `.ipk` is asserted)
 - `solid-platform build <target>`, ps4: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; the ES2017 build is driven in Chromium with the TV stage and pointer checks)
 - `solid-platform build <target>`, roku: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; the channel zip's contents are asserted)
-- `solid-platform build <target>`, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; the debug APK's contents are asserted)
+- `solid-platform build <target>`, android, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; the debug APK's contents are asserted for the TV and the phone matrix entries)
 - `solid-platform build <target>`, ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; simulator build, then launched)
+- `solid-platform build <target>`, desktop-linux: packages/platform/tests/cli/desktop-smoke.sh (desktop-runtime.yml: linux; `build desktop` writes the bytecode and fonts, and the runtime presents its first frame)
 - `solid-platform doctor [target]`, web, tizen, webos, vizio: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; `doctor web tizen webos vizio` exits 0 on the CI runner)
 - `solid-platform plugin new`, web: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; the generated plugin is invoked from the built app in Chromium)
 - `solid-platform plugin new`, tizen: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; the generated plugin is invoked from the Tizen build in Chromium)
 - `solid-platform plugin new`, webos, vizio: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; the plugin is copied into each build and the build is driven in Chromium)
 - `solid-platform plugin new`, roku: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; the plugin's component is asserted inside the channel zip)
-- `solid-platform plugin new`, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; Kotlin, JNI, service and sidecar plugins are asserted inside the APK)
+- `solid-platform plugin new`, android, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; Kotlin, JNI, service and sidecar plugins are asserted inside the APK, for the TV and the phone)
 - `solid-platform plugin new`, ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; the Swift plugin returns its result in a simulator)
+- `solid-platform plugin new`, desktop-linux: packages/platform/tests/cli/projects-smoke.sh (desktop-runtime.yml: linux; with the runtime named, `plugins run desktop` prints the plugin's result)
 - `solid-platform check [target]`, web, tizen, webos, vizio, roku, desktop-linux: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; `pnpm check` in an app with web, desktop, Roku, Tizen, webOS and Vizio targets)
-- `solid-platform add video <release.tgz>`, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; the Media3 player is asserted inside the APK)
+- `solid-platform add video <release.tgz>`, android, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; the Media3 player is asserted inside the APK, for the TV and the phone)
 - `solid-platform add video <release.tgz>`, ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; the added adapter plays a clip in a simulator)
+- `solid-platform add desktop [<tarball> | <url> | none]`, desktop-linux: packages/platform/tests/cli/desktop-smoke.sh (desktop-runtime.yml: linux; `add desktop <tgz>` installs the packed host into a generated app, which then builds and runs)
 - Browser TV package (Tizen `.wgt`, webOS `.ipk`), webos: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; the `.ipk` is asserted at `targets/webos/dist-package`)
 - Roku channel zip, roku: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; opens the zip and asserts its components)
-- Android debug APK, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; asserts the APK and its three ABI slices; not installed on a device in CI)
+- Android debug APK, android, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; asserts the APK and its three ABI slices for the TV and the phone; not installed on a device in CI)
 - Apple simulator app, ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; installed and launched in a simulator)
 - Desktop archive (`.tar.gz` with runtime), desktop-linux: packages/host-desktop/tests/package/run.mjs (desktop-runtime.yml: linux; the archive is unpacked, moved, run and checked for its first frame, idle counters and resources)
 - `Intl` (plural rules, number, date/time, relative time, list and collation), desktop-linux: packages/host-desktop/tests/web/intl-run.mjs (desktop-runtime.yml: linux; runs `tests/web/intl.ts` headless in the Rust + Hermes runtime)
@@ -471,62 +511,33 @@ Notes:
 - Generated starter app (one component), android: docs/evidence/2026-11-18-android-starter-phone.md (a freshly generated starter on an API 36 phone emulator)
 - Generated starter app (one component), android-tv: docs/evidence/2026-11-18-android-starter-tv.md (a freshly generated starter on an API 36 TV emulator)
 - `settings` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; write, read back and survive a relaunch; HOST RESULT passed=48 failed=0)
-- `settings` (`src/sdk/services.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; the XML holds the value and reads back after a force-stop; 35 rows, 0 failed)
 - `settings` (`src/sdk/services.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; the XML holds the value and reads back after a force-stop; 35 rows, 0 failed)
 - `secureStorage` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; cipher text in the registry, plaintext absent, survives a relaunch; HOST RESULT passed=48 failed=0)
-- `secureStorage` (`src/sdk/services.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; ciphertext in prefs, plaintext grep 0, decrypts after restart; 35 rows, 0 failed)
 - `secureStorage` (`src/sdk/services.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; ciphertext in prefs, plaintext grep 0, decrypts after restart; 35 rows, 0 failed)
 - `lifecycle` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; active on start and a suspend/resume pair; HOST RESULT passed=48 failed=0)
-- `lifecycle` (`src/sdk/services.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; events [true,false,true,false]; 35 rows, 0 failed)
 - `lifecycle` (`src/sdk/services.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; events [true,false,true,false]; 35 rows, 0 failed)
 - `connectivity` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; reports online; HOST RESULT passed=48 failed=0)
-- `connectivity` (`src/sdk/services.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; events [false,true], listener released after dispose; 35 rows, 0 failed)
 - `connectivity` (`src/sdk/services.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; events [false,true], listener released after dispose; 35 rows, 0 failed)
 - `links` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; launch and running deep links reach the service; HOST RESULT passed=48 failed=0)
-- `links` (`src/sdk/services.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; cold and warm VIEW intents; 35 rows, 0 failed)
 - `links` (`src/sdk/services.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; cold and warm VIEW intents; 35 rows, 0 failed)
-- `notifications` (`src/sdk/services.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; posted and seen in `dumpsys notification` after the permission was granted; 35 rows, 0 failed)
-- `jobs` (`src/sdk/services.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; scheduled an hour out and ran when forced; 35 rows, 0 failed)
 - `jobs` (`src/sdk/services.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; scheduled an hour out and ran when forced; 35 rows, 0 failed)
 - `request` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a public HTTPS page returns 200 and a missing host fails; HOST RESULT passed=48 failed=0)
-- `clipboard` (`src/sdk/device.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; round trip; 35 rows, 0 failed)
 - `clipboard` (`src/sdk/device.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; round trip; 35 rows, 0 failed)
-- `share` (`src/sdk/device.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; the chooser appeared and Back dismissed it; 35 rows, 0 failed)
 - `share` (`src/sdk/device.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; the chooser started its only target; 35 rows, 0 failed)
-- `haptics` (`src/sdk/device.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; vibrator_manager entry; 35 rows, 0 failed)
 - `deviceInfo` (`src/sdk/device.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; platform, model, OS and app version from the device; HOST RESULT passed=48 failed=0)
-- `deviceInfo` (`src/sdk/device.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; platform, appVersion, model, osVersion; 35 rows, 0 failed)
 - `deviceInfo` (`src/sdk/device.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; platform tv, appVersion, model, osVersion; 35 rows, 0 failed)
-- `battery` (`src/sdk/device.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; level and charging state, then reset; 35 rows, 0 failed)
 - `memory` (`src/sdk/device.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; lowMemory and levels; HOST RESULT passed=48 failed=0)
-- `memory` (`src/sdk/device.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; 2.4 GiB from MemTotal; 35 rows, 0 failed)
 - `memory` (`src/sdk/device.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; 1.9 GiB from MemTotal; 35 rows, 0 failed)
-- `keepAwake` (`src/sdk/device.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; window flag on and off; 35 rows, 0 failed)
 - `keepAwake` (`src/sdk/device.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; window flag on and off; 35 rows, 0 failed)
-- `openExternal` (`src/sdk/device.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; browser activity on top, probe brought back; 35 rows, 0 failed)
 - `openExternal` (`src/sdk/device.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; browser activity on top, probe brought back; 35 rows, 0 failed)
-- `orientation` (`src/sdk/device.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; landscape, portrait and released; 35 rows, 0 failed)
 - `systemBars` (`src/sdk/device.ts`), android: docs/evidence/2026-12-02-android-system-bars-phone.md (API 36 phone emulator; the glyph colour and the visibility of each bar set and restored, read from the window manager; `color` applies below Android 15 only and was not run there)
 - `locale` (`src/sdk/i18n.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a BCP 47 tag from the device; HOST RESULT passed=48 failed=0)
-- `locale` (`src/sdk/i18n.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; language tag en-US; 35 rows, 0 failed)
 - `locale` (`src/sdk/i18n.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; language tag en-US; 35 rows, 0 failed)
-- `colorScheme` (`src/sdk/theme.tsx`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; dark and light events, none after dispose; 35 rows, 0 failed)
 - `colorScheme` (`src/sdk/theme.tsx`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; reports dark, none after dispose; 35 rows, 0 failed)
 - `keyEvents` (`src/sdk/shortcuts.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; the keyEvents service raises ArrowRight on keyup; HOST RESULT passed=48 failed=0)
-- `audio` (`src/sdk/audio.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; focus held while playing and released on stop; 35 rows, 0 failed)
 - `audio` (`src/sdk/audio.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; focus held while playing and released on stop; 35 rows, 0 failed)
-- `mediaSession` (`src/sdk/media.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; metadata, a dispatched pause, then released; 35 rows, 0 failed)
 - `mediaSession` (`src/sdk/media.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; metadata, a dispatched pause, then released; 35 rows, 0 failed)
-- `fullscreen` (`src/sdk/media.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; immersive on and off, picture-in-picture entered and left; 35 rows, 0 failed)
-- `mediaCapabilities` (`src/sdk/drm.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; 18 decoder types and Widevine/ClearKey; 35 rows, 0 failed)
 - `mediaCapabilities` (`src/sdk/drm.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; 20 decoder types and Widevine/ClearKey; 35 rows, 0 failed)
-- `download` (`src/sdk/download.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; save() to Downloads and saveUrl() over adb reverse; 35 rows, 0 failed)
 - `download` (`src/sdk/download.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; save() to Downloads and saveUrl() over adb reverse; 35 rows, 0 failed)
-- `fileSystem` (`src/sdk/files.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; round trip and five refused traversals or symlink escapes; 35 rows, 0 failed)
 - `fileSystem` (`src/sdk/files.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; round trip and five refused traversals or symlink escapes; 35 rows, 0 failed)
-- `geolocation` (`src/sdk/geolocation.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; a geo fix read once and by a watch; 35 rows, 0 failed)
-- `sensors` (`src/sdk/sensors.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; values read and the connection held only while watched; 35 rows, 0 failed)
-- `maps` (`src/sdk/maps.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; the geo: intent resolved and the probe was brought back; 35 rows, 0 failed)
-- `contacts` (`src/sdk/contacts.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; 2,000 rows read over 7 frames, pages and search; 35 rows, 0 failed)
-- `calendar` (`src/sdk/calendar.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; events inserted, read in order and removed; 35 rows, 0 failed)
 - Playback adapter (`packages/video`), roku: docs/evidence/2026-11-19-roku-video.md (TCL 50S435, Roku OS 16.0.4; VIDEO RESULT passed=16 failed=0 -- opens paused at 3 s, plays, pauses/resumes, Fwd seeks, reaches the end, maps a 404 to prepare-failed with the firmware code and message, teardown pending=0; runner packages/platform/tests/roku-device/run-video.mjs, public HTTPS source)

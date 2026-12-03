@@ -4,6 +4,7 @@
 // Type-level only: never executed, not a vitest file. `pnpm tsc` checks it
 // through tests/tsconfig.contract.json. A failure here is a type error.
 import type {
+  AnimationSettings,
   ElementNode,
   IntrinsicNodeStyleProps,
   IntrinsicTextNodeStyleProps,
@@ -57,6 +58,21 @@ export function elementNodeAugmentation(el: ElementNode) {
   // @ts-expect-error -- contractItem.href is a string
   const bad = <view contractItem={{ href: 1 }} />;
   return [href, wrong, ok, bad];
+}
+
+// --- Animation settings: a spring --------------------------------------------
+
+export function springSettings(element: ElementNode) {
+  const spring: AnimationSettings = {
+    spring: { stiffness: 300, damping: 30, mass: 1, velocity: 500 },
+    delay: 100,
+  };
+  const standard: AnimationSettings = { spring: {} };
+  // @ts-expect-error -- a spring has stiffness, damping, mass and velocity
+  const bad: AnimationSettings = { spring: { bounce: 1 } };
+  const controller = element.animate({ x: 40 }, { spring: {} });
+  const inJsx = <view transition={{ y: { spring: { damping: 20 } } }} />;
+  return [spring, standard, bad, controller, inJsx];
 }
 
 export function nodePropsAugmentation() {

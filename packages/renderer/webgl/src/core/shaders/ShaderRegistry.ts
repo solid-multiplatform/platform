@@ -300,6 +300,11 @@ export class ShaderRegistry {
    * warning, for a name not registered (1.10 returned its default shader).
    * Nothing compiles here: a program compiles when a node first packs it.
    */
+  /** Whether a type is registered under `name`. */
+  has(name: string): boolean {
+    return this.byName[name] !== undefined;
+  }
+
   create(name: string, props?: Record<string, unknown>): ShaderNode | null {
     const rec = this.byName[name];
     if (rec === undefined) {
