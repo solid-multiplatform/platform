@@ -17,6 +17,7 @@
     "canvas/exports",
     "canvas/index.ts",
     "conformance",
+    "common",
     "dom",
     "roku",
     "contracts.ts",

@@ -92,7 +92,7 @@ const timingLookup: TimingLookup = {
   'ease-out': [0, 0, 0.58, 1.0],
   'ease-in-out': [0.42, 0, 0.58, 1.0],
   'ease-in-sine': [0.12, 0, 0.39, 0],
-  'ease-out-sine': [0.12, 0, 0.39, 0],
+  'ease-out-sine': [0.61, 1, 0.88, 1],
   'ease-in-out-sine': [0.37, 0, 0.63, 1],
   'ease-in-cubic': [0.32, 0, 0.67, 0],
   'ease-out-cubic': [0.33, 1, 0.68, 1],
