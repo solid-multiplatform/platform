@@ -18,3 +18,22 @@ export function mediaSessionRecords(dump, id) {
   });
   return records.join('\n');
 }
+
+/** The package's live playback service. An old ANR can also appear in the dump. */
+export function playbackServiceRecord(dump, id) {
+  const component = `${id}/dev.solidmultiplatform.video.PlaybackService`;
+  const lines = dump.split(/\r?\n/);
+  for (let at = 0; at < lines.length; at++) {
+    const header = /^(\s*)\* ServiceRecord\{\S+ u\d+ (\S+)/.exec(lines[at]);
+    if (header?.[2] !== component) continue;
+    let end = at + 1;
+    while (
+      end < lines.length &&
+      lines[end].trim() &&
+      /^\s*/.exec(lines[end])[0].length > header[1].length
+    )
+      end++;
+    return lines.slice(at, end).join('\n');
+  }
+  return '';
+}
