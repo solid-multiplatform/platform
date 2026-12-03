@@ -4,7 +4,76 @@
 
 Which target plays what, and how that was checked, is in the [feature matrix](/features.md). The contract does not change that: a capability an engine does not have is reported as absent, not hidden.
 
-This page describes the contract. The `<Video>` scene component, picture-in-picture and background audio are built on it and are not in the package yet; until they are, an engine reports `pip`, `autoPip` and `backgroundAudio` as `false`.
+`<Video>` puts a player in the scene. It is on the web today; the other targets get it as their hosts get a video surface. Picture-in-picture and background audio are not in the package yet; until they are, an engine reports `pip`, `autoPip` and `backgroundAudio` as `false`.
+
+## `<Video>`
+
+```tsx
+import { Video } from '@solid-multiplatform/video/scene';
+
+<Video
+  src="https://example.com/film.m3u8"
+  autoplay
+  x={160}
+  y={90}
+  width={1280}
+  height={720}
+  borderRadius={24}
+  onPlayer={(player) => setPlayer(player)}
+  onSnapshot={(snapshot) => setPosition(snapshot.position)}
+  onError={(error) => setFailure(error)}
+>
+  <Controls />
+</Video>;
+```
+
+The video is not drawn by the scene. The host puts a surface **under** the scene, the target's engine fills it, and the `<Video>` node cuts the scene open at its own rectangle, so the video is seen through it. That is the same on every target, and it has three consequences:
+
+- The node's children, and anything painted after it, draw **over** the video. Controls, captions and a scrim are ordinary scene nodes.
+- The cut erases everything painted before the node, so a `<Video>` works on a screen with an opaque background.
+- The scene does not redraw while the video plays. A playing video costs the scene no frames.
+
+| Prop           | Meaning                                                                                                |
+| -------------- | ------------------------------------------------------------------------------------------------------ |
+| `src`          | A URL, or a [source](#play-something). Changing it loads the new one; without one the player stops.    |
+| `autoplay`     | Play as soon as the source has loaded.                                                                 |
+| `borderRadius` | Corner radius of the video: a number, or four.                                                         |
+| `onPlayer`     | Called once with the [player](#the-snapshot), when the surface and the engine exist.                   |
+| `onSnapshot`   | Called with each new snapshot.                                                                         |
+| `onError`      | A load or play that failed, or a host with no video. Without it the failure is an unhandled rejection. |
+
+Position and size are the node's own props (`x`, `y`, `width`, `height`, flex props), as on a `<view>`. `color` and `shader` belong to the cut and are ignored.
+
+A browser lets a page start a video **with sound** only from a user's gesture. For `autoplay` without one, mute first: `onPlayer={(player) => player.setMuted(true)}`. Otherwise `onError` gets a `PlayerError` with the code `autoplay-blocked`, and the app shows a play button.
+
+### Set-up, once per target
+
+`<Video>` needs two services. The host provides `videoSurface`. The app's entry for a target installs that target's engine as `videoPlayer`:
+
+```ts
+// main.web.tsx
+import { installServices } from '@solid-multiplatform/platform/services';
+
+installServices({
+  videoPlayer: () =>
+    import('@solid-multiplatform/video/web').then((m) => m.webVideo),
+});
+```
+
+Written as a function, the engine (hls.js and the browser decoders) is loaded when the first `<Video>` mounts, not at start-up.
+
+| Target                            | `videoSurface`          | `videoPlayer`                                                                |
+| --------------------------------- | ----------------------- | ---------------------------------------------------------------------------- |
+| Web (WebGL and Canvas 2D)         | `webHost`, `canvasHost` | `webVideo` from `@solid-multiplatform/video/web`                             |
+| Tizen, webOS, Vizio, PS4          | the same host           | `webVideo`, where the TV plays through a `<video>` element. Not run on a TV. |
+| Android, iOS, tvOS, Roku, desktop | not yet                 | not yet. Use the engine directly, [as below](#get-a-player).                 |
+
+### Limits
+
+- The surface follows the node from the renderer's frame events. While the node moves (a scroll, an animation) the surface is one frame behind it.
+- A scaled or rotated `<Video>` is not followed: the surface takes the node's position and its unscaled size.
+- A `<Video>` that is hidden but still mounted keeps its surface. Unmount it.
+- On Roku the scene cannot be cut (`cutout` is an effect gap there).
 
 ## Get a player
 

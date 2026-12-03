@@ -17,6 +17,9 @@ import {
 import { createFakePlayer } from '../fake.mjs';
 import { createPlayer } from '../index.mjs';
 import { createRokuPlayer } from '../roku.mjs';
+import { Video, type VideoPlayerPort } from '../scene.mjs';
+import { webVideo } from '../web.mjs';
+import { loadService } from '@solid-multiplatform/platform/services';
 
 // Every engine of this package is accepted, and comes back as a Player.
 export const players: Player[] = [
@@ -49,3 +52,20 @@ new CapabilityError('picture');
 idle.position = 1;
 // @ts-expect-error -- one key system, one licence: no bare URL
 void fake.load({ src: 'a', drm: { widevine: 'https://licence.test/' } });
+
+// `videoPlayer` is a service of the platform's registry once `/scene` is
+// imported, and `webVideo` is one.
+export const engine: Promise<VideoPlayerPort> = loadService('videoPlayer');
+export const web: VideoPlayerPort = webVideo;
+export const video = Video({
+  src: { src: 'https://media.test/a.mp4', startAt: 2 },
+  autoplay: true,
+  x: 10,
+  width: 640,
+  height: 360,
+  borderRadius: 12,
+  onPlayer: (player) => void player.setMuted(true),
+  onSnapshot: (snapshot) => snapshot.position,
+});
+// @ts-expect-error -- no such service
+void loadService('videoPlayers');

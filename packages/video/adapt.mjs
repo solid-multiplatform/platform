@@ -91,8 +91,9 @@ export function adaptPlayer(engine) {
   let volume = 1;
   let muted = false;
   let audioTracks, textTracks;
-  // Mapped once for each object of the engine's.
-  let qualitiesFrom, qualities;
+  // Mapped once for each object of the engine's; most engines report none.
+  let qualitiesFrom;
+  let qualities = IDLE_SNAPSHOT.qualities;
   let errorFrom, error;
   // A load the engine refused before it changed its own state.
   let refused = null;
@@ -335,6 +336,8 @@ export function adaptPlayer(engine) {
       need('quality');
       loaded();
       if (id !== null) listed(snapshot.qualities, id);
+      // The engine chooses already; a plain file has no choice to give back.
+      else if (snapshot.quality === null) return;
       await run(generation, () => engine.selectQuality(id ?? 'auto'));
     },
 
