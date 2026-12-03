@@ -8,7 +8,7 @@
 // change a device-wide setting (battery override, wifi and data, night mode,
 // the virtual sensors) only read, and say so in their row.
 import { createServer } from 'node:http';
-import { viewportCheck } from './android-viewport.mjs';
+import { recreationCheck, viewportCheck } from './android-viewport.mjs';
 import {
   ANDROID_SERVICES,
   androidServiceSupported,
@@ -1082,14 +1082,19 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       rows.push(row);
       console.error(`${row.status.padEnd(14)} ${service}`);
     }
-    // Not a service: what the phone host reports as the viewport.
-    if (form === 'phone' && (!only || only.includes('viewport'))) {
+    const hostChecks = {
+      ...(form === 'phone' && { viewport: viewportCheck }),
+      activityRecreation: recreationCheck,
+    };
+    for (const [service, check] of Object.entries(hostChecks)) {
+      if (only && !only.includes(service)) continue;
       const started = Date.now();
-      const row = { service: 'viewport', gate: 'host', status: 'pass' };
+      const row = { service, gate: 'host', status: 'pass' };
       try {
-        row.detail = await viewportCheck({
+        row.detail = await check({
           emulator,
           app,
+          sdk: boot.sdk,
           shared,
           until,
           expect,
@@ -1102,7 +1107,7 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       await restore();
       row.ms = Date.now() - started;
       rows.push(row);
-      console.error(`${row.status.padEnd(14)} viewport`);
+      console.error(`${row.status.padEnd(14)} ${service}`);
     }
   } finally {
     await restore();

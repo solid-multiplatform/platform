@@ -16,6 +16,7 @@
 /** The probe scene's colours (./android-probe/app.tsx). */
 const WINDOW = 0x101820;
 const SAFE = 0x1f6f5c;
+const TEXT = 0xffffff;
 const EDGES = ['top', 'right', 'bottom', 'left'];
 const NAVIGATION = {
   gestural: 'com.android.internal.systemui.navbar.gestural',
@@ -169,6 +170,7 @@ function sceneFault(shot, system, navigationMode) {
   const area = (safe.right - safe.left) * (safe.bottom - safe.top);
   if (safe.count / area < 0.9)
     return `the safe area is ${Math.round((safe.count / area) * 100)}% its colour`;
+  if (find(shot, TEXT, safe).count < 50) return 'the scene text is missing';
   const bands = {
     top: { ...all, bottom: inset.top },
     bottom: { ...all, top: height - inset.bottom },
@@ -197,6 +199,7 @@ function sceneFault(shot, system, navigationMode) {
 export async function viewportCheck({
   emulator,
   app,
+  sdk,
   shared,
   until,
   expect,
@@ -269,26 +272,57 @@ export async function viewportCheck({
   }
   put('system', 'accelerometer_rotation', 0);
 
-  // Changing the navigation mode is an overlay change, which Android answers
-  // by recreating the activity; the probe is restarted instead, so each mode
-  // is checked from a fresh start.
-  const navigate = async (wanted) => {
-    tryShell(`cmd overlay enable-exclusive --category ${NAVIGATION[wanted]}`);
+  const selectMode = async (wanted) => {
+    if (mode() === wanted) return;
+    shell(`cmd overlay enable-exclusive --category ${NAVIGATION[wanted]}`);
     await until(`${wanted} navigation`, () => mode() === wanted, 10000);
-    await app.restart();
+  };
+  const activity = () => app.step('activityState', {}, 5000);
+  const portraitNavigation = () => {
+    const display = system();
+    return display && display.width < display.height && display.navigation;
+  };
+  const navigate = async (wanted) => {
+    if (mode() === wanted) return;
+    put('system', 'user_rotation', 0);
+    const previousInsets = await until(
+      'portrait navigation insets',
+      portraitNavigation,
+      10000,
+    );
+    const before = await activity();
+    await selectMode(wanted);
+    // The setting can change while the old activity and bars are still on
+    // screen. Wait for the new scene before reading the window manager.
+    if (sdk >= 31) {
+      await until(
+        `${wanted} navigation recreated the activity`,
+        async () => (await activity()).mount === before.mount + 1,
+        30000,
+      );
+    }
+    if (EDGES.some((edge) => previousInsets[edge] > 0)) {
+      await until(
+        `${wanted} navigation insets changed`,
+        () => {
+          const next = portraitNavigation();
+          return next && show(next) !== show(previousInsets);
+        },
+        30000,
+      );
+    }
   };
   const original = mode();
-  restoring('navigation mode', () => navigate(original));
+  restoring('navigation mode', () => selectMode(original));
   const other = original === 'gestural' ? 'threebutton' : 'gestural';
-  for (const navigationMode of [other, original]) {
-    try {
-      await navigate(navigationMode);
-    } catch (error) {
-      // An image without the other overlay: only the mode it has is checked.
-      if (navigationMode === original) throw error;
-      seen.push(`no ${other} navigation on this image`);
-      continue;
-    }
+  const overlays = shell('cmd overlay list').split(/\s+/);
+  const modes = overlays.includes(NAVIGATION[other])
+    ? [other, original]
+    : [original];
+  if (modes.length === 1) seen.push(`no ${other} navigation on this image`);
+  const pid = shell(`pidof ${app.id}`).trim();
+  for (const navigationMode of modes) {
+    await navigate(navigationMode);
     for (const [rotation, name] of [
       [0, 'portrait'],
       [1, 'landscape'],
@@ -306,6 +340,10 @@ export async function viewportCheck({
               insets.systemBars.top === 0
               ? 'no status bar'
               : undefined,
+      );
+      expect(
+        shell(`pidof ${app.id}`).trim() === pid,
+        'the probe process restarted',
       );
       note(`${navigationMode} ${name}`, state);
     }
@@ -328,4 +366,99 @@ export async function viewportCheck({
     insets.ime.bottom > 0 ? 'keyboard still up' : undefined,
   );
   return `top right bottom left, px. ${seen.join('; ')}; keyboard ${open.insets.ime.bottom}px from the bottom of a ${open.height}px window, counted once`;
+}
+
+/** An activity configuration change either remounts the scene or relays it out. */
+export async function recreationCheck({
+  emulator,
+  app,
+  sdk,
+  shared,
+  until,
+  expect,
+  restoring,
+}) {
+  const { shell } = emulator;
+  const drawn = () => {
+    const shot = capture(emulator);
+    if (!sameColour(shot.at(shot.width >> 1, shot.height >> 1), SAFE))
+      return false;
+    const safe = find(shot, SAFE, {
+      left: 0,
+      top: 0,
+      right: shot.width,
+      bottom: shot.height,
+    });
+    return find(shot, TEXT, safe).count >= 50;
+  };
+  await until('the scene is drawn', drawn, 30000);
+  if (shared) return 'scene drawn (shared device: settings left alone)';
+
+  const state = () => app.step('activityState', {}, 5000);
+  const pid = shell(`pidof ${app.id}`).trim();
+  const check = async (name, update, applied, recreate) => {
+    const before = await state();
+    update();
+    await until(
+      name,
+      async () => {
+        const after = await state();
+        const mounts = before.mount + (recreate ? 1 : 0);
+        expect(applied(after), 'the activity has the previous configuration');
+        expect(
+          after.mount === mounts,
+          `scene mount ${after.mount}, expected ${mounts}`,
+        );
+        expect(drawn(), 'the scene or its text has not been drawn');
+        expect(
+          shell(`pidof ${app.id}`).trim() === pid,
+          'the probe process restarted',
+        );
+        return true;
+      },
+      30000,
+    );
+  };
+
+  if (sdk >= 33) {
+    const locale = `cmd locale set-app-locales ${app.id}`;
+    // verify owns the installed probe package. Its locales start unset.
+    restoring('app locale', () => shell(locale));
+    const wanted = (await state()).locale === 'fr-FR' ? 'ja-JP' : 'fr-FR';
+    await check(
+      'app locale recreates the activity',
+      () => shell(`${locale} --locales ${wanted}`),
+      (next) => next.locale === wanted,
+      true,
+    );
+  }
+
+  const savedScale = shell('settings get system font_scale').trim();
+  const scale = Number(savedScale) === 1.2 ? 1 : 1.2;
+  restoring('font scale', () =>
+    shell(
+      savedScale === 'null'
+        ? 'settings delete system font_scale'
+        : `settings put system font_scale ${savedScale}`,
+    ),
+  );
+  await check(
+    'font scale recreates the activity',
+    () => shell(`settings put system font_scale ${scale}`),
+    (next) => near(next.fontScale, scale, 0.001),
+    true,
+  );
+
+  const savedDensity = /Override density: (\d+)/.exec(shell('wm density'))?.[1];
+  const density = (await state()).density + 20;
+  restoring('display density', () =>
+    shell(`wm density ${savedDensity ?? 'reset'}`),
+  );
+  await check(
+    'display density relays out the scene',
+    () => shell(`wm density ${density}`),
+    (next) => next.density === density,
+    false,
+  );
+  return `${sdk >= 33 ? 'app locale and ' : ''}font scale recreated the activity with a drawn scene; display density updated the scene in place`;
 }

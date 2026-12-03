@@ -160,6 +160,8 @@ function tone(): Uint8Array {
   return bytes;
 }
 
+let sceneMounts = 0;
+
 export function mount(
   _plugins: unknown,
   fontRoot?: string,
@@ -167,6 +169,7 @@ export function mount(
   host?: { target?: string },
 ) {
   const form = host?.target === 'android-tv' ? 'tv' : 'phone';
+  const mount = ++sceneMounts;
   const app = Application.android as any;
 
   // What the host installed by itself, before the probe adds its own layer.
@@ -243,6 +246,16 @@ export function mount(
     memory: () => device.deviceMemory(),
     display: () => ({ ...displayInfo(), current: displayRefreshRate() }),
     viewport: () => viewport(),
+    activityState: () => {
+      const activity = app.foregroundActivity ?? app.startActivity;
+      const config = activity.getResources().getConfiguration();
+      return {
+        mount,
+        locale: config.getLocales().get(0).toLanguageTag(),
+        fontScale: config.fontScale,
+        density: config.densityDpi,
+      };
+    },
     // The software keyboard, raised by a native text field of the probe's
     // own: what the host reports for it is the subject, not the field.
     keyboard: (args) => {

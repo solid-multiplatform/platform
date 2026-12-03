@@ -47,11 +47,11 @@ export function runAndroidTV(
         removeServices();
       };
     },
-    () => {
+    (CanvasView) => {
       const previous = Canvas.useSurface;
       try {
         Canvas.useSurface = surface === 'surface-view';
-        const canvas = new Canvas();
+        const canvas = new CanvasView();
         if (Canvas.useSurface) {
           // Put transparent Solid content above ordinary media surfaces and below
           // the window's native controls. Android applies this before attachment.
