@@ -437,7 +437,11 @@
               "status": "preview",
               "note": "Back goes through the dispatcher and the host's exitApp; no device run of keyed restore yet."
             },
-            "android,android-tv": {
+            "android": {
+              "status": "preview",
+              "note": "Hardware and gesture Back reach the dispatcher through an androidx `OnBackPressedCallback` with predictive back, enabled only while `back.wants()` is true; at the root the system handles the press (docs/evidence/2026-12-02-android-back-phone-36.md, docs/evidence/2026-12-02-android-back-phone-30.md). No test asserts keyed restore on a device."
+            },
+            "android-tv": {
               "status": "preview",
               "note": "Hardware Back goes through the dispatcher; no test asserts keyed restore on a device."
             },
@@ -1052,11 +1056,11 @@
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a vibration reaches vibrator_manager)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; phone verify checks vibrator_manager for vibration and selection, success, warning and error feedback constants)"
             },
             "ios": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe performs an impact in a simulator)"
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe calls impact, selection and the three notifications without an error in a simulator, which cannot vibrate)"
             }
           }
         },
@@ -1325,6 +1329,10 @@
             "android": {
               "status": "tested",
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the glyph colour and the visibility of each bar set and restored, the glyphs kept across a system theme change and the bars restored when one style replaces another, read from `dumpsys window`. The same run on an API 36 emulator is recorded in docs/evidence/2026-12-03-android-system-bars-phone.md. `color` applies below Android 15 only and is not run)"
+            },
+            "ios": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); generated phone app changed and restored status bar visibility, status bar glyph style and home indicator auto-hide preference on the simulator)"
             }
           }
         },

@@ -177,7 +177,13 @@ export async function runServicesProbe(form: 'phone' | 'tv'): Promise<void> {
         : JSON.stringify(state);
     });
     await check('haptics', async () => {
-      await (await loadService('haptics')).impact('light');
+      // A simulator has no Taptic Engine: this shows the UIKit generators
+      // accept every call, not that anything was felt.
+      const port = await loadService('haptics');
+      await port.impact('light');
+      await port.selection!();
+      for (const type of ['success', 'warning', 'error'] as const)
+        await port.notification!(type);
     });
     await check('biometrics', async () => {
       // A simulator has no enrolled face or finger: the refusal is the result.

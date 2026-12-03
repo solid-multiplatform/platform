@@ -91,6 +91,9 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
+          # Hardware-key AVDs accept the gesture setting without installing
+          # a navigation bar. Exercise predictive Back on a touchscreen phone.
+          profile: pixel_4
           api-level: 35
           arch: x86_64
           target: google_apis

@@ -16,11 +16,11 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 196   |
+| tested      | 197   |
 | device      | 46    |
 | preview     | 496   |
 | in progress | 0     |
-| no          | 471   |
+| no          | 470   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
@@ -32,7 +32,7 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `roku`            | 5      | 17     | 19      | 0           | 52  |
 | `android`         | 37     | 6      | 28      | 0           | 22  |
 | `android-tv`      | 5      | 23     | 31      | 0           | 34  |
-| `ios`             | 29     | 0      | 30      | 0           | 34  |
+| `ios`             | 30     | 0      | 30      | 0           | 33  |
 | `apple-tv`        | 22     | 0      | 23      | 0           | 48  |
 | `desktop-linux`   | 34     | 0      | 25      | 0           | 34  |
 | `desktop-windows` | 0      | 0      | 54      | 0           | 39  |
@@ -113,7 +113,8 @@ Notes:
 - Screen history with keyed focus restore (`createScreenHistory`), tizen, webos, vizio: The browser-TV host delivers its Back key through the same dispatcher and uses the platform exit where it exists; no TV hardware run.
 - Screen history with keyed focus restore (`createScreenHistory`), ps4: The console's Back is delivered through the dispatcher; exit reports unavailable.
 - Screen history with keyed focus restore (`createScreenHistory`), roku: Back goes through the dispatcher and the host's exitApp; no device run of keyed restore yet.
-- Screen history with keyed focus restore (`createScreenHistory`), android, android-tv: Hardware Back goes through the dispatcher; no test asserts keyed restore on a device.
+- Screen history with keyed focus restore (`createScreenHistory`), android: Hardware and gesture Back reach the dispatcher through an androidx `OnBackPressedCallback` with predictive back, enabled only while `back.wants()` is true; at the root the system handles the press (docs/evidence/2026-12-02-android-back-phone-36.md, docs/evidence/2026-12-02-android-back-phone-30.md). No test asserts keyed restore on a device.
+- Screen history with keyed focus restore (`createScreenHistory`), android-tv: Hardware Back goes through the dispatcher; no test asserts keyed restore on a device.
 - Screen history with keyed focus restore (`createScreenHistory`), desktop-linux, desktop-windows, desktop-macos: The desktop host does not yet supply a dispatcher or exit action; an app's screen history still traverses its history but root Back has no exit.
 - Desktop window chrome (`<TitleBar>`, `desktop.titleBar`), desktop-linux: `packages/host-desktop/tests/chrome/run.mjs` drives it in a borderless window under Openbox in Xvfb (drags, every edge and corner resizes, controls keep their presses, close, insets, the native fallbacks, and an idle run with no timers or frames once settled). CI runs it only as a `continue-on-error` step of `desktop-runtime.yml: linux`, and the host suite skips it there, so a failure does not block a merge.
 - Desktop window chrome (`<TitleBar>`, `desktop.titleBar`), desktop-windows: The hit test maps to `HTCAPTION`/`HT*`, so the OS owns move, resize, snap and the title-bar double-click. Built in CI; no CI job opens a window there, and DWM snap/multi-monitor DPI/RDP are unverified.
@@ -172,7 +173,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/registry.ts`). `tested
 | `keepAwake` (`src/sdk/device.ts`)        | preview | preview | preview | preview | no      | no      | tested  | device     | tested  | tested   | tested        | preview         | preview       |
 | `openExternal` (`src/sdk/device.ts`)     | preview | preview | preview | preview | no      | no      | tested  | device     | tested  | tested   | tested        | preview         | preview       |
 | `orientation` (`src/sdk/device.ts`)      | preview | no      | no      | no      | no      | no      | tested  | no         | tested  | no       | no            | no              | no            |
-| `systemBars` (`src/sdk/device.ts`)       | tested  | no      | no      | no      | no      | no      | tested  | no         | no      | no       | no            | no              | no            |
+| `systemBars` (`src/sdk/device.ts`)       | tested  | no      | no      | no      | no      | no      | tested  | no         | tested  | no       | no            | no              | no            |
 | `appReview` (`src/sdk/device.ts`)        | no      | no      | no      | no      | no      | no      | preview | no         | tested  | no       | no            | no              | no            |
 | `locale` (`src/sdk/i18n.ts`)             | tested  | preview | preview | preview | no      | device  | tested  | device     | tested  | tested   | tested        | preview         | preview       |
 | `colorScheme` (`src/sdk/theme.tsx`)      | tested  | preview | preview | preview | no      | no      | tested  | device     | tested  | tested   | tested        | preview         | preview       |
@@ -415,8 +416,8 @@ Notes:
 - `clipboard` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe writes and reads back in a simulator)
 - `clipboard` (`src/sdk/device.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; the clipboard round-trips)
 - `share` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the chooser appears and Back dismisses it)
-- `haptics` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a vibration reaches vibrator_manager)
-- `haptics` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe performs an impact in a simulator)
+- `haptics` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; phone verify checks vibrator_manager for vibration and selection, success, warning and error feedback constants)
+- `haptics` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe calls impact, selection and the three notifications without an error in a simulator, which cannot vibrate)
 - `deviceInfo` (`src/sdk/device.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `deviceInfo` to report ok in headless Chromium)
 - `deviceInfo` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: platform, app version, model and OS version)
 - `deviceInfo` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads platform ios, model and OS version in a simulator)
@@ -444,6 +445,7 @@ Notes:
 - `orientation` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe locks both orientations and UIKit refuses the opposite rotation in a simulator)
 - `systemBars` (`src/sdk/device.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `systemBars` to report ok in headless Chromium)
 - `systemBars` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the glyph colour and the visibility of each bar set and restored, the glyphs kept across a system theme change and the bars restored when one style replaces another, read from `dumpsys window`. The same run on an API 36 emulator is recorded in docs/evidence/2026-12-03-android-system-bars-phone.md. `color` applies below Android 15 only and is not run)
+- `systemBars` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); generated phone app changed and restored status bar visibility, status bar glyph style and home indicator auto-hide preference on the simulator)
 - `appReview` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe requests a review in a simulator)
 - `locale` (`src/sdk/i18n.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `locale` to report ok in headless Chromium)
 - `locale` (`src/sdk/i18n.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a BCP 47 language tag)
