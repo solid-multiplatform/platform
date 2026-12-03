@@ -130,6 +130,51 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
   /** A later step's answer proves the app handled everything sent before. */
   const settled = () => app.step('available', { names: 'links' });
 
+  /**
+   * The TV scene's viewport: its 1920x1080 design at the display's pixels per
+   * unit, and on each edge the inset of the visible system-bar sources the
+   * system reports, in scene units. Nothing else may reserve room on a TV.
+   */
+  const tvViewport = async () => {
+    const sizes = [
+      ...shell('wm size').matchAll(/(?:Physical|Override) size: (\d+)x(\d+)/g),
+    ];
+    // An override, when there is one, is printed after the physical size.
+    const [width, height] = sizes.at(-1).slice(1).map(Number);
+    const scale = Math.min(width / 1920, height / 1080);
+    const px = { top: 0, right: 0, bottom: 0, left: 0 };
+    const sources = new Set();
+    for (const [, type, l, t, r, b] of shell('dumpsys window').matchAll(
+      /InsetsSource id=\S+ type=(statusBars|navigationBars|captionBar) frame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\] visible=true/g,
+    )) {
+      const [left, top, right, bottom] = [l, t, r, b].map(Number);
+      sources.add(type);
+      if (top <= 0 && left <= 0 && right >= width)
+        px.top = Math.max(px.top, bottom);
+      else if (bottom >= height && left <= 0 && right >= width)
+        px.bottom = Math.max(px.bottom, height - top);
+      else if (left <= 0) px.left = Math.max(px.left, right);
+      else if (right >= width) px.right = Math.max(px.right, width - left);
+    }
+    const v = await app.step('viewport');
+    expect(
+      v.width === 1920 && v.height === 1080,
+      `scene ${v.width}x${v.height}, not the 1920x1080 design`,
+    );
+    expect(near(v.scale, scale, 1e-6), `scale ${v.scale}, display ${scale}`);
+    for (const edge of Object.keys(px)) {
+      const expected = px[edge] / scale;
+      for (const kind of ['safeArea', 'systemBars'])
+        expect(
+          near(v.insets[kind][edge], expected, 0.5),
+          `${kind}.${edge} ${v.insets[kind][edge]}, the window reports ${expected}`,
+        );
+      expect(v.insets.ime[edge] === 0, `ime.${edge} ${v.insets.ime[edge]}`);
+    }
+    const area = Object.values(v.insets.safeArea).join(',');
+    return `1920x1080 at ${v.scale} px a unit on a ${width}x${height} display; safe area ${area} (${sources.size ? [...sources].join(', ') : 'no system-bar sources'} in the window's insets)`;
+  };
+
   const boot = await app.restart();
   const installed = new Set(boot.services);
   const preview = new Set(boot.preview);
@@ -1205,12 +1250,12 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       rows.push(row);
       console.error(`${row.status.padEnd(14)} ${service}`);
     }
-    // Not a service: what the phone host reports as the viewport.
-    if (form === 'phone' && (!only || only.includes('viewport'))) {
+    // Not a service: what the host reports as the viewport.
+    if (!only || only.includes('viewport')) {
       const started = Date.now();
       const row = { service: 'viewport', gate: 'host', status: 'pass' };
       try {
-        row.detail = await viewportCheck({
+        row.detail = form === 'tv' ? await tvViewport() : await viewportCheck({
           emulator,
           app,
           shared,

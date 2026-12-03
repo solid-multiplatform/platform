@@ -79,6 +79,19 @@ for (const name of probed) {
 if (tv && [...phoneOnly, 'orientation'].some((name) => name in results))
   failures.push('a phone-only service was probed on tvOS');
 
+// tvOS keeps content out of the TV's overscan: the host reports that safe
+// area, in the units of the 1920x1080 scene, on every edge.
+if (tv) {
+  const view = results.viewport;
+  const area = view?.insets?.safeArea;
+  if (view?.width !== 1920 || view?.height !== 1080)
+    failures.push(
+      'viewport is not the 1920x1080 scene: ' + JSON.stringify(view),
+    );
+  else if (!['top', 'right', 'bottom', 'left'].every((edge) => area[edge] > 0))
+    failures.push('no overscan safe area on tvOS: ' + JSON.stringify(area));
+}
+
 // These need the simulator to act on request from outside the app (switch
 // appearance, open a URL without asking). A miss is reported and the
 // behaviour stays unverified on this target.
