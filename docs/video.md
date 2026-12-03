@@ -108,7 +108,8 @@ To check browser behavior, run `corepack pnpm build` from the repository root, t
 
 `<Video>` needs two services. The host provides `videoSurface`. The target's engine is the `videoPlayer` service.
 
-**An app made with the CLI needs nothing.** When the app depends on the video package (`solid-platform add video …`), the generated entry of a target installs that target's engine.
+When the app depends on the video package (`solid-platform add video …`),
+the CLI installs the available providers for that target in its generated entry.
 
 An app with entries of its own installs it there, once:
 
@@ -129,12 +130,30 @@ Written as a function, the engine (on the web: hls.js and the browser decoders) 
 | Web (WebGL and Canvas 2D) | `webHost`, `canvasHost`      | `webVideo` from `@solid-multiplatform/video/web`                                                           |
 | Android, Android TV       | `runAndroid`, `runAndroidTV` | `androidVideo` from `@solid-multiplatform/video/android` (Media3)                                          |
 | Tizen, webOS, Vizio, PS4  | the same host as web         | `webVideo`, where the TV plays through a `<video>` element. Not run on a TV, and not installed by the CLI. |
-| iOS, tvOS, Roku, desktop  | not yet                      | not yet. Use the engine directly, [as below](#get-a-player).                                               |
+| Desktop                   | scene texture                | `desktopVideo` from `@solid-multiplatform/video/desktop-runtime` (embedded libmpv)                         |
+| iOS, tvOS, Roku           | not yet                      | not yet. Use the engine directly, [as below](#get-a-player).                                               |
+
+On desktop, install a shared libmpv with the software render API. The
+runtime looks for `libmpv.so.2` on Linux, `libmpv.2.dylib` on macOS and
+`mpv-2.dll` or `libmpv-2.dll` on Windows. `SOLID_DESKTOP_LIBMPV` names an
+explicit library path. The app uses the same `<Video>` and player contract.
+Custom desktop entries register the optional providers once:
+
+```ts
+import { installServices } from '@solid-multiplatform/platform/services';
+import { desktopVideo } from '@solid-multiplatform/video/desktop-runtime';
+
+installServices(desktopVideo());
+```
+
+Desktop playback uses a software raster capped at 1280×720, uploaded as a
+scene texture. It supports playback, seek, rate, volume and mute. The port
+declares the capabilities available to the player. [libmpv render API](https://github.com/mpv-player/mpv/blob/master/include/mpv/render.h)
 
 ### Limits
 
-- The surface follows the node from the renderer's frame events. While the node moves (a scroll, an animation) the surface is one frame behind it.
-- A scaled or rotated `<Video>` is not followed: the surface takes the node's position and its unscaled size.
+- Underlay surfaces follow the node from renderer frame events and can trail
+  by one frame during motion. They use the node's unscaled rectangle.
 - A `<Video>` that is hidden but still mounted keeps its surface. Unmount it.
 - On Roku the scene cannot be cut (`cutout` is an effect gap there).
 

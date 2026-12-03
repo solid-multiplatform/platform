@@ -139,6 +139,47 @@ v.describe('<Video>', () => {
     },
   );
 
+  v.it('binds a scene texture and unsubscribes when the video unmounts', async () => {
+    let node!: lng.ElementNode;
+    const texture = renderer.renderer.createTexture('ColorTexture', { color: 0x00ff00ff });
+    const unsubscribe = v.vi.fn();
+    let update!: (frame: typeof texture | undefined) => void;
+    const remove = installServices({
+      videoSurface: {
+        create: () => ({
+          container: {},
+          place() {},
+          release() {},
+          subscribeTexture(listener: typeof update) {
+            update = listener;
+            return unsubscribe;
+          },
+        }),
+      },
+    });
+    const [visible, setVisible] = createSignal(true);
+    const dispose = renderer.render(() => (
+      <lng.Show when={visible()}>
+        <Video ref={node} width={320} height={180} />
+      </lng.Show>
+    ));
+    try {
+      await settle();
+      v.expect(node.lng.shader?.shaderType).not.toBe('cutout');
+      update(texture);
+      v.expect(node.texture).toBe(texture);
+      v.expect(node.color).toBe(0xffffffff);
+      update(undefined);
+      v.expect(node.texture).toBeNull();
+      v.expect(node.color).toBe(0);
+      setVisible(false);
+      v.expect(unsubscribe).toHaveBeenCalledTimes(1);
+    } finally {
+      dispose();
+      remove();
+    }
+  });
+
   v.it('moves the surface when a frame finds the node elsewhere', async () => {
     const [x, setX] = createSignal(0);
     const dispose = renderer.render(() => (

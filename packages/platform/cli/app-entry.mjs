@@ -181,6 +181,12 @@ const VIDEO_ENGINES = {
  * engine cannot draw under the scene yet.
  */
 export function videoEngine(target) {
+  if (target === 'desktop') {
+    return `import { installServices as installDesktopVideo } from '@solid-multiplatform/platform/services';
+import { desktopVideo } from '@solid-multiplatform/video/desktop-runtime';
+installDesktopVideo(desktopVideo());
+`;
+  }
   const engine = VIDEO_ENGINES[target];
   if (!engine) return '';
   return `import { installServices as installVideoPlayer } from '@solid-multiplatform/platform/services';
