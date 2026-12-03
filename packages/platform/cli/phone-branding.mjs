@@ -23,6 +23,13 @@ const launch = 'SolidPlatformLaunch';
 const iconAsset = 'SolidPlatformAppIcon';
 const launchAsset = 'SolidPlatformLaunchImage';
 const background = '#101826';
+const androidIcon = 'drawable-nodpi/solid_platform_icon.png';
+const androidSplash = {
+  image: 'drawable-nodpi/solid_platform_splash.png',
+  drawable: 'drawable/solid_platform_splash_background.xml',
+  theme: 'values/solid_platform_launch.xml',
+  modernTheme: 'values-v31/solid_platform_launch.xml',
+};
 
 function pick(paths, target) {
   if (typeof paths === 'string') return paths;
@@ -81,10 +88,7 @@ function androidBranding(resources, icon, splash) {
   let next = activity;
   if (icon) {
     const reference = '@drawable/solid_platform_icon';
-    write(
-      path.join(main, 'res/drawable-nodpi/solid_platform_icon.png'),
-      icon.bytes,
-    );
+    write(path.join(main, 'res', androidIcon), icon.bytes);
     xml = xml.replace(
       app,
       setAttribute(
@@ -100,15 +104,12 @@ function androidBranding(resources, icon, splash) {
       readAttribute(activity, 'android:theme') ??
       readAttribute(app, 'android:theme') ??
       '@style/AppTheme';
-    write(
-      path.join(main, 'res/drawable-nodpi/solid_platform_splash.png'),
-      splash.bytes,
-    );
+    write(path.join(main, 'res', androidSplash.image), splash.bytes);
     const scale = 192 / Math.max(splash.width, splash.height);
     const width = Math.max(1, Math.round(splash.width * scale));
     const height = Math.max(1, Math.round(splash.height * scale));
     write(
-      path.join(main, 'res/drawable/solid_platform_splash_background.xml'),
+      path.join(main, 'res', androidSplash.drawable),
       `<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
   <item><shape><solid android:color="${background}" /></shape></item>
   <item android:gravity="center" android:width="${width}dp" android:height="${height}dp">
@@ -119,13 +120,13 @@ function androidBranding(resources, icon, splash) {
     const theme = (body) =>
       `<resources>\n  <style name="${launch}" parent="${normal}">\n${body}  </style>\n</resources>\n`;
     write(
-      path.join(main, 'res/values/solid_platform_launch.xml'),
+      path.join(main, 'res', androidSplash.theme),
       theme(
         '    <item name="android:windowBackground">@drawable/solid_platform_splash_background</item>\n',
       ),
     );
     write(
-      path.join(main, 'res/values-v31/solid_platform_launch.xml'),
+      path.join(main, 'res', androidSplash.modernTheme),
       theme(
         `    <item name="android:windowSplashScreenBackground">${background}</item>\n` +
           '    <item name="android:windowSplashScreenAnimatedIcon">@drawable/solid_platform_splash</item>\n',
@@ -261,17 +262,23 @@ export function buildWithPhoneBranding(root, directory, target, args) {
   const previous = existsSync(state) ? json(state) : {};
   const wanted = { icon: Boolean(icon), splash: Boolean(splash) };
   const branded = wanted.icon || wanted.splash;
-  const removing =
-    (previous.icon && !wanted.icon) || (previous.splash && !wanted.splash);
+  const removingIcon = previous.icon && !wanted.icon;
+  const removingSplash = previous.splash && !wanted.splash;
   const build = (env) => {
-    if (removing) {
-      // The native builder can keep merged resources from the old source
-      // directory even after it has removed the generated input files.
-      const output = target === 'android' ? 'android/app/build' : 'ios/build';
-      rmSync(path.join(directory, 'platforms', output), {
-        recursive: true,
-        force: true,
-      });
+    if (removingIcon || removingSplash) {
+      const platform = path.join(directory, 'platforms', target);
+      if (target === 'android') {
+        // NativeScript leaves prepared values resources in the native app.
+        // Remove only our files before it stages the authored resources again.
+        const res = path.join(platform, 'app/src/main/res');
+        if (removingIcon) rmSync(path.join(res, androidIcon), { force: true });
+        if (removingSplash)
+          for (const file of Object.values(androidSplash))
+            rmSync(path.join(res, file), { force: true });
+      }
+      // Drop the old merged resource table or compiled simulator bundle.
+      const output = target === 'android' ? 'app/build' : 'build';
+      rmSync(path.join(platform, output), { recursive: true, force: true });
     }
     if (branded)
       writeJson(state, {
