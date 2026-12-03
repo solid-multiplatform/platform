@@ -51,6 +51,7 @@ v.describe('reduced motion', () => {
       v.expect(controller.state).toBe('stopped');
       v.expect(controller.velocity).toBe(0);
       await controller.waitUntilStopped();
+      controller.start();
       controller.restore();
       v.expect([el.x, el.alpha]).toEqual([10, 1]);
       v.expect(animated).toBe(0);
