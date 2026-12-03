@@ -171,6 +171,8 @@ const VIDEO_ENGINES = {
   web: ['web', 'webVideo'],
   android: ['android', 'androidVideo'],
   'android-tv': ['android', 'androidVideo'],
+  ios: ['apple', 'appleVideo'],
+  'apple-tv': ['apple', 'appleTVVideo'],
 };
 
 /**

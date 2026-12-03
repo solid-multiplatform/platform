@@ -1,4 +1,5 @@
 import AVFoundation
+import AVKit
 import UIKit
 
 /// AVFoundation owns decode, composition and timing. JavaScript receives state transitions
@@ -14,10 +15,25 @@ public final class SolidPlayback: UIView {
     private var progress: ((String, Double, Double) -> Void)?
     private var prepared: ((String?) -> Void)?
     private var surface: AVPlayerLayer { layer as! AVPlayerLayer }
+    #if os(iOS)
+    private var pictureInPicture: AVPictureInPictureController?
+    private var pictureInPictureObserver: ((Bool) -> Void)?
+    private var pictureInPictureStarted: ((String?) -> Void)?
+    private var autoPictureInPicture = false
+    private var backgroundAudio = false
+    #endif
 
     @objc public static func make() -> SolidPlayback {
         let view = SolidPlayback(frame: .zero)
         view.surface.player = view.engine
+        view.isUserInteractionEnabled = false
+        #if os(iOS)
+        view.engine.audiovisualBackgroundPlaybackPolicy = .pauses
+        if supportsPictureInPicture() {
+            view.pictureInPicture = AVPictureInPictureController(playerLayer: view.surface)
+            view.pictureInPicture?.delegate = view
+        }
+        #endif
         return view
     }
 
@@ -34,6 +50,9 @@ public final class SolidPlayback: UIView {
         let position = engine.currentTime().seconds, duration = item.duration.seconds
         let state = engine.timeControlStatus == .playing ? "playing" :
             (engine.timeControlStatus == .waitingToPlayAtSpecifiedRate ? "buffering" : "paused")
+        #if os(iOS)
+        updateAutoPictureInPicture()
+        #endif
         progress?(state, position.isFinite ? position : 0, duration.isFinite ? duration : -1)
     }
 
@@ -65,7 +84,15 @@ public final class SolidPlayback: UIView {
         engine.replaceCurrentItem(with: item)
     }
 
-    @objc public func play() { engine.play() }
+    @objc public func play() -> String? {
+        #if os(iOS)
+        if pictureInPicture != nil || backgroundAudio, let error = activateAudioSession() {
+            return error
+        }
+        #endif
+        engine.play()
+        return nil
+    }
     @objc public func pause() { engine.pause() }
     @objc(seekSeconds:completion:)
     public func seek(seconds: Double, completion: @escaping (Bool) -> Void) {
@@ -74,6 +101,79 @@ public final class SolidPlayback: UIView {
     @objc public func volume(_ level: Double) { engine.volume = Float(level) }
     @objc public func mute(_ enabled: Bool) { engine.isMuted = enabled }
     @objc public func fill(_ enabled: Bool) { surface.videoGravity = enabled ? .resizeAspectFill : .resizeAspect }
+
+    #if os(iOS)
+    private static func backgroundModeAllowsAudio() -> Bool {
+        (Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String])?.contains("audio") == true
+    }
+
+    @objc public static func supportsBackgroundAudio() -> Bool {
+        backgroundModeAllowsAudio() &&
+            Bundle.main.object(forInfoDictionaryKey: "SolidVideoBackgroundPlayback") as? Bool == true
+    }
+
+    @objc public static func supportsPictureInPicture() -> Bool {
+        backgroundModeAllowsAudio() &&
+            Bundle.main.object(forInfoDictionaryKey: "SolidVideoPictureInPicture") as? Bool == true &&
+            AVPictureInPictureController.isPictureInPictureSupported()
+    }
+
+    private func activateAudioSession() -> String? {
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .moviePlayback)
+            try session.setActive(true)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    @objc public func setBackgroundAudio(_ enabled: Bool) -> String? {
+        if enabled, engine.timeControlStatus != .paused, let error = activateAudioSession() {
+            return error
+        }
+        backgroundAudio = enabled
+        engine.audiovisualBackgroundPlaybackPolicy =
+            enabled || pictureInPicture?.isPictureInPictureActive == true ? .continuesIfPossible : .pauses
+        return nil
+    }
+
+    @objc public func observePictureInPicture(_ handler: @escaping (Bool) -> Void) {
+        pictureInPictureObserver = handler
+    }
+
+    @objc public func setAutoPictureInPicture(_ enabled: Bool) {
+        autoPictureInPicture = enabled
+        updateAutoPictureInPicture()
+    }
+
+    private func updateAutoPictureInPicture() {
+        guard let controller = pictureInPicture else { return }
+        let automatic = autoPictureInPicture && engine.timeControlStatus == .playing
+        if controller.canStartPictureInPictureAutomaticallyFromInline != automatic {
+            controller.canStartPictureInPictureAutomaticallyFromInline = automatic
+        }
+    }
+
+    @objc public func enterPictureInPicture(_ completion: @escaping (String?) -> Void) {
+        guard let controller = pictureInPicture else {
+            completion("Picture in picture is unavailable"); return
+        }
+        if controller.isPictureInPictureActive {
+            completion(nil); return
+        }
+        guard controller.isPictureInPicturePossible, pictureInPictureStarted == nil else {
+            completion("Picture in picture cannot start now"); return
+        }
+        pictureInPictureStarted = completion
+        controller.startPictureInPicture()
+    }
+
+    @objc public func exitPictureInPicture() {
+        pictureInPicture?.stopPictureInPicture()
+    }
+    #endif
 
     @objc public func tracksJSON() -> String {
         guard let item = engine.currentItem else { return "{}" }
@@ -101,9 +201,47 @@ public final class SolidPlayback: UIView {
     }
     @objc public func close() {
         progress = nil; prepared = nil
+        #if os(iOS)
+        pictureInPicture?.delegate = nil
+        pictureInPicture?.stopPictureInPicture()
+        pictureInPicture = nil
+        pictureInPictureObserver = nil
+        pictureInPictureStarted?("Playback stopped")
+        pictureInPictureStarted = nil
+        #endif
         itemObserver?.invalidate(); stateObserver?.invalidate()
         if let token = periodic { engine.removeTimeObserver(token); periodic = nil }
         if let token = ended { NotificationCenter.default.removeObserver(token); ended = nil }
         engine.pause(); engine.replaceCurrentItem(with: nil); surface.player = nil
     }
 }
+
+#if os(iOS)
+extension SolidPlayback: AVPictureInPictureControllerDelegate {
+    public func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
+        engine.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
+    }
+
+    public func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
+        pictureInPictureObserver?(true)
+        let completion = pictureInPictureStarted
+        pictureInPictureStarted = nil
+        completion?(nil)
+    }
+
+    public func pictureInPictureController(
+        _ controller: AVPictureInPictureController,
+        failedToStartPictureInPictureWithError error: Error
+    ) {
+        engine.audiovisualBackgroundPlaybackPolicy = backgroundAudio ? .continuesIfPossible : .pauses
+        let completion = pictureInPictureStarted
+        pictureInPictureStarted = nil
+        completion?(error.localizedDescription)
+    }
+
+    public func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
+        engine.audiovisualBackgroundPlaybackPolicy = backgroundAudio ? .continuesIfPossible : .pauses
+        pictureInPictureObserver?(false)
+    }
+}
+#endif

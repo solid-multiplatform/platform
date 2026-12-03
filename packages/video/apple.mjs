@@ -1,7 +1,16 @@
 import { View } from '@nativescript/core';
 import { NativePlayer, PlayerOperationError } from './native.mjs';
+import { adaptPlayer } from './adapt.mjs';
+import { PlayerError } from './contract.mjs';
 
-export function createApplePlayer(root, { target = 'ios', bounds } = {}) {
+function playbackAccepted(reason) {
+  if (reason) throw new PlayerError('not-allowed', String(reason));
+}
+
+export function createApplePlayer(
+  root,
+  { target = 'ios', bounds, controls } = {},
+) {
   return new NativePlayer(
     target,
     'avplayer',
@@ -29,6 +38,7 @@ export function createApplePlayer(root, { target = 'ios', bounds } = {}) {
         });
       }
       root.insertChild(view, 0);
+      controls?.attach(native);
       native.observe((state, position, duration) => {
         if (state === 'error') {
           emit({
@@ -70,7 +80,7 @@ export function createApplePlayer(root, { target = 'ios', bounds } = {}) {
           );
           tracks();
         },
-        play: () => native.play(),
+        play: () => playbackAccepted(native.play()),
         pause: () => native.pause(),
         seek: (s) =>
           new Promise((resolve, reject) =>
@@ -88,6 +98,7 @@ export function createApplePlayer(root, { target = 'ios', bounds } = {}) {
         selectAudioTrack: (id) => select('audio', id),
         selectTextTrack: (id) => select('text', id),
         dispose() {
+          controls?.detach(native);
           native.close();
           root.removeChild(view);
         },
@@ -101,3 +112,77 @@ export function createApplePlayer(root, { target = 'ios', bounds } = {}) {
     },
   );
 }
+
+function appleVideoFor(target) {
+  return {
+    create(surface) {
+      const bridge =
+        typeof SolidPlayback === 'undefined' ? undefined : SolidPlayback;
+      const supportsBackground = bridge?.supportsBackgroundAudio?.() === true;
+      const supportsPip = bridge?.supportsPictureInPicture?.() === true;
+      let native;
+      let onPip;
+      let background = false;
+      let automatic = false;
+      const engine = createApplePlayer(surface.container, {
+        target,
+        controls: {
+          attach(next) {
+            native = next;
+            if (background) playbackAccepted(next.setBackgroundAudio(true));
+            if (supportsPip) {
+              next.observePictureInPicture((active) => {
+                if (native === next) onPip?.(active);
+              });
+              next.setAutoPictureInPicture(automatic);
+            }
+          },
+          detach(current) {
+            if (native !== current) return;
+            native = undefined;
+            onPip?.(false);
+          },
+        },
+      });
+      return adaptPlayer(engine, {
+        ...(supportsBackground && {
+          backgroundAudio: {
+            set(value) {
+              playbackAccepted(native?.setBackgroundAudio(value));
+              background = value;
+            },
+          },
+        }),
+        ...(supportsPip && {
+          pip: {
+            async enter() {
+              const current = native;
+              if (!current)
+                throw new PlayerError('invalid-state', 'No video is loaded');
+              const reason = await new Promise((resolve) =>
+                current.enterPictureInPicture(resolve),
+              );
+              playbackAccepted(reason);
+            },
+            exit: () => native?.exitPictureInPicture(),
+            subscribe(listener) {
+              onPip = listener;
+              return () => {
+                onPip = undefined;
+              };
+            },
+          },
+          autoPip: {
+            set(value) {
+              native?.setAutoPictureInPicture(value);
+              automatic = value;
+            },
+          },
+        }),
+      });
+    },
+  };
+}
+
+export const appleVideo = appleVideoFor('ios');
+export const appleTVVideo = appleVideoFor('apple-tv');

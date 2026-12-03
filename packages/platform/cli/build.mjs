@@ -14,6 +14,7 @@ import {
 } from './app-entry.mjs';
 import { iconPlace, stageIcons } from './icons.mjs';
 import { applyAndroidConfig } from './android-manifest.mjs';
+import { applyAppleVideoConfig } from './apple-video.mjs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
@@ -427,6 +428,10 @@ export function mount(host = { target: '${target}' }) {
   // The framework's icons and the app's own.
   stageIcons(root, target);
   if (target === 'apple-tv' || target === 'ios') {
+    if (target === 'ios' && applyAppleVideoConfig(dir, project(root).video))
+      console.log(
+        'Updated App_Resources/iOS/Info.plist from the app’s video settings.',
+      );
     const swiftDir = path.join(work, 'swift');
     mkdirSync(swiftDir, { recursive: true });
     if (

@@ -1866,6 +1866,10 @@
             "android-tv": {
               "status": "preview",
               "note": "Shares the Media3 playback service with the phone."
+            },
+            "ios": {
+              "status": "preview",
+              "note": "Opt-in AVPlayer background audio with the playback session category."
             }
           }
         },
@@ -1924,6 +1928,10 @@
               "status": "preview",
               "note": "The same surface and engine as the phone. Not run on a TV emulator."
             },
+            "ios,apple-tv": {
+              "status": "preview",
+              "note": "The host places an AVPlayerLayer under the scene."
+            },
             "tizen,webos,vizio,ps4": {
               "status": "preview",
               "note": "The same host and `<video>` engine as web. Not run on a TV; Tizen's AVPlay engine has no surface yet."
@@ -1941,6 +1949,10 @@
               "status": "tested",
               "evidence": "packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium a real click enters picture-in-picture on the engine's element, the browser's own exit reaches the snapshot, and a call outside a gesture is refused as `not-allowed`)",
               "note": "Chromium. Firefox has no picture-in-picture a page can ask for, and the engine reports the capability as absent there, which the same test checks."
+            },
+            "ios": {
+              "status": "preview",
+              "note": "Uses AVPictureInPictureController on supported devices."
             },
             "android": {
               "status": "tested",

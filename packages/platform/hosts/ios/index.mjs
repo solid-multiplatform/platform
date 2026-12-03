@@ -15,8 +15,8 @@ export function runIOS(loadApp) {
   // iOS has no hardware Back to drive it (the system swipe is out of scope).
   runNativeApp('ios', loadApp, (canvas, _bridge, platform, root) => {
     // Lazy providers: nothing is constructed until the app uses a service.
-    const removeServices = installServices(
-      appleServices({
+    const removeServices = installServices({
+      ...appleServices({
         form: 'phone',
         links: liveDelegateHook(links, 'application:openURL:options:'),
         orientation: liveDelegateHook(
@@ -24,7 +24,11 @@ export function runIOS(loadApp) {
           'application:supportedInterfaceOrientationsForWindow:',
         ),
       }),
-    );
+      videoSurface: () =>
+        import('../nativescript/video-surface.mjs').then((m) =>
+          m.nativeVideoSurface(root, canvas),
+        ),
+    });
     // The native controls overlay the host's black render surface.
     root.ios.overrideUserInterfaceStyle = 2; // UIUserInterfaceStyleDark
     const stopViewport = bindMobileViewport(root, 'ios');
