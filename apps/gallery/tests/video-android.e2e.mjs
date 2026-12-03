@@ -7,7 +7,10 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mediaSessionRecords } from '../../../packages/platform/tests/native-device/android-media-session.mjs';
+import {
+  mediaSessionRecords,
+  playbackServiceRecord,
+} from '../../../packages/platform/tests/native-device/android-media-session.mjs';
 
 const [
   ,
@@ -75,11 +78,12 @@ const pinned = () =>
         line.includes(id) &&
         line.includes('mode=pinned'),
     );
+const ownSession = () => mediaSessionRecords(shell('dumpsys media_session'), id);
 const playing = () => {
-  const session = mediaSessionRecords(shell('dumpsys media_session'), id);
+  const session = ownSession();
   return (
     session.includes('Studio session') &&
-    /state=PlaybackState\s*\{?state=3\b/.test(session)
+    /state=PlaybackState\s*\{state=(?:PLAYING\(3\)|3)[, }]/.test(session)
   );
 };
 
@@ -113,12 +117,10 @@ try {
   assert.ok(scale > 0 && app.height > app.width, 'portrait phone density');
   const clipHeight = Math.round(((app.width / scale - 40) * 9) / 16);
   const controlsY = (170 + clipHeight) * scale;
-  tap(app.width * 0.3, app.height - 55 * scale);
+  tap(app.width * 0.3, app.height - 78 * scale);
   await until(
-    () =>
-      screenshot().pixel(Math.round(34 * scale), Math.round(controlsY)) ===
-      0xe2603f,
-    'the Watch Play button',
+    () => ownSession().includes('Studio session'),
+    'the clip loaded on the Watch screen',
   );
   tap(86 * scale, controlsY);
   await until(playing, 'the Watch clip playing');
@@ -151,15 +153,16 @@ try {
       !pinned() &&
       playing() &&
       /isForeground=true/.test(
-        shell(
-          `dumpsys activity services ${id}/dev.solidmultiplatform.video.PlaybackService`,
-        ),
+        playbackServiceRecord(shell(`dumpsys activity services ${id}`), id),
       ),
     'the clip playing in a foreground service after Home',
   );
   console.log(
     'PASS Gallery Watch playback, picture-in-picture, and background audio',
   );
+} catch (error) {
+  save('failure');
+  throw error;
 } finally {
   adb(['uninstall', id]);
 }
