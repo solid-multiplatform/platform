@@ -292,7 +292,7 @@ export async function packageDesktop(options) {
     );
   if (windows)
     notes.push(
-      'Needs an OpenGL ES 3 driver. Set SDL_OPENGL_ES_DRIVER=1, SDL_EGL_LIBRARY and SDL_OPENGL_LIBRARY to use ANGLE.',
+      'Needs OpenGL ES 3. For ANGLE, add its DLL directory to PATH, set SDL_OPENGL_ES_DRIVER=1 and point SDL_EGL_LIBRARY to libEGL.dll.',
     );
   const appImageNote =
     'No AppImage was built: that needs appimagetool or mksquashfs and an AppImage runtime, and none is downloaded at build time.';
