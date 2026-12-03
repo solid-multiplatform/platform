@@ -405,6 +405,30 @@ test('an overtaken load rejects even when the engine resolves it', async () => {
   await second;
 });
 
+test("a capability error is one thing to an app, whichever package's it is", () => {
+  // What the platform's class makes (src/sdk/registry.ts), which this
+  // package cannot import: an Error with that name and a string capability.
+  const fromPlatform = Object.assign(
+    new Error('Unavailable capability: videoSurface'),
+    { name: 'CapabilityError', capability: 'videoSurface' },
+  );
+  assert.ok(fromPlatform instanceof CapabilityError);
+  assert.ok(new CapabilityError('pip') instanceof CapabilityError);
+  // The shape is what counts, and only the shape.
+  assert.equal(
+    new PlayerError('aborted', 'x') instanceof CapabilityError,
+    false,
+  );
+  assert.equal(new Error('CapabilityError') instanceof CapabilityError, false);
+  assert.equal(
+    Object.assign(new Error('x'), { name: 'CapabilityError' }) instanceof
+      CapabilityError,
+    false,
+  );
+  assert.equal(null instanceof CapabilityError, false);
+  assert.equal('CapabilityError' instanceof CapabilityError, false);
+});
+
 test('a capability error names the capability', () => {
   const error = new CapabilityError('pip');
   assert.equal(error.name, 'CapabilityError');

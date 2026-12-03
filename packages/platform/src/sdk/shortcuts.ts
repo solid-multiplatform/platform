@@ -1,4 +1,9 @@
-import { pressKey, type KeyEventLike } from '../core/focusManager.js';
+import { createSignal } from 'solid-js';
+import {
+  focusPath,
+  pressKey,
+  type KeyEventLike,
+} from '../core/focusManager.js';
 import { supports } from './capabilities.js';
 import { peekService } from './registry.js';
 
@@ -188,10 +193,20 @@ export interface BackDispatcher {
   /**
    * Register the navigation fallback: a screen history's `back()`. It runs
    * after the focus path declines and before exit, and only once per press.
+   * `wants` says, reactively, whether it would take a press now rather than
+   * leave the app (a screen history not at its root).
    */
-  onBack(handler: BackHandler): () => void;
+  onBack(handler: BackHandler, wants?: () => boolean): () => void;
   /** Run the precedence chain. Returns true when one consumer took the press. */
   handle(options?: BackHandleOptions): boolean;
+  /**
+   * Whether the scene would take a press now instead of leaving the app: a
+   * registered handler, an `onBack`/`onCaptureBack` handler on the focus
+   * path, or navigation that wants it. Reactive: a host that has to decide
+   * before the press (Android's predictive back) follows it in an effect.
+   * A raw `onKeyPress` that consumes Back is not seen here.
+   */
+  wants(): boolean;
 }
 
 // One mapped Back per press: an event like a host's, mapped to `Back` so the
@@ -219,6 +234,11 @@ export function createBackDispatcher(
   const handlers: BackHandler[] = [];
   const beforeFocus: BackHandler[] = [];
   let navigation: BackHandler | undefined;
+  let navigationWants: (() => boolean) | undefined;
+  // Bumped when a handler or the navigation fallback comes or goes, so
+  // `wants()` re-runs; nothing reads it unless a host asks.
+  const [registrations, changed] = createSignal(0);
+  const change = () => changed((count) => count + 1);
 
   const run = (list: BackHandler[]): boolean => {
     for (let i = list.length - 1; i >= 0; i--) {
@@ -231,16 +251,37 @@ export function createBackDispatcher(
     push(handler, registration = {}) {
       const list = registration.beforeFocus ? beforeFocus : handlers;
       list.push(handler);
+      change();
       return () => {
         const index = list.lastIndexOf(handler);
-        if (index >= 0) list.splice(index, 1);
+        if (index >= 0) {
+          list.splice(index, 1);
+          change();
+        }
       };
     },
-    onBack(handler) {
+    onBack(handler, wants) {
       navigation = handler;
+      navigationWants = wants;
+      change();
       return () => {
-        if (navigation === handler) navigation = undefined;
+        if (navigation !== handler) return;
+        navigation = undefined;
+        navigationWants = undefined;
+        change();
       };
+    },
+    wants() {
+      registrations();
+      if (beforeFocus.length > 0 || handlers.length > 0) return true;
+      for (const node of focusPath()) {
+        if (
+          typeof node.onBack === 'function' ||
+          typeof node.onCaptureBack === 'function'
+        )
+          return true;
+      }
+      return navigationWants ? navigationWants() : navigation !== undefined;
     },
     handle(handleOptions = {}) {
       // 1. Work already in flight consumes Back while it cancels.
