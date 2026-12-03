@@ -6,6 +6,12 @@ import { Application } from '@nativescript/core';
 import { installServices } from '@solid-multiplatform/platform/services';
 import { androidServices } from '../nativescript/providers/android/manifest.ts';
 
+// A layout under the canvas for a playback engine, made on first use.
+const videoSurface = (root, canvas) => () =>
+  import('../nativescript/video-surface.mjs').then((m) =>
+    m.nativeVideoSurface(root, canvas),
+  );
+
 // The scene draws into a SurfaceView by default: with a TextureView Android
 // copies every rendered buffer through the window and, on the TVs measured for
 // the frame gate, dropped about one buffer in ten between the GL surface and
@@ -22,19 +28,20 @@ export function runAndroidTV(
   runNativeApp(
     'android-tv',
     loadApp,
-    (canvas, bridge, _platform, _root, history, back) => {
+    (canvas, bridge, _platform, root, history, back) => {
       const unbindDisplay = bindAndroidCanvas(canvas, true);
       // The device's services, installed once. Nothing in them runs until
       // the app first uses one. The key bridge is the app's key source, so
       // the key-events service listens on it rather than on a `document`.
-      const removeServices = installServices(
-        androidServices({
+      const removeServices = installServices({
+        ...androidServices({
           ...services,
           form: 'tv',
           app: Application.android,
           keyTarget: bridge,
         }),
-      );
+        videoSurface: videoSurface(root, canvas),
+      });
       const unbindInput = bindAndroidInput(
         bridge,
         canvas.android,

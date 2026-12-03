@@ -104,6 +104,96 @@ test('NativePlayer behind adaptPlayer passes the conformance suite', async (t) =
   for (const c of playerConformance(harness)) await t.test(c.name, c.run);
 });
 
+test("NativePlayer with a target's features passes the conformance suite", async (t) => {
+  let sim;
+  const harness = {
+    create() {
+      sim = nativeSim({ failures: { [missing.src]: 'connection-failed' } });
+      const watchers = new Set();
+      const mode = (active) => {
+        for (const watcher of watchers) watcher(active);
+      };
+      return adaptPlayer(sim.player, {
+        rate: { set() {} },
+        pip: {
+          enter: async () => mode(true),
+          exit: async () => mode(false),
+          subscribe(watcher) {
+            watchers.add(watcher);
+            return () => watchers.delete(watcher);
+          },
+        },
+        autoPip: { set() {} },
+        backgroundAudio: { set() {} },
+      });
+    },
+    source,
+    missing,
+    elapse: (seconds) => sim.elapse(seconds),
+    tolerance: 0,
+    scheduled: () => pending.size,
+  };
+  for (const c of playerConformance(harness)) await t.test(c.name, c.run);
+});
+
+test('a feature is asked first, and its refusal changes nothing', async () => {
+  const calls = [];
+  const player = adaptPlayer(nativeSim().player, {
+    rate: {
+      set(rate) {
+        calls.push(rate);
+        if (rate > 4) throw new PlayerError('not-allowed', 'Too fast');
+      },
+    },
+    pip: {
+      enter() {
+        throw new PlayerError('not-allowed', 'Needs a gesture');
+      },
+      exit() {},
+      subscribe: () => () => {},
+    },
+  });
+  // A setting is taken with no source loaded, and kept.
+  await player.setRate(2);
+  assert.equal(player.snapshot.rate, 2);
+  await assert.rejects(player.setRate(8), { code: 'not-allowed' });
+  assert.equal(player.snapshot.rate, 2);
+  assert.deepEqual(calls, [2, 8]);
+  await player.load(source);
+  assert.equal(player.snapshot.rate, 2);
+  await assert.rejects(player.enterPip(), { code: 'not-allowed' });
+  assert.equal(player.snapshot.pip, false);
+  // Absent features stay capability errors.
+  await assert.rejects(player.setAutoPip(true), { capability: 'autoPip' });
+  await player.dispose();
+});
+
+test('the system ending picture-in-picture reaches the snapshot', async () => {
+  let report;
+  let watching = 0;
+  const player = adaptPlayer(nativeSim().player, {
+    pip: {
+      enter() {},
+      exit() {},
+      subscribe(watcher) {
+        report = watcher;
+        watching++;
+        return () => watching--;
+      },
+    },
+  });
+  await player.load(source);
+  const seen = [];
+  player.subscribe((snapshot) => seen.push(snapshot.pip));
+  report(true);
+  report(false);
+  assert.deepEqual(seen, [true, false]);
+  await player.dispose();
+  assert.equal(watching, 0, 'the feature is not watched after dispose');
+  report(true);
+  assert.equal(player.snapshot.pip, false);
+});
+
 test('capabilities come from what the engine declares', () => {
   const plain = adaptPlayer(nativeSim().player).capabilities;
   assert.deepEqual(plain, {
@@ -227,6 +317,26 @@ test('tracks the device cannot play are not listed', async () => {
   await assert.rejects(player.selectAudioTrack('audio:dts'), {
     code: 'unsupported',
   });
+  await player.dispose();
+});
+
+test('an engine that selects quality but reports none lists none', async () => {
+  // The vendored browser player has `selectQuality`, leaves `qualities` out
+  // of its snapshot for a plain file, and refuses any selection on one.
+  const sim = nativeSim();
+  sim.player.selectQuality = async () => {
+    throw new PlayerOperationError(
+      'unsupported-operation',
+      'Quality selection is unavailable.',
+    );
+  };
+  const player = adaptPlayer(sim.player);
+  assert.equal(player.capabilities.quality, true);
+  await player.load(source);
+  assert.deepEqual(player.snapshot.qualities, []);
+  assert.equal(player.snapshot.quality, null);
+  await assert.rejects(player.selectQuality('1080'), { code: 'unsupported' });
+  await player.selectQuality(null);
   await player.dispose();
 });
 
