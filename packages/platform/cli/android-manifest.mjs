@@ -3,8 +3,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { write } from './files.mjs';
 import {
   androidManifestRequirements,
-  androidVideoRequirements,
   applyAndroidManifestRequirements,
+  applyAndroidVideoRequirements,
 } from '../hosts/nativescript/providers/android/requirements.mjs';
 
 const FORMS = { android: 'phone', 'android-tv': 'tv' };
@@ -36,14 +36,13 @@ function entries(before, after) {
 /**
  * Writes what the app's config asks for into the target's
  * AndroidManifest.xml: the permissions, queries, provider and activity
- * attributes of the `services` it lists, and of `video`. Only adds: what the
- * manifest names already stays as the app wrote it, and a second build
- * changes nothing.
+ * attributes of the `services` it lists, and of `video`. An unchanged config
+ * is idempotent. The CLI can remove video declarations it previously added.
  *
  * The manifest is the app's own file, which NativeScript builds from where
  * it is; there is no copy of it in the build directory to write to instead.
- * So the caller is told what was added (`added`, with the `file`), to say
- * so. `unavailable` lists the services this target cannot provide.
+ * The caller gets the added and removed entries with their file path.
+ * `unavailable` lists the services this target cannot provide.
  */
 export function applyAndroidConfig(root, target, config) {
   const form = FORMS[target];
@@ -54,13 +53,14 @@ export function applyAndroidConfig(root, target, config) {
     'App_Resources/Android/src/main',
   );
   const file = path.join(main, 'AndroidManifest.xml');
-  if (!form || !existsSync(file)) return { file, added: [], unavailable: [] };
+  if (!form || !existsSync(file))
+    return { file, added: [], removed: [], unavailable: [] };
   const services = androidManifestRequirements(config.services, form);
   const before = readFileSync(file, 'utf8');
-  let manifest = applyAndroidManifestRequirements(before, services);
-  manifest = applyAndroidManifestRequirements(
-    manifest,
-    androidVideoRequirements(config.video, form),
+  const manifest = applyAndroidVideoRequirements(
+    applyAndroidManifestRequirements(before, services),
+    config.video,
+    form,
   );
   if (manifest !== before) write(file, manifest);
   const added = entries(before, manifest);
@@ -70,5 +70,10 @@ export function applyAndroidConfig(root, target, config) {
     write(resource, content);
     added.push('res/' + name);
   }
-  return { file, added, unavailable: services.unavailable };
+  return {
+    file,
+    added,
+    removed: entries(manifest, before),
+    unavailable: services.unavailable,
+  };
 }

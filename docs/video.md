@@ -96,6 +96,8 @@ To let an Android player continue after the user leaves the app, enable it in th
 
 The CLI adds the Media3 playback service and foreground-service permissions. Enable the setting on a player with `await player.setBackgroundAudio(true)` when `player.capabilities.backgroundAudio` is true. With the setting off, Android pauses playback when the activity stops. A video in picture-in-picture can keep playing.
 
+On the next build, turning the config flags off removes the playback service and picture-in-picture attribute the CLI marked as its own. The foreground-service permissions stay available for other app components. App-authored and older unmarked manifest declarations stay under the app's control.
+
 Media3 owns the system media session while background playback is enabled. Set the title, artist, album, and artwork on `Source.metadata`. For a `<Video>`, its `mediaSession` prop supplies the initial metadata when the source has none. Stopping or disposing the player releases the session.
 
 ### Background playback on the web
