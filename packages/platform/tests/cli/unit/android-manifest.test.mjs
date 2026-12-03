@@ -1,5 +1,7 @@
 // The build writes what the app's config asks for into the target's
 // AndroidManifest.xml: the entries of the services it lists, and of `video`.
+// The manifest is the app's own file, so the build is also told what it
+// added, to say so.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -27,13 +29,13 @@ function app(t, target) {
   mkdirSync(main, { recursive: true });
   const file = path.join(main, 'AndroidManifest.xml');
   writeFileSync(file, generated);
-  return { root, main, read: () => readFileSync(file, 'utf8') };
+  return { root, main, file, read: () => readFileSync(file, 'utf8') };
 }
 
 test('video.pictureInPicture lets the phone activity be shown small', (t) => {
   const phone = app(t, 'android');
   assert.doesNotMatch(generated, /supportsPictureInPicture/);
-  applyAndroidConfig(
+  const written = applyAndroidConfig(
     phone.root,
     'android',
     config({ video: { pictureInPicture: true } }),
@@ -42,14 +44,17 @@ test('video.pictureInPicture lets the phone activity be shown small', (t) => {
     phone.read(),
     /<activity android:supportsPictureInPicture="true" /,
   );
+  assert.equal(written.file, phone.file);
+  assert.deepEqual(written.added, ['android:supportsPictureInPicture']);
   // A TV has no such window, and an app that did not ask gets nothing.
   const tv = app(t, 'android-tv');
-  applyAndroidConfig(
+  const onTv = applyAndroidConfig(
     tv.root,
     'android-tv',
     config({ video: { pictureInPicture: true } }),
   );
   assert.equal(tv.read(), generated);
+  assert.deepEqual(onTv.added, []);
   const plain = app(t, 'android');
   applyAndroidConfig(plain.root, 'android', config());
   assert.equal(plain.read(), generated);
@@ -60,8 +65,14 @@ test('the services the config lists get their manifest entries, once', (t) => {
   const settings = config({
     services: ['share', 'haptics', 'no-such-service'],
   });
-  const missing = applyAndroidConfig(phone.root, 'android', settings);
-  assert.deepEqual(missing, ['no-such-service']);
+  const written = applyAndroidConfig(phone.root, 'android', settings);
+  assert.deepEqual(written.unavailable, ['no-such-service']);
+  assert.deepEqual(written.added, [
+    'uses-permission android.permission.VIBRATE',
+    'action android.intent.action.SEND',
+    'provider androidx.core.content.FileProvider',
+    'res/xml/solid_file_paths.xml',
+  ]);
   const first = phone.read();
   assert.match(
     first,
@@ -76,24 +87,26 @@ test('the services the config lists get their manifest entries, once', (t) => {
     existsSync(path.join(phone.main, 'res/xml/solid_file_paths.xml')),
     true,
   );
-  // A second build finds everything there.
-  applyAndroidConfig(phone.root, 'android', settings);
+  // A second build finds everything there, and has nothing to report.
+  assert.deepEqual(
+    applyAndroidConfig(phone.root, 'android', settings).added,
+    [],
+  );
   assert.equal(phone.read(), first);
   // A TV has no haptics provider: it is reported, and nothing is written.
   const tv = app(t, 'android-tv');
-  assert.deepEqual(
-    applyAndroidConfig(
-      tv.root,
-      'android-tv',
-      config({ services: ['haptics'] }),
-    ),
-    ['haptics'],
+  const onTv = applyAndroidConfig(
+    tv.root,
+    'android-tv',
+    config({ services: ['haptics'] }),
   );
+  assert.deepEqual(onTv.unavailable, ['haptics']);
+  assert.deepEqual(onTv.added, []);
   assert.equal(tv.read(), generated);
 });
 
 test('a target without a manifest is left alone', (t) => {
   const root = scratch(t);
-  assert.deepEqual(applyAndroidConfig(root, 'android', config()), []);
-  assert.deepEqual(applyAndroidConfig(root, 'web', config()), []);
+  assert.deepEqual(applyAndroidConfig(root, 'android', config()).added, []);
+  assert.deepEqual(applyAndroidConfig(root, 'web', config()).added, []);
 });

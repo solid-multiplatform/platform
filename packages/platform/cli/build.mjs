@@ -393,10 +393,15 @@ export function mount(host = { target: '${target}' }) {
   if (target === 'android-tv' || target === 'android') {
     android(root, work, plugins, target);
     // The manifest entries the app's config asks for.
-    const missing = applyAndroidConfig(root, target, project(root));
-    if (missing.length)
+    const manifest = applyAndroidConfig(root, target, project(root));
+    // The manifest is the app's own file: say what the build put in it.
+    if (manifest.added.length)
+      console.log(
+        `Added to ${path.relative(root, manifest.file)}, for solid-platform.config.json: ${manifest.added.join(', ')}`,
+      );
+    if (manifest.unavailable.length)
       console.warn(
-        `solid-platform.config.json: ${target} has no provider for ${missing.join(', ')}`,
+        `solid-platform.config.json: ${target} has no provider for ${manifest.unavailable.join(', ')}`,
       );
   }
   command(
