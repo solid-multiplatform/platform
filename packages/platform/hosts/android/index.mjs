@@ -6,7 +6,8 @@ import {
   keepNativeScriptBackCallbackOff,
 } from '../nativescript/back.android.ts';
 import { bindSceneTouch } from '../nativescript/touch.mjs';
-import { Application } from '@nativescript/core';
+import { lightBarGlyphs } from './bar-glyphs.mjs';
+import { Application, Utils } from '@nativescript/core';
 import { installServices } from '@solid-multiplatform/platform/services';
 import { androidServices } from '../nativescript/providers/android/manifest.ts';
 
@@ -30,6 +31,7 @@ export function runAndroid(loadApp, { services } = {}) {
           app: Application.android,
         }),
       );
+      Utils.android.setDarkModeHandler({ handler: lightBarGlyphs });
       const stopViewport = bindMobileViewport(root, 'android');
       const touch = bindSceneTouch(canvas, 'android');
       return {

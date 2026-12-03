@@ -32,7 +32,7 @@ import { AppScope, HostScope } from './context.js';
 export interface HostInfo {
   /** The target the app was built for, such as `web` or `android-tv`. */
   readonly target: PlatformTarget;
-  /** What the host declares it can do: inputs, insets, haptics. */
+  /** What the host declares it can do: inputs, colour scheme, focus visibility. */
   readonly capabilities: PlatformCapabilities;
   /** The host's native root (a view, a window), where the target has one. */
   readonly native: unknown;

@@ -6,13 +6,14 @@
 //   node tests/native-device/android-probe.mjs install <directory> <phone|tv> <emulator-serial>
 //   node tests/native-device/android-probe.mjs step <directory> <emulator-serial> <step> [key=value ...]
 //   node tests/native-device/android-probe.mjs remove <directory> <emulator-serial>
-//   node tests/native-device/android-probe.mjs verify --serial <emulator-serial> --form <phone|tv> [--dir <directory>] [--out <file>] [--shared]
+//   node tests/native-device/android-probe.mjs verify --serial <emulator-serial> --form <phone|tv> [--dir <directory>] [--out <file>] [--shared] [--only <service,...>]
 //
 // `verify` does all of it: builds or reuses the probe (in .tmp/probe-<form>
 // of the checkout unless `--dir` says otherwise), installs it, runs the
 // checks of ./android-verify.mjs, restores the device settings it changed,
 // removes the probe and writes a table and a JSON result. `--shared` leaves
-// device-wide settings alone, for an emulator someone else is using.
+// device-wide settings alone, for an emulator someone else is using; `--only`
+// runs the checks of the named services and no others.
 //
 // `build` creates the app with the CLI, as a user would, then adds the probe
 // screen and the manifest entries the services need (the step the CLI does
@@ -291,7 +292,7 @@ async function verify(args) {
   const serial = option('serial');
   if (!(form in TARGETS) || !serial)
     throw new Error(
-      'verify --serial emulator-<port> --form phone|tv [--dir <directory>] [--out <file>] [--shared]',
+      'verify --serial emulator-<port> --form phone|tv [--dir <directory>] [--out <file>] [--shared] [--only <service,...>]',
     );
   const emulator = device(serial);
   const directory = path.resolve(
@@ -320,6 +321,7 @@ async function verify(args) {
       probe: probe(emulator, id),
       form,
       shared: args.includes('--shared'),
+      only: option('only')?.split(','),
     });
   } finally {
     emulator.adb('uninstall', id);

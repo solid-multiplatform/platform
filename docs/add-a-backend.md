@@ -90,7 +90,8 @@ The cases check that:
 - `animateProp` on a moving prop goes on from where the prop is, and the animation it replaces is stopped;
 - `pause` holds the value and `start` resumes from it; `stop` leaves the props where they are; `restore` puts them back;
 - `waitUntilStopped` resolves once per run, also for a prop animated a second time with the same settings object;
-- `loop` runs until stopped, `repeat` is the number of plays, `stopMethod: 'reverse'` plays back to the start, and `delay` and `repeatDelay` hold the animation back;
+- `loop` runs until stopped, `repeat` is the number of plays, `stopMethod: 'reverse'` plays back to the start, and `delay` and `repeatDelay` hold the animation back; `delay` comes before every lap of a loop and before the way back, and during `repeatDelay` the prop rests at the end value;
+- `start()` on a run that is over plays it again from where it began;
 - a spring follows the spring equation on each sampled frame, in position and in `velocity`, with and without a starting velocity, ignores `duration` and `easing`, and lands on its target;
 - `progress` and `velocity` follow a run and are 0 when it is stopped;
 - a spring that replaces a moving animation of its prop starts at that animation's speed, and at its own `velocity` when the prop is at rest;
