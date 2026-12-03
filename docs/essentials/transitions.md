@@ -115,6 +115,18 @@ and `stopMethod` work as they do without it.
 A spring is the same curve on every target. On Roku it runs from JavaScript,
 not on the device's render thread.
 
+A spring takes over smoothly. When a prop with a spring transition is written
+while it is still moving, the new spring starts at the speed the prop has, so
+focus that moves again before an element has settled does not make it stop
+and start. `velocity` in the settings is for a prop at rest: the speed a
+finger had when it let go, for example.
+
+```ts
+// `speed` is what your gesture measured on release, in units per second.
+sheet.transition = { y: { spring: { velocity: speed } } };
+sheet.y = 0;
+```
+
 ## Animating directly
 
 `animate(props, settings)` returns a controller. Nothing moves until you call
@@ -144,6 +156,10 @@ The controller has:
 - `waitUntilStopped()`: a promise that resolves when the run stops.
 - `state`: `'stopped'` before `start()` and after the run, `'running'`,
   `'paused'`, or `'scheduled'` between `start()` and the first frame.
+- `progress`: how much of the current play has run, from 0 to 1.
+- `velocity`: the speed of the animated prop now, in its units per second. It
+  is 0 when the animation is stopped or paused. For several props it is the
+  speed of the first one.
 
 The node must be rendered. Calling `animate` earlier does nothing.
 

@@ -113,8 +113,9 @@ function cubicBezier(
 }
 
 /**
- * Where a spring of the scene contract is `ms` after it began at `from` with
- * `velocity` units per second, pulled to `to`: the equation of motion
+ * Where a spring of the scene contract is, and how fast it moves (units per
+ * second), `ms` after it began at `from` with `velocity` units per second,
+ * pulled to `to`: the equation of motion
  * `mass * x'' = -stiffness * x - damping * x'`, integrated in steps of half
  * a millisecond (Runge-Kutta). The suite's own reference: it shares no code
  * with the solver the backends use.
@@ -125,7 +126,7 @@ function springAt(
   to: number,
   velocity: number,
   ms: number,
-): number {
+): [position: number, velocity: number] {
   const { stiffness, damping, mass } = spring;
   const pull = (x: number, v: number) => (-stiffness * x - damping * v) / mass;
   const steps = Math.ceil(ms / 0.5);
@@ -140,7 +141,7 @@ function springAt(
     x += h * v + ((h * h) / 6) * (a1 + a2 + a3);
     v += (h / 6) * (a1 + 2 * a2 + 2 * a3 + a4);
   }
-  return to + x;
+  return [to + x, v];
 }
 
 /**
@@ -841,12 +842,10 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
           );
         for (let i = 0; i < springs.length; i++) {
           const { is, from, to, velocity } = springs[i]!;
-          near(
-            nodes[i]!.x,
-            springAt(is, from, to, velocity, elapsed),
-            10,
-            `spring ${i} (stiffness ${is.stiffness}, damping ${is.damping}, mass ${is.mass}, velocity ${velocity}) after ${elapsed.toFixed(0)} ms`,
-          );
+          const [position, speed] = springAt(is, from, to, velocity, elapsed);
+          const what = `spring ${i} (stiffness ${is.stiffness}, damping ${is.damping}, mass ${is.mass}, velocity ${velocity}) after ${elapsed.toFixed(0)} ms`;
+          near(nodes[i]!.x, position, 10, 'x of ' + what);
+          near(controllers[i]!.velocity, speed, 60, 'velocity of ' + what);
         }
       },
     );
@@ -859,6 +858,87 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
       equal(nodes[i]!.x, springs[i]!.to, `x of spring ${i} at rest`);
     }
   });
+
+  add('progress and velocity follow the run', async (r) => {
+    const node = box(r, r.root, 0);
+    // 1000 units in LONG ms, and back.
+    const speed = (1000 / LONG) * 1000;
+    for (const to of [1000, 0]) {
+      const controller = node.animate(
+        { x: to },
+        { duration: LONG, easing: 'linear' },
+      );
+      equal(controller.progress, 0, 'progress before start()');
+      equal(controller.velocity, 0, 'velocity before start()');
+      controller.start();
+      const from = node.x;
+      await until(() => node.x !== from, 'x moving');
+      // Two more frames: the speed is read from one frame to the next.
+      await h.settle();
+      near(
+        controller.progress,
+        Math.abs(node.x - from) / 1000,
+        0.0001,
+        'progress while x moves',
+      );
+      near(
+        controller.velocity,
+        to > from ? speed : -speed,
+        speed / 50,
+        'velocity of a linear run to ' + to,
+      );
+      controller.pause();
+      equal(controller.velocity, 0, 'velocity while paused');
+      controller.stop();
+      equal(controller.velocity, 0, 'velocity after stop()');
+      equal(controller.progress, 0, 'progress after stop()');
+      node.x = to;
+    }
+  });
+
+  for (const same of [true, false])
+    add(
+      'a spring that replaces a moving animation goes on at its speed, ' +
+        (same ? 'with the same settings object' : 'with new settings'),
+      async (r) => {
+        // A slow spring: seven seconds to rest, so it is caught on its way.
+        const slow = () => ({ spring: { stiffness: 10, damping: 10 } });
+        const settings = slow();
+        const node = box(r, r.root, 0);
+        const first = node.animateProp('x', 1000, settings);
+        await until(() => node.x > 100, 'x passing 100');
+        const before = first.velocity;
+        if (!(before > 0)) fail('a spring on its way has velocity ' + before);
+        const second = node.animateProp('x', 0, same ? settings : slow());
+        near(
+          second.velocity,
+          before,
+          before / 50,
+          'velocity right after the second animateProp',
+        );
+        second.stop();
+
+        // An eased run hands its speed to a spring too.
+        const linear = node.animateProp('y', 1000, {
+          duration: LONG,
+          easing: 'linear',
+        });
+        await until(() => node.y > 0, 'y moving');
+        await h.settle();
+        const eased = linear.velocity;
+        near(eased, (1000 / LONG) * 1000, 1, 'velocity of the linear run');
+        const spring = node.animateProp('y', 0, slow());
+        near(spring.velocity, eased, 1, 'velocity of the spring replacing it');
+        spring.stop();
+
+        // At rest, a spring starts at the `velocity` of its settings.
+        const thrown = node.animateProp('alpha', 0.5, {
+          spring: { velocity: 3 },
+        });
+        equal(thrown.velocity, 3, 'velocity of a spring started at rest');
+        thrown.stop();
+      },
+    );
 
   add('a text node reads back its text props', (renderer) => {
     const text: SceneTextNode = renderer.createTextNode({

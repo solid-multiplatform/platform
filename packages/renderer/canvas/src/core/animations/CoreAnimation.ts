@@ -114,6 +114,9 @@ export function createAnimation(
     timingFunction,
     spring,
     springVelocity: springSettings?.velocity ?? 0,
+    eased: 0,
+    easedBefore: 0,
+    lastStep: 0,
     state: 'stopped',
     props: propValues,
     shaderProps: shaderPropValues,
@@ -141,6 +144,7 @@ export function createAnimation(
       this.stoppedPromise = null;
       // Reset values
       this.progress = 0;
+      this.eased = 0;
       this.delayFor = this.delay;
       this.repeatsLeft = Math.max(1, this.repeat) - 1;
       this.state = 'stopped';
@@ -173,6 +177,31 @@ export function createAnimation(
         }
       }
       return this;
+    },
+
+    /**
+     * The speed of the first prop now, in its units per second: a spring's
+     * from its solver as of the last frame, an eased run's from its last
+     * step. 0 when stopped or paused. A run not yet stepped reports the
+     * speed it starts with, so that one replaced within a frame hands that
+     * speed on.
+     */
+    get velocity() {
+      const first = this.propList !== null ? this.propList[0] : undefined;
+      if (
+        (this.state !== 'running' && this.state !== 'scheduled') ||
+        first === undefined
+      ) {
+        return 0;
+      }
+      const distance = first.target - first.start;
+      if (this.spring !== null) {
+        return this.spring.velocityOf(-distance, this.springVelocity);
+      }
+      const slope = this.eased - this.easedBefore;
+      return this.lastStep > 0 && slope > 0
+        ? (distance * slope * 1000) / this.lastStep
+        : 0;
     },
 
     waitUntilStopped() {

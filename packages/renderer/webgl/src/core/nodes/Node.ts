@@ -1195,11 +1195,19 @@ export class Node extends EventEmitter {
       }
     }
     const existing = map[name];
+    // A spring goes on at the speed the prop has; its own `velocity` is for
+    // a prop at rest.
+    let carried = 0;
     if (existing !== undefined) {
+      carried = existing.controller.velocity;
       if (existing.settings === settings) {
         const c = existing.controller;
         c.retarget(value);
         c.progress = 0;
+        if (settings.spring !== undefined) {
+          c.springVelocity =
+            carried !== 0 ? carried : (settings.spring.velocity ?? 0);
+        }
         // A spring's duration is its own.
         if (settings.adaptiveDuration === true && settings.spring === undefined) {
           const now = this.renderer.animationManager.clock();
@@ -1221,6 +1229,9 @@ export class Node extends EventEmitter {
       { [name]: value },
       settings,
     );
+    if (carried !== 0) {
+      controller.springVelocity = carried;
+    }
     map[name] = { controller, settings };
     return controller.start();
   }

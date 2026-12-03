@@ -41,6 +41,11 @@ export class Animation extends Events {
   /** The spring of a `spring` animation, which then eases by it. */
   private spring: Spring | null = null;
   private springVelocity = 0;
+  /** The `velocity` of the spring's settings: where a prop at rest starts. */
+  private restVelocity = 0;
+  /** The value before the last tick and the ms that tick advanced, for `velocity`. */
+  private valueBefore = 0;
+  private lastStep = 0;
   /** On the way back of a `stopMethod: 'reverse'` run. */
   private backward = false;
 
@@ -56,7 +61,8 @@ export class Animation extends Events {
     if (init.spring) {
       this.spring = new Spring(init.spring.stiffness, init.spring.damping, init.spring.mass);
       // A colour runs on its 0..1 progress, which a velocity in colour units does not fit.
-      this.springVelocity = init.map ? 0 : (init.spring.velocity ?? 0);
+      this.restVelocity = init.map ? 0 : (init.spring.velocity ?? 0);
+      this.springVelocity = this.restVelocity;
       this.duration = this.spring.duration;
     }
     // `repeat` is the number of plays; this counts the ones after the first.
@@ -102,6 +108,13 @@ export class Animation extends Events {
     return this.stop();
   }
   retarget(target: number): this {
+    // A spring goes on at the speed the prop has; its own `velocity` is for
+    // a prop at rest.
+    if (this.spring && !this.map) {
+      this.springVelocity = this.velocity || this.restVelocity;
+      this.spring.sample(0);
+    }
+    this.lastStep = 0;
     this.startValue = this.value;
     this.target = target;
     this.backward = false;
@@ -134,6 +147,8 @@ export class Animation extends Events {
     } else {
       this.t = Math.min(1, this.t + delta / this.duration);
     }
+    this.valueBefore = this.value;
+    this.lastStep = delta;
     const spring = this.spring;
     if (spring && this.t < 1) {
       spring.sample(this.t * this.duration);
@@ -186,6 +201,21 @@ export class Animation extends Events {
   }
   /** Needs the ticker: started, not paused, not over. */
   get running() { return this.active && !this.paused && !this.finished; }
+  /** How much of the current play has run, from 0 to 1. */
+  get progress() { return this.t; }
+  /**
+   * The speed of the value now, in its units per second: a spring's from its
+   * solver as of the last tick, an eased run's from that tick. 0 for a
+   * colour, which runs on a 0..1 progress, and unless the run is under way.
+   */
+  get velocity(): number {
+    if (!this.running || this.map) return 0;
+    if (this.spring) {
+      const displacement = (this.startValue - this.target) * (this.backward ? -1 : 1);
+      return this.spring.velocityOf(displacement, this.springVelocity);
+    }
+    return this.lastStep > 0 ? ((this.value - this.valueBefore) * 1000) / this.lastStep : 0;
+  }
   get done() { return this.finished || this.removed; }
 }
 
@@ -249,8 +279,12 @@ export class AnimationController extends Events {
     return this.stopPromise;
   }
   get nativeClock(): boolean { return this.entries.some(entry => !!(entry as CompositorAnimation).nativeClock); }
+  /** Of the first animated prop; see the scene contract. */
   get progress(): number {
-    return this.entries.length > 0 ? 1 : 0;
+    return this.state === 'stopped' || this.entries.length === 0 ? 0 : this.entries[0].progress;
+  }
+  get velocity(): number {
+    return this.state !== 'running' || this.entries.length === 0 ? 0 : this.entries[0].velocity;
   }
   private maybeDone() {
     if (this.entries.every((entry) => entry.done)) this.finish();
@@ -296,7 +330,8 @@ export class Animator {
     });
   }
 
-  create(node: any, props: any, settings: AnimationSettings, wake: () => void): AnimationController {
+  /** `carried` is the speed of the animation this one replaces, for a spring to go on at. */
+  create(node: any, props: any, settings: AnimationSettings, wake: () => void, carried = 0): AnimationController {
     const map = this.tracks.get(node) || new Map<string, Track>();
     this.tracks.set(node, map);
     const entries: AnimationEntry[] = [];
@@ -324,7 +359,7 @@ export class Animator {
         repeat: settings.repeat,
         repeatDelay: settings.repeatDelay,
         reverse: settings.stopMethod === 'reverse',
-        spring: settings.spring,
+        spring: carried !== 0 && settings.spring ? { ...settings.spring, velocity: carried } : settings.spring,
         onWake: wake,
         map: isColor ? (p: number) => lerpColor(current, target, p) : undefined,
         onUpdate: (value) => {

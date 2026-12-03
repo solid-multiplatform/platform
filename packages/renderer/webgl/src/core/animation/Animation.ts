@@ -247,8 +247,14 @@ export class Animation implements IAnimationController {
    */
   private readonly spring: Spring | null;
   /** The starting velocity of a spring, in units per second. */
-  private readonly springVelocity: number;
+  springVelocity: number;
   private kick = 0;
+  /**
+   * `eased` as of the step before the last, and the ms that last step
+   * advanced: the slope `velocity` reads for an eased run.
+   */
+  private easedBefore = 0;
+  private lastStep = 0;
   lastRunTime = 0;
   /** Position in the manager's active list, -1 when inactive. */
   index = -1;
@@ -560,6 +566,7 @@ export class Animation implements IAnimationController {
     this.stoppedResolve = null;
     this.stoppedPromise = null;
     this.progress = 0;
+    this.eased = 0;
     this.delayFor = this.delay;
     this.repeatsLeft = this.repeatsTotal;
     // Always rest in the forward orientation: mid-reverse-leg or after an
@@ -628,8 +635,39 @@ export class Animation implements IAnimationController {
     this.gen = store.generation;
   }
 
+  /**
+   * The speed of the first track now, in its units per second: a spring's
+   * from its solver as of the last frame, an eased run's from its last
+   * step. 0 when stopped or paused, and on the frame a lap begins. A run
+   * not yet stepped reports the speed it starts with, so that one replaced
+   * within a frame hands that speed on.
+   */
+  get velocity(): number {
+    if (
+      (this.state !== 'running' && this.state !== 'scheduled') ||
+      this.count === 0
+    ) {
+      return 0;
+    }
+    const distance = this.targets[0]! - this.starts[0]!;
+    const spring = this.spring;
+    if (spring !== null) {
+      return spring.velocityOf(-distance, this.springVelocity);
+    }
+    const slope = this.eased - this.easedBefore;
+    return this.lastStep > 0 && slope > 0
+      ? (distance * slope * 1000) / this.lastStep
+      : 0;
+  }
+
   /** Re-read every track's start from the current value and set a new target. */
   retarget(target: number): void {
+    // The run begins again: `velocity` must not read the last one's frame.
+    this.eased = 0;
+    this.kick = 0;
+    if (this.spring !== null) {
+      this.spring.sample(0);
+    }
     this.rebind(this.node.renderer.nodes);
     const id = this.node.id;
     const n = this.count;
@@ -719,6 +757,8 @@ export class Animation implements IAnimationController {
         finished = true;
       }
     }
+    this.easedBefore = this.eased;
+    this.lastStep = remaining;
     // Linear, the default, here: a lone animation's step is optimized long
     // before a method it calls once a frame, which boxes the doubles it
     // reads until it is.
