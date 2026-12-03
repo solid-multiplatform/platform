@@ -22,7 +22,7 @@ A target is the combination of a backend, a host and a CLI target. Each has a co
 
 `@solid-multiplatform/renderer/contracts` declares what the platform may use of a backend:
 
-- `SceneRenderer`: `root`, `createNode`, `createTextNode`, `createShader`, `createTexture`, `loadFont`, `on`, `requestRender`, `destroy`, and the optional `reprocessUpdates`, `resize`, `pause`, `resume`, `memoryInfo`.
+- `SceneRenderer`: `root`, `capabilities` (the effect kinds it draws, and the props it animates off the JavaScript thread), `createNode`, `createTextNode`, `createShader`, `createTexture`, `loadFont`, `on`, `requestRender`, `destroy`, and the optional `reprocessUpdates`, `resize`, `pause`, `resume`, `memoryInfo`.
 - `SceneNode`: writable props (`x`, `y`, `w`, `h`, `alpha`, `color`, `scale`, `rotation`, `zIndex`, `clipping`, `src`, `shader`, `parent` and more), `absX`/`absY`, `renderState`, `insertBefore`, `animate`, `animateProp`, events and `destroy`.
 - `SceneTextNode`: a `SceneNode` plus the text props (`text`, `fontFamily`, `fontSize`, `contain`, `maxLines` and more).
 - `RenderState`: the one constant table.

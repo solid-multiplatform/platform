@@ -9,6 +9,8 @@ import * as lng from '../webgl/exports/index.js';
 import { EventEmitter } from '../webgl/exports/utils.js';
 import { easingFunction, type Easing } from '../common/easing.js';
 import { Spring } from '../common/spring.js';
+import { EFFECT_KINDS, NO_COMPOSITOR_PROPS } from '../common/effects.js';
+import type { SceneCapabilities } from '../contracts.js';
 import { Config } from './config.js';
 import type {
   DomFontLoadOptions as FontLoadOptions,
@@ -2418,6 +2420,12 @@ export class DOMRendererMain implements IRendererMain {
   //     lng.ShaderMap[ShType]
   //   >;
   // }
+
+  /** Every effect kind is drawn with CSS; animations run in this backend's frame loop. */
+  readonly capabilities: SceneCapabilities = {
+    effects: EFFECT_KINDS,
+    compositorProps: NO_COMPOSITOR_PROPS,
+  };
 
   createShader(
     ...args: Parameters<typeof lng.RendererMain.prototype.createShader>

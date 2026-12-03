@@ -8,7 +8,7 @@ Backends live in `packages/renderer`, one directory each: `webgl/`, `canvas/`, `
 
 `packages/renderer/contracts.ts`, exported as `@solid-multiplatform/renderer/contracts`. Implement three types:
 
-- `SceneRenderer`: `root`, `createNode`, `createTextNode`, `createShader`, `createTexture`, `loadFont`, `on`, `requestRender`, `destroy`. Optional: `reprocessUpdates`, `resize`, `pause`, `resume`, `memoryInfo`.
+- `SceneRenderer`: `root`, `capabilities`, `createNode`, `createTextNode`, `createShader`, `createTexture`, `loadFont`, `on`, `requestRender`, `destroy`. Optional: `reprocessUpdates`, `resize`, `pause`, `resume`, `memoryInfo`.
 - `SceneNode`: the writable props of `SceneNodeProps`, read-only `absX`, `absY` and `renderState`, and `insertBefore`, `animate`, `animateProp`, `on`, `once`, `off`, `destroy`.
 - `SceneTextNode`: a `SceneNode` with the props of `SceneTextLayoutProps`.
 
@@ -18,6 +18,7 @@ Things the contract asks of you that are easy to miss:
 - `mount`, `pivot` and `scale` are shorthands: writing one sets both axes.
 - `insertBefore(child, before)` appends when `before` is null and moves a child that is already attached, also from another parent.
 - `createShader(kind, props)` returns `null` when you have no shader of that kind. The kinds every backend should understand are in `SceneEffectKind`: `rounded`, `roundedWithBorder`, `roundedWithShadow`, `roundedWithBorderWithShadow`, `linearGradient`, `radialGradient`.
+- `capabilities` declares what you can do, so that the platform does not have to probe: `effects` lists the kinds of `SceneEffectKind` your `createShader` makes (`EFFECT_KINDS` in `packages/renderer/common/effects.ts` is all of them), and `compositorProps` the props your animations move off the JavaScript thread. A backend that animates in its own frame loop gives `NO_COMPOSITOR_PROPS`.
 - `animate` and `animateProp` follow `SceneAnimationSettings` and `SceneAnimationController` as their comments in `contracts.ts` say: `repeat` counts plays, `restore()` writes the starting values, a controller is `'stopped'` until `start()`, and it reports `progress` and `velocity`.
 - `on('idle', ...)` must fire when a frame ends with nothing left to draw. The platform runs its task queue from it.
 - `requestRender()` schedules a frame. Draw only when something changed.
@@ -94,7 +95,8 @@ The cases check that:
 - `progress` and `velocity` follow a run and are 0 when it is stopped;
 - a spring that replaces a moving animation of its prop starts at that animation's speed, and at its own `velocity` when the prop is at rest;
 - a text node reads back its text props;
-- a `rounded` shader is created and attaches to a node;
+- `capabilities.effects` holds exactly the effect kinds `createShader` makes, and `capabilities.compositorProps` only props that animate;
+- a `rounded` shader, when declared, is created and attaches to a node;
 - listeners can be added and removed;
 - with `scheduled()`: an idle scene schedules nothing, and neither does an animation that has ended, was stopped, is paused or was never started.
 

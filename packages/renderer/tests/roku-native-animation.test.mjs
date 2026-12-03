@@ -108,6 +108,16 @@ test('a native property runs without a JS frame timer', async (t) => {
   assert.equal(sink.disposed, false);
 });
 
+test('the props a host animates on the render thread are the backend\'s compositorProps', (t) => {
+  // No host: every animation runs on the JavaScript clock.
+  assert.deepEqual(scene(t, {}).capabilities.compositorProps, []);
+  const { host } = nativeHost();
+  host.compositorProps = ['x', 'y', 'alpha'];
+  const capabilities = scene(t, host).capabilities;
+  assert.deepEqual(capabilities.compositorProps, ['x', 'y', 'alpha']);
+  assert.equal(capabilities.effects.length, 6);
+});
+
 test('a native run reports its progress and speed by the clock', async (t) => {
   const { host, sinks } = nativeHost();
   const renderer = scene(t, host);

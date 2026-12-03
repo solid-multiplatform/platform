@@ -11,6 +11,7 @@
 import {
   RenderState,
   type SceneAnimationController,
+  type SceneEffectKind,
   type SceneNode,
   type SceneRenderer,
   type SceneTextNode,
@@ -168,6 +169,43 @@ const EASINGS: Record<string, [number, number, number, number]> = {
   'ease-in-out-back': [0.68, -0.6, 0.32, 1.6],
   'cubic-bezier(0.2, 0, 0, 1)': [0.2, 0, 0, 1],
 };
+
+const EFFECT_KINDS: SceneEffectKind[] = [
+  'rounded',
+  'roundedWithBorder',
+  'roundedWithShadow',
+  'roundedWithBorderWithShadow',
+  'linearGradient',
+  'radialGradient',
+];
+/** The props `animate` takes. */
+const ANIMATABLE = [
+  'x',
+  'y',
+  'w',
+  'h',
+  'alpha',
+  'color',
+  'colorTop',
+  'colorBottom',
+  'colorLeft',
+  'colorRight',
+  'colorTl',
+  'colorTr',
+  'colorBl',
+  'colorBr',
+  'scale',
+  'scaleX',
+  'scaleY',
+  'rotation',
+  'mount',
+  'mountX',
+  'mountY',
+  'pivot',
+  'pivotX',
+  'pivotY',
+  'zIndex',
+];
 
 /** How long a case waits for something an animation should do, in ms. */
 const PATIENCE = 3000;
@@ -954,9 +992,28 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
     equal(text.text, 'World', 'text after a write');
   });
 
+  add('capabilities says which effects createShader makes', (renderer) => {
+    const { effects, compositorProps } = renderer.capabilities;
+    for (const kind of EFFECT_KINDS) {
+      const declared = effects.indexOf(kind) !== -1;
+      const made = renderer.createShader(kind, {}) !== null;
+      if (declared !== made)
+        fail(
+          `${kind} is ${declared ? '' : 'not '}in capabilities.effects, and createShader ${made ? 'made one' : 'gave null'}`,
+        );
+    }
+    for (const kind of effects)
+      if (EFFECT_KINDS.indexOf(kind) === -1)
+        fail(`capabilities.effects has ${String(kind)}, no SceneEffectKind`);
+    for (const prop of compositorProps)
+      if (ANIMATABLE.indexOf(prop) === -1)
+        fail(`capabilities.compositorProps has ${prop}, no animatable prop`);
+  });
+
   add('a rounded shader is created and attaches to a node', (renderer) => {
+    if (renderer.capabilities.effects.indexOf('rounded') === -1) return;
     const shader = renderer.createShader('rounded', { radius: 8 });
-    if (shader === null) return; // the backend has no such effect
+    if (shader === null) fail('createShader gave null for a declared effect');
     if (!('shaderType' in shader)) fail('shader has no shaderType');
     const node = box(renderer, renderer.root, 0);
     node.shader = shader;

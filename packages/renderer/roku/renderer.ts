@@ -6,6 +6,8 @@
  * tick. No WebGL, DOM canvas or second UI is involved.
  */
 
+import type { SceneCapabilities } from '../contracts.js';
+import { EFFECT_KINDS, NO_COMPOSITOR_PROPS } from '../common/effects.js';
 import type { SceneRenderer } from '../contracts.js';
 import type { AnimationSettings } from './animation-types.js';
 import type { CompositorAnimation } from './compositor-animation.js';
@@ -73,6 +75,8 @@ export interface SceneGraphHost {
   hasNativeSync?(): boolean;
   syncOverlays?(deadline: number): boolean;
   markNativeSync?(node: RokuNode, kind: 'position' | 'alpha' | 'geometry'): void;
+  /** The props `createNativeAnimation` can take: the backend declares them as `capabilities.compositorProps`. */
+  compositorProps?: readonly ('x' | 'y' | 'alpha')[];
   canNativeAnimate?(node: RokuNode, key: string, settings: AnimationSettings): boolean;
   createNativeAnimation?(node: RokuNode, key: string, target: number, settings: AnimationSettings): CompositorAnimation | undefined;
 }
@@ -315,6 +319,11 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
   }
 
   /** Effect props (radius, border-*, shadow-*, gradient colors) under a kind name; see effects.ts for how each tier draws them. */
+  /** Every effect kind is drawn, by an Effect node or by images; the host says which props its render thread animates. */
+  get capabilities(): SceneCapabilities {
+    return { effects: EFFECT_KINDS, compositorProps: this.host.compositorProps ?? NO_COMPOSITOR_PROPS };
+  }
+
   createShader(name: string | { name?: unknown; shaderType?: unknown }, props: Record<string, any> = {}): ShaderHandle {
     const typeName = typeof name === 'string' ? name : String(name?.name || name?.shaderType || 'shader');
     return new ShaderHandle(typeName, props);

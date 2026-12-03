@@ -309,6 +309,23 @@ export interface SceneFont {
   [option: string]: unknown;
 }
 
+/**
+ * What a backend can do, declared so that nothing has to be probed.
+ */
+export interface SceneCapabilities {
+  /**
+   * The effect kinds `createShader` makes, as of now: a backend whose
+   * shader types are registered after it is made lists them once they are.
+   */
+  readonly effects: readonly SceneEffectKind[];
+  /**
+   * The props an animation can move off the JavaScript thread (on Roku's
+   * render thread: `x`, `y`, `alpha`), so that it goes on while JavaScript
+   * is busy. Empty for a backend that animates in its own frame loop.
+   */
+  readonly compositorProps: readonly (keyof SceneAnimatableProps)[];
+}
+
 /** Renderer events. `idle` fires when a frame ends with nothing left to draw. */
 export type SceneRendererEvent = 'idle' | 'fpsUpdate' | 'frameTick';
 
@@ -317,9 +334,13 @@ export interface SceneRenderer<
   TextNode extends SceneTextNode = SceneTextNode,
 > {
   readonly root: Node;
+  readonly capabilities: SceneCapabilities;
   createNode(props?: Partial<SceneNodeProps<Node>>): Node;
   createTextNode(props?: Partial<SceneTextProps<Node>>): TextNode;
-  /** Null when the backend has no shader of that kind. */
+  /**
+   * Null when the backend has no shader of that kind. For the kinds of
+   * `SceneEffectKind`, `capabilities.effects` says so without asking.
+   */
   createShader(
     kind: SceneEffectKind | (string & {}),
     props?: Record<string, any>,
