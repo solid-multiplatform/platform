@@ -1,3 +1,4 @@
+import { viewport, updateViewport } from '../src/sdk/viewport.js';
 import * as v from 'vitest';
 import { createSignal } from 'solid-js';
 import * as lng from '@solid-multiplatform/platform';
@@ -216,6 +217,46 @@ v.describe('overlay primitives', () => {
   );
 });
 
+v.it(
+  'keeps a sheet and toast above the keyboard and fills the bar area on dismissal',
+  async () => {
+    const original = viewport();
+    const phone = {
+      ...original,
+      width: 400,
+      height: 800,
+      safeArea: { top: 20, right: 0, bottom: 24, left: 30 },
+      keyboardInset: 300,
+    };
+    updateViewport(phone);
+    const dispose = renderer.render(() => (
+      <>
+        <Sheet visible label="Actions" height={200}>
+          <view width={10} height={10} />
+        </Sheet>
+        <Toast visible message="Message" duration={0} />
+      </>
+    ));
+    try {
+      await waitForUpdate();
+      const sheet = textNode('Actions').parent!;
+      const toast = textNode('Message').parent!;
+      v.expect(sheet.y).toBe(300);
+      v.expect(sheet.height).toBe(200);
+      v.expect(toast.y + toast.height).toBe(476);
+      v.expect(toast.x).toBe(54);
+      updateViewport({ ...phone, keyboardInset: 0 });
+      await waitForUpdate();
+      v.expect(sheet.y).toBe(576);
+      v.expect(sheet.y + sheet.height).toBe(800);
+      v.expect(toast.y + toast.height).toBe(752);
+    } finally {
+      dispose();
+      updateViewport(original);
+    }
+  },
+);
+
 v.describe('Drawer', () => {
   v.it(
     'reaches the close button from the content and Enter closes it',
@@ -365,9 +406,8 @@ v.describe('dialog surfaces', () => {
     v.expect(alert.width).toBe(360);
     v.expect(theme.colors.surface).not.toBe(theme.colors.surfaceRaised);
     v.expect(alert.color).toBe(theme.colors.surfaceRaised);
-    const sheet = find(
-      (node) => node.color === 0x1d2937ff && node.width === 1920,
-    );
+    const sheet = textNode('Sheet').parent!;
+    v.expect(sheet.color).toBe(theme.colors.surfaceRaised);
     const popover = find(
       (node) => node.color === theme.colors.surfaceRaised && node.width === 280,
     );
