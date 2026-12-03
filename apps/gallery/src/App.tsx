@@ -5,7 +5,9 @@
  * same.
  */
 import {
+  batch,
   createEffect,
+  createMemo,
   createSignal,
   For,
   onCleanup,
@@ -13,13 +15,19 @@ import {
   useContext,
   type JSX,
 } from 'solid-js';
+import type { ElementNode } from '@solid-multiplatform/platform';
 import {
   defineTheme,
+  HostScope,
+  ScreenTransition,
+  SharedElementFlight,
   ThemeProvider,
   useViewport,
+  type SharedElementBounds,
 } from '@solid-multiplatform/platform/app';
-import { HostScope } from '@solid-multiplatform/platform/app';
+import { motionDefaults } from '@solid-multiplatform/platform/motion';
 import { Column, Row } from '@solid-multiplatform/platform/primitives';
+import { Cover } from './components/Cover';
 import { Glyph, type GlyphName } from './components/Glyph';
 import { C, R, S, T } from './theme';
 import { uiFamily } from './family';
@@ -57,6 +65,26 @@ export const galleryTheme = defineTheme({
 
 export type Route = 'library' | 'create' | 'performance' | 'settings' | 'album';
 
+interface AlbumFlight {
+  album: Album;
+  from: SharedElementBounds;
+  to?: SharedElementBounds;
+  returning: boolean;
+}
+
+function coverBounds(
+  node: ElementNode | undefined,
+): SharedElementBounds | undefined {
+  if (!node?.rendered || node.destroyed || !(node.width > 0 && node.height > 0))
+    return;
+  return {
+    x: node.absX ?? 0,
+    y: node.absY ?? 0,
+    width: node.width,
+    height: node.height,
+  };
+}
+
 const NAV: { route: Route; label: string; glyph: GlyphName }[] = [
   { route: 'library', label: 'Library', glyph: 'library' },
   { route: 'create', label: 'Create', glyph: 'plus' },
@@ -72,17 +100,87 @@ export function App(): JSX.Element {
   const family = () => uiFamily();
   const [route, setRoute] = createSignal<Route>('library');
   const [album, setAlbum] = createSignal<Album>();
-  const openAlbum = (next: Album) => {
-    setAlbum(next);
-    setRoute('album');
-  };
+  const [flight, setFlight] = createSignal<AlbumFlight>();
+  const pending = createMemo(() =>
+    flight()?.to === undefined ? flight() : undefined,
+  );
+  const moving = createMemo(() => {
+    const current = flight();
+    return current?.to === undefined
+      ? undefined
+      : { ...current, to: current.to };
+  });
+  let origin: ElementNode | undefined;
+  let detailCover: ElementNode | undefined;
+
+  function openAlbum(next: Album, source: ElementNode | undefined) {
+    const from = viewport().reducedMotion ? undefined : coverBounds(source);
+    origin = source;
+    detailCover = undefined;
+    batch(() => {
+      setFlight(
+        from === undefined
+          ? undefined
+          : { album: next, from, returning: false },
+      );
+      setAlbum(next);
+      setRoute('album');
+    });
+  }
+
+  function landCover(node: ElementNode) {
+    detailCover = node;
+    const waiting = pending();
+    if (waiting === undefined) return;
+    queueMicrotask(() => {
+      if (pending() !== waiting || detailCover !== node) return;
+      const to = coverBounds(node);
+      setFlight(to === undefined ? undefined : { ...waiting, to });
+    });
+  }
+
+  function leaveAlbum() {
+    const previous = album();
+    const source = origin;
+    const from =
+      flight() === undefined && !viewport().reducedMotion
+        ? coverBounds(detailCover)
+        : undefined;
+    const to = coverBounds(source);
+    batch(() => {
+      setFlight(
+        previous && from && to
+          ? { album: previous, from, to, returning: true }
+          : undefined,
+      );
+      setRoute('library');
+      setAlbum(undefined);
+    });
+    queueMicrotask(() => {
+      if (route() === 'library' && origin === source)
+        source?.parent?.setFocus();
+    });
+  }
+
+  function navigate(next: Route) {
+    if (next === route()) return;
+    if (next === 'library' && route() === 'album') {
+      leaveAlbum();
+      return;
+    }
+    origin = detailCover = undefined;
+    batch(() => {
+      setFlight(undefined);
+      setAlbum(undefined);
+      setRoute(next);
+    });
+  }
   // Back leaves a detail screen first; on the shell's root the host owns it.
   createEffect(() => {
     if (route() === 'library' || back === undefined) return;
     onCleanup(
       back.push(() => {
-        setRoute('library');
-        setAlbum(undefined);
+        navigate('library');
         return true;
       }),
     );
@@ -97,6 +195,8 @@ export function App(): JSX.Element {
   const tabHeight = () => 76 + viewport().safeArea.bottom;
   const playerBottom = () => (family() === 'mobile' ? tabHeight() : 0);
   const bottomReserved = () => playerBottom() + (family() === 'tv' ? 0 : 62);
+  const contentWidth = () => viewport().width - contentX();
+  const contentHeight = () => viewport().height - bottomReserved();
 
   const navRow = (item: (typeof NAV)[number], side: boolean) => {
     const active = () => route() === item.route;
@@ -114,10 +214,10 @@ export function App(): JSX.Element {
         role="button"
         ariaLabel={item.label}
         onEnter={() => {
-          setRoute(item.route);
+          navigate(item.route);
         }}
         onMouseClick={() => {
-          setRoute(item.route);
+          navigate(item.route);
         }}
         cursorStyle="pointer"
         style={{ $focus: { color: C.accentSoft } }}
@@ -155,10 +255,10 @@ export function App(): JSX.Element {
             ariaLabel={item.label}
             autofocus={item.route === 'library' && tv()}
             onEnter={() => {
-              setRoute(item.route);
+              navigate(item.route);
             }}
             onMouseClick={() => {
-              setRoute(item.route);
+              navigate(item.route);
             }}
             cursorStyle="pointer"
             style={{ $focus: { color: C.accentSoft } }}
@@ -234,60 +334,110 @@ export function App(): JSX.Element {
         <view
           x={contentX()}
           y={0}
-          width={viewport().width - contentX()}
-          height={viewport().height - bottomReserved()}
-          display="flex"
-          flexDirection="column"
+          width={contentWidth()}
+          height={contentHeight()}
         >
-          <Show when={route() === 'library'}>
-            <Library
-              family={family()}
-              width={viewport().width - contentX()}
-              height={viewport().height - bottomReserved()}
-              onOpenCreate={() => setRoute('create')}
-              onOpenAlbum={openAlbum}
-              topNav={tv() ? topNav() : undefined}
-            />
+          <Show when={route() === 'library' || route() === 'album'}>
+            <view hidden={route() === 'album'} skipFocus={route() === 'album'}>
+              <Library
+                family={family()}
+                width={contentWidth()}
+                height={contentHeight()}
+                onOpenCreate={() => navigate('create')}
+                onOpenAlbum={openAlbum}
+                hiddenCover={flight()?.returning ? origin : undefined}
+                topNav={tv() ? topNav() : undefined}
+              />
+            </view>
           </Show>
           <Show when={route() === 'create'}>
-            <Create
-              family={family()}
-              width={viewport().width - contentX()}
-              height={viewport().height - bottomReserved()}
-              onDone={() => setRoute('library')}
-            />
+            <ScreenTransition motion={motionDefaults()}>
+              <Create
+                family={family()}
+                width={contentWidth()}
+                height={contentHeight()}
+                onDone={() => navigate('library')}
+              />
+            </ScreenTransition>
           </Show>
-          <Show when={route() === 'album' && album() !== undefined}>
-            <AlbumScreen
-              album={album()!}
-              family={family()}
-              x={contentX()}
-              width={viewport().width - contentX()}
-              height={viewport().height - bottomReserved()}
-              onBack={() => {
-                setRoute('library');
-                setAlbum(undefined);
-              }}
-            />
+          <Show when={album()} keyed>
+            {(selected) => (
+              <ScreenTransition
+                motion={
+                  flight()?.returning === false
+                    ? { type: 'fade' }
+                    : motionDefaults()
+                }
+              >
+                <AlbumScreen
+                  album={selected}
+                  family={family()}
+                  x={contentX()}
+                  width={contentWidth()}
+                  height={contentHeight()}
+                  hideCover={flight()?.returning === false}
+                  onCoverLayout={landCover}
+                  onBack={leaveAlbum}
+                />
+              </ScreenTransition>
+            )}
           </Show>
           <Show when={route() === 'settings'}>
-            <SettingsScreen
-              family={family()}
-              topNav={tv() ? topNav() : undefined}
-              x={contentX()}
-              width={viewport().width - contentX()}
-              height={viewport().height - bottomReserved()}
-            />
+            <ScreenTransition motion={motionDefaults()}>
+              <SettingsScreen
+                family={family()}
+                topNav={tv() ? topNav() : undefined}
+                x={contentX()}
+                width={contentWidth()}
+                height={contentHeight()}
+              />
+            </ScreenTransition>
           </Show>
           <Show when={route() === 'performance'}>
-            <Performance
-              family={family()}
-              topNav={tv() ? topNav() : undefined}
-              width={viewport().width - contentX()}
-              height={viewport().height - bottomReserved()}
-            />
+            <ScreenTransition motion={motionDefaults()}>
+              <Performance
+                family={family()}
+                topNav={tv() ? topNav() : undefined}
+                width={contentWidth()}
+                height={contentHeight()}
+              />
+            </ScreenTransition>
           </Show>
         </view>
+
+        <Show when={pending()} keyed>
+          {(current) => (
+            <Cover
+              album={current.album}
+              size={current.from.width}
+              x={current.from.x}
+              y={current.from.y}
+              zIndex={600}
+            />
+          )}
+        </Show>
+        <Show when={moving()} keyed>
+          {(current) => (
+            <SharedElementFlight
+              from={current.from}
+              to={current.to}
+              zIndex={600}
+              onDone={() => {
+                if (flight()?.to === current.to) setFlight(undefined);
+              }}
+            >
+              <Cover
+                album={current.album}
+                size={current.from.width}
+                radius={
+                  ((current.returning || !tv() ? R.medium : R.large) *
+                    current.from.width) /
+                  current.to.width
+                }
+              />
+            </SharedElementFlight>
+          )}
+        </Show>
 
         <Show when={family() !== 'tv'}>
           {/* The player stays with the shell: the same track whatever screen. */}
