@@ -45,6 +45,8 @@ function Player() {
 
 A target with no bars to style does nothing and returns a function that does nothing, so the call needs no guard. `serviceAvailable('systemBars')` says whether there is anything to style.
 
+`systemBarStyle()` returns what the app asks of the bars at this moment: every applied style, merged.
+
 ## What each target does
 
 | Target             | `content`       | `color`                                       | `hidden`        |
@@ -53,5 +55,7 @@ A target with no bars to style does nothing and returns a function that does not
 | Web                | not available   | `statusBar.color` as the page's `theme-color` | not available   |
 | iOS                | no provider yet | no provider yet                               | no provider yet |
 | TVs, desktop, Roku | no bars         | no bars                                       | no bars         |
+
+On Android a bar the app has not styled follows the system: dark glyphs in light mode, light glyphs in dark mode. A `content` the app applied stays when the user switches between the two.
 
 From Android 15 an app is drawn edge to edge and both bars are transparent: draw the colour you want behind a bar in the scene. Where the bars are, per edge, is in `useViewport().insets.systemBars`.
