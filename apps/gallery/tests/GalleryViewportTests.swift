@@ -78,7 +78,7 @@ final class GalleryViewportTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "dev.solidapp.sona")
         XCUIDevice.shared.orientation = .portrait
-        app.launch()
+        launch(app)
         defer { XCUIDevice.shared.orientation = .portrait }
 
         let rotations: [(UIDeviceOrientation, String)] = [
@@ -114,6 +114,26 @@ final class GalleryViewportTests: XCTestCase {
         return (right >= 20) == settings
     }
 
+    /// The simulator can put an "Open in ...?" confirmation in front of the
+    /// scene when the test runner launches the app. It is a system prompt, not
+    /// the app: dismiss it before the screenshot checks.
+    @MainActor
+    private func launch(_ app: XCUIApplication) {
+        app.launch()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let open = springboard.buttons["Open"]
+        if open.waitForExistence(timeout: 10) {
+            open.tap()
+        } else {
+            let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+            let safariOpen = safari.buttons["Open"]
+            if safariOpen.waitForExistence(timeout: 2) {
+                safariOpen.tap()
+            }
+        }
+        _ = app.wait(for: .runningForeground, timeout: 10)
+    }
+
     @MainActor
     private func tap(_ app: XCUIApplication, x: CGFloat) {
         // The tab targets sit 14–70 pt above the safe bottom. An offset of
@@ -137,6 +157,10 @@ final class GalleryViewportTests: XCTestCase {
             if condition() { return }
             Thread.sleep(forTimeInterval: 0.25)
         } while Date() < deadline
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "\(name) timeout"
+        shot.lifetime = .keepAlways
+        add(shot)
         XCTFail("Timed out waiting for \(name)")
     }
 }
