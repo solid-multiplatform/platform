@@ -29,7 +29,7 @@ export function androidNativeLinks(xml, { schemes, hosts }) {
   const opening = activity.exec(xml);
   const end =
     opening && xml.indexOf('</activity>', opening.index + opening[0].length);
-  if (!opening || end < 0)
+  if (!opening || opening[0].endsWith('/>') || end < 0)
     throw new Error(
       'AndroidManifest.xml has no NativeScriptActivity for deep links',
     );
@@ -110,6 +110,12 @@ function plistArray(xml, key) {
 }
 
 function updatePlistArray(xml, key, entries) {
+  if (
+    !entries.length &&
+    !xml.includes(mark(key, 'start')) &&
+    !xml.includes(mark(key, 'array'))
+  )
+    return xml;
   xml = withoutManaged(xml, key);
   const array = plistArray(xml, key);
   if (!array) {
@@ -164,6 +170,8 @@ export function appleURLTypes(plist, schemes) {
     schemes.length
       ? [
           '<dict>',
+          '\t<key>CFBundleTypeRole</key>',
+          '\t<string>Viewer</string>',
           '\t<key>CFBundleURLName</key>',
           '\t<string>$(PRODUCT_BUNDLE_IDENTIFIER).solid-links</string>',
           '\t<key>CFBundleURLSchemes</key>',
@@ -177,6 +185,7 @@ export function appleURLTypes(plist, schemes) {
 }
 
 export function appleAssociatedDomains(plist, hosts) {
+  if (!hosts.length) return updatePlistArray(plist, associatedDomains, []);
   const before = withoutManaged(plist, associatedDomains);
   const array = plistArray(before, associatedDomains);
   const custom = array ? before.slice(array.start, array.end) : '';

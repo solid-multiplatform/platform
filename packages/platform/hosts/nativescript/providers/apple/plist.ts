@@ -30,10 +30,9 @@ const requirements: Readonly<Record<string, Requirement>> = {
     backgroundModes: ['fetch'],
     infoPlistKeys: ['BGTaskSchedulerPermittedIdentifiers'],
   },
-  links: {
-    infoPlistKeys: ['CFBundleURLTypes'],
-    entitlements: ['com.apple.developer.associated-domains'],
-  },
+  // Associated domains depend on deepLinks.hosts, independently of the
+  // service list. The CLI stages them when that config is present.
+  links: { infoPlistKeys: ['CFBundleURLTypes'] },
   mediaSession: { backgroundModes: ['audio'] },
   push: {
     backgroundModes: ['remote-notification'],

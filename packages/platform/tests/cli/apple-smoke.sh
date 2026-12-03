@@ -23,14 +23,16 @@ corepack pnpm platform add video "$scratch/$archive"
 cp "$framework/tests/cli/apple-media-fixture.ts" src/media-fixture.ts
 cp "$probe/app.ts" src/app.tsx
 cp "$probe/services-probe.ts" src/services-probe.ts
-# The URL scheme the probe's deep link arrives on.
+cp "$probe/incoming-links.ts" src/incoming-links.ts
+node --input-type=module - <<'JS'
+import fs from 'node:fs';
+const file = 'solid-platform.config.json';
+const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+config.deepLinks = { schemes: ['solidprobe'], hosts: ['links.example.test'] };
+fs.writeFileSync(file, JSON.stringify(config, null, 2) + '\n');
+JS
 for plist in "targets/$target"/App_Resources/*/Info.plist; do
-  /usr/libexec/PlistBuddy \
-    -c 'Add :CFBundleURLTypes array' \
-    -c 'Add :CFBundleURLTypes:0 dict' \
-    -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes array' \
-    -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string solidprobe' \
-    -c 'Add :NSLocationWhenInUseUsageDescription string Services probe' "$plist"
+  /usr/libexec/PlistBuddy -c 'Add :NSLocationWhenInUseUsageDescription string Services probe' "$plist"
 done
 cp "$framework/tests/cli/media/clip.mp4" "targets/$target/clip.mp4"
 node --input-type=module - "$target" <<'JS'
@@ -62,6 +64,40 @@ xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" "$app"
 xcrun simctl launch "$udid" "$bundle"
 container=$(xcrun simctl get_app_container "$udid" "$bundle" data)
+
+check_ios_links() {
+  local link_report="$container/Documents/incoming-links.json"
+  local entitlements
+  entitlements=$(find "targets/ios/platforms" -name '*.entitlements' -type f | head -1)
+  test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:0' "$entitlements")" = 'applinks:links.example.test'
+  local url_types
+  url_types=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes' "$app/Info.plist")
+  grep -q 'solidprobe' <<< "$url_types"
+  await_link() {
+    local expected="$1"
+    for _ in {1..30}; do
+      if grep -Fq "$expected" "$link_report" 2>/dev/null; then return; fi
+      sleep 1
+    done
+    echo "Expected $expected in $link_report"
+    cat "$link_report" || true
+    return 1
+  }
+
+  xcrun simctl terminate "$udid" "$bundle" || true
+  rm -f "$link_report"
+  xcrun simctl openurl "$udid" 'solidprobe://links/cold'
+  await_link '"initial":"solidprobe://links/cold"'
+  xcrun simctl openurl "$udid" 'solidprobe://links/warm'
+  await_link '"warm":["solidprobe://links/warm"]'
+  echo 'Custom scheme delivered to the cold start and the running app'
+
+  xcrun simctl terminate "$udid" "$bundle"
+  rm -f "$link_report"
+  SIMCTL_CHILD_SOLID_UNIVERSAL_LINKS_PROBE=1 xcrun simctl launch "$udid" "$bundle"
+  await_link '"initial":"https://links.example.test/cold","warm":["https://links.example.test/warm"]'
+  echo 'Simulated universal-link activities reached both sides of the links port'
+}
 for attempt in {1..90}; do
   if test -s "$container/Documents/plugin-result.txt"; then
     result=$(cat "$container/Documents/plugin-result.txt")
@@ -91,6 +127,7 @@ for attempt in {1..90}; do
       fi
       if grep -q '"done":true' "$report" 2>/dev/null; then
         node "$probe/check.mjs" "$target" "$report"
+        if [[ "$target" == ios ]]; then check_ios_links; fi
         exit
       fi
       sleep 1

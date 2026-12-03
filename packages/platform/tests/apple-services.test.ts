@@ -166,10 +166,7 @@ describe('Apple Info.plist requirements', () => {
         'BGTaskSchedulerPermittedIdentifiers',
         'CFBundleURLTypes',
       ],
-      entitlements: [
-        'aps-environment',
-        'com.apple.developer.associated-domains',
-      ],
+      entitlements: ['aps-environment'],
     });
   });
 

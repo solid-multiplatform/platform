@@ -3,6 +3,7 @@
 // SOLID_SERVICES_PROBE set.
 import { mount as mountMedia } from './media-fixture';
 import { runServicesProbe } from './services-probe';
+import { incomingLinks } from './incoming-links';
 
 export function mount(
   plugins: unknown,
@@ -10,11 +11,22 @@ export function mount(
   input: unknown,
   host: { target: string },
 ): () => void {
+  const stopLinks = host.target === 'ios' ? incomingLinks() : () => {};
   if (
     NSProcessInfo.processInfo.environment.objectForKey('SOLID_SERVICES_PROBE')
   ) {
     void runServicesProbe(host.target === 'apple-tv' ? 'tv' : 'phone');
-    return () => {};
+    return stopLinks;
   }
-  return mountMedia(plugins, fonts, input, host);
+  if (
+    NSProcessInfo.processInfo.environment.objectForKey(
+      'SOLID_UNIVERSAL_LINKS_PROBE',
+    )
+  )
+    return stopLinks;
+  const stopMedia = mountMedia(plugins, fonts, input, host);
+  return () => {
+    stopLinks();
+    stopMedia();
+  };
 }
