@@ -43,9 +43,11 @@ name (`src/family.ts`).
   `@solid-multiplatform/video`, with the scene's own controls (play and pause,
   picture-in-picture where the engine has it, a clock and a progress line) and
   the player in the system's media controls. The clip is generated
-  (`public/media`). It plays on the web today; on a host with no video
-  surface yet the screen says so. `pnpm run test:video` drives it in Chromium
-  from the built bundle.
+  (`public/media`). The web build serves it and the Android build bundles it.
+  `pnpm run test:video` drives the built web bundle in Chromium. After building
+  the Android APK, run `node tests/video-android.e2e.mjs emulator-<port>` from
+  this directory with a portrait phone emulator running. The test drives Watch
+  playback and picture-in-picture, then checks the media service after Home.
 - **Create playlist** — the form in context: `TextField` (single and
   multiline), radio group, palette choice, `DatePicker`, `Select`, a track
   list with selection, `Alert` for discard, `Toast` on create, and every

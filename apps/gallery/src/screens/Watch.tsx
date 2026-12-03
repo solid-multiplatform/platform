@@ -4,6 +4,7 @@
  * controls here are ordinary scene nodes.
  */
 import { createMemo, createSignal, Show, type JSX } from 'solid-js';
+import { useHost } from '@solid-multiplatform/platform/app';
 import { Column, Row } from '@solid-multiplatform/platform/primitives';
 import type {
   Player,
@@ -12,9 +13,6 @@ import type {
 import { Video } from '@solid-multiplatform/video/scene';
 import type { UiFamily } from '../family';
 import { C, R, S, T, formatTime } from '../theme';
-
-/** The gallery's own clip (public/media): the page serves it. */
-const SESSION = './media/session.webm';
 
 function Action(props: {
   label: string;
@@ -54,6 +52,11 @@ export function Watch(props: {
   height: number;
   topNav?: JSX.Element;
 }): JSX.Element {
+  const { target } = useHost();
+  const source =
+    target === 'android' || target === 'android-tv'
+      ? 'asset:///app/media/session.webm'
+      : './media/session.webm';
   const tv = () => props.family === 'tv';
   const mobile = () => props.family === 'mobile';
   const pad = () => (tv() ? S(10) : mobile() ? S(5) : S(6));
@@ -106,12 +109,16 @@ export function Watch(props: {
         </view>
 
         <Video
-          src={SESSION}
+          src={source}
           width={content()}
           height={videoHeight()}
           borderRadius={R.large}
           mediaSession={{ title: 'Studio session', artist: 'Sona' }}
-          onPlayer={setPlayer}
+          onPlayer={(current) => {
+            setPlayer(current);
+            if (current.capabilities.backgroundAudio)
+              run((player) => player.setBackgroundAudio(true));
+          }}
           onSnapshot={setSnapshot}
           onError={(error) =>
             setFailure(
