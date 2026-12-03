@@ -20,6 +20,13 @@ The CLI builds for the simulator. You need macOS and Xcode; CI uses Xcode 26.3 o
 
 Building for a physical iPhone or Apple TV needs your own signing identity and is outside what the CLI does today.
 
+## Back on iPhone
+
+Swipe inward from the leading screen edge to handle Back. The gesture closes
+an active overlay before navigating to the previous screen, using the same
+Back dispatcher as the other hosts. When the current screen has no Back
+action, the edge is available to the app’s own gestures.
+
 ## How it is tested
 
 - `apple` job (`test.yml`), once per target: `tests/cli/apple-smoke.sh` creates an app with `init`, adds a plugin and the video package, builds it, installs it in the newest available simulator, launches it and waits for the Swift plugin command to return its result through NativeScript.

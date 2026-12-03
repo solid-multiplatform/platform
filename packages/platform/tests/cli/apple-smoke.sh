@@ -23,6 +23,7 @@ corepack pnpm platform add video "$scratch/$archive"
 cp "$framework/tests/cli/apple-media-fixture.ts" src/media-fixture.ts
 cp "$probe/app.ts" src/app.tsx
 cp "$probe/services-probe.ts" src/services-probe.ts
+cp "$probe/edge-back-probe.ts" src/edge-back-probe.ts
 # The URL scheme the probe's deep link arrives on.
 for plist in "targets/$target"/App_Resources/*/Info.plist; do
   /usr/libexec/PlistBuddy \
