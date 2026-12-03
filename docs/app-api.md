@@ -275,6 +275,15 @@ come from the mobile demo's researched scroller
 
 ## Enter and exit transitions
 
+`Presence` from `@solid-multiplatform/platform/app` is a scene view that keeps
+its children mounted while it exits. Pass regular view props for layout.
+
+```tsx
+<Presence when={open()} motion={{ type: 'slide-up' }} width={400} height={240}>
+  <text>Connection settings</text>
+</Presence>
+```
+
 `useTransition` from `@solid-multiplatform/platform/transition` animates the scene
 element that receives `ref`. Render the subtree while `mounted()` is true.
 
