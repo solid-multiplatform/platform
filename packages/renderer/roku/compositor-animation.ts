@@ -132,6 +132,9 @@ export class CompositorAnimation extends Events {
   private serial = 0;
   private state: 'scheduled' | 'running' | 'paused' | 'stopped' = 'scheduled';
   private removed = false;
+  /** When the current run began, for `progress`; the render thread reports no frames. */
+  private began = 0;
+  private runDuration = 0;
 
   constructor(value: number, target: number, private duration: number, private easing: string,
     private publish: (value: number) => void, private sink: MotionSink) {
@@ -139,6 +142,23 @@ export class CompositorAnimation extends Events {
   }
   get running() { return this.state === 'running'; }
   get done() { return this.state === 'stopped' || this.removed; }
+  /**
+   * How much of the run has gone by, by the clock: the render thread runs
+   * it and reports only its end. An estimate, and not kept through a pause.
+   */
+  get progress(): number {
+    if (!this.running || this.runDuration <= 0) return 0;
+    const elapsed = (Date.now() - this.began) / this.runDuration;
+    return elapsed < 0 ? 0 : elapsed > 1 ? 1 : elapsed;
+  }
+  /** The speed now, in units per second, from the device curve at `progress`: an estimate. */
+  get velocity(): number {
+    const curve = namedCurves[this.easing];
+    const progress = this.progress;
+    if (!curve || progress <= 0 || progress >= 1) return 0;
+    const slope = (curve(Math.min(1, progress + 0.001)) - curve(Math.max(0, progress - 0.001))) / 0.002;
+    return ((this.target - this.value) * slope * 1000) / this.runDuration;
+  }
   start(): this {
     if (this.removed || this.state === 'stopped') return this;
     if (this.state === 'paused') return this.resume();
@@ -159,6 +179,7 @@ export class CompositorAnimation extends Events {
     // The JS node keeps the value it started from while the render thread
     // animates; the component reports the final value when it stops. Publishing
     // the target here would make layout and hit-testing jump to the end.
+    this.began = Date.now();this.runDuration = duration;
     this.send('start', duration);this.emit('start');
     return this;
   }

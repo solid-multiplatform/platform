@@ -2880,6 +2880,8 @@ export class CoreNode extends EventEmitter {
     settings: Partial<AnimationSettings>,
   ): IAnimationController {
     let animations = this._animations;
+    // The speed of the animation this one replaces, for a spring to go on at.
+    let carried = 0;
     if (animations !== null) {
       const existing = animations[name];
 
@@ -2888,9 +2890,18 @@ export class CoreNode extends EventEmitter {
         const values = controller.props ? controller.props[name] : null;
 
         if (values) {
+          // A spring goes on at the speed the prop has; its own `velocity`
+          // is for a prop at rest.
+          const carried = controller.velocity;
           values.start = (this as any)[name] ?? 0;
           values.target = value;
           controller.progress = 0;
+          controller.eased = 0;
+          if (controller.spring !== null) {
+            controller.spring.sample(0);
+            controller.springVelocity =
+              carried !== 0 ? carried : (settings.spring?.velocity ?? 0);
+          }
 
           // A spring's duration is its own.
           if (
@@ -2907,7 +2918,10 @@ export class CoreNode extends EventEmitter {
           return controller.start();
         }
       }
-      existing?.controller.stop();
+      if (existing) {
+        carried = existing.controller.velocity;
+        existing.controller.stop();
+      }
     } else {
       animations = this._animations = {};
     }
@@ -2919,6 +2933,9 @@ export class CoreNode extends EventEmitter {
       animationProps,
       settings,
     );
+    if (carried !== 0) {
+      controller.springVelocity = carried;
+    }
     animations[name] = { controller, settings };
     return controller.start();
   }

@@ -122,6 +122,13 @@ export interface IAnimationController {
    */
   waitUntilStopped(): Promise<void>;
   readonly state: AnimationControllerState;
+  /** How much of the current play has run, from 0 to 1; 0 when stopped. */
+  readonly progress: number;
+  /**
+   * The speed of the first animated prop now, in its units per second; 0
+   * unless the run is under way.
+   */
+  readonly velocity: number;
 }
 
 export interface AnimationSettings {

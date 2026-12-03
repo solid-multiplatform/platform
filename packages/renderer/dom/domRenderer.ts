@@ -89,7 +89,10 @@ function updateAnimations(time: number) {
     // Still in the delay before this lap.
     if (active < 0) continue;
 
+    task.lastStep = time - task.lastTime;
+    task.lastTime = time;
     if (active >= task.settings.duration) {
+      task.progress = 1;
       task.write(1);
       if (!task.nextLap(time)) {
         task.node.boundsDirty = true;
@@ -100,12 +103,16 @@ function updateAnimations(time: number) {
       continue;
     }
 
+    task.progress = active / task.settings.duration;
+    task.easedBefore = task.eased;
     const spring = task.spring;
     if (spring !== null) {
       spring.sample(active);
-      task.write(1 - spring.a, spring.b * task.springVelocity);
+      task.eased = 1 - spring.a;
+      task.write(task.eased, spring.b * task.springVelocity);
     } else {
-      task.write(task.easing(active / task.settings.duration));
+      task.eased = task.easing(task.progress);
+      task.write(task.eased);
     }
   }
 
@@ -133,6 +140,17 @@ class AnimationController implements lng.IAnimationController {
   /** The spring of a `spring` animation, which then eases by it; else null. */
   spring: Spring | null;
   springVelocity: number;
+  /** How much of the current play has run; 0 when stopped. */
+  progress = 0;
+  /**
+   * The eased progress of the last frame and of the one before, the time of
+   * the last frame and the ms since the one before: the slope `velocity`
+   * reads for an eased run.
+   */
+  eased = 0;
+  easedBefore = 0;
+  lastTime = 0;
+  lastStep = 0;
   pausedTime: number | null = null;
 
   constructor(
@@ -217,6 +235,9 @@ class AnimationController implements lng.IAnimationController {
       this.pausedTime = null;
     } else {
       this.timeStart = now;
+      this.lastTime = now;
+      this.eased = 0;
+      this.spring?.sample(0);
       this.wait = this.settings.delay;
       this.backward = false;
       this.playsLeft = Math.max(1, this.settings.repeat) - 1;
@@ -236,6 +257,7 @@ class AnimationController implements lng.IAnimationController {
   stop() {
     this.leaveTasks();
     this.pausedTime = null;
+    this.progress = 0;
     this.state = 'stopped';
     if (this.stopResolve) {
       this.stopResolve();
@@ -249,6 +271,26 @@ class AnimationController implements lng.IAnimationController {
     this.backward = false;
     this.write(0);
     return this;
+  }
+  /**
+   * The speed of the first prop now, in its units per second: a spring's
+   * from its solver as of the last frame, an eased run's from its last
+   * step. 0 unless the run is under way.
+   */
+  get velocity(): number {
+    if (this.state !== 'running') return 0;
+    for (const prop in this.propsEnd) {
+      const distance =
+        (this.propsEnd[prop]! - this.propsStart[prop]!) *
+        (this.backward ? -1 : 1);
+      if (this.spring !== null)
+        return this.spring.velocityOf(-distance, this.springVelocity);
+      const slope = this.eased - this.easedBefore;
+      return this.lastStep > 0 && slope > 0
+        ? (distance * slope * 1000) / this.lastStep
+        : 0;
+    }
+    return 0;
   }
   waitUntilStopped() {
     if (this.state === 'stopped') return Promise.resolve();
@@ -1517,11 +1559,19 @@ export class DOMNode extends EventEmitter implements IRendererNode {
     settings: Partial<lng.AnimationSettings> = {},
   ): lng.IAnimationController {
     const running = (this.propAnimations ??= {});
-    // A prop has one animation: the new one goes on from where the old got.
+    // A prop has one animation: the new one goes on from where the old got,
+    // and a spring at the speed it had.
+    const carried = running[name]?.velocity ?? 0;
     running[name]?.stop();
-    return (running[name] = this.animate({ [name]: value }, settings).start());
+    const controller = new AnimationController(
+      this,
+      { [name]: value },
+      settings,
+    );
+    if (carried !== 0) controller.springVelocity = carried;
+    return (running[name] = controller.start());
   }
-  private propAnimations?: Record<string, lng.IAnimationController>;
+  private propAnimations?: Record<string, AnimationController>;
 
   /**
    * Places `child` before `before` among this node's children, or last when

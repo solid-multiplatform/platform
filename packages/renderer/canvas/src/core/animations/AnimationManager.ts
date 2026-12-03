@@ -34,6 +34,13 @@ export interface AnimationConfig extends IAnimationController {
   spring: Spring | null;
   /** The starting velocity of a spring, in units per second. */
   springVelocity: number;
+  /**
+   * The eased progress of the last frame and of the one before, and the ms
+   * the last frame advanced: the slope `velocity` reads for an eased run.
+   */
+  eased: number;
+  easedBefore: number;
+  lastStep: number;
   state: AnimationControllerState;
   props: Record<string, PropValues> | null;
   shaderProps: Record<string, PropValues> | null;
@@ -124,6 +131,7 @@ export class AnimationManager {
         }
       }
 
+      anim.lastStep = remainingDt;
       this.applyValues(anim);
 
       if (isFinished) {
@@ -160,6 +168,8 @@ export class AnimationManager {
     } else {
       easedProgress = anim.timingFunction(progress);
     }
+    anim.easedBefore = anim.eased;
+    anim.eased = easedProgress;
 
     const propKeys = anim.propKeys;
     if (propKeys !== null) {

@@ -18,7 +18,7 @@ Things the contract asks of you that are easy to miss:
 - `mount`, `pivot` and `scale` are shorthands: writing one sets both axes.
 - `insertBefore(child, before)` appends when `before` is null and moves a child that is already attached, also from another parent.
 - `createShader(kind, props)` returns `null` when you have no shader of that kind. The kinds every backend should understand are in `SceneEffectKind`: `rounded`, `roundedWithBorder`, `roundedWithShadow`, `roundedWithBorderWithShadow`, `linearGradient`, `radialGradient`.
-- `animate` and `animateProp` follow `SceneAnimationSettings` and `SceneAnimationController` as their comments in `contracts.ts` say: `repeat` counts plays, `restore()` writes the starting values, a controller is `'stopped'` until `start()`.
+- `animate` and `animateProp` follow `SceneAnimationSettings` and `SceneAnimationController` as their comments in `contracts.ts` say: `repeat` counts plays, `restore()` writes the starting values, a controller is `'stopped'` until `start()`, and it reports `progress` and `velocity`.
 - `on('idle', ...)` must fire when a frame ends with nothing left to draw. The platform runs its task queue from it.
 - `requestRender()` schedules a frame. Draw only when something changed.
 
@@ -90,7 +90,9 @@ The cases check that:
 - `pause` holds the value and `start` resumes from it; `stop` leaves the props where they are; `restore` puts them back;
 - `waitUntilStopped` resolves once per run, also for a prop animated a second time with the same settings object;
 - `loop` runs until stopped, `repeat` is the number of plays, `stopMethod: 'reverse'` plays back to the start, and `delay` and `repeatDelay` hold the animation back;
-- a spring follows the spring equation on each sampled frame, with and without a starting velocity, ignores `duration` and `easing`, and lands on its target;
+- a spring follows the spring equation on each sampled frame, in position and in `velocity`, with and without a starting velocity, ignores `duration` and `easing`, and lands on its target;
+- `progress` and `velocity` follow a run and are 0 when it is stopped;
+- a spring that replaces a moving animation of its prop starts at that animation's speed, and at its own `velocity` when the prop is at rest;
 - a text node reads back its text props;
 - a `rounded` shader is created and attaches to a node;
 - listeners can be added and removed;

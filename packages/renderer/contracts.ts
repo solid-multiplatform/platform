@@ -210,6 +210,15 @@ export interface SceneAnimationController {
    * `'paused'`.
    */
   readonly state: 'scheduled' | 'running' | 'paused' | 'stopped';
+  /** How much of the current play has run, from 0 to 1; 0 when stopped. */
+  readonly progress: number;
+  /**
+   * The speed of the animated prop now, in its units per second, signed;
+   * 0 unless the run is under way. For an `animate()` of several props, the
+   * first one given. A gesture reads it to take a moving node over, and a
+   * spring that replaces a moving animation starts with it.
+   */
+  readonly velocity: number;
 }
 
 /**
@@ -247,7 +256,8 @@ export interface SceneNode extends SceneNodeProps {
   /**
    * Animates one numeric prop, started. A running animation of that prop is
    * replaced: the prop goes on from where it is, and the controller of the
-   * replaced one is this one or is stopped.
+   * replaced one is this one or is stopped. A spring goes on at the speed
+   * the prop had too; its `velocity` setting is for a prop at rest.
    */
   animateProp(
     name: string,
