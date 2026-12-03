@@ -30,7 +30,10 @@ const work = path.join(
   target === 'ios' ? 'iOS' : 'Android',
 );
 const result = (command, args) =>
-  execFileSync(command, args, { encoding: 'utf8' });
+  execFileSync(command, args, {
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+  });
 const local = (command, args) =>
   execFileSync(command, args, {
     cwd: app,
