@@ -3,6 +3,10 @@ import { AppScope, type DesignSize } from '../app/context.js';
 import { useTheme } from '../sdk/theme.jsx';
 import { viewport } from '../sdk/viewport.js';
 import { Column } from './Column.jsx';
+import {
+  ScreenTransition,
+  type ScreenTransitionProps,
+} from './ScreenTransition.jsx';
 import type { ColumnProps } from './types.js';
 
 export interface ScreenProps extends Omit<ColumnProps, 'padding' | 'scale'> {
@@ -21,6 +25,8 @@ export interface ScreenProps extends Omit<ColumnProps, 'padding' | 'scale'> {
   fit?: 'extend' | 'contain';
   /** Space between the safe area and the content, in design units. */
   padding?: number;
+  /** Animate this screen when the route mounts or leaves. */
+  motion?: ScreenTransitionProps['motion'];
 }
 
 /**
@@ -35,6 +41,7 @@ export function Screen(props: ScreenProps): JSX.Element {
   const theme = () => useTheme();
   const [local, rest] = splitProps(props, [
     'designSize',
+    'motion',
     'fit',
     'padding',
     'gap',
@@ -73,7 +80,8 @@ export function Screen(props: ScreenProps): JSX.Element {
     };
   });
   return (
-    <view
+    <ScreenTransition
+      motion={local.motion ?? false}
       width={viewport().width}
       height={viewport().height}
       color={theme().colors.background}
@@ -93,6 +101,6 @@ export function Screen(props: ScreenProps): JSX.Element {
       >
         {local.children as JSX.Element}
       </Column>
-    </view>
+    </ScreenTransition>
   );
 }

@@ -56,6 +56,10 @@ export { AppErrorBoundary } from '../primitives/AppErrorBoundary.jsx';
 // Routing. `Route`, `useNavigate` and the rest come from `@solidjs/router`.
 export { HashRouter } from '../primitives/router.js';
 export { KeepAliveRoute } from '../primitives/KeepAlive.jsx';
+export {
+  ScreenTransition,
+  type ScreenTransitionProps,
+} from '../primitives/ScreenTransition.jsx';
 // Screen history with keyed focus restore.
 export {
   createScreenHistory,
