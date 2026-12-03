@@ -2,11 +2,11 @@
 // the web host's pointer sink, the rail follows the drag, the release flings,
 // the rail snaps to item + gap, and a settled rail requests no more frames.
 import { expect, test, vi } from 'vitest';
-import type { ElementNode } from '@solid-multiplatform/platform';
+import { RendererMain } from '@solid-multiplatform/renderer';
+import { getRenderer, type ElementNode } from '@solid-multiplatform/platform';
 import { startApp } from '@solid-multiplatform/platform/host';
 import { webHost } from '@solid-multiplatform/platform/host/web';
 import { Row } from '@solid-multiplatform/platform/primitives';
-import { frameCount, settle } from './setup';
 
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -14,7 +14,8 @@ const sleep = (ms: number) =>
 const ITEM = 180;
 const GAP = 20;
 const VIEWPORT = 580;
-const MAX = 12 * ITEM + 11 * GAP - VIEWPORT; // 1800, a multiple of the slot
+const ITEMS = 16;
+const MAX = ITEMS * (ITEM + GAP) - GAP - VIEWPORT;
 
 const mount = () => {
   document.body.innerHTML =
@@ -41,7 +42,7 @@ const mount = () => {
             scroll="touch"
             gap={GAP}
           >
-            {Array.from({ length: 12 }, (_, i) => (
+            {Array.from({ length: ITEMS }, (_, i) => (
               <view
                 width={ITEM}
                 height={200}
@@ -52,7 +53,7 @@ const mount = () => {
         </view>
       </view>
     ),
-    {},
+    { renderer: { appWidth: 1920, appHeight: 1080 } },
   ) as () => void;
   return { surface, row, stop };
 };
@@ -67,28 +68,21 @@ function pointerAt(surface: HTMLElement) {
   });
 }
 
-/** Wait until `read()` reports the same value for `quiet` frames in a row. */
-async function waitForStable(read: () => number, quiet = 8) {
-  let last = read();
-  let still = 0;
-  for (let i = 0; i < 400 && still < quiet; i++) {
-    await sleep(32);
-    const value = read();
-    if (value === last) {
-      still++;
-    } else {
-      still = 0;
-      last = value;
-    }
-  }
-  if (still < quiet)
-    throw new Error('timed out waiting for the rail to settle');
-}
-
 test('a mouse drag flings a Row, snaps it and stops', async () => {
   const { surface, row, stop } = mount();
   try {
-    await settle();
+    const renderer = getRenderer();
+    if (!(renderer instanceof RendererMain)) throw new Error('Expected WebGL');
+    let frames = 0;
+    let idle = false;
+    renderer.on('frameTick', () => {
+      frames++;
+      idle = false;
+    });
+    renderer.on('idle', () => {
+      idle = true;
+    });
+    await vi.waitFor(() => expect(idle).toBe(true), { timeout: 5_000 });
     const at = pointerAt(surface);
     // Keep the scene point in the source object so the events read naturally.
     const send = (type: string, x: number, y: number) => {
@@ -115,23 +109,21 @@ test('a mouse drag flings a Row, snaps it and stops', async () => {
     // The rail followed the pointer.
     const dragged = -row.x;
     expect(dragged).toBeGreaterThan(300);
-    // The page/row itself is clipped, so the drag reached the rail.
+    const animate = vi.spyOn(row, 'animate');
+    const beforeRelease = frames;
     send('pointerup', 100, 100);
 
-    // The horizontal Row snaps to item + gap. Wait until it is on a slot,
-    // then for it to stay there and for the renderer to go quiet. "No change
-    // for a while" alone is not rest: with every browser test file running
-    // at once, frames here have come more than 400 ms apart in mid-fling.
-    const offSlot = () => {
-      const at = -row.x;
-      return Math.abs(at - Math.round(at / (ITEM + GAP)) * (ITEM + GAP));
-    };
-    await vi.waitFor(() => expect(offSlot()).toBeLessThan(0.05), {
-      timeout: 12_000,
-      interval: 32,
-    });
-    await waitForStable(() => row.x);
-    await settle();
+    // The controller and the renderer report when the flight and the
+    // final draw finish, even when browser frames are delayed under load.
+    expect(animate).toHaveBeenCalledTimes(1);
+    await animate.mock.results[0]!.value.waitUntilStopped();
+    await vi.waitFor(
+      () => {
+        expect(idle).toBe(true);
+        expect(frames).toBeGreaterThan(beforeRelease);
+      },
+      { timeout: 5_000 },
+    );
 
     const settled = -row.x;
     // A fling carried it past where the finger released, and the snap put it
@@ -143,10 +135,15 @@ test('a mouse drag flings a Row, snaps it and stops', async () => {
     const nearest = Math.round(settled / slot) * slot;
     expect(Math.abs(settled - nearest)).toBeLessThan(0.05);
 
-    // Frames zero after settle: the engine, not just the renderer, rested.
-    const before = frameCount();
-    await sleep(600);
-    expect(frameCount()).toBe(before);
+    const before = frames;
+    const raf = vi.spyOn(window, 'requestAnimationFrame');
+    try {
+      await sleep(600);
+      expect(frames).toBe(before);
+      expect(raf).not.toHaveBeenCalled();
+    } finally {
+      raf.mockRestore();
+    }
   } finally {
     stop();
   }
