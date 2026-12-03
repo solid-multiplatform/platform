@@ -84,6 +84,7 @@ async function show(backend: Backend, src?: string) {
         <view w={WIDTH} h={HEIGHT} color={RED}>
           <Video
             {...BOX}
+            borderRadius={24}
             src={src}
             autoplay
             mediaSession={{ title: 'Six seconds of green' }}
@@ -184,6 +185,7 @@ describe.each(['webgl', 'canvas'] as const)('<Video> on %s', (backend) => {
       }).toEqual(BOX);
       // The canvas: empty inside the node, the background around it.
       expect(scene.pixel(240, 127), 'inside').toEqual([0, 0, 0, 0]);
+      expect(scene.pixel(121, 61), 'rounded corner').toEqual([255, 0, 0, 255]);
       expect(scene.pixel(60, 127), 'left of it').toEqual([255, 0, 0, 255]);
       expect(scene.pixel(240, 230), 'below it').toEqual([255, 0, 0, 255]);
     } finally {
