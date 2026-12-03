@@ -8,8 +8,9 @@ import { Application, Utils } from '@nativescript/core';
 import { installServices } from '@solid-multiplatform/platform/services';
 import { androidServices } from '../nativescript/providers/android/manifest.ts';
 
-export function runAndroid(loadApp, { services } = {}) {
-  runNativeApp(
+export function runAndroid(loadApp, options = {}) {
+  const { services } = options;
+  return runNativeApp(
     'android',
     loadApp,
     (canvas, bridge, platform, root, history, back) => {
@@ -40,5 +41,6 @@ export function runAndroid(loadApp, { services } = {}) {
         },
       };
     },
+    options,
   );
 }

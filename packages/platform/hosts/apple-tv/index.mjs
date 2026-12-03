@@ -6,20 +6,25 @@ import { liveDelegateHook } from '../apple/delegate.mjs';
 import { captureAppleLinks } from '../apple/links.mjs';
 import { runNativeApp } from '../nativescript/boot.mjs';
 
-export function runAppleTV(loadApp) {
+export function runAppleTV(loadApp, options = {}) {
   const links = captureAppleLinks();
-  runNativeApp('apple-tv', loadApp, (_canvas, bridge) => {
-    // Lazy providers: nothing is constructed until the app uses a service.
-    const removeServices = installServices(
-      appleServices({
-        form: 'tv',
-        links: liveDelegateHook(links, 'application:openURL:options:'),
-      }),
-    );
-    const remote = bindRemote(bridge, Application.ios.window);
-    return () => {
-      remote.unbind();
-      removeServices();
-    };
-  });
+  return runNativeApp(
+    'apple-tv',
+    loadApp,
+    (_canvas, bridge) => {
+      // Lazy providers: nothing is constructed until the app uses a service.
+      const removeServices = installServices(
+        appleServices({
+          form: 'tv',
+          links: liveDelegateHook(links, 'application:openURL:options:'),
+        }),
+      );
+      const remote = bindRemote(bridge, Application.ios.window);
+      return () => {
+        remote.unbind();
+        removeServices();
+      };
+    },
+    options,
+  );
 }
