@@ -31,10 +31,6 @@ export interface PlatformCapabilities {
   inputs: InputKind[];
   /** Hardware or host support for system-level colour appearance. */
   colorScheme: boolean;
-  /** The host can report safe-area/cutout/IME insets. */
-  insets: boolean;
-  /** The host can produce haptic feedback. */
-  haptics: boolean;
   /** Whether a focused element draws a focus ring (see {@link FocusVisibility}). */
   focusVisibility: FocusVisibility;
 }
@@ -44,32 +40,24 @@ const defaults: Record<PlatformTarget, PlatformCapabilities> = {
     target: 'web',
     inputs: ['keyboard', 'mouse', 'touch'],
     colorScheme: true,
-    insets: true,
-    haptics: false,
     focusVisibility: 'auto',
   },
   tizen: {
     target: 'tizen',
     inputs: ['remote'],
     colorScheme: true,
-    insets: false,
-    haptics: false,
     focusVisibility: 'always',
   },
   webos: {
     target: 'webos',
     inputs: ['remote', 'mouse'],
     colorScheme: true,
-    insets: false,
-    haptics: false,
     focusVisibility: 'always',
   },
   vizio: {
     target: 'vizio',
     inputs: ['remote'],
     colorScheme: true,
-    insets: false,
-    haptics: false,
     focusVisibility: 'always',
   },
   // The PlayStation 4 browser has a mouse pointer and left click, and no
@@ -79,56 +67,42 @@ const defaults: Record<PlatformTarget, PlatformCapabilities> = {
     target: 'ps4',
     inputs: ['mouse'],
     colorScheme: true,
-    insets: false,
-    haptics: false,
     focusVisibility: 'always',
   },
   roku: {
     target: 'roku',
     inputs: ['remote'],
     colorScheme: true,
-    insets: false,
-    haptics: false,
     focusVisibility: 'always',
   },
   android: {
     target: 'android',
     inputs: ['touch', 'keyboard'],
     colorScheme: true,
-    insets: true,
-    haptics: true,
     focusVisibility: 'auto',
   },
   'android-tv': {
     target: 'android-tv',
     inputs: ['remote', 'gamepad'],
     colorScheme: true,
-    insets: true,
-    haptics: false,
     focusVisibility: 'always',
   },
   ios: {
     target: 'ios',
     inputs: ['touch', 'keyboard'],
     colorScheme: true,
-    insets: true,
-    haptics: true,
     focusVisibility: 'auto',
   },
   'apple-tv': {
     target: 'apple-tv',
     inputs: ['remote', 'gamepad'],
     colorScheme: true,
-    insets: true,
-    haptics: false,
     focusVisibility: 'always',
   },
   desktop: {
     target: 'desktop',
     inputs: ['keyboard', 'mouse', 'touch'],
     colorScheme: true,
-    insets: false,
-    haptics: false,
     focusVisibility: 'auto',
   },
 };
