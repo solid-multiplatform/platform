@@ -16,9 +16,9 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 196   |
+| tested      | 202   |
 | device      | 46    |
-| preview     | 496   |
+| preview     | 490   |
 | in progress | 0     |
 | no          | 471   |
 
@@ -30,9 +30,9 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `vizio`           | 5      | 0      | 57      | 0           | 31  |
 | `ps4`             | 6      | 0      | 28      | 0           | 59  |
 | `roku`            | 5      | 17     | 19      | 0           | 52  |
-| `android`         | 37     | 6      | 28      | 0           | 22  |
+| `android`         | 40     | 6      | 25      | 0           | 22  |
 | `android-tv`      | 5      | 23     | 31      | 0           | 34  |
-| `ios`             | 29     | 0      | 30      | 0           | 34  |
+| `ios`             | 32     | 0      | 27      | 0           | 34  |
 | `apple-tv`        | 22     | 0      | 23      | 0           | 48  |
 | `desktop-linux`   | 34     | 0      | 25      | 0           | 34  |
 | `desktop-windows` | 0      | 0      | 54      | 0           | 39  |
@@ -62,10 +62,10 @@ Notes:
 | Feature                                                                                       | web     | tizen   | webos   | vizio   | ps4     | roku    | android | android-tv | ios     | apple-tv | desktop-linux | desktop-windows | desktop-macos |
 | --------------------------------------------------------------------------------------------- | ------- | ------- | ------- | ------- | ------- | ------- | ------- | ---------- | ------- | -------- | ------------- | --------------- | ------------- |
 | Host contract (`startApp` / `HostDefinition`)                                                 | tested  | preview | preview | preview | tested  | device  | device  | device     | tested  | tested   | tested        | preview         | preview       |
-| Flex layout (`src/core/flexLayout.ts`)                                                        | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
-| Text rendering                                                                                | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | tested        | preview         | preview       |
+| Flex layout (`src/core/flexLayout.ts`)                                                        | tested  | preview | preview | preview | preview | preview | tested  | preview    | tested  | preview  | preview       | preview         | preview       |
+| Text rendering                                                                                | tested  | preview | preview | preview | preview | device  | tested  | preview    | tested  | preview  | tested        | preview         | preview       |
 | Text selection and copy (`<Text selectable>`)                                                 | tested  | preview | preview | preview | preview | no      | preview | preview    | preview | preview  | preview       | preview         | preview       |
-| Focus and key handling                                                                        | tested  | preview | preview | preview | tested  | device  | preview | preview    | preview | preview  | tested        | preview         | preview       |
+| Focus and key handling                                                                        | tested  | preview | preview | preview | tested  | device  | tested  | preview    | tested  | preview  | tested        | preview         | preview       |
 | Focus visibility policy (`focusVisibility`)                                                   | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Pointer and touch input (`src/sdk/input.ts`)                                                  | tested  | preview | preview | preview | tested  | no      | preview | no         | preview | no       | tested        | preview         | preview       |
 | Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard)             | preview | no      | no      | no      | no      | no      | tested  | device     | preview | tested   | no            | no              | no            |
@@ -356,11 +356,17 @@ Notes:
 - Host contract (`startApp` / `HostDefinition`), ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; the generated app starts through `startApp(nativeHost(...))` in a simulator)
 - Host contract (`startApp` / `HostDefinition`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; the generated entry calls `startApp(desktopHost())` and the host suite drives it)
 - Flex layout (`src/core/flexLayout.ts`), web: packages/platform/tests/webgl/flex-text.test.tsx (test.yml: browser; flex rows and columns with measured text in Chromium)
+- Flex layout (`src/core/flexLayout.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; padding, cross-axis centring and text-dependent column positions in a flex row are checked against framebuffer pixels)
+- Flex layout (`src/core/flexLayout.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); padding, cross-axis centring and text-dependent column positions in a flex row are checked against framebuffer pixels)
 - Text rendering, web: packages/platform/tests/webgl/flex-text.test.tsx (test.yml: browser; with text-fit.test.tsx: text is laid out and measured by the WebGL backend in Chromium, and its ink stays inside the box its parent reserved)
+- Text rendering, android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; painted glyphs from the bundled Lato atlas inside the measured label)
+- Text rendering, ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); painted glyphs from the bundled Lato atlas inside the measured label)
 - Text rendering, desktop-linux: packages/host-desktop/tests/scene/run.mjs (desktop-runtime.yml: linux; the fixture's glyph pixels and per-cell text map are compared with Chromium's)
 - Text selection and copy (`<Text selectable>`), web: packages/platform/tests/webgl/text-selection.test.tsx (test.yml: browser; with tests/contract-selection.test.tsx in `unit`: a drag highlights characters 5–15 at their glyph advances in real WebGL, a click clears it, and keyboard copy reaches the clipboard service)
 - Focus and key handling, web: packages/platform/tests/cli/browser-smoke.mjs (test.yml: projects, called by tests/cli/projects-smoke.sh; Enter on the focused row of the generated web app in Chromium)
 - Focus and key handling, ps4: packages/platform/tests/webgl/ps4-host.test.tsx (test.yml: browser; pointer movement focuses and a click selects by pressing Enter on the focused node, in Chromium, Firefox and WebKit)
+- Focus and key handling, android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; Right and Enter through the native host key bridge focused and activated the second button; verified by its painted state)
+- Focus and key handling, ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); Right and Enter through the native host key bridge focused and activated the second button; verified by its painted state)
 - Focus and key handling, desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; keys go through SDL's queue and, with xdotool, are real X events; focus moves with Right and Left)
 - Focus visibility policy (`focusVisibility`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the same keys and pointer drive the built showcase in Chromium and WebKit) with packages/platform/tests/focus-visibility.test.tsx (test.yml: unit; a pointer click focuses without the `$focus` state, a key turns it on, and a focused Button follows the policy)
 - Pointer and touch input (`src/sdk/input.ts`), web: packages/platform/tests/cli/browser-smoke.mjs (test.yml: projects; a real pointer clicks the generated app and the focused control is asserted in Chromium)

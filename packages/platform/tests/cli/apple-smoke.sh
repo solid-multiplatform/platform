@@ -23,6 +23,7 @@ corepack pnpm platform add video "$scratch/$archive"
 cp "$framework/tests/cli/apple-media-fixture.ts" src/media-fixture.ts
 cp "$probe/app.ts" src/app.tsx
 cp "$probe/services-probe.ts" src/services-probe.ts
+cp "$probe/../mobile-scene/app.tsx" src/mobile-scene.tsx
 # The URL scheme the probe's deep link arrives on.
 for plist in "targets/$target"/App_Resources/*/Info.plist; do
   /usr/libexec/PlistBuddy \
@@ -60,6 +61,16 @@ raise SystemExit("Simulator unavailable")
 xcrun simctl boot "$udid" || xcrun simctl bootstatus "$udid" -b
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" "$app"
+if [[ "$target" == ios ]]; then
+  data=$(xcrun simctl get_app_container "$udid" "$bundle" data)
+  report="$data/Documents/mobile-scene.json"
+  rm -f "$report"
+  SIMCTL_CHILD_SOLID_LAYOUT_PROBE=1 xcrun simctl launch "$udid" "$bundle"
+  for _ in {1..45}; do test -s "$report" && break; sleep 1; done
+  xcrun simctl io "$udid" screenshot "$scratch/mobile-scene.png"
+  node "$probe/../mobile-scene/check.mjs" "$report" "$scratch/mobile-scene.png"
+  xcrun simctl terminate "$udid" "$bundle"
+fi
 xcrun simctl launch "$udid" "$bundle"
 container=$(xcrun simctl get_app_container "$udid" "$bundle" data)
 for attempt in {1..90}; do
