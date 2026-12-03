@@ -89,12 +89,23 @@ jobs:
           install() {
             sudo apt-get update -o Acquire::Retries=5 ||
               sleep 15 && sudo apt-get update -o Acquire::Retries=5
-            pnpm exec playwright install --with-deps chromium webkit
+            pnpm exec playwright install --with-deps chromium firefox webkit
+            # Firefox draws WebGL with Mesa's software rasteriser through EGL
+            # (libegl1), and only when it has an X display
+            # (tests/webgl/firefox-launch.mjs).
+            sudo apt-get install -y -o Acquire::Retries=5 xvfb libegl1 libegl-mesa0 libgl1-mesa-dri libglx-mesa0
           }
           install || { sleep 20; install; }
-      - name: WebGL and Canvas in Chromium and WebKit
+      # Firefox decides at start-up whether it has GL from its probe process
+      # (glxtest), and gives up on it after 4 s for the whole session. The
+      # first GL program on a fresh runner has taken up to 4.5 s (loading
+      # Mesa and LLVM from disk), later ones 50 ms: run the probe once first.
+      - name: Warm the GL stack for Firefox
+        run: xvfb-run -a "$(ls -d ~/.cache/ms-playwright/firefox-*/firefox/glxtest)" glx -f 1 >/dev/null
+      - name: WebGL and Canvas in Chromium, Firefox and WebKit
         run: |
           pnpm test:webgl:chromium
+          xvfb-run -a pnpm test:webgl:firefox
           pnpm test:webgl:webkit
       - name: Compare actual Canvas and WebGL pixels
         run: node tests/visual/run.mjs "$RUNNER_TEMP/visual"
@@ -104,33 +115,6 @@ jobs:
           name: renderer-visual-samples
           path: ${{ runner.temp }}/visual/*.png
           if-no-files-found: ignore
-  # Firefox needs a software GL driver on a runner without a GPU, and the
-  # hosted image does not give it one: every WebGL context fails with
-  # FEATURE_FAILURE_WEBGL_EXHAUSTED_DRIVERS even with Mesa installed and
-  # llvmpipe forced. No TV vendor engine is Firefox (Tizen, webOS and Vizio
-  # are Chromium; Safari and ipadOS are WebKit), so this job is a bonus and
-  # does not block a merge; it runs so a future runner image can turn it on.
-  browser-firefox:
-    runs-on: ubuntu-24.04
-    continue-on-error: true
-    defaults:
-      run:
-        working-directory: packages/platform
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - uses: pnpm/action-setup@v4
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm -w run build
-      - run: pnpm exec playwright install --with-deps firefox
-      - run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dri libegl-mesa0 libglx-mesa0
-      - name: WebGL and Canvas in Firefox
-        env:
-          LIBGL_ALWAYS_SOFTWARE: '1'
-          GALLIUM_DRIVER: llvmpipe
-        run: pnpm test:webgl:firefox
   # The browser-TV targets only ever run in Chromium today. The showcase is
   # the app-level walk (keyboard, mouse, ARIA, every service probe, and the
   # two-second idle rule), so it runs in each engine; WebKit also covers
@@ -142,9 +126,6 @@ jobs:
       fail-fast: false
       matrix:
         engine: [chromium, firefox, webkit]
-    # Firefox gets no software WebGL on this runner (see browser-firefox):
-    # it runs so the walk is exercised where it can be, but does not block.
-    continue-on-error: ${{ matrix.engine == 'firefox' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -161,10 +142,22 @@ jobs:
             pnpm --dir apps/showcase exec playwright install --with-deps ${{ matrix.engine }}
           }
           install || { sleep 20; install; }
-      # Headless Firefox has no GPU and needs a software rasteriser.
+      # Firefox draws WebGL with Mesa's software rasteriser through EGL
+      # (libegl1, which Firefox's own dependencies do not include), and only
+      # when it has an X display (tests/webgl/firefox-launch.mjs).
       - if: matrix.engine == 'firefox'
-        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dri libegl-mesa0 libglx-mesa0
-      - run: pnpm --dir apps/showcase run test:${{ matrix.engine }}
+        run: sudo apt-get install -y -o Acquire::Retries=5 xvfb libegl1 libegl-mesa0 libgl1-mesa-dri libglx-mesa0
+      - if: matrix.engine != 'firefox'
+        run: pnpm --dir apps/showcase run test:${{ matrix.engine }}
+      # Firefox decides at start-up whether it has GL from its probe process
+      # (glxtest), and gives up on it after 4 s for the whole session. The
+      # first GL program on a fresh runner has taken up to 4.5 s (loading
+      # Mesa and LLVM from disk), later ones 50 ms: run the probe once first.
+      - if: matrix.engine == 'firefox'
+        name: Warm the GL stack for Firefox
+        run: xvfb-run -a "$(ls -d ~/.cache/ms-playwright/firefox-*/firefox/glxtest)" glx -f 1 >/dev/null
+      - if: matrix.engine == 'firefox'
+        run: xvfb-run -a pnpm --dir apps/showcase run test:firefox
   projects:
     runs-on: ubuntu-24.04
     defaults:
@@ -191,6 +184,13 @@ jobs:
           }
           install || { sleep 20; install; }
       - run: bash tests/cli/projects-smoke.sh
+      # The reference app (Sona): its types, and its web and TV builds.
+      - name: Gallery
+        working-directory: apps/gallery
+        run: |
+          pnpm run check
+          pnpm run build
+          pnpm run build:tizen
   apple:
     strategy:
       fail-fast: false
