@@ -1,3 +1,15 @@
+import { getRenderer } from '../core/lightningInit.js';
+import { chooseMotionDefaults } from '../core/motionDefaults.js';
+import { useCapabilities } from './capabilities.js';
+
+/** Pick a screen transition for the active target and its renderer. */
+export function motionDefaults() {
+  return chooseMotionDefaults(
+    useCapabilities(),
+    getRenderer()?.capabilities?.compositorProps ?? [],
+  );
+}
+
 interface Controller {
   start(): unknown;
   stop(): unknown;

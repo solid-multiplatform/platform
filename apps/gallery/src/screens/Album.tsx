@@ -1,4 +1,5 @@
 import { createSignal, For, Show, type JSX } from 'solid-js';
+import type { ElementNode } from '@solid-multiplatform/platform';
 import {
   ContextMenu,
   Column,
@@ -25,6 +26,8 @@ export function AlbumScreen(props: {
   x?: number;
   onBack?(): void;
   onPlay?(): void;
+  hideCover?: boolean;
+  onCoverLayout?(node: ElementNode): void;
   topNav?: JSX.Element;
 }): JSX.Element {
   const tv = () => props.family === 'tv';
@@ -32,6 +35,7 @@ export function AlbumScreen(props: {
   const pad = () => (tv() ? S(10) : mobile() ? S(5) : S(6));
   const width = () => props.width;
   const cover = () => (tv() ? 360 : mobile() ? width() - 2 * pad() : 280);
+  let coverNode: ElementNode | undefined;
 
   const [menu, setMenu] = createSignal(false);
   const [contextAt, setContextAt] = createSignal<{ x: number; y: number }>();
@@ -75,6 +79,10 @@ export function AlbumScreen(props: {
         gap={S(6)}
         scroll={tv() ? 'auto' : 'touch'}
         selected={0}
+        autofocus={tv()}
+        onLayout={() => {
+          if (coverNode?.rendered) props.onCoverLayout?.(coverNode);
+        }}
       >
         {props.topNav}
         <view
@@ -104,9 +112,13 @@ export function AlbumScreen(props: {
           >
             <view x={pad()}>
               <Cover
+                ref={(node) => {
+                  coverNode = node;
+                }}
                 album={props.album}
                 size={cover()}
                 radius={tv() ? R.large : R.medium}
+                hidden={props.hideCover}
               />
             </view>
           </view>

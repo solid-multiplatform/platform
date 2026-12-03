@@ -200,6 +200,25 @@ its transition. An animation already running on that property continues.
 tile.setImmediate('alpha', 0.5);
 ```
 
+## Platform motion defaults
+
+`motionDefaults()` from `@solid-multiplatform/platform/motion` chooses a
+screen transition from the host and renderer capabilities. Pass it to the
+`motion` prop on `Screen`, `ScreenTransition` or `Presence`.
+
+```tsx
+import { motionDefaults } from '@solid-multiplatform/platform/motion';
+
+<Screen motion={motionDefaults()}>{content}</Screen>;
+```
+
+The iOS preset uses a spring and TV uses a short fade. The Android preset
+uses Material's emphasized deceleration curve. [Material motion guidance](https://github.com/material-components/material-components-android/blob/master/docs/theming/Motion.md#curves-easing--duration)
+
+A renderer that advertises compositor alpha gets a fade with a named easing.
+On Roku that easing maps to SceneGraph's `outCubic`.
+An explicit spring on Roku uses the renderer's JavaScript clock.
+
 ## Reduced motion
 
 When the user has asked their device for less motion, nothing animates:

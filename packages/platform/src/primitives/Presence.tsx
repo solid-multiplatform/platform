@@ -5,7 +5,7 @@ import { chainRefs } from './utils/chainFunctions.js';
 
 export interface PresenceProps extends NodeProps {
   when: boolean;
-  motion?: Pick<TransitionOptions, 'type' | 'duration' | 'distance'>;
+  motion?: Omit<TransitionOptions, 'when' | 'onExited'>;
   onExited?(): void;
 }
 
@@ -27,6 +27,12 @@ export function Presence(props: PresenceProps): JSX.Element {
     },
     get distance() {
       return local.motion?.distance;
+    },
+    get easing() {
+      return local.motion?.easing;
+    },
+    get spring() {
+      return local.motion?.spring;
     },
     onExited: () => local.onExited?.(),
   });
