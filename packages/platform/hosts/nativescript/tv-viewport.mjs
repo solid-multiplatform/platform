@@ -1,3 +1,4 @@
+import { readAndroidInsets } from './android-insets.mjs';
 import {
   updateViewport,
   zeroInsets,
@@ -89,25 +90,14 @@ function measureAndroid(root) {
   const width = view?.getWidth();
   const height = view?.getHeight();
   if (!(width > 0 && height > 0)) return undefined;
-  let systemBars = zeroInsets;
-  let displayCutout = zeroInsets;
-  let safeArea = zeroInsets;
-  const insets = view.getRootWindowInsets();
-  if (insets && android.os.Build.VERSION.SDK_INT >= 30) {
-    const types = android.view.WindowInsets.Type;
-    systemBars = edges(insets.getInsets(types.systemBars()));
-    displayCutout = edges(insets.getInsets(types.displayCutout()));
-    safeArea = edges(
-      insets.getInsets(types.systemBars() | types.displayCutout()),
-    );
-  } else if (insets) {
-    systemBars = safeArea = {
-      top: insets.getSystemWindowInsetTop(),
-      right: insets.getSystemWindowInsetRight(),
-      bottom: insets.getSystemWindowInsetBottom(),
-      left: insets.getSystemWindowInsetLeft(),
-    };
-  }
+  const { safeArea, systemBars, displayCutout } = readAndroidInsets(
+    view,
+    1,
+  ) ?? {
+    safeArea: zeroInsets,
+    systemBars: zeroInsets,
+    displayCutout: zeroInsets,
+  };
   const reducedMotion =
     android.provider.Settings.Global.getFloat(
       view.getContext().getContentResolver(),

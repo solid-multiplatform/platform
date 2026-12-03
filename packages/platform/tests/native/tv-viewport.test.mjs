@@ -36,13 +36,23 @@ function fakeAndroid({ width, height, bars = zero, cutout = zero }) {
       Object.keys(zero).map((edge) => [edge, Math.max(a[edge], b[edge])]),
     );
   globalThis.android = {
-    os: { Build: { VERSION: { SDK_INT: 36 } } },
-    view: {
-      WindowInsets: {
-        Type: { systemBars: () => SYSTEM_BARS, displayCutout: () => CUTOUT },
+    provider: { Settings: { Global: { getFloat: () => 1 } } },
+  };
+  globalThis.androidx = {
+    core: {
+      view: {
+        ViewCompat: {
+          getRootWindowInsets: (view) => view.getRootWindowInsets(),
+        },
+        WindowInsetsCompat: {
+          Type: {
+            systemBars: () => SYSTEM_BARS,
+            displayCutout: () => CUTOUT,
+            ime: () => 4,
+          },
+        },
       },
     },
-    provider: { Settings: { Global: { getFloat: () => 1 } } },
   };
   return {
     android: {
