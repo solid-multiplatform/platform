@@ -10,6 +10,7 @@ import {
   appleServices,
   phoneOnlyServices,
 } from '../hosts/nativescript/providers/apple/manifest.js';
+import { haptics } from '../hosts/nativescript/providers/apple/haptics.js';
 import { confine } from '../hosts/nativescript/providers/apple/paths.js';
 import { appleInfoPlistRequirements } from '../hosts/nativescript/providers/apple/plist.js';
 
@@ -188,6 +189,33 @@ describe('Apple Info.plist requirements', () => {
       infoPlistKeys: [],
       entitlements: [],
     });
+  });
+});
+
+describe('haptics', () => {
+  it('ticks a selection and reports an outcome through UIKit generators', async () => {
+    const played: string[] = [];
+    vi.stubGlobal('UISelectionFeedbackGenerator', {
+      new: () => ({ selectionChanged: () => played.push('selection') }),
+    });
+    vi.stubGlobal('UINotificationFeedbackGenerator', {
+      new: () => ({
+        notificationOccurred: (type: number) =>
+          played.push('notification:' + type),
+      }),
+    });
+    const port = haptics();
+    await port.selection!();
+    await port.notification!('success');
+    await port.notification!('warning');
+    await port.notification!('error');
+    // UINotificationFeedbackType: success 0, warning 1, error 2.
+    expect(played).toEqual([
+      'selection',
+      'notification:0',
+      'notification:1',
+      'notification:2',
+    ]);
   });
 });
 

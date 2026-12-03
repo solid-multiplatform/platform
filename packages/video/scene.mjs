@@ -133,10 +133,13 @@ export function Video(props) {
       surface = surfaces.create();
       const created = players.create(surface);
       created.subscribe((snapshot) => own.onSnapshot?.(snapshot));
-      // Only now is `cutout` a shader the scene knows; until now the node
-      // drew nothing.
-      el.shader = ['cutout', { radius: own.borderRadius ?? 0 }];
-      el.color = 0xffffffff;
+      // The host registered `cutout` with the surface; until now the node
+      // drew nothing. A backend that cannot erase (SceneGraph) says so, and
+      // the node stays empty: what is behind it has to be transparent.
+      if (renderer.capabilities.effects.includes('cutout')) {
+        el.shader = ['cutout', { radius: own.borderRadius ?? 0 }];
+        el.color = 0xffffffff;
+      }
       follow();
       renderer.on('frameTick', follow);
       renderer.on('idle', follow);
