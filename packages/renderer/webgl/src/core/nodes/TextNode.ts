@@ -135,6 +135,10 @@ function rebox(n: TextNode): void {
  * `offsetY` only move the block.
  */
 export class TextNode extends Node {
+  getTextGeometry() {
+    return this.id === NULL ? null : this.renderer.textNodes.selectionGeometry(this.id);
+  }
+
   declare readonly renderer: TextOwner;
 
   constructor(renderer: TextOwner, id: number) {

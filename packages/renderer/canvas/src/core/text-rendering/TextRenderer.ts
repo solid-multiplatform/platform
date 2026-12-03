@@ -4,6 +4,7 @@ import type { ClipRect } from '../lib/utils.js';
 import type { CoreRenderer } from '../renderers/CoreRenderer.js';
 import type { SdfRenderOp } from '../renderers/webgl/SdfRenderOp.js';
 import type { Stage } from '../Stage.js';
+import type { SceneTextGeometry } from '../../../../contracts.js';
 
 // Text baseline and vertical align types
 export type TextBaseline =
@@ -471,6 +472,7 @@ export interface TextRenderer {
   type: 'canvas' | 'sdf';
   font: FontHandler;
   renderText: (props: CoreTextNodeProps) => TextRenderInfo;
+  getTextGeometry?: (props: CoreTextNodeProps, x: number, y: number) => SceneTextGeometry | null;
   renderQuads: (
     renderer: CoreRenderer,
     layout: TextLayout,

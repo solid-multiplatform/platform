@@ -138,6 +138,7 @@ export interface IRendererTextNode
   div?: HTMLElement;
   props: IRendererTextNodeProps;
   renderState: lng.CoreNodeRenderState;
+  getTextGeometry(): import('../contracts.js').SceneTextGeometry | null;
 }
 
 /** Based on {@link lng.RendererMain} */

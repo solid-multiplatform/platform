@@ -11,6 +11,9 @@ Backends live in `packages/renderer`, one directory each: `webgl/`, `canvas/`, `
 - `SceneRenderer`: `root`, `capabilities`, `createNode`, `createTextNode`, `createShader`, `createTexture`, `loadFont`, `on`, `requestRender`, `destroy`. Optional: `reprocessUpdates`, `resize`, `pause`, `resume`, `memoryInfo`.
 - `SceneNode`: the writable props of `SceneNodeProps`, read-only `absX`, `absY` and `renderState`, and `insertBefore`, `animate`, `animateProp`, `on`, `once`, `off`, `destroy`.
 - `SceneTextNode`: a `SceneNode` with the props of `SceneTextLayoutProps`.
+  `getTextGeometry()` returns displayed lines and measured character positions
+  in local scene units. Return `null` before layout or when measurements are
+  unavailable. Selection can ask for geometry without scheduling a frame.
 
 Things the contract asks of you that are easy to miss:
 

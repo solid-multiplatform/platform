@@ -12,6 +12,7 @@ import { Spring } from '../common/spring.js';
 import { EFFECT_KINDS, NO_COMPOSITOR_PROPS } from '../common/effects.js';
 import type { SceneCapabilities } from '../contracts.js';
 import { Config } from './config.js';
+import { domTextGeometry } from './textGeometry.js';
 import type {
   DomFontLoadOptions as FontLoadOptions,
   DomRendererMainSettings,
@@ -2020,6 +2021,18 @@ export class DOMNode extends EventEmitter implements IRendererNode {
 
 export class DOMText extends DOMNode {
   public loaded = false;
+
+  getTextGeometry() {
+    return this.destroyed
+      ? null
+      : domTextGeometry(
+          this.div,
+          this.text,
+          this.maxWidth || this.w,
+          this.maxHeight || this.h,
+          this.offsetY ?? 0,
+        );
+  }
 
   constructor(
     stage: IRendererStage,

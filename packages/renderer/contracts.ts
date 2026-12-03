@@ -281,7 +281,30 @@ export interface SceneNode extends SceneNodeProps {
   destroy(): void;
 }
 
-export interface SceneTextNode extends SceneNode, SceneTextLayoutProps {}
+/** A displayed line's unscaled box in the text node's own coordinates. */
+export interface SceneTextGeometryLine {
+  text: string;
+  /** UTF-16 index into the geometry's displayed text. */
+  start: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  baseline: number;
+  /** Monotonic x offsets from `x` for every UTF-16 boundary in `text`. */
+  charX: number[];
+}
+
+export interface SceneTextGeometry {
+  /** The displayed lines joined with a newline, including suffixes provided by layout. */
+  text: string;
+  lines: SceneTextGeometryLine[];
+}
+
+export interface SceneTextNode extends SceneNode, SceneTextLayoutProps {
+  /** A snapshot for selection, or null when the rendered geometry is unavailable. */
+  getTextGeometry(): SceneTextGeometry | null;
+}
 
 /** A shader instance. `props` is live: writing a prop redraws the node. */
 export interface SceneShader {
