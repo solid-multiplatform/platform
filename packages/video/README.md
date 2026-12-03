@@ -44,7 +44,7 @@ Honest, per adapter:
 - **Roku**: verified by a recorded run on a physical TV (`packages/platform/tests/roku-device/run-video.mjs`): open, play, pause, seek, end, error mapping, teardown with no pending work.
 - **Android**: run on a phone emulator, recorded in [docs/evidence](../../docs/evidence/2026-12-03-android-video-phone.md): the Media3 engine passes the player conformance suite inside a generated app, and a `<Video>` in a scene shows its clip through the cut (`packages/platform/tests/native-device/android-video.mjs`). CI runs the adapter against stand-ins for NativeScript and Media3 (`tests/android.test.mjs`) and checks that the built APK contains the player; it has no emulator for playback.
 - **Android TV**: the same engine and surface; not run on a TV emulator.
-- **Web**: tested in Chromium (`packages/platform/tests/webgl/video.test.tsx`, CI job `browser`): a `<Video>` in a scene plays a generated clip, the page shows it through the cut, and the browser engine passes the player conformance suite. Other browsers, and browser TVs, are not checked.
+- **Web**: tested in Chromium and Firefox (`packages/platform/tests/webgl/video.test.tsx`, CI job `browser`): a `<Video>` in a scene plays a generated clip, the page shows it through the cut, and the browser engine passes the player conformance suite. WebKit and browser TVs are not checked.
 - **Desktop**: unavailable; the mpv adapter does not run in the desktop runtime.
 
 Nothing is checked on a physical Apple device, and DRM and track selection need qualification per device. The per-feature status is in the [feature matrix](../../docs/features.md).

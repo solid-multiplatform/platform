@@ -8,8 +8,10 @@
  * position must advance. Then the player conformance suite runs against the
  * browser engine.
  *
- * Playback is checked in Chromium, whose build has the clip's codecs (VP9,
- * Opus). The surface and the cut are checked in every engine.
+ * Playback is checked in Chromium and Firefox, which both decode the clip
+ * (VP9, Opus). Playwright's WebKit is left out: it could not be run where
+ * these cases were written, so nothing is known about what it decodes. The
+ * surface and the cut are checked in every engine.
  *
  *   pnpm test:webgl
  */
@@ -32,7 +34,7 @@ const HEIGHT = 270;
 /** Where the video is, in scene coordinates. */
 const BOX = { x: 120, y: 60, width: 240, height: 135 };
 
-const chromium = server.browser === 'chromium';
+const plays = server.browser === 'chromium' || server.browser === 'firefox';
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(check: () => boolean, what: string, ms = 10000) {
@@ -190,7 +192,7 @@ describe.each(['webgl', 'canvas'] as const)('<Video> on %s', (backend) => {
     expect(document.querySelector('video'), 'after unmount').toBeNull();
   });
 
-  test.runIf(chromium)(
+  test.runIf(plays)(
     'plays: the position advances and the page shows the clip',
     async () => {
       const scene = await show(backend, CLIP);
@@ -252,7 +254,7 @@ for (const kind of ['Timeout', 'Interval'] as const) {
   };
 }
 
-describe.runIf(chromium)(
+describe.runIf(plays)(
   'the browser engine passes the player conformance suite',
   () => {
     const containers: HTMLElement[] = [];
@@ -293,12 +295,14 @@ describe.runIf(chromium)(
       },
     };
 
-    test('it has rate and picture-in-picture, and says why it refuses one', async () => {
+    test('it has rate, and picture-in-picture where the browser has it', async () => {
+      // Firefox has no picture-in-picture a page can ask for.
+      const pip = server.browser === 'chromium';
       const player = await harness.create();
       try {
         expect(player.capabilities).toMatchObject({
           rate: true,
-          pip: true,
+          pip,
           autoPip: false,
           backgroundAudio: false,
           volume: true,
@@ -308,24 +312,31 @@ describe.runIf(chromium)(
         await player.load(harness.source);
         const video = containers[0]!.querySelector('video')!;
         expect(video.playbackRate).toBe(2);
-        // A click earlier in this page counts as a gesture for a few
-        // seconds: wait it out.
-        await until(
-          () => !navigator.userActivation.isActive,
-          'no gesture being handled',
-        );
-        // Not from a gesture: the browser refuses, and the player says so.
-        await expect(player.enterPip()).rejects.toMatchObject({
-          name: 'PlayerError',
-          code: 'not-allowed',
-        });
-        expect(player.snapshot.pip).toBe(false);
-        await harness.gesture(() => player.enterPip());
-        await until(() => player.snapshot.pip, 'in picture-in-picture');
-        expect(document.pictureInPictureElement).toBe(video);
-        // The browser's own way out, not the player's.
-        await document.exitPictureInPicture();
-        await until(() => !player.snapshot.pip, 'out of picture-in-picture');
+        if (pip) {
+          // A click earlier in this page counts as a gesture for a few
+          // seconds: wait it out.
+          await until(
+            () => !navigator.userActivation.isActive,
+            'no gesture being handled',
+          );
+          // Not from a gesture: the browser refuses, and the player says so.
+          await expect(player.enterPip()).rejects.toMatchObject({
+            name: 'PlayerError',
+            code: 'not-allowed',
+          });
+          expect(player.snapshot.pip).toBe(false);
+          await harness.gesture(() => player.enterPip());
+          await until(() => player.snapshot.pip, 'in picture-in-picture');
+          expect(document.pictureInPictureElement).toBe(video);
+          // The browser's own way out, not the player's.
+          await document.exitPictureInPicture();
+          await until(() => !player.snapshot.pip, 'out of picture-in-picture');
+        } else {
+          await expect(player.enterPip()).rejects.toMatchObject({
+            name: 'CapabilityError',
+            capability: 'pip',
+          });
+        }
         // Twice as fast: two seconds of the clip in about one.
         await player.play();
         await until(() => player.snapshot.state === 'playing', 'playing');
