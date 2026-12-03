@@ -49,7 +49,7 @@ export const cases = playerConformance({
 });
 
 export const idle: PlayerSnapshot = IDLE_SNAPSHOT;
-export const errors: [keyof Player['capabilities'], string] = [
+export const errors: [string, string] = [
   new CapabilityError('pip').capability,
   new PlayerError('aborted', 'Overtaken').code,
 ];

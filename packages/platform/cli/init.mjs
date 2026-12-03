@@ -15,7 +15,11 @@ import {
   writeJson,
 } from './files.mjs';
 
-function device(root, target, dependencies) {
+/**
+ * Writes one device target under `targets/`, from the example of its family.
+ * Exported for its test.
+ */
+export function device(root, target, dependencies) {
   const origin = path.join(
     framework,
     'examples',
@@ -69,6 +73,16 @@ export default rokuConfig({ title: ${JSON.stringify(project(root).name)}, entry:
       copy(
         path.join(framework, 'hosts/android/AndroidManifest.xml'),
         path.join(resource, 'src/main/AndroidManifest.xml'),
+      );
+      // A phone keeps its status bar: only a television is fullscreen. The
+      // scene draws behind the bar and `viewport().insets` says where it is.
+      const styles = path.join(resource, 'src/main/res/values/styles.xml');
+      write(
+        styles,
+        readFileSync(styles, 'utf8').replace(
+          /\s*<item name="android:windowFullscreen">[^<]*<\/item>/,
+          '',
+        ),
       );
     }
     const base = readFileSync(
