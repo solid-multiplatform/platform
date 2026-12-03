@@ -16,8 +16,8 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 193   |
-| device      | 43    |
+| tested      | 194   |
+| device      | 42    |
 | preview     | 490   |
 | in progress | 0     |
 | no          | 457   |
@@ -30,7 +30,7 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `vizio`           | 5      | 0      | 59      | 0           | 27  |
 | `ps4`             | 6      | 0      | 27      | 0           | 58  |
 | `roku`            | 5      | 17     | 18      | 0           | 51  |
-| `android`         | 35     | 4      | 28      | 0           | 24  |
+| `android`         | 36     | 3      | 28      | 0           | 24  |
 | `android-tv`      | 5      | 22     | 29      | 0           | 35  |
 | `ios`             | 29     | 0      | 28      | 0           | 34  |
 | `apple-tv`        | 21     | 0      | 22      | 0           | 48  |
@@ -165,7 +165,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/registry.ts`). `tested
 | `keepAwake` (`src/sdk/device.ts`)        | preview | preview | preview | preview | no      | no      | tested  | device     | tested  | tested   | tested        | preview         | preview       |
 | `openExternal` (`src/sdk/device.ts`)     | preview | preview | preview | preview | no      | no      | tested  | device     | tested  | tested   | tested        | preview         | preview       |
 | `orientation` (`src/sdk/device.ts`)      | preview | preview | preview | preview | no      | no      | tested  | no         | tested  | no       | no            | no              | no            |
-| `systemBars` (`src/sdk/device.ts`)       | tested  | preview | preview | preview | no      | no      | device  | no         | no      | no       | no            | no              | no            |
+| `systemBars` (`src/sdk/device.ts`)       | tested  | preview | preview | preview | no      | no      | tested  | no         | no      | no       | no            | no              | no            |
 | `appReview` (`src/sdk/device.ts`)        | no      | no      | no      | no      | no      | no      | preview | no         | tested  | no       | no            | no              | no            |
 | `locale` (`src/sdk/i18n.ts`)             | tested  | preview | preview | preview | no      | device  | tested  | device     | tested  | tested   | tested        | preview         | preview       |
 | `colorScheme` (`src/sdk/theme.tsx`)      | tested  | preview | preview | preview | no      | no      | tested  | device     | tested  | tested   | tested        | preview         | preview       |
@@ -429,6 +429,7 @@ Notes:
 - `orientation` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: landscape, portrait, then released)
 - `orientation` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe locks both orientations and UIKit refuses the opposite rotation in a simulator)
 - `systemBars` (`src/sdk/device.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `systemBars` to report ok in headless Chromium)
+- `systemBars` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the glyph colour and the visibility of each bar set and restored, the glyphs kept across a system theme change and the bars restored when one style replaces another, read from `dumpsys window`. The same run on an API 36 emulator is recorded in docs/evidence/2026-12-03-android-system-bars-phone.md. `color` applies below Android 15 only and is not run)
 - `appReview` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe requests a review in a simulator)
 - `locale` (`src/sdk/i18n.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `locale` to report ok in headless Chromium)
 - `locale` (`src/sdk/i18n.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a BCP 47 language tag)
@@ -534,7 +535,6 @@ Notes:
 - `memory` (`src/sdk/device.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; 1.9 GiB from MemTotal; 35 rows, 0 failed)
 - `keepAwake` (`src/sdk/device.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; window flag on and off; 35 rows, 0 failed)
 - `openExternal` (`src/sdk/device.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; browser activity on top, probe brought back; 35 rows, 0 failed)
-- `systemBars` (`src/sdk/device.ts`), android: docs/evidence/2026-12-02-android-system-bars-phone.md (API 36 phone emulator; the glyph colour and the visibility of each bar set and restored, read from the window manager; `color` applies below Android 15 only and was not run there)
 - `locale` (`src/sdk/i18n.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a BCP 47 tag from the device; HOST RESULT passed=48 failed=0)
 - `locale` (`src/sdk/i18n.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; language tag en-US; 35 rows, 0 failed)
 - `colorScheme` (`src/sdk/theme.tsx`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; reports dark, none after dispose; 35 rows, 0 failed)

@@ -348,6 +348,17 @@ export function applySystemBarStyle(style: SystemBarStyle): () => void {
 }
 
 /**
+ * What the app asks of the bars at this moment: every applied style, merged.
+ * Empty when it has asked for nothing. A host that restyles the bars itself
+ * (NativeScript does, when the system theme changes) reads it to keep the
+ * app's choice.
+ */
+export function systemBarStyle(): SystemBarStyle {
+  const port = peekService('systemBars');
+  return mergeBars((port && barRequests.get(port)?.styles) ?? []);
+}
+
+/**
  * Ask the store/host for an in-app review. Returns false when the host has no
  * review flow or declined to show it.
  */
