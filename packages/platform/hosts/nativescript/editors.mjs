@@ -1,8 +1,9 @@
-import { TextField, TextView } from '@nativescript/core';
+import { Color, TextField, TextView } from '@nativescript/core';
 
 export function nativeEditorHost(root, target) {
   const apple = target === 'ios' || target === 'apple-tv';
   return {
+    overlaysScene: true,
     createEditor(options) {
       const purpose = options.purpose ?? 'text',
         secret = purpose.endsWith('password');
@@ -31,6 +32,29 @@ export function nativeEditorHost(root, target) {
         'one-time-code': 'smsOTPCode',
       };
       const loaded = () => {
+        if (options.fontSize !== undefined) field.fontSize = options.fontSize;
+        if (options.color !== undefined) {
+          const rgba = options.color;
+          field.color = new Color(
+            rgba & 255,
+            rgba >>> 24,
+            (rgba >>> 16) & 255,
+            (rgba >>> 8) & 255,
+          );
+        }
+        if (!apple && field.android) {
+          field.android.setBackground(null);
+          field.android.setPadding(0, 0, 0, 0);
+          field.android.setIncludeFontPadding(false);
+          field.android.setGravity(
+            (options.multiline
+              ? android.view.Gravity.TOP
+              : android.view.Gravity.CENTER_VERTICAL) |
+              android.view.Gravity.START,
+          );
+        } else if (apple) {
+          field.backgroundColor = new Color('transparent');
+        }
         // A clear button is a standard iOS single-line affordance.
         if (apple && field.ios && !options.multiline) {
           field.ios.clearButtonMode = 1; // whileEditing
@@ -58,14 +82,19 @@ export function nativeEditorHost(root, target) {
           else field.android?.clearFocus();
         }
       };
-      const blurred = () => options.onBlur?.();
+      const blurred = () => {
+        if (options.overlay) field.visibility = 'collapsed';
+        options.onBlur?.();
+      };
       field.on('loaded', loaded);
       field.on('textChange', changed);
       field.on('returnPress', submit);
       field.on('blur', blurred);
+      if (options.overlay) field.visibility = 'collapsed';
       root.addChild(field);
       return {
         focus() {
+          field.visibility = 'visible';
           field.focus();
           if (!apple && field.android) {
             field.android.post(
@@ -81,6 +110,7 @@ export function nativeEditorHost(root, target) {
           }
         },
         blur() {
+          if (options.overlay) field.visibility = 'collapsed';
           field.dismissSoftInput();
           if (apple) field.ios?.resignFirstResponder();
           else field.android?.clearFocus();

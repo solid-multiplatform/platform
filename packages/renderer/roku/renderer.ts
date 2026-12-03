@@ -16,7 +16,7 @@ import { Animator } from './animation.js';
 import { FrameClock } from './frame-clock.js';
 import { Events } from './events.js';
 import { EffectCache } from './effect-cache.js';
-import { effectGaps } from './effects.js';
+import { effectGaps, reportGap } from './effects.js';
 import type { EffectTier } from './effects.js';
 import { FontRegistry, fontMetricsFor, fontTable } from './fonts.js';
 import type { FontDescription } from './fonts.js';
@@ -80,6 +80,9 @@ export interface SceneGraphHost {
   canNativeAnimate?(node: RokuNode, key: string, settings: AnimationSettings): boolean;
   createNativeAnimation?(node: RokuNode, key: string, target: number, settings: AnimationSettings): CompositorAnimation | undefined;
 }
+
+/** The effect kinds this backend draws: all but `cutout`. */
+const DRAWN = EFFECT_KINDS.filter((kind) => kind !== 'cutout');
 
 export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode, RokuNode> {
   settings: any;
@@ -319,13 +322,20 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
   }
 
   /** Effect props (radius, border-*, shadow-*, gradient colors) under a kind name; see effects.ts for how each tier draws them. */
-  /** Every effect kind is drawn, by an Effect node or by images; the host says which props its render thread animates. */
+  /**
+   * Every effect kind but `cutout` is drawn, by an Effect node or by images: SceneGraph cannot erase what is under a
+   * node. The host says which props its render thread animates.
+   */
   get capabilities(): SceneCapabilities {
-    return { effects: EFFECT_KINDS, compositorProps: this.host.compositorProps ?? NO_COMPOSITOR_PROPS };
+    return { effects: DRAWN, compositorProps: this.host.compositorProps ?? NO_COMPOSITOR_PROPS };
   }
 
-  createShader(name: string | { name?: unknown; shaderType?: unknown }, props: Record<string, any> = {}): ShaderHandle {
+  createShader(name: string | { name?: unknown; shaderType?: unknown }, props: Record<string, any> = {}): ShaderHandle | null {
     const typeName = typeof name === 'string' ? name : String(name?.name || name?.shaderType || 'shader');
+    if (typeName === 'cutout') {
+      reportGap('cutout has no SceneGraph equivalent');
+      return null;
+    }
     return new ShaderHandle(typeName, props);
   }
 

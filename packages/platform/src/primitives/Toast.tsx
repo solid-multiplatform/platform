@@ -39,12 +39,17 @@ export function Toast(props: ToastProps): JSX.Element {
 
   const rect = () => {
     const v = viewport();
-    const width = Math.min(560, v.width - 48);
+    const safeWidth =
+      v.width - v.insets.safeArea.left - v.insets.safeArea.right;
+    const width = Math.max(0, Math.min(560, safeWidth - 48));
     const height = 72;
     const bottom =
-      v.height - v.insets.safeArea.bottom - v.insets.ime.bottom - height - 24;
+      v.height -
+      Math.max(v.insets.safeArea.bottom, v.insets.ime.bottom) -
+      height -
+      24;
     return {
-      x: Math.max(24, (v.width - width) / 2),
+      x: v.insets.safeArea.left + (safeWidth - width) / 2,
       y:
         (props.position ?? 'bottom') === 'top'
           ? v.insets.safeArea.top + 24
@@ -66,7 +71,13 @@ export function Toast(props: ToastProps): JSX.Element {
           onEnter={() => props.onAction?.()}
           onMouseClick={() => props.onAction?.()}
         >
-          <text x={20} y={20} width={rect().width - 40} fontSize={22} color={theme().colors.text}>
+          <text
+            x={20}
+            y={20}
+            width={rect().width - 40}
+            fontSize={22}
+            color={theme().colors.text}
+          >
             {props.message}
           </text>
           {props.actionLabel ? (
