@@ -10,6 +10,22 @@
       "types": "./index.d.mts",
       "default": "./index.mjs"
     },
+    "./contract": {
+      "types": "./contract.d.mts",
+      "default": "./contract.mjs"
+    },
+    "./adapt": {
+      "types": "./adapt.d.mts",
+      "default": "./adapt.mjs"
+    },
+    "./conformance": {
+      "types": "./conformance.d.mts",
+      "default": "./conformance.mjs"
+    },
+    "./fake": {
+      "types": "./fake.d.mts",
+      "default": "./fake.mjs"
+    },
     "./native": {
       "types": "./native.d.mts",
       "default": "./native.mjs"
@@ -49,6 +65,10 @@
     "LICENSE-MIT",
     "core",
     "core.mjs",
+    "contract.mjs",
+    "adapt.mjs",
+    "conformance.mjs",
+    "fake.mjs",
     "native.mjs",
     "android.mjs",
     "apple.mjs",
@@ -62,7 +82,10 @@
     "android-driver.mjs"
   ],
   "scripts": {
-    "test": "node --test tests/*.test.mjs"
+    "test": "tsc -p tests/tsconfig.json && node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
   },
   "peerDependencies": {
     "@roku-sdk/solid": "2.19.0",

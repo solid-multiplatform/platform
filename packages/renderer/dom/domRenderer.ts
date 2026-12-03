@@ -7,6 +7,10 @@ Experimental DOM renderer
 import * as lng from '../webgl/exports/index.js';
 
 import { EventEmitter } from '../webgl/exports/utils.js';
+import { easingFunction, type Easing } from '../common/easing.js';
+import { Spring } from '../common/spring.js';
+import { EFFECT_KINDS, NO_COMPOSITOR_PROPS } from '../common/effects.js';
+import type { SceneCapabilities } from '../contracts.js';
 import { Config } from './config.js';
 import type {
   DomFontLoadOptions as FontLoadOptions,
@@ -21,7 +25,6 @@ import type {
   IRendererTextNodeProps,
 } from './domRendererTypes.js';
 import {
-  applyEasing,
   applySubTextureScaling,
   buildGradientStops,
   colorToRgba,
@@ -49,8 +52,24 @@ const supportsCssMask: boolean = supportsStandardMask || supportsWebkitMask;
  Animations
 */
 
+/** The controllers that are running, in the order they started. */
 const animationTasks: AnimationController[] = [];
 let animationFrameRequested = false;
+
+/**
+ * The time `start()` and `pause()` read: one value for a whole turn, so
+ * animations started together run together however long the turn takes.
+ */
+let turnTime: number | null = null;
+function turnNow(): number {
+  if (turnTime === null) {
+    turnTime = performance.now();
+    void Promise.resolve().then(() => {
+      turnTime = null;
+    });
+  }
+  return turnTime;
+}
 
 function requestAnimationUpdate() {
   if (!animationFrameRequested && animationTasks.length > 0) {
@@ -68,68 +87,72 @@ function updateAnimations(time: number) {
   */
   for (let i = 0; i < animationTasks.length; i++) {
     const task = animationTasks[i]!;
-    if (task.pausedTime != null) continue;
+    const active = time - task.timeStart - task.wait;
+    // Still in the delay before this lap.
+    if (active < 0) continue;
 
-    const elapsed = time - task.timeStart;
-
-    // Still in delay period
-    if (elapsed < task.settings.delay) {
-      requestAnimationUpdate();
-      continue;
-    }
-
-    const activeTime = elapsed - task.settings.delay;
-
-    if (activeTime >= task.settings.duration) {
-      // Start next iteration
-      if (task.settings.loop || task.iteration < task.settings.repeat - 1) {
-        task.iteration++;
-        task.timeStart = time - task.settings.delay;
-        requestAnimationUpdate();
-      }
-      // Animation complete
-      else {
-        Object.assign(task.node.props, task.propsEnd);
+    task.lastStep = time - task.lastTime;
+    task.lastTime = time;
+    if (active >= task.settings.duration) {
+      task.progress = 1;
+      task.write(1);
+      if (!task.nextLap(time)) {
         task.node.boundsDirty = true;
         task.node.markChildrenBoundsDirty();
-        updateNodeStyles(task.node);
-
         task.stop();
         i--;
       }
       continue;
     }
 
-    /*
-     Update props and styles
-    */
-    let t = activeTime / task.settings.duration;
-    t = applyEasing(task.settings.easing, t);
-
-    for (const prop in task.propsEnd) {
-      const start = task.propsStart[prop]!;
-      const end = task.propsEnd[prop]!;
-      (task.node.props as any)[prop] = interpolateProp(prop, start, end, t);
+    task.progress = active / task.settings.duration;
+    task.easedBefore = task.eased;
+    const spring = task.spring;
+    if (spring !== null) {
+      spring.sample(active);
+      task.eased = 1 - spring.a;
+      task.write(task.eased, spring.b * task.springVelocity);
+    } else {
+      task.eased = task.easing(task.progress);
+      task.write(task.eased);
     }
-
-    updateNodeStyles(task.node);
   }
 
   requestAnimationUpdate();
 }
 
 class AnimationController implements lng.IAnimationController {
-  state: lng.AnimationControllerState = 'paused';
+  state: lng.AnimationControllerState = 'stopped';
 
   stopPromise: Promise<void> | null = null;
   stopResolve: (() => void) | null = null;
 
   propsStart: Record<string, number> = {};
   propsEnd: Record<string, number> = {};
-  timeStart: number = performance.now();
-  timeEnd: number;
+  /** When the current lap's wait began. */
+  timeStart = 0;
+  /** The delay before the current lap. */
+  wait = 0;
+  /** On the way back of a `stopMethod: 'reverse'` run. */
+  backward = false;
+  /** Plays still to come after the current one. */
+  playsLeft = 0;
   settings: Required<lng.AnimationSettings>;
-  iteration: number = 0;
+  easing: Easing;
+  /** The spring of a `spring` animation, which then eases by it; else null. */
+  spring: Spring | null;
+  springVelocity: number;
+  /** How much of the current play has run; 0 when stopped. */
+  progress = 0;
+  /**
+   * The eased progress of the last frame and of the one before, the time of
+   * the last frame and the ms since the one before: the slope `velocity`
+   * reads for an eased run.
+   */
+  eased = 0;
+  easedBefore = 0;
+  lastTime = 0;
+  lastStep = 0;
   pausedTime: number | null = null;
 
   constructor(
@@ -137,19 +160,25 @@ class AnimationController implements lng.IAnimationController {
     props: Partial<lng.AnimateProps>,
     rawSettings: Partial<lng.AnimationSettings>,
   ) {
+    const spring = rawSettings.spring;
+    this.spring = spring
+      ? new Spring(spring.stiffness, spring.damping, spring.mass)
+      : null;
+    this.springVelocity = spring?.velocity ?? 0;
     this.settings = {
-      duration: rawSettings.duration ?? 300,
+      duration: this.spring
+        ? this.spring.duration
+        : (rawSettings.duration ?? 300),
       delay: rawSettings.delay ?? 0,
       easing: rawSettings.easing ?? 'linear',
       loop: rawSettings.loop ?? false,
       repeat: rawSettings.repeat ?? 1,
       repeatDelay: rawSettings.repeatDelay ?? 0,
-      stopMethod: false,
+      stopMethod: rawSettings.stopMethod ?? false,
       adaptiveDuration: rawSettings.adaptiveDuration ?? false,
+      spring: spring ?? {},
     };
-
-    this.timeEnd =
-      this.timeStart + this.settings.delay + this.settings.duration;
+    this.easing = easingFunction(this.settings.easing);
 
     for (const [prop, value] of Object.entries(props)) {
       if (value != null && typeof value === 'number') {
@@ -157,31 +186,82 @@ class AnimationController implements lng.IAnimationController {
         this.propsEnd[prop] = value;
       }
     }
+  }
 
-    animationTasks.push(this);
+  /**
+   * Writes the props at eased progress `t` of the current leg; `kick` is
+   * what a spring's starting velocity adds to each.
+   */
+  write(t: number, kick = 0) {
+    if (this.backward) t = 1 - t;
+    const props = this.node.props as any;
+    for (const prop in this.propsEnd) {
+      const start = this.propsStart[prop]!;
+      const end = this.propsEnd[prop]!;
+      props[prop] =
+        (t === 1
+          ? end
+          : t === 0
+            ? start
+            : interpolateProp(prop, start, end, t)) +
+        (prop.startsWith('color') ? 0 : kick);
+    }
+    updateNodeStyles(this.node);
+  }
+
+  /** Begins the lap after one that ended at `time`; false when none is left. */
+  nextLap(time: number): boolean {
+    const { loop, stopMethod, delay, repeatDelay } = this.settings;
+    if (stopMethod === 'reverse' && (loop || !this.backward)) {
+      this.backward = !this.backward;
+      this.wait = delay;
+    } else if (loop) {
+      // A lap waits `delay` at the start, as the first one does.
+      this.backward = false;
+      this.wait = delay;
+      this.write(0);
+    } else if (this.playsLeft > 0) {
+      this.playsLeft--;
+      this.backward = false;
+      this.wait = repeatDelay;
+    } else {
+      return false;
+    }
+    this.timeStart = time;
+    return true;
   }
 
   start() {
+    if (this.state === 'running') return this;
+    const now = turnNow();
     if (this.pausedTime != null) {
-      this.timeStart += performance.now() - this.pausedTime;
+      this.timeStart += now - this.pausedTime;
       this.pausedTime = null;
     } else {
-      this.timeStart = performance.now();
+      this.timeStart = now;
+      this.lastTime = now;
+      this.eased = 0;
+      this.spring?.sample(0);
+      this.wait = this.settings.delay;
+      this.backward = false;
+      this.playsLeft = Math.max(1, this.settings.repeat) - 1;
     }
     this.state = 'running';
+    animationTasks.push(this);
     requestAnimationUpdate();
     return this;
   }
   pause() {
-    this.pausedTime = performance.now();
+    if (this.state !== 'running') return this;
+    this.leaveTasks();
+    this.pausedTime = turnNow();
     this.state = 'paused';
     return this;
   }
   stop() {
-    const index = animationTasks.indexOf(this);
-    if (index !== -1) {
-      animationTasks.splice(index, 1);
-    }
+    this.leaveTasks();
+    this.pausedTime = null;
+    this.progress = 0;
     this.state = 'stopped';
     if (this.stopResolve) {
       this.stopResolve();
@@ -191,13 +271,43 @@ class AnimationController implements lng.IAnimationController {
     return this;
   }
   restore() {
+    this.stop();
+    this.backward = false;
+    this.write(0);
     return this;
   }
+  /**
+   * The speed of the first prop now, in its units per second: a spring's
+   * from its solver as of the last frame, an eased run's from its last
+   * step. 0 unless the run is under way.
+   */
+  get velocity(): number {
+    if (this.state !== 'running') return 0;
+    for (const prop in this.propsEnd) {
+      const distance =
+        (this.propsEnd[prop]! - this.propsStart[prop]!) *
+        (this.backward ? -1 : 1);
+      if (this.spring !== null)
+        return this.spring.velocityOf(-distance, this.springVelocity);
+      const slope = this.eased - this.easedBefore;
+      return this.lastStep > 0 && slope > 0
+        ? (distance * slope * 1000) / this.lastStep
+        : 0;
+    }
+    return 0;
+  }
   waitUntilStopped() {
+    if (this.state === 'stopped') return Promise.resolve();
     this.stopPromise ??= new Promise((resolve) => {
       this.stopResolve = resolve;
     });
     return this.stopPromise;
+  }
+  private leaveTasks() {
+    const index = animationTasks.indexOf(this);
+    if (index !== -1) {
+      animationTasks.splice(index, 1);
+    }
   }
   on() {
     return this;
@@ -1452,8 +1562,20 @@ export class DOMNode extends EventEmitter implements IRendererNode {
     value: number,
     settings: Partial<lng.AnimationSettings> = {},
   ): lng.IAnimationController {
-    return this.animate({ [name]: value }, settings).start();
+    const running = (this.propAnimations ??= {});
+    // A prop has one animation: the new one goes on from where the old got,
+    // and a spring at the speed it had.
+    const carried = running[name]?.velocity ?? 0;
+    running[name]?.stop();
+    const controller = new AnimationController(
+      this,
+      { [name]: value },
+      settings,
+    );
+    if (carried !== 0) controller.springVelocity = carried;
+    return (running[name] = controller.start());
   }
+  private propAnimations?: Record<string, AnimationController>;
 
   /**
    * Places `child` before `before` among this node's children, or last when
@@ -2300,6 +2422,12 @@ export class DOMRendererMain implements IRendererMain {
   //     lng.ShaderMap[ShType]
   //   >;
   // }
+
+  /** Every effect kind is drawn with CSS; animations run in this backend's frame loop. */
+  readonly capabilities: SceneCapabilities = {
+    effects: EFFECT_KINDS,
+    compositorProps: NO_COMPOSITOR_PROPS,
+  };
 
   createShader(
     ...args: Parameters<typeof lng.RendererMain.prototype.createShader>

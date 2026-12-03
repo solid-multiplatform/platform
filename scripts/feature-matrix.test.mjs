@@ -90,7 +90,33 @@ test('a tested cell whose file no blocking pull-request job runs is rejected', (
   });
   assert.match(
     validate(data, { ...ok, runs: () => [] }).join('\n'),
-    /row \/ web: no blocking pull-request job runs tests\/cli\/desktop-smoke\.sh/,
+    /row \/ web: no blocking job runs tests\/cli\/desktop-smoke\.sh on every pull request; mark it preview/,
+  );
+});
+
+test('a run that does not prove the file on every pull request is no evidence', () => {
+  const data = matrix({
+    status: 'tested',
+    evidence: 'tests/run.sh (desktop-runtime.yml: macos; headless tests)',
+  });
+  const gated = [
+    {
+      workflow: 'desktop-runtime.yml',
+      job: 'macos',
+      when: "only when needs.changes.outputs.runtime == 'true'",
+    },
+  ];
+  assert.match(
+    validate(data, { ...ok, runs: () => gated }).join('\n'),
+    /no blocking job runs tests\/run\.sh on every pull request; desktop-runtime\.yml: macos runs it only when needs\.changes/,
+  );
+  // Another job proving it does not make the gated job the evidence.
+  assert.match(
+    validate(data, {
+      ...ok,
+      runs: () => [...gated, { workflow: 'desktop-runtime.yml', job: 'linux' }],
+    }).join('\n'),
+    /desktop-runtime\.yml: macos does not run tests\/run\.sh; it runs in desktop-runtime\.yml: linux/,
   );
 });
 

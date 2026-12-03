@@ -24,6 +24,7 @@
     "roku/**/*.ts",
     "dom/**/*.ts",
     "conformance/**/*.ts",
+    "common/**/*.ts",
     "contracts.ts"
   ]
 }

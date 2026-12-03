@@ -32,5 +32,5 @@ The web host installs the browser providers listed in [Services](/services.md). 
 
 ## Not verified
 
-- Firefox and WebKit: no test runs the showcase or the generated app outside Chromium.
+- Firefox and WebKit: the showcase runs in both (`showcase` job), but the generated app is only driven in Chromium.
 - Services that need a person or a permission prompt are reported `unverified` by the showcase probe and stay `preview` in the feature matrix. The probe requires them to report `unverified`, so the test does not prove they work.

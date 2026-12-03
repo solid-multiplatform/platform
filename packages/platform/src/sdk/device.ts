@@ -58,13 +58,31 @@ export interface DeviceMemoryInfo {
   lowMemory: boolean;
 }
 
+/**
+ * What a system bar draws over the app: its icons and text. `light` is light
+ * glyphs, for a dark background; `dark` is dark glyphs, for a light one.
+ */
+export type SystemBarContent = 'light' | 'dark';
+
+/** One bar. A field left out is left as it is. */
+export interface SystemBarAppearance {
+  content?: SystemBarContent;
+  /**
+   * The bar's own background, a scene colour (`0xRRGGBBAA`). Only where the
+   * host paints the bar: the browser's theme colour, and Android below 15.
+   * Where the app draws edge to edge the bar is transparent, and the colour
+   * behind it is whatever the scene draws there.
+   */
+  color?: number;
+  /** Hide the bar. The system shows it again for a moment on a swipe. */
+  hidden?: boolean;
+}
+
 export interface SystemBarStyle {
-  /** ARGB 0xAARRGGBB, the same format as scene colours. */
-  statusBarColor?: number;
-  navigationBarColor?: number;
-  /** Dark glyphs for a light background. */
-  lightStatusIcons?: boolean;
-  lightNavigationIcons?: boolean;
+  /** The bar with the clock, at the top. */
+  statusBar?: SystemBarAppearance;
+  /** The bar with Back and Home, or the gesture handle. */
+  navigationBar?: SystemBarAppearance;
 }
 
 export interface SystemBarsPort {
@@ -304,14 +322,78 @@ export async function lockOrientation(
   return withService('orientation', (port) => port.lock(orientation));
 }
 
+/** What the app has asked of one host's bars, oldest first. */
+const barRequests = new WeakMap<
+  SystemBarsPort,
+  { styles: SystemBarStyle[]; restore?: () => void }
+>();
+
+function mergeBars(styles: readonly SystemBarStyle[]): SystemBarStyle {
+  const merged: SystemBarStyle = {};
+  for (const style of styles)
+    for (const bar of ['statusBar', 'navigationBar'] as const) {
+      const from = style[bar];
+      if (from === undefined) continue;
+      const to = (merged[bar] ??= {});
+      if (from.content !== undefined) to.content = from.content;
+      if (from.color !== undefined) to.color = from.color;
+      if (from.hidden !== undefined) to.hidden = from.hidden;
+    }
+  return merged;
+}
+
 /**
- * Apply status/navigation bar colours and icon polarity. Android hosts map
- * this to `Window.setStatusBarColor` + `WindowInsetsController`; the web host
- * uses the theme-color meta tag. Returns a disposer that restores the
- * previous appearance.
+ * Style the status and navigation bars: the glyph colour (`content`), the
+ * bar's background where the host paints one, and whether the bar is shown.
+ * Returns a function that withdraws this style.
+ *
+ * Styles stack. Each call adds one, a later one wins field by field, and
+ * withdrawing any of them, in any order, leaves the bars as the remaining
+ * ones ask; with none left the bars are as the host had them. A screen can
+ * therefore hide the status bar over an app-wide `content` without knowing
+ * about it, and two screens may swap in either order.
+ *
+ * A target with no bars to style (a TV, a desktop window) does nothing.
  */
 export function applySystemBarStyle(style: SystemBarStyle): () => void {
-  return useService('systemBars').apply(style);
+  if (serviceAvailable('systemBars') === 'unavailable') return () => {};
+  const port = useService('systemBars');
+  let requests = barRequests.get(port);
+  if (requests === undefined)
+    barRequests.set(port, (requests = { styles: [] }));
+  const { styles } = requests;
+  const sync = () => {
+    const restore = requests.restore;
+    requests.restore = undefined;
+    restore?.();
+    if (styles.length > 0) requests.restore = port.apply(mergeBars(styles));
+  };
+  // A copy: this call's own entry, whatever object the caller passed.
+  const entry = { ...style };
+  styles.push(entry);
+  try {
+    sync();
+  } catch (error) {
+    styles.pop();
+    throw error;
+  }
+  return () => {
+    const at = styles.indexOf(entry);
+    if (at < 0) return;
+    styles.splice(at, 1);
+    sync();
+  };
+}
+
+/**
+ * What the app asks of the bars at this moment: every applied style, merged.
+ * Empty when it has asked for nothing. A host that restyles the bars itself
+ * (NativeScript does, when the system theme changes) reads it to keep the
+ * app's choice.
+ */
+export function systemBarStyle(): SystemBarStyle {
+  const port = peekService('systemBars');
+  return mergeBars((port && barRequests.get(port)?.styles) ?? []);
 }
 
 /**

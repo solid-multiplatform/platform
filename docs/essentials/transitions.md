@@ -59,11 +59,73 @@ Config.animationSettings = {
 };
 ```
 
-The settings are `duration`, `delay`, `easing`, `loop`, `repeat`, `repeatDelay`
-and `stopMethod` (`'reverse'` or `false`). Times are in ms. `easing` is a name
-or a function from progress to eased progress.
-
 Set `animationSettings` on one element to change its defaults.
+
+The settings mean the same on every target. Times are in ms.
+
+| Setting       | Meaning                                                                                                     |
+| ------------- | ----------------------------------------------------------------------------------------------------------- |
+| `duration`    | The length of one play.                                                                                     |
+| `delay`       | The wait before the first play, before every lap of a `loop`, and before the way back of `stopMethod`.      |
+| `easing`      | A name, a `cubic-bezier(x1, y1, x2, y2)` string, or a function from progress to eased progress.             |
+| `loop`        | Play again and again until `stop()`.                                                                        |
+| `repeat`      | How many times to play. `0` and `1` play once.                                                              |
+| `repeatDelay` | The wait between two plays of a `repeat`, at the value the play ended on. A `loop` does not use it.         |
+| `stopMethod`  | `'reverse'`: having reached the target, play back to the start and stop there. With `loop`, back and forth. |
+| `spring`      | Move as a spring does; see [Springs](#springs).                                                             |
+
+The easing names are `linear`, `step-start`, `step-end`, and the CSS curves
+`ease`, `ease-in`, `ease-out`, `ease-in-out` and `ease-in-`, `ease-out-`,
+`ease-in-out-` followed by `sine`, `cubic`, `circ` or `back` (`ease-out-cubic`).
+A name is the same curve on every target. An unknown name eases linearly.
+
+On Roku, `x`, `y` and `alpha` run on the device's render thread when the
+easing is within 8% of one of the device's own curves; that covers every name
+above except the `back` curves and the steps, which run from JavaScript and
+are exact.
+
+## Springs
+
+`spring` moves a prop the way a mass on a spring moves: fast at first, then
+settling. It needs no duration, because the spring decides how long it takes.
+
+```tsx
+<view
+  width={312}
+  height={132}
+  color={0x253040ff}
+  transition={{ y: { spring: {} }, scale: { spring: { damping: 20 } } }}
+/>
+```
+
+| Setting     | Default | Meaning                                                  |
+| ----------- | ------- | -------------------------------------------------------- |
+| `stiffness` | `170`   | How hard the spring pulls. Higher is faster.             |
+| `damping`   | `26`    | How much it is slowed. Lower bounces more.               |
+| `mass`      | `1`     | Higher is slower and bounces more.                       |
+| `velocity`  | `0`     | The speed the prop starts with, in its units per second. |
+
+`spring: {}` is the default spring. It takes about 0.8 s and does not go past
+its target. Lower `damping` to make it bounce: `{ damping: 20 }` goes about 2%
+past the target, `{ damping: 14 }` about 14%.
+
+With `spring`, `duration` and `easing` are not used. `delay`, `loop`, `repeat`
+and `stopMethod` work as they do without it.
+
+A spring is the same curve on every target. On Roku it runs from JavaScript,
+not on the device's render thread.
+
+A spring takes over smoothly. When a prop with a spring transition is written
+while it is still moving, the new spring starts at the speed the prop has, so
+focus that moves again before an element has settled does not make it stop
+and start. `velocity` in the settings is for a prop at rest: the speed a
+finger had when it let go, for example.
+
+```ts
+// `speed` is what your gesture measured on release, in units per second.
+sheet.transition = { y: { spring: { velocity: speed } } };
+sheet.y = 0;
+```
 
 ## Animating directly
 
@@ -83,8 +145,22 @@ onMount(() => {
 <view ref={tile} width={312} height={132} alpha={0} color={0x253040ff} />;
 ```
 
-The controller has `start()`, `stop()`, `pause()`, `restore()`, a `state`, and
-`waitUntilStopped()`, which returns a promise.
+The controller has:
+
+- `start()`: starts the run, or resumes it after `pause()`. On an animation
+  that has ended or was stopped, it plays again from where it began.
+- `pause()`: holds the props where they are. A paused animation schedules
+  nothing.
+- `stop()`: ends the run. The props stay where they are.
+- `restore()`: ends the run and puts the props back to their values from
+  before it.
+- `waitUntilStopped()`: a promise that resolves when the run stops.
+- `state`: `'stopped'` before `start()` and after the run, `'running'`,
+  `'paused'`, or `'scheduled'` between `start()` and the first frame.
+- `progress`: how much of the current play has run, from 0 to 1.
+- `velocity`: the speed of the animated prop now, in its units per second. It
+  is 0 when the animation is stopped or paused. For several props it is the
+  speed of the first one.
 
 The node must be rendered. Calling `animate` earlier does nothing.
 

@@ -89,7 +89,9 @@ sub requestMotion(key as string, request as object)
     action = request.action
     immediate = false
     if action = "start" then
-        ' A new run always starts from what is on screen now.
+        ' A new run starts from what is on screen now, unless the request
+        ' says where from (a run played again starts where it first did).
+        if request.from <> invalid then value = request.from
         writeValue(key, value)
         armAnimation(key, channel)
         channel.interp.keyValue = [value, request.to]

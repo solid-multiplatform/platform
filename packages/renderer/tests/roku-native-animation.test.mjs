@@ -65,8 +65,13 @@ function nativeHost() {
   return { host, sinks };
 }
 
+// These tests read what one flush wrote. A flush writes for `flushBudgetMs`
+// of wall time (8 ms by default) and leaves the rest of the dirty nodes to the
+// next one, so on a busy machine one `flush()` is not the whole scene. The
+// scenes here get a budget that cannot run out; roku-flush-budget.test.mjs
+// covers the budget itself, on a clock the test moves.
 function scene(t, host = nativeHost().host) {
-  const renderer = new SceneGraphRenderer({}, createElement('group'), host);
+  const renderer = new SceneGraphRenderer({ flushBudgetMs: Infinity }, createElement('group'), host);
   t.after(() => renderer.destroy());
   return renderer;
 }
@@ -101,6 +106,68 @@ test('a native property runs without a JS frame timer', async (t) => {
   assert.equal(node.x, 90);
   assert.equal(renderer.animator.running, false);
   assert.equal(sink.disposed, false);
+});
+
+test('the props a host animates on the render thread are the backend\'s compositorProps', (t) => {
+  // No host: every animation runs on the JavaScript clock.
+  assert.deepEqual(scene(t, {}).capabilities.compositorProps, []);
+  const { host } = nativeHost();
+  host.compositorProps = ['x', 'y', 'alpha'];
+  const capabilities = scene(t, host).capabilities;
+  assert.deepEqual(capabilities.compositorProps, ['x', 'y', 'alpha']);
+  assert.equal(capabilities.effects.length, 6);
+});
+
+test('a native run reports its progress and speed by the clock', async (t) => {
+  const { host, sinks } = nativeHost();
+  const renderer = scene(t, host);
+  const node = renderer.createNode({ x: 10, y: 20, w: 40, h: 40, color: 0xff0000ff, parent: renderer.root });
+  renderer.flush();
+
+  // 1000 units in 20 s on the device's linear curve: 50 units per second all the way.
+  const controller = node.animateProp('x', 1010, { duration: 20000, easing: 'linear' });
+  await sleep(100);
+  assert.ok(controller.progress >= 0.0049 && controller.progress < 1, `progress ${controller.progress} after 100 ms of 20 s`);
+  assert.ok(Math.abs(controller.velocity - 50) < 1e-6, `velocity ${controller.velocity}`);
+  // The JavaScript side still holds the starting value: the speed is an estimate from the curve.
+  assert.equal(node.x, 10);
+
+  controller.pause();
+  assert.equal(controller.velocity, 0);
+  controller.start();
+  const sink = sinks[0];
+  sink.reply({ serial: sink.serial, state: 'stopped', value: 1010 });
+  assert.equal(controller.state, 'stopped');
+  assert.equal(controller.velocity, 0);
+  assert.equal(controller.progress, 0);
+});
+
+test('start() on a native run that is over plays it again from where it began', async (t) => {
+  const { host, sinks } = nativeHost();
+  const renderer = scene(t, host);
+  const node = renderer.createNode({ x: 10, y: 20, w: 40, h: 40, color: 0xff0000ff, parent: renderer.root });
+  renderer.flush();
+
+  const controller = node.animate({ x: 90 }, { duration: 1000, easing: 'linear' }).start();
+  const sink = sinks[0];
+  const requests = [];
+  const send = sink.send;
+  sink.send = function (action, serial, to, duration, easing, reply, from) {
+    requests.push({ action, to, duration, from });
+    return send.apply(this, arguments);
+  };
+  sink.reply({ serial: sink.serial, state: 'stopped', value: 90 });
+  assert.equal(controller.state, 'stopped');
+  assert.equal(node.x, 90);
+
+  controller.start();
+  assert.equal(controller.state, 'running');
+  // The render thread is told where to begin; without `from` it would begin at 90, where the node rests.
+  assert.deepEqual(requests, [{ action: 'start', to: 90, duration: 1000, from: 10 }]);
+  assert.equal(node.x, 10);
+  sink.reply({ serial: sink.serial, state: 'stopped', value: 90 });
+  assert.equal(controller.state, 'stopped');
+  assert.equal(node.x, 90);
 });
 
 test('stop, pause, resume and restore reach the sink', async (t) => {
@@ -184,6 +251,22 @@ test('a bezier near a SceneGraph curve takes that curve, and the framework defau
   assert.equal(easing('cubic-bezier(0.34, 1.56, 0.64, 1)'), undefined);
   assert.equal(easing('cubic-bezier(nonsense)'), undefined);
   assert.equal(easing('steps(4)'), undefined);
+});
+
+test('a contract easing name takes the SceneGraph curve nearest its CSS curve', () => {
+  const easing = (value) => compositorEasing({ duration: 200, easing: value });
+  assert.equal(easing('linear'), 'linear');
+  // CSS `ease` starts fast: the device's inOutQuad, its name here before, is 21% RMS away.
+  assert.equal(easing('ease'), 'outQuad');
+  assert.equal(easing('ease-in'), 'inQuad');
+  assert.equal(easing('ease-out'), 'outQuad');
+  assert.equal(easing('ease-in-out'), 'inOutQuad');
+  assert.equal(easing('ease-out-cubic'), 'outCubic');
+  assert.equal(easing('ease-in-out-circ'), 'inOutQuintic');
+  // An overshoot and a step are no SceneGraph curve: the JavaScript clock runs them.
+  assert.equal(easing('ease-out-back'), undefined);
+  assert.equal(easing('step-end'), undefined);
+  assert.equal(easing('no-such-easing'), undefined);
 });
 
 test('every easing sent to the device is one of its own names', () => {

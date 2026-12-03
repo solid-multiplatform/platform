@@ -48,7 +48,7 @@ const near = (a, b, tolerance) =>
  * Runs the checks for one form on one emulator. Returns the result object
  * that `verify` prints and writes; `failed` counts the failing rows.
  */
-export async function runChecks({ emulator, probe: app, form, shared }) {
+export async function runChecks({ emulator, probe: app, form, shared, only }) {
   const { adb, shell, tryShell } = emulator;
   const id = app.id;
   const rows = [];
@@ -84,15 +84,20 @@ export async function runChecks({ emulator, probe: app, form, shared }) {
   /** Brings the probe back to the front through its own link channel. */
   const front = () =>
     // Asked again while another app's activity is still arriving on top.
+    // Not `am start -W`, which the probe's steps use: over an app that is
+    // still starting (the browser's first launch) it has not returned in
+    // three minutes, though the link was delivered.
     until(
       'probe activity on top',
-      async () => {
+      () => {
         if (onTop()) return true;
-        await app.step('available', { names: 'links' });
-        return onTop();
+        shell(
+          `am start -a android.intent.action.VIEW -d 'solidprobe://run/available?id=front&names=links' ${id} >/dev/null`,
+        );
+        return false;
       },
       20000,
-      500,
+      1000,
     );
   let uid;
   const ownUid = () =>
@@ -310,21 +315,97 @@ export async function runChecks({ emulator, probe: app, form, shared }) {
       return 'landscape, portrait, released';
     },
     async systemBars() {
-      await app.step('systemBars', { light: '1' });
-      await until('LIGHT_STATUS_BARS set', () =>
-        /LIGHT_STATUS_BARS/.test(ownWindow()),
-      );
-      expect(
-        /LIGHT_NAVIGATION_BARS/.test(ownWindow()),
-        'no LIGHT_NAVIGATION_BARS',
-      );
-      await app.step('systemBars', { light: '0' });
-      await until('LIGHT_STATUS_BARS cleared', () => {
+      // What the window asked of the system, read from the system: `apr=`
+      // lists the light-bar appearances (a light bar has dark glyphs), and
+      // the bars whose visibility is not the default are listed by name.
+      const read = () => {
         const dump = ownWindow();
-        return dump && !/LIGHT_STATUS_BARS/.test(dump);
-      });
-      await app.step('systemBars', { restore: '1' });
-      return 'appearance flags set, cleared, restored';
+        const appearance = /\bapr=([^\n]*)/.exec(dump)?.[1] ?? '';
+        const changed =
+          /non-default-visibility types:([^\n]*)/.exec(dump)?.[1] ?? '';
+        const bar = (name, flag) => ({
+          glyphs: appearance.includes(flag) ? 'dark' : 'light',
+          shown: !changed.includes(name),
+        });
+        return {
+          status: bar('statusBars', 'LIGHT_STATUS_BARS'),
+          navigation: bar('navigationBars', 'LIGHT_NAVIGATION_BARS'),
+        };
+      };
+      const text = ({ status, navigation }) =>
+        [status, navigation]
+          .map((bar) => `${bar.glyphs} ${bar.shown ? 'shown' : 'hidden'}`)
+          .join(' / ');
+      const before = read();
+      const wanted = (status, navigation) =>
+        text({
+          status: { ...before.status, ...status },
+          navigation: { ...before.navigation, ...navigation },
+        });
+      /** Runs the step, then waits for the system to report the bars. */
+      const set = async (args, status, navigation) => {
+        const bars = wanted(status, navigation);
+        await app.step('systemBars', args);
+        await until(
+          `bars ${bars}`,
+          () => text(read()) === bars || expect(false, text(read())),
+        );
+      };
+      const glyphs = (status, navigation) =>
+        set({ status, navigation }, { glyphs: status }, { glyphs: navigation });
+      // `content` names the glyphs, one bar at a time.
+      await glyphs('dark', 'dark');
+      await glyphs('light', 'light');
+      await glyphs('dark', 'light');
+      await glyphs('light', 'dark');
+      // NativeScript restyles both bars when the system theme changes. The
+      // app's glyphs must outlast that, whichever way the theme goes.
+      if (!shared) {
+        const night = () =>
+          /Night mode: (\w+)/.exec(tryShell('cmd uimode night'))?.[1] ?? 'no';
+        const original = night();
+        const other = original === 'yes' ? 'no' : 'yes';
+        const scheme = { yes: 'dark', no: 'light' };
+        restoring('night mode', () => shell(`cmd uimode night ${original}`));
+        for (const [mode, status, navigation] of [
+          [other, 'dark', 'light'],
+          [original, 'light', 'dark'],
+        ]) {
+          await glyphs(status, navigation);
+          shell(`cmd uimode night ${mode}`);
+          await until(
+            'the app saw the theme change',
+            async () => (await app.step('colorScheme')) === scheme[mode],
+          );
+          // The window's next layout carries its appearance to the system.
+          await sleep(1000);
+          const bars = wanted({ glyphs: status }, { glyphs: navigation });
+          expect(
+            text(read()) === bars,
+            `after night ${mode}: ${text(read())}, not ${bars}`,
+          );
+        }
+      }
+      // Each bar is hidden and shown on its own, whatever it was before.
+      await set(
+        { statusHidden: '1', navigationHidden: '0' },
+        { shown: false },
+        { shown: true },
+      );
+      await set(
+        { statusHidden: '0', navigationHidden: '1' },
+        { shown: true },
+        { shown: false },
+      );
+      // One style replacing another: both hidden, straight after a style
+      // that hid one of them. The restore gives back the bars, not that style.
+      await set(
+        { statusHidden: '1', navigationHidden: '1' },
+        { shown: false },
+        { shown: false },
+      );
+      await set({ restore: '1' }, {}, {});
+      return `status / navigation were ${text(before)}: glyphs and visibility of each set, ${shared ? '' : 'glyphs kept across a system theme change, '}then restored`;
     },
     async openExternal() {
       const since = shell("date +'%m-%d %H:%M:%S.000'").trim();
@@ -596,11 +677,28 @@ export async function runChecks({ emulator, probe: app, form, shared }) {
     },
     async mediaSession() {
       const sessions = () => tryShell('dumpsys media_session');
-      const own = () =>
-        sessions()
-          .split(/\n(?=\s{2,6}\S.* \S+\/\S+ \(userId=\d+\))/)
-          .filter((block) => block.includes(id))
-          .join('\n');
+      // The probe's own session records: a line `<tag> <package>/<tag>/<n>
+      // (userId=<n>)` and the lines indented under it. Not every block that
+      // mentions the package: the dump ends with "Audio playback", which
+      // names the probe once it has played audio (the audio check), and it
+      // follows the last record, which may be another app's active session.
+      const own = () => {
+        const lines = sessions().split(/\r?\n/);
+        const records = [];
+        lines.forEach((line, at) => {
+          const header = /^(\s*)\S.* (\S+?)\/\S+ \(userId=\d+\)$/.exec(line);
+          if (header?.[2] !== id) return;
+          let end = at + 1;
+          while (
+            end < lines.length &&
+            lines[end].trim() &&
+            /^\s*/.exec(lines[end])[0].length > header[1].length
+          )
+            end++;
+          records.push(lines.slice(at, end).join('\n'));
+        });
+        return records.join('\n');
+      };
       const name = await record('media-session');
       await until('active session with metadata', () => {
         const dump = own();
@@ -618,8 +716,7 @@ export async function runChecks({ emulator, probe: app, form, shared }) {
         events(name).includes('pause'),
       );
       await app.step('media-session-clear');
-      // A loaded CI emulator can take tens of seconds to drop the session.
-      await until('session released', () => !/active=true/.test(own()), 60000);
+      await until('session released', () => !/active=true/.test(own()));
       return 'active with metadata; dispatched pause delivered; released';
     },
 
@@ -954,6 +1051,7 @@ export async function runChecks({ emulator, probe: app, form, shared }) {
   });
   try {
     for (const service of ANDROID_SERVICES) {
+      if (only && !only.includes(service)) continue;
       const gate = preview.has(service) ? 'preview' : 'default';
       const started = Date.now();
       const row = { service, gate, status: 'pass', detail: '' };
@@ -1005,6 +1103,7 @@ export async function runChecks({ emulator, probe: app, form, shared }) {
     form,
     sdk: boot.sdk,
     shared: Boolean(shared),
+    ...(only ? { only } : {}),
     featureDetectionMs: boot.detectMs,
     hostServices: boot.hostServices,
     restored,

@@ -7,6 +7,7 @@
 import { Events } from './events.js';
 import type { CompositorAnimation } from './compositor-animation.js';
 import { resolveEasing } from './animation-easing.js';
+import { Spring } from '../common/spring.js';
 import { isColorKey, lerpColor } from './animation-color.js';
 import type { Easing, AnimationControllerState, AnimationSettings, AnimationInit } from './animation-types.js';
 export { resolveEasing } from './animation-easing.js';
@@ -36,6 +37,21 @@ export class Animation extends Events {
   private finished = false;
   private removed = false;
   private wait = 0;
+  private reverses: boolean;
+  /** The spring of a `spring` animation, which then eases by it. */
+  private spring: Spring | null = null;
+  private springVelocity = 0;
+  /** The `velocity` of the spring's settings: where a prop at rest starts. */
+  private restVelocity = 0;
+  /** The value before the last tick and the ms that tick advanced, for `velocity`. */
+  private valueBefore = 0;
+  private lastStep = 0;
+  /** On the way back of a `stopMethod: 'reverse'` run. */
+  private backward = false;
+  /** The plays after the first that a run has; `repeat` counts them down. */
+  private plays: number;
+  /** The next tick begins a play of a `repeat`, from the start value. */
+  private rewound = false;
 
   constructor(init: AnimationInit) {
     super();
@@ -46,7 +62,17 @@ export class Animation extends Events {
     this.duration = Math.max(0, init.duration || 0);
     this.delay = Math.max(0, init.delay || 0);
     this.easing = resolveEasing(init.easing);
-    this.repeat = Math.max(0, init.repeat || 0);
+    if (init.spring) {
+      this.spring = new Spring(init.spring.stiffness, init.spring.damping, init.spring.mass);
+      // A colour runs on its 0..1 progress, which a velocity in colour units does not fit.
+      this.restVelocity = init.map ? 0 : (init.spring.velocity ?? 0);
+      this.springVelocity = this.restVelocity;
+      this.duration = this.spring.duration;
+    }
+    // `repeat` is the number of plays; this counts the ones after the first.
+    this.repeat = Math.max(0, (init.repeat || 0) - 1);
+    this.plays = this.repeat;
+    this.reverses = !!init.reverse;
     this.loop = !!init.loop;
     this.repeatDelay = Math.max(0, init.repeatDelay || 0);
     this.onUpdate = init.onUpdate;
@@ -77,35 +103,47 @@ export class Animation extends Events {
     this.emit('stop');
     return this;
   }
-  /** Reverse toward the run's initial value over the elapsed progress. */
-  reverse(): this {
-    if (this.finished) return this;
-    const elapsed = this.duration * this.t;
-    this.startValue = this.value;
-    this.target = this.initialValue;
-    this.duration = Math.max(0, elapsed);
+  /** Plays the run again from its initial value, as a first `start()` does. */
+  replay(): this {
+    if (this.removed) return this;
+    this.backward = false;
+    this.startValue = this.initialValue;
     this.t = 0;
-    this.wait = 0;
+    this.repeat = this.plays;
+    this.started = false;
+    this.wait = this.delay;
+    this.lastStep = 0;
+    this.rewound = true;
+    if (this.spring) {
+      this.springVelocity = this.restVelocity;
+      this.spring.sample(0);
+    }
+    this.paused = false;
     this.finished = false;
     this.active = true;
     if (this.onWake) this.onWake();
     return this;
   }
-  /** Return to the initial value immediately. */
+  /** Return to the initial value and stop. */
   restore(): this {
-    this.value = this.initialValue;
+    this.backward = false;
     this.startValue = this.initialValue;
-    this.target = this.initialValue;
+    this.value = this.at(0);
     this.t = 0;
-    this.finished = false;
-    this.active = true;
     if (this.onUpdate) this.onUpdate(this.value);
-    if (this.onWake) this.onWake();
-    return this;
+    return this.stop();
   }
   retarget(target: number): this {
+    // A spring goes on at the speed the prop has; its own `velocity` is for
+    // a prop at rest.
+    if (this.spring && !this.map) {
+      this.springVelocity = this.velocity || this.restVelocity;
+      this.spring.sample(0);
+    }
+    this.lastStep = 0;
     this.startValue = this.value;
     this.target = target;
+    this.backward = false;
     this.t = 0;
     this.wait = 0;
     this.finished = false;
@@ -135,23 +173,48 @@ export class Animation extends Events {
     } else {
       this.t = Math.min(1, this.t + delta / this.duration);
     }
-    const p = this.easing(this.t);
-    this.value = this.map
-      ? this.map(p)
-      : this.startValue + (this.target - this.startValue) * p;
+    // A play that begins while the prop still rests at the last one's end
+    // is measured from its own start.
+    this.valueBefore = this.rewound ? this.at(0) : this.value;
+    this.rewound = false;
+    this.lastStep = delta;
+    const spring = this.spring;
+    if (spring && this.t < 1) {
+      spring.sample(this.t * this.duration);
+      this.value = this.at(1 - spring.a) + spring.b * this.springVelocity;
+    } else {
+      this.value = this.at(spring ? 1 : this.easing(this.t));
+    }
     if (this.onUpdate) this.onUpdate(this.value);
     if (this.t >= 1) {
-      if (this.loop || this.repeat > 0) {
-        if (!this.loop) this.repeat--;
+      // `stopMethod: 'reverse'`: the way back follows the way out, once; a
+      // loop turns round at every end.
+      if (this.reverses && (this.loop || !this.backward)) {
+        this.backward = !this.backward;
         this.t = 0;
-        this.wait = this.repeatDelay;
+        this.wait = this.delay;
+        this.emit('loop');
+        return true;
+      }
+      if (this.loop || this.repeat > 0) {
+        this.t = 0;
         // A loop/repeat starts over from the animation's initial value, not
         // from the value it just reached (which would leave it pinned at the
-        // target forever). Reset immediately so the repeat delay does not
-        // hold the final frame.
+        // target forever).
+        this.backward = false;
         this.startValue = this.initialValue;
-        this.value = this.initialValue;
-        if (this.onUpdate) this.onUpdate(this.value);
+        if (this.loop) {
+          // A lap waits `delay` at the start, as the first one does.
+          this.wait = this.delay;
+          this.value = this.at(0);
+          if (this.onUpdate) this.onUpdate(this.value);
+        } else {
+          // The next play of a `repeat` waits `repeatDelay` where this one
+          // ended.
+          this.repeat--;
+          this.wait = this.repeatDelay;
+          this.rewound = true;
+        }
         this.emit('loop');
         return true;
       }
@@ -163,25 +226,48 @@ export class Animation extends Events {
     return true;
   }
 
+  /** The value at eased progress `p` of the current leg. */
+  private at(p: number): number {
+    if (this.backward) p = 1 - p;
+    return this.map ? this.map(p) : this.startValue + (this.target - this.startValue) * p;
+  }
+
   remove() {
     this.removed = true;
     this.active = false;
   }
-  get running() { return this.active && !this.finished; }
+  /** Needs the ticker: started, not paused, not over. */
+  get running() { return this.active && !this.paused && !this.finished; }
+  /** How much of the current play has run, from 0 to 1. */
+  get progress() { return this.t; }
+  /**
+   * The speed of the value now, in its units per second: a spring's from its
+   * solver as of the last tick, an eased run's from that tick. 0 for a
+   * colour, which runs on a 0..1 progress, and unless the run is under way.
+   */
+  get velocity(): number {
+    if (!this.running || this.map) return 0;
+    if (this.spring) {
+      const displacement = (this.startValue - this.target) * (this.backward ? -1 : 1);
+      return this.spring.velocityOf(displacement, this.springVelocity);
+    }
+    return this.lastStep > 0 ? ((this.value - this.valueBefore) * 1000) / this.lastStep : 0;
+  }
   get done() { return this.finished || this.removed; }
 }
 
 export class AnimationController extends Events {
-  state: AnimationControllerState = 'scheduled';
+  /** `'stopped'` until `start()`, and again once the run is over. */
+  state: AnimationControllerState = 'stopped';
+  /** The run ended; `retarget()` begins another. */
+  private over = false;
   private entries: AnimationEntry[];
-  private settings: AnimationSettings;
   private stopPromise: Promise<void> | null = null;
   private resolveStop: (() => void) | null = null;
 
-  constructor(entries: AnimationEntry[], settings: AnimationSettings = {}) {
+  constructor(entries: AnimationEntry[]) {
     super();
     this.entries = entries;
-    this.settings = settings;
     for (let i = 0; i < entries.length; i++) {
       entries[i].on('finish', () => this.maybeDone());
       entries[i].on('stop', () => this.maybeDone());
@@ -190,7 +276,14 @@ export class AnimationController extends Events {
   }
 
   start(): this {
-    if (this.state === 'stopped') return this;
+    if (this.over) {
+      // A run that has ended plays again from where it began.
+      this.over = false;
+      this.state = 'running';
+      for (let i = 0; i < this.entries.length; i++) this.entries[i].replay();
+      if (this.entries.length === 0 || this.entries.every((entry) => entry.done)) this.finish();
+      return this;
+    }
     const paused = this.state === 'paused';
     this.state = 'running';
     for (let i = 0; i < this.entries.length; i++) { if (paused) this.entries[i].resume();else this.entries[i].start(); }
@@ -199,11 +292,6 @@ export class AnimationController extends Events {
   }
   stop(): this {
     if (this.state === 'stopped') return this;
-    if (this.settings.stopMethod === 'reverse') {
-      for (let i = 0; i < this.entries.length; i++) this.entries[i].reverse();
-      this.state = 'running';
-      return this;
-    }
     for (let i = 0; i < this.entries.length; i++) this.entries[i].stop();
     this.finish();
     return this;
@@ -215,12 +303,12 @@ export class AnimationController extends Events {
     return this;
   }
   restore(): this {
-    if (this.state === 'stopped') return this;
-    this.state = 'running';
     for (let i = 0; i < this.entries.length; i++) this.entries[i].restore();
+    this.finish();
     return this;
   }
   retarget(value: number): this {
+    this.over = false;
     this.state = 'running';
     for (let i = 0; i < this.entries.length; i++) this.entries[i].retarget(value);
     return this;
@@ -235,14 +323,19 @@ export class AnimationController extends Events {
     return this.stopPromise;
   }
   get nativeClock(): boolean { return this.entries.some(entry => !!(entry as CompositorAnimation).nativeClock); }
+  /** Of the first animated prop; see the scene contract. */
   get progress(): number {
-    return this.entries.length > 0 ? 1 : 0;
+    return this.state === 'stopped' || this.entries.length === 0 ? 0 : this.entries[0].progress;
+  }
+  get velocity(): number {
+    return this.state !== 'running' || this.entries.length === 0 ? 0 : this.entries[0].velocity;
   }
   private maybeDone() {
     if (this.entries.every((entry) => entry.done)) this.finish();
   }
   private finish() {
-    if (this.state === 'stopped') return;
+    if (this.over) return;
+    this.over = true;
     this.state = 'stopped';
     const resolve = this.resolveStop;
     this.resolveStop = null;
@@ -281,7 +374,8 @@ export class Animator {
     });
   }
 
-  create(node: any, props: any, settings: AnimationSettings, wake: () => void): AnimationController {
+  /** `carried` is the speed of the animation this one replaces, for a spring to go on at. */
+  create(node: any, props: any, settings: AnimationSettings, wake: () => void, carried = 0): AnimationController {
     const map = this.tracks.get(node) || new Map<string, Track>();
     this.tracks.set(node, map);
     const entries: AnimationEntry[] = [];
@@ -308,6 +402,8 @@ export class Animator {
         loop: settings.loop,
         repeat: settings.repeat,
         repeatDelay: settings.repeatDelay,
+        reverse: settings.stopMethod === 'reverse',
+        spring: carried !== 0 && settings.spring ? { ...settings.spring, velocity: carried } : settings.spring,
         onWake: wake,
         map: isColor ? (p: number) => lerpColor(current, target, p) : undefined,
         onUpdate: (value) => {
@@ -335,6 +431,9 @@ export class Animator {
         loop: settings.loop,
         repeat: settings.repeat,
         repeatDelay: settings.repeatDelay,
+        reverse: settings.stopMethod === 'reverse',
+        // The blend is a 0..1 progress: the spring shapes it, without its velocity.
+        spring: settings.spring && { ...settings.spring, velocity: 0 },
         onWake: wake,
         onUpdate: (progress) => {
           blend(progress);
@@ -358,7 +457,7 @@ export class Animator {
       map.set(key, { animation, remove: true });
       entries.push(animation);
     }
-    return new AnimationController(entries, settings);
+    return new AnimationController(entries);
   }
 
   tick(delta: number) {

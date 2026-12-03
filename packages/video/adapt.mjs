@@ -1,0 +1,354 @@
+/**
+ * Puts one of this package's engines behind the player contract. An engine is
+ * a player of the vendored shape (`upstream/types.d.ts`): the browser, Tizen
+ * and Vizio players of the package root, and `NativePlayer` with its Media3,
+ * AVPlayer and SceneGraph drivers. The engine is used as it is; nothing here
+ * polls it or holds a timer.
+ */
+import { CapabilityError, IDLE_SNAPSHOT, PlayerError } from './contract.mjs';
+
+const STATE = {
+  idle: 'idle',
+  opening: 'loading',
+  ready: 'paused',
+  playing: 'playing',
+  paused: 'paused',
+  buffering: 'buffering',
+  ended: 'ended',
+  stopped: 'idle',
+  error: 'error',
+  disposed: 'disposed',
+};
+
+// The engine's error codes, as the contract's.
+const CODE = {
+  'invalid-state': 'invalid-state',
+  'unsupported-operation': 'unsupported',
+  'authorization-unsupported': 'unsupported',
+  'connection-failed': 'network',
+  'authorization-failed': 'unauthorized',
+  'expired-source': 'not-found',
+  'unsupported-format': 'unsupported-format',
+  'autoplay-blocked': 'autoplay-blocked',
+  'engine-unavailable': 'engine-unavailable',
+  'prepare-failed': 'load-failed',
+  'seek-failed': 'seek-failed',
+};
+
+// The engines name a container; the contract takes a MIME type.
+const FORMAT = {
+  'application/vnd.apple.mpegurl': 'hls',
+  'application/x-mpegurl': 'hls',
+  'application/dash+xml': 'dash',
+  'video/mp4': 'mp4',
+};
+
+const LOADED = ['playing', 'paused', 'buffering', 'ended'];
+
+const track = ({ id, label, language }) =>
+  language === undefined ? { id, label } : { id, label, language };
+
+// `next` as the contract lists it; `previous` itself when nothing changed, so
+// a list keeps its identity however often the engine rebuilds its own.
+function tracks(previous, next) {
+  const list = next.filter((item) => item.available).map(track);
+  const same =
+    previous?.length === list.length &&
+    list.every(
+      (item, i) =>
+        item.id === previous[i].id &&
+        item.label === previous[i].label &&
+        item.language === previous[i].language,
+    );
+  return same ? previous : Object.freeze(list);
+}
+
+export function adaptPlayer(engine) {
+  const from = engine.capabilities;
+  const capabilities = Object.freeze({
+    engine: from.engine,
+    rate: false,
+    volume:
+      from.canSetVolume === true && typeof engine.setVolume === 'function',
+    mute: typeof engine.setMuted === 'function',
+    audioTracks: from.canSelectAudioTrack === true,
+    textTracks: from.canSelectTextTrack === true,
+    quality: typeof engine.selectQuality === 'function',
+    headers: from.canUseRequestHeaders === true,
+    drm: Object.freeze([]),
+    pip: false,
+    autoPip: false,
+    backgroundAudio: false,
+  });
+
+  const listeners = new Set();
+  let snapshot = IDLE_SNAPSHOT;
+  let disposed = false;
+  // Counts load, stop and dispose. An operation that started under an older
+  // count and failed was overtaken, whatever the engine said.
+  let generation = 0;
+  // What the app set; an engine that reports its own volume is read instead.
+  let volume = 1;
+  let muted = false;
+  let audioTracks, textTracks;
+  // Mapped once for each object of the engine's.
+  let qualitiesFrom, qualities;
+  let errorFrom, error;
+  // A load the engine refused before it changed its own state.
+  let refused = null;
+
+  const read = (s) => {
+    const state = disposed ? 'disposed' : (STATE[s.state] ?? 'idle');
+    const sound = {
+      volume: s.volume?.level ?? volume,
+      muted: s.volume?.muted ?? muted,
+    };
+    if (refused && !disposed)
+      return { ...IDLE_SNAPSHOT, state: 'error', ...sound, error: refused };
+    if (state === 'idle' || state === 'disposed')
+      return { ...IDLE_SNAPSHOT, state, ...sound };
+    audioTracks = tracks(audioTracks, s.tracks.audio);
+    textTracks = tracks(textTracks, s.tracks.text);
+    if (s.qualities !== qualitiesFrom) {
+      qualitiesFrom = s.qualities;
+      qualities = Object.freeze(
+        (s.qualities ?? []).filter((item) => item.id !== 'auto'),
+      );
+    }
+    if (s.error !== errorFrom) {
+      errorFrom = s.error;
+      error = s.error && {
+        code: CODE[s.error.code] ?? 'unknown',
+        message: s.error.message,
+      };
+    }
+    const duration = s.time.durationSeconds;
+    return {
+      ...IDLE_SNAPSHOT,
+      state,
+      position: s.time.positionSeconds,
+      duration,
+      buffered: s.time.bufferedEndSeconds ?? null,
+      seekable: s.time.seekable ?? (duration !== null || !!s.time.liveWindow),
+      live: s.kind === 'live',
+      ...sound,
+      audioTracks,
+      textTracks,
+      qualities,
+      audioTrack: s.tracks.selectedAudioId,
+      textTrack: s.tracks.selectedTextId,
+      quality:
+        s.selectedQualityId && s.selectedQualityId !== 'auto'
+          ? s.selectedQualityId
+          : null,
+      error,
+    };
+  };
+
+  const publish = (s) => {
+    const next = read(s);
+    let changed = false;
+    for (const key in next) if (next[key] !== snapshot[key]) changed = true;
+    if (!changed) return;
+    snapshot = Object.freeze(next);
+    for (const listener of Array.from(listeners)) listener(snapshot);
+  };
+  const unsubscribe = engine.subscribe((s) => {
+    if (!disposed) publish(s);
+  });
+
+  const aborted = (cause) =>
+    new PlayerError(
+      'aborted',
+      'A later load, stop or dispose took its place',
+      cause,
+    );
+  // Runs an engine call that started under `started`; its failure is the
+  // contract's error.
+  const run = async (started, call) => {
+    try {
+      return await call();
+    } catch (cause) {
+      if (cause instanceof CapabilityError || cause instanceof PlayerError)
+        throw cause;
+      if (started !== generation) throw aborted(cause);
+      throw new PlayerError(
+        CODE[cause?.code] ?? 'unknown',
+        cause?.message ?? String(cause),
+        cause,
+      );
+    }
+  };
+  const need = (capability) => {
+    if (!capabilities[capability]) throw new CapabilityError(capability);
+  };
+  const invalid = (message) => new PlayerError('invalid-state', message);
+  const alive = () => {
+    if (disposed) throw invalid('The player is disposed');
+  };
+  const loaded = () => {
+    alive();
+    if (!LOADED.includes(snapshot.state)) throw invalid('No source is loaded');
+  };
+  const listed = (list, id) => {
+    if (!list.some((item) => item.id === id))
+      throw new PlayerError('unsupported', 'The source has no ' + id);
+  };
+
+  return {
+    capabilities,
+    get snapshot() {
+      return snapshot;
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+
+    async load(source) {
+      const headers = source.headers;
+      const withHeaders = headers !== undefined && Object.keys(headers).length;
+      if (withHeaders) need('headers');
+      if (
+        source.drm &&
+        !Object.keys(source.drm).some((system) =>
+          capabilities.drm.includes(system),
+        )
+      )
+        throw new CapabilityError('drm');
+      alive();
+      const started = ++generation;
+      const before = engine.snapshot;
+      refused = null;
+      try {
+        await run(started, () =>
+          engine.open({
+            url: source.src,
+            kind: source.live ? 'live' : 'vod',
+            paused: true,
+            startAtSeconds: source.startAt,
+            deliveryFormat: FORMAT[source.type] ?? source.type,
+            // The source is the media itself, not a server's rolling window:
+            // the engine's own duration is the title's.
+            adoptEngineDuration: true,
+            authorization: withHeaders ? { headers } : undefined,
+          }),
+        );
+      } catch (failure) {
+        // An engine may refuse a source before it touches its state, and so
+        // keep playing the one before. The contract releases that one and
+        // reports the failure.
+        if (failure.code !== 'aborted' && engine.snapshot === before) {
+          await engine.stop().catch(() => {});
+          if (started === generation) {
+            refused = { code: failure.code, message: failure.message };
+            publish(engine.snapshot);
+          }
+        }
+        throw failure;
+      }
+      // Some engines resolve an overtaken open instead of rejecting it.
+      if (started !== generation) throw aborted();
+      // A native engine makes a new driver for each source.
+      if (capabilities.volume && volume !== 1)
+        await run(started, () => engine.setVolume(volume));
+      if (capabilities.mute && muted)
+        await run(started, () => engine.setMuted(true));
+    },
+    async play() {
+      loaded();
+      const started = generation;
+      if (snapshot.state === 'ended') await run(started, () => engine.seek(0));
+      await run(started, () => engine.play());
+    },
+    async pause() {
+      loaded();
+      await run(generation, () => engine.pause());
+    },
+    async seek(seconds) {
+      loaded();
+      if (!Number.isFinite(seconds))
+        throw new PlayerError('seek-failed', 'Not a position: ' + seconds);
+      if (!snapshot.seekable)
+        throw new PlayerError('unsupported', 'The source is not seekable');
+      const target = Math.max(
+        0,
+        Math.min(seconds, snapshot.duration ?? Infinity),
+      );
+      await run(generation, () => engine.seek(target));
+    },
+    async stop() {
+      alive();
+      generation++;
+      refused = null;
+      await run(generation, () => engine.stop());
+      publish(engine.snapshot);
+    },
+    async dispose() {
+      if (disposed) return;
+      generation++;
+      disposed = true;
+      unsubscribe();
+      try {
+        await run(generation, () => engine.dispose());
+      } finally {
+        publish(engine.snapshot);
+        listeners.clear();
+      }
+    },
+
+    async setRate() {
+      need('rate');
+    },
+    async setVolume(level) {
+      need('volume');
+      alive();
+      const next = Math.max(0, Math.min(1, level));
+      if (LOADED.includes(snapshot.state))
+        await run(generation, () => engine.setVolume(next));
+      volume = next;
+      publish(engine.snapshot);
+    },
+    async setMuted(value) {
+      need('mute');
+      alive();
+      if (LOADED.includes(snapshot.state))
+        await run(generation, () => engine.setMuted(!!value));
+      muted = !!value;
+      publish(engine.snapshot);
+    },
+    async selectAudioTrack(id) {
+      need('audioTracks');
+      loaded();
+      listed(snapshot.audioTracks, id);
+      await run(generation, () => engine.selectAudioTrack(id));
+    },
+    async selectTextTrack(id) {
+      need('textTracks');
+      loaded();
+      if (id !== null) listed(snapshot.textTracks, id);
+      else if (!from.canDisableTextTrack)
+        throw new PlayerError('unsupported', 'Captions cannot be turned off');
+      await run(generation, () => engine.selectTextTrack(id));
+    },
+    async selectQuality(id) {
+      need('quality');
+      loaded();
+      if (id !== null) listed(snapshot.qualities, id);
+      await run(generation, () => engine.selectQuality(id ?? 'auto'));
+    },
+
+    async enterPip() {
+      need('pip');
+    },
+    async exitPip() {
+      need('pip');
+    },
+    async setAutoPip() {
+      need('autoPip');
+    },
+    async setBackgroundAudio() {
+      need('backgroundAudio');
+    },
+  };
+}

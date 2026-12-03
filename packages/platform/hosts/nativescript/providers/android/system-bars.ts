@@ -1,71 +1,95 @@
-import type { SystemBarsPort } from '../../../../src/sdk/device.js';
+import type {
+  SystemBarAppearance,
+  SystemBarsPort,
+} from '../../../../src/sdk/device.js';
 import { activityOf, sdk, type AndroidApp } from './runtime.js';
 
+/** A scene colour (`0xRRGGBBAA`) as Android's ARGB int. */
+const argb = (color: number): number => ((color & 0xff) << 24) | (color >>> 8);
+
 /**
- * Status and navigation bar colours and glyph polarity. Synchronous. Phone
- * only: a TV window has no system bars.
+ * Status and navigation bar glyph colour, visibility and background.
+ * Synchronous. Phone only: a TV window has no system bars.
+ *
+ * Glyphs and visibility go through AndroidX's `WindowInsetsControllerCompat`,
+ * which is `WindowInsetsController` from Android 11 and the window's system
+ * UI flags before it. Android's "light bar" appearance means dark glyphs, so
+ * `content: 'dark'` sets it and `content: 'light'` clears it.
  *
  * From Android 15 an app is drawn edge to edge and the bars are transparent:
  * the bar colours cannot be set there and are left alone, so the scene's own
- * background shows behind the bars; the glyph polarity still applies.
+ * background shows behind the bars.
  */
 export function systemBars(app: AndroidApp): SystemBarsPort {
+  // What this port last asked of each bar's visibility. The window's insets
+  // say what a bar was before the port touched it, but they follow a show or
+  // a hide a moment later: read straight after a restore, they would give
+  // the style being replaced, not the bar's own state.
+  const asked = new Map<number, boolean>();
   return {
     apply(style) {
       const window = activityOf(app).getWindow();
+      const decor = window.getDecorView();
+      const controller = androidx.core.view.WindowCompat.getInsetsController(
+        window,
+        decor,
+      );
+      const types = androidx.core.view.WindowInsetsCompat.Type;
+      const insets = androidx.core.view.ViewCompat.getRootWindowInsets(decor);
       const restore: (() => void)[] = [];
-      if (sdk() < 35) {
-        const status = window.getStatusBarColor();
-        const navigation = window.getNavigationBarColor();
-        if (style.statusBarColor !== undefined)
-          window.setStatusBarColor(style.statusBarColor | 0);
-        if (style.navigationBarColor !== undefined)
-          window.setNavigationBarColor(style.navigationBarColor | 0);
-        restore.push(() => {
-          window.setStatusBarColor(status);
-          window.setNavigationBarColor(navigation);
-        });
-      }
-      // Android's LIGHT_* appearance means a light bar: dark glyphs.
-      const wanted: [boolean | undefined, number, number][] = [
-        [
-          style.lightStatusIcons,
-          android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
-          android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR,
-        ],
-        [
-          style.lightNavigationIcons,
-          android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-          android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR,
-        ],
-      ];
-      const controller = sdk() >= 30 ? window.getInsetsController() : null;
-      if (controller) {
-        let mask = 0;
-        let value = 0;
-        for (const [light, appearance] of wanted) {
-          if (light === undefined) continue;
-          mask |= appearance;
-          if (light) value |= appearance;
+      const bar = (
+        wanted: SystemBarAppearance | undefined,
+        type: number,
+        isLight: () => boolean,
+        setLight: (light: boolean) => void,
+        getColor: () => number,
+        setColor: (color: number) => void,
+      ) => {
+        if (wanted === undefined) return;
+        if (wanted.color !== undefined && sdk() < 35) {
+          const previous = getColor();
+          setColor(argb(wanted.color));
+          restore.push(() => setColor(previous));
         }
-        const previous = controller.getSystemBarsAppearance();
-        controller.setSystemBarsAppearance(value, mask);
-        restore.push(() =>
-          controller.setSystemBarsAppearance(previous & mask, mask),
-        );
-      } else {
-        const decor = window.getDecorView();
-        const previous = decor.getSystemUiVisibility();
-        let flags = previous;
-        for (const [light, , flag] of wanted) {
-          if (light === undefined) continue;
-          flags = light ? flags | flag : flags & ~flag;
+        if (wanted.content !== undefined) {
+          const previous = isLight();
+          setLight(wanted.content === 'dark');
+          restore.push(() => setLight(previous));
         }
-        decor.setSystemUiVisibility(flags);
-        restore.push(() => decor.setSystemUiVisibility(previous));
-      }
+        if (wanted.hidden !== undefined) {
+          // Not attached yet: a window starts with its bars shown.
+          const shown = asked.get(type) ?? insets?.isVisible(type) ?? true;
+          const show = (visible: boolean) => {
+            asked.set(type, visible);
+            if (visible) return controller.show(type);
+            controller.setSystemBarsBehavior(
+              androidx.core.view.WindowInsetsControllerCompat
+                .BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE,
+            );
+            controller.hide(type);
+          };
+          show(!wanted.hidden);
+          restore.push(() => show(shown));
+        }
+      };
+      bar(
+        style.statusBar,
+        types.statusBars(),
+        () => controller.isAppearanceLightStatusBars(),
+        (light) => controller.setAppearanceLightStatusBars(light),
+        () => window.getStatusBarColor(),
+        (color) => window.setStatusBarColor(color),
+      );
+      bar(
+        style.navigationBar,
+        types.navigationBars(),
+        () => controller.isAppearanceLightNavigationBars(),
+        (light) => controller.setAppearanceLightNavigationBars(light),
+        () => window.getNavigationBarColor(),
+        (color) => window.setNavigationBarColor(color),
+      );
       return () => {
-        for (const undo of restore.splice(0)) undo();
+        for (const undo of restore.splice(0).reverse()) undo();
       };
     },
   };

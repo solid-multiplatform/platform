@@ -8,7 +8,7 @@ Backends live in `packages/renderer`, one directory each: `webgl/`, `canvas/`, `
 
 `packages/renderer/contracts.ts`, exported as `@solid-multiplatform/renderer/contracts`. Implement three types:
 
-- `SceneRenderer`: `root`, `createNode`, `createTextNode`, `createShader`, `createTexture`, `loadFont`, `on`, `requestRender`, `destroy`. Optional: `reprocessUpdates`, `resize`, `pause`, `resume`, `memoryInfo`.
+- `SceneRenderer`: `root`, `capabilities`, `createNode`, `createTextNode`, `createShader`, `createTexture`, `loadFont`, `on`, `requestRender`, `destroy`. Optional: `reprocessUpdates`, `resize`, `pause`, `resume`, `memoryInfo`.
 - `SceneNode`: the writable props of `SceneNodeProps`, read-only `absX`, `absY` and `renderState`, and `insertBefore`, `animate`, `animateProp`, `on`, `once`, `off`, `destroy`.
 - `SceneTextNode`: a `SceneNode` with the props of `SceneTextLayoutProps`.
 
@@ -18,6 +18,8 @@ Things the contract asks of you that are easy to miss:
 - `mount`, `pivot` and `scale` are shorthands: writing one sets both axes.
 - `insertBefore(child, before)` appends when `before` is null and moves a child that is already attached, also from another parent.
 - `createShader(kind, props)` returns `null` when you have no shader of that kind. The kinds every backend should understand are in `SceneEffectKind`: `rounded`, `roundedWithBorder`, `roundedWithShadow`, `roundedWithBorderWithShadow`, `linearGradient`, `radialGradient`.
+- `capabilities` declares what you can do, so that the platform does not have to probe: `effects` lists the kinds of `SceneEffectKind` your `createShader` makes (`EFFECT_KINDS` in `packages/renderer/common/effects.ts` is all of them), and `compositorProps` the props your animations move off the JavaScript thread. A backend that animates in its own frame loop gives `NO_COMPOSITOR_PROPS`.
+- `animate` and `animateProp` follow `SceneAnimationSettings` and `SceneAnimationController` as their comments in `contracts.ts` say: `repeat` counts plays, `restore()` writes the starting values, a controller is `'stopped'` until `start()`, and it reports `progress` and `velocity`.
 - `on('idle', ...)` must fire when a frame ends with nothing left to draw. The platform runs its task queue from it.
 - `requestRender()` schedules a frame. Draw only when something changed.
 
@@ -82,11 +84,28 @@ The cases check that:
 - a destroyed node leaves its parent;
 - `absX` and `absY` add every ancestor offset;
 - `renderState` is one of the `RenderState` values;
-- `animate` returns a controller that runs to its target, and `animateProp` starts at once and lands on its target;
+- `animate` returns a controller that moves nothing until `start()` and then runs to its target, and `animateProp` starts at once and lands on its target;
+- every easing name follows its CSS curve at each sampled frame, and an easing function is applied to progress;
+- a colour animates channel by channel;
+- `animateProp` on a moving prop goes on from where the prop is, and the animation it replaces is stopped;
+- `pause` holds the value and `start` resumes from it; `stop` leaves the props where they are; `restore` puts them back;
+- `waitUntilStopped` resolves once per run, also for a prop animated a second time with the same settings object;
+- `loop` runs until stopped, `repeat` is the number of plays, `stopMethod: 'reverse'` plays back to the start, and `delay` and `repeatDelay` hold the animation back; `delay` comes before every lap of a loop and before the way back, and during `repeatDelay` the prop rests at the end value;
+- `start()` on a run that is over plays it again from where it began;
+- a spring follows the spring equation on each sampled frame, in position and in `velocity`, with and without a starting velocity, ignores `duration` and `easing`, and lands on its target;
+- `progress` and `velocity` follow a run and are 0 when it is stopped;
+- a spring that replaces a moving animation of its prop starts at that animation's speed, and at its own `velocity` when the prop is at rest;
 - a text node reads back its text props;
-- a `rounded` shader is created and attaches to a node;
+- `capabilities.effects` holds exactly the effect kinds `createShader` makes, and `capabilities.compositorProps` only props that animate;
+- a `rounded` shader, when declared, is created and attaches to a node;
 - listeners can be added and removed;
-- with `scheduled()`: an idle scene schedules nothing.
+- with `scheduled()`: an idle scene schedules nothing, and neither does an animation that has ended, was stopped, is paused or was never started.
+
+The easing, colour and delay cases read no wall clock: a linear animation started in the same turn gives the progress of each frame, and the others are compared with where they should be at that progress. So animations started in one turn must step together.
+
+`packages/renderer/common/easing.ts` has the contract's easing names and a `cubic-bezier` solver (`easingFunction`). Use it unless your platform runs the curve itself.
+
+`packages/renderer/common/spring.ts` is the spring. Make one `Spring` per animation, take its `duration` as the play's length, and on each frame call `sample(ms)` once and write `target + (start - target) * a + velocity * b` to every prop. Sampling allocates nothing.
 
 Give the harness a `scheduled()` counter. Without it the idle rule is not checked for your backend.
 

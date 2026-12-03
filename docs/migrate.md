@@ -57,6 +57,7 @@ These still carry the old project's name on `main`. Use them as they are. They w
 - `LazyUp` was removed. Use `LazyRow` and `LazyColumn`.
 - The Node.js desktop host (`packages/platform/hosts/desktop`) is gone. An app's desktop build now runs in the Rust runtime that embeds Hermes, and no Node process starts the app. Install the host package into the app with `solid-platform add desktop`, then `corepack pnpm install`; the CLI builds bytecode through it. See [Desktop](/targets/desktop.md).
 - The exports `@solid-multiplatform/platform/services/desktop` and `@solid-multiplatform/platform/editor/desktop` were removed with that host. They were host internals; apps use the SDK (`menus`, `update`, text fields through `TextField`) which the desktop host now provides.
+- `PlatformCapabilities` (`useCapabilities()` and a host's `capabilities`) no longer has `insets` or `haptics`. They were fixed per target and disagreed with the hosts. `insets` was `true` on Android TV and tvOS, whose hosts report no insets. `haptics` said nothing about whether a haptics service was installed, and nothing read either flag. Use `serviceAvailable('haptics') === 'available'` (`@solid-multiplatform/platform/services`) instead of `haptics`. Read `viewport().insets` (`@solid-multiplatform/platform/viewport`) instead of `insets`; the insets are zero where the host reports none. A host that set either flag in its `capabilities` should remove it.
 
 ## Flex: padding offsets children on the cross axis
 
@@ -85,8 +86,61 @@ What to do:
 
 Not changed: containers with `alignItems`, children with `alignSelf`, containers padded only on the far side (`paddingBottom` in a row, `paddingRight` in a column), and the main axis. See [Layout](/flow/layout.md).
 
+## System bars: one style, named for the glyphs
+
+A breaking change to `applySystemBarStyle` and its `SystemBarStyle`, and the end of the second Android API beside it.
+
+The booleans `lightStatusIcons` and `lightNavigationIcons` are gone. They meant opposite things in the two places that took them: in `applySystemBarStyle`, `true` asked for dark glyphs (Android's "light bar"); in `setSystemBars` from `@solid-multiplatform/platform/android/system`, `true` asked for light glyphs. The style now names the glyph colour, per bar:
+
+```ts
+// before
+applySystemBarStyle({
+  statusBarColor: 0xff101826,
+  lightStatusIcons: false, // light glyphs
+  lightNavigationIcons: false,
+});
+
+// after
+applySystemBarStyle({
+  statusBar: { content: 'light', color: 0x101826ff },
+  navigationBar: { content: 'light' },
+});
+```
+
+| Before                                      | After                                                      |
+| ------------------------------------------- | ---------------------------------------------------------- |
+| `lightStatusIcons: true`                    | `statusBar: { content: 'dark' }`                           |
+| `lightStatusIcons: false`                   | `statusBar: { content: 'light' }`                          |
+| `lightNavigationIcons: true` / `false`      | `navigationBar: { content: 'dark' }` / `'light'`           |
+| `statusBarColor`, `navigationBarColor`      | `statusBar: { color }`, `navigationBar: { color }`         |
+| `setSystemBars({ statusVisible: false })`   | `applySystemBarStyle({ statusBar: { hidden: true } })`     |
+| `setSystemBars({ lightStatusIcons: true })` | `applySystemBarStyle({ statusBar: { content: 'light' } })` |
+
+Also changed:
+
+- A colour is a scene colour, `0xRRGGBBAA`. The type said `0xAARRGGBB`; the web provider read `0xRRGGBBAA` and the Android provider read `0xAARRGGBB`, so no one value was right on both.
+- On a target with no bars, `applySystemBarStyle` does nothing and returns a function that does nothing. It threw a `CapabilityError`.
+- Styles stack, and can be withdrawn in any order. Before, each restore put back whatever was there when its own style was applied, so two screens that swapped left the first screen's bars behind.
+- `setSystemBars` still works and now calls `applySystemBarStyle`, with its own meaning of the booleans. It is deprecated and will be removed with the `/android/system` export; an old field passed to `applySystemBarStyle` is ignored, and TypeScript reports it.
+
+See [System bars](/essentials/system-bars.md).
+
 ## What is new
 
 - Targets beyond browser TVs, a CLI and a project layout: [Getting started](/getting-started.md) and [Targets](/targets/README.md).
 - Device services behind one registry: [Services](/services.md).
 - A typed contract between the platform and its drawing backends: [Architecture](/architecture.md).
+
+## Animation settings mean the same on every backend
+
+The WebGL backend already behaved as below. The others changed to match it, and the conformance suite now checks each of them.
+
+- **Roku: `repeat` is the number of plays.** It was the number of plays after the first, so `repeat: 2` played three times. Subtract one from a `repeat` written for Roku.
+- **Roku: `stopMethod: 'reverse'`** plays to the target, then back to the start, and stops. It used to do nothing until `stop()` was called, which then animated back. Call `animate()` towards the starting value where you relied on that.
+- **Roku: `ease`, `ease-in`, `ease-out` and `ease-in-out` are the CSS curves.** They were quadratic curves; `ease` was the same curve as `ease-in-out`, and is now the CSS one, which starts fast. For the old `ease`, use `ease-in-out`. The names `easeIn`, `quadOut`, `cubicInOut` and the like are unchanged.
+- **Roku: `restore()` stops the animation.** It used to keep the controller running. A controller's `state` is `'stopped'` before `start()`, not `'scheduled'`.
+- **Canvas: `repeat` and `repeatDelay` work.** They were ignored, so an animation with `repeat: 3` played once. `ease-out-sine` was the `ease-in-sine` curve and is now its own.
+- **Canvas: `waitUntilStopped()` belongs to one run.** A prop animated a second time with the same settings object resolved at once, so `onAnimation.stopped` fired when the second transition started, not when it ended.
+- **Roku: between two plays of a `repeat` the prop rests at the end value.** It used to jump back to the start value at once and wait there.
+- **Roku: a `loop` waits `delay` before every lap**, not `repeatDelay`, and `stopMethod: 'reverse'` waits `delay` before the way back. For a pause between the laps of a loop, set `delay`.
+- **Roku: `start()` on an animation that has ended plays it again.** It used to do nothing.

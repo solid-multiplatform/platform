@@ -568,6 +568,14 @@ export class Inspector {
       get state() {
         return controller.state;
       },
+
+      get progress() {
+        return controller.progress;
+      },
+
+      get velocity() {
+        return controller.velocity;
+      },
     };
 
     controller.waitUntilStopped().then(() => {

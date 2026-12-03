@@ -25,6 +25,8 @@ import {
   pendingResults,
   startForResult,
 } from '../hosts/nativescript/providers/android/results.js';
+import { systemBars } from '../hosts/nativescript/providers/android/system-bars.js';
+import { applySystemBarStyle } from '../src/sdk/device.js';
 import {
   installServices,
   installedServices,
@@ -703,5 +705,209 @@ describe('androidPermission', () => {
     expect(await port.query()).toBe('unavailable');
     expect(await port.request()).toBe('unavailable');
     expect(state.prompts).toBe(0);
+  });
+});
+
+describe('system bars', () => {
+  const STATUS = 1;
+  const NAVIGATION = 2;
+  const SWIPE = 2;
+
+  /** A window whose bars are plain state, read the way the provider reads. */
+  function device(sdk: number) {
+    const state = {
+      lightStatus: false,
+      lightNavigation: false,
+      hidden: new Set<number>(),
+      /** The bars the window's insets report hidden, once `settle` ran. */
+      reported: new Set<number>(),
+      settle() {
+        state.reported = new Set(state.hidden);
+      },
+      behavior: 0,
+      statusColor: 0,
+      navigationColor: 0,
+    };
+    const controller = {
+      isAppearanceLightStatusBars: () => state.lightStatus,
+      setAppearanceLightStatusBars: (light: boolean) =>
+        (state.lightStatus = light),
+      isAppearanceLightNavigationBars: () => state.lightNavigation,
+      setAppearanceLightNavigationBars: (light: boolean) =>
+        (state.lightNavigation = light),
+      setSystemBarsBehavior: (behavior: number) => (state.behavior = behavior),
+      hide: (type: number) => state.hidden.add(type),
+      show: (type: number) => state.hidden.delete(type),
+    };
+    const window = {
+      getDecorView: () => ({}),
+      getStatusBarColor: () => state.statusColor,
+      setStatusBarColor: (color: number) => (state.statusColor = color),
+      getNavigationBarColor: () => state.navigationColor,
+      setNavigationBarColor: (color: number) => (state.navigationColor = color),
+    };
+    vi.stubGlobal('android', { os: { Build: { VERSION: { SDK_INT: sdk } } } });
+    vi.stubGlobal('androidx', {
+      core: {
+        view: {
+          WindowCompat: { getInsetsController: () => controller },
+          WindowInsetsCompat: {
+            Type: {
+              statusBars: () => STATUS,
+              navigationBars: () => NAVIGATION,
+            },
+          },
+          WindowInsetsControllerCompat: {
+            BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE: SWIPE,
+          },
+          ViewCompat: {
+            // As on a device: the insets follow a show or a hide later.
+            getRootWindowInsets: () => ({
+              isVisible: (type: number) => !state.reported.has(type),
+            }),
+          },
+        },
+      },
+    });
+    const { app } = fakeApp({ getWindow: () => window });
+    return { state, port: systemBars(app) };
+  }
+
+  test("content names the glyphs: 'dark' is Android's light-bar appearance", () => {
+    const { state, port } = device(36);
+    const restore = port.apply({
+      statusBar: { content: 'dark' },
+      navigationBar: { content: 'light' },
+    });
+    expect([state.lightStatus, state.lightNavigation]).toEqual([true, false]);
+    restore();
+    expect([state.lightStatus, state.lightNavigation]).toEqual([false, false]);
+    state.lightNavigation = true;
+    const again = port.apply({ navigationBar: { content: 'light' } });
+    expect([state.lightStatus, state.lightNavigation]).toEqual([false, false]);
+    again();
+    expect(state.lightNavigation).toBe(true);
+  });
+
+  test('a bar is hidden, comes back on a swipe, and is restored', () => {
+    const { state, port } = device(36);
+    const restore = port.apply({ navigationBar: { hidden: true } });
+    expect(Array.from(state.hidden)).toEqual([NAVIGATION]);
+    expect(state.behavior).toBe(SWIPE);
+    restore();
+    expect(state.hidden.size).toBe(0);
+    // A bar that was hidden before stays hidden once a "shown" is withdrawn.
+    state.hidden.add(STATUS);
+    state.settle();
+    const shown = port.apply({ statusBar: { hidden: false } });
+    expect(state.hidden.size).toBe(0);
+    shown();
+    expect(Array.from(state.hidden)).toEqual([STATUS]);
+  });
+
+  test('one style replacing another restores the bar, not the old style', () => {
+    const { state, port } = device(36);
+    // As the SDK does when the set of styles changes: undo, then apply, in
+    // one turn, before the window's insets have followed.
+    const first = port.apply({ navigationBar: { hidden: true } });
+    state.settle();
+    first();
+    const second = port.apply({ navigationBar: { hidden: true } });
+    state.settle();
+    second();
+    expect(state.hidden.size).toBe(0);
+  });
+
+  test('a field left out leaves the bar as it is', () => {
+    const { state, port } = device(36);
+    state.lightStatus = true;
+    state.hidden.add(NAVIGATION);
+    state.settle();
+    port.apply({ statusBar: { hidden: false }, navigationBar: {} })();
+    port.apply({})();
+    expect(state.lightStatus).toBe(true);
+    expect(Array.from(state.hidden)).toEqual([NAVIGATION]);
+    expect(state.behavior).toBe(0);
+  });
+
+  test('a scene colour becomes the bar colour below Android 15 only', () => {
+    const before = device(34);
+    const restore = before.port.apply({
+      statusBar: { color: 0x112233ff },
+      navigationBar: { color: 0x44556680 },
+    });
+    // 0xRRGGBBAA in, Android's signed ARGB out.
+    expect(before.state.statusColor).toBe(0xff112233 | 0);
+    expect(before.state.navigationColor).toBe(0x80445566 | 0);
+    restore();
+    expect(before.state.statusColor).toBe(0);
+    expect(before.state.navigationColor).toBe(0);
+    // Edge to edge: the bars are transparent and the scene shows behind them.
+    const after = device(35);
+    after.port.apply({ statusBar: { color: 0x112233ff } });
+    expect(after.state.statusColor).toBe(0);
+  });
+});
+
+describe('setSystemBars (deprecated)', () => {
+  test('goes through the systemBars service, with its own booleans', async () => {
+    const { setSystemBars } = await import('../hosts/android/system.mjs');
+    const applied: unknown[] = [];
+    installServices({
+      systemBars: {
+        apply(style) {
+          applied.push(style);
+          return () => applied.push('restored');
+        },
+      },
+    });
+    // Here `true` is light glyphs, and a field left out is its default.
+    const restore = setSystemBars({
+      lightStatusIcons: true,
+      navigationVisible: false,
+    });
+    expect(applied).toEqual([
+      {
+        statusBar: { content: 'light', hidden: false },
+        navigationBar: { content: 'dark', hidden: true },
+      },
+    ]);
+    restore();
+    expect(applied.at(-1)).toBe('restored');
+  });
+});
+
+describe('lightBarGlyphs', () => {
+  const NIGHT_YES = 0x20;
+  const NIGHT_NO = 0x10;
+  const resources = (uiMode: number) => ({
+    getConfiguration: () => ({ uiMode }),
+  });
+
+  test("NativeScript's question is answered with the app's glyphs", async () => {
+    const { lightBarGlyphs } = await import('../hosts/android/bar-glyphs.mjs');
+    vi.stubGlobal('android', {
+      content: {
+        res: {
+          Configuration: {
+            UI_MODE_NIGHT_MASK: 0x30,
+            UI_MODE_NIGHT_YES: NIGHT_YES,
+          },
+        },
+      },
+    });
+    installServices({ systemBars: { apply: () => () => {} } });
+    // Nothing asked: each bar follows the system, as without a handler.
+    expect(lightBarGlyphs('status', resources(NIGHT_YES))).toBe(true);
+    expect(lightBarGlyphs('navigation', resources(NIGHT_NO))).toBe(false);
+    // Asked: the app's glyphs, whatever the system's mode is.
+    const restore = applySystemBarStyle({ statusBar: { content: 'dark' } });
+    expect(lightBarGlyphs('status', resources(NIGHT_YES))).toBe(false);
+    expect(lightBarGlyphs('navigation', resources(NIGHT_YES))).toBe(true);
+    const second = applySystemBarStyle({ navigationBar: { content: 'light' } });
+    expect(lightBarGlyphs('navigation', resources(NIGHT_NO))).toBe(true);
+    restore();
+    second();
+    expect(lightBarGlyphs('status', resources(NIGHT_YES))).toBe(true);
   });
 });

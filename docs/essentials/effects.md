@@ -129,6 +129,28 @@ The built-in types are `rounded`, `shadow`, `roundedWithBorder`,
 `linearGradient` and `radialGradient`. Their prop types are exported from
 `@solid-multiplatform/platform/shaders`.
 
+## Cutting through the scene
+
+A `cutout` node erases the scene inside its box. Everything painted before it, by its ancestors and by earlier siblings, is taken away there, and what is behind the canvas shows through. Nodes painted after it are drawn over the cut as usual. This is how a video surface under the scene is seen through a screen that has an opaque background. `holePunch` cannot do it: it only empties its own node.
+
+```tsx
+<view color="#101418ff" width={1920} height={1080}>
+  <view
+    x={160}
+    y={90}
+    width={1280}
+    height={720}
+    color="#ffffffff"
+    shader={['cutout', { radius: 24 }]}
+  />
+</view>
+```
+
+- The node needs a `color` with alpha; nothing of the colour is drawn. The cut is as strong as the node is opaque, so fading the node's `alpha` opens it gradually.
+- `radius` is a number, or four for the corners.
+- The WebGL and Canvas 2D backends have it. It is not one of the types a host registers at start-up, so an app that never cuts compiles nothing for it. Register it once before the first node that uses it: `Cutout` from `@solid-multiplatform/renderer/shaders` (WebGL) or `@solid-multiplatform/renderer/canvas/shaders` (Canvas 2D), with `renderer.registerShaderType('cutout', Cutout)`.
+- Roku has no equivalent: SceneGraph cannot erase what is under a node. The backend reports `cutout` as an effect gap, and whatever is behind such a node has to be transparent there.
+
 ## Turning shaders off
 
 Build with the `SOLIDTV_DISABLE_SHADERS` define set to `true` to drop effect

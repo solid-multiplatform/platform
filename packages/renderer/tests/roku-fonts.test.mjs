@@ -60,8 +60,13 @@ function quiet(t) {
   return said;
 }
 
+// These tests read what one flush wrote. A flush writes for `flushBudgetMs`
+// of wall time (8 ms by default) and leaves the rest of the dirty nodes to the
+// next one, so on a busy machine one `flush()` is not the whole scene. The
+// scenes here get a budget that cannot run out; roku-flush-budget.test.mjs
+// covers the budget itself, on a clock the test moves.
 function scene(t) {
-  const renderer = new SceneGraphRenderer({}, createElement('group'));
+  const renderer = new SceneGraphRenderer({ flushBudgetMs: Infinity }, createElement('group'));
   t.after(() => {
     renderer.destroy();
     fonts.missing.clear();
