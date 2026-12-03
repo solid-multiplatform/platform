@@ -73,6 +73,8 @@ private struct Frame {
 }
 
 final class GalleryViewportTests: XCTestCase {
+    private var lastPromptCheck = Date.distantPast
+
     @MainActor
     func testOrientationAndTabNavigation() {
         continueAfterFailure = false
@@ -114,24 +116,42 @@ final class GalleryViewportTests: XCTestCase {
         return (right >= 20) == settings
     }
 
-    /// The simulator can put an "Open in ...?" confirmation in front of the
-    /// scene when the test runner launches the app. It is a system prompt, not
-    /// the app: dismiss it before the screenshot checks.
+    /// The simulator can put an "Open in ...?" confirmation or the App Store
+    /// review prompt in front of the scene. Both are system prompts, not the
+    /// app: dismiss them before the screenshot checks.
     @MainActor
     private func launch(_ app: XCUIApplication) {
         app.launch()
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let open = springboard.buttons["Open"]
-        if open.waitForExistence(timeout: 10) {
-            open.tap()
-        } else {
+        if !dismissPrompt("Open", timeout: 10) {
             let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
-            let safariOpen = safari.buttons["Open"]
-            if safariOpen.waitForExistence(timeout: 2) {
-                safariOpen.tap()
+            if safari.buttons["Open"].waitForExistence(timeout: 2) {
+                safari.buttons["Open"].tap()
             }
         }
+        _ = dismissPrompt("Not Now", timeout: 2)
         _ = app.wait(for: .runningForeground, timeout: 10)
+    }
+
+    @MainActor
+    @discardableResult
+    private func dismissPrompt(_ label: String, timeout: TimeInterval) -> Bool {
+        let button = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            .buttons[label]
+        guard button.waitForExistence(timeout: timeout) else { return false }
+        button.tap()
+        return true
+    }
+
+    @MainActor
+    private func dismissPrompts() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for label in ["Open", "Not Now"] {
+            let button = springboard.buttons[label]
+            if button.exists {
+                button.tap()
+                return
+            }
+        }
     }
 
     @MainActor
@@ -154,6 +174,10 @@ final class GalleryViewportTests: XCTestCase {
     private func waitFor(_ name: String, _ condition: () -> Bool) {
         let deadline = Date().addingTimeInterval(30)
         repeat {
+            if Date().timeIntervalSince(lastPromptCheck) > 2 {
+                dismissPrompts()
+                lastPromptCheck = Date()
+            }
             if condition() { return }
             Thread.sleep(forTimeInterval: 0.25)
         } while Date() < deadline
