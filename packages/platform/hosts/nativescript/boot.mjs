@@ -6,6 +6,7 @@ import {
   bindLifecycle,
   installShims,
   KeyBridge,
+  releaseRenderer,
 } from '@solid-multiplatform/platform/nativescript';
 import { createMemoryHistory } from './history.mjs';
 import { nativeEditorHost } from './editors.mjs';
@@ -76,7 +77,7 @@ export function runNativeApp(
     let lifecycle;
     let dispose;
     let renderer;
-    let releaseRenderer;
+    let disposeRenderer;
     let surfaceLost = false;
     const lost = () => {
       surfaceLost = true;
@@ -105,7 +106,7 @@ export function runNativeApp(
         try {
           // Component apps destroy their renderer in startApp. Legacy apps
           // can return a Solid disposer that releases the scene owner only.
-          releaseRenderer?.();
+          disposeRenderer?.();
         } finally {
           if (typeof binding === 'function') binding();
           else binding?.dispose();
@@ -158,12 +159,12 @@ export function runNativeApp(
         if (mounted !== previous) {
           renderer = mounted;
           if (android) {
-            releaseRenderer = () => {
+            disposeRenderer = () => {
               if (platform.getRenderer() !== mounted) return;
               const { rootNode } = platform;
               for (const child of rootNode.children.slice())
                 rootNode.removeChild(child);
-              platform.releaseRenderer(mounted);
+              releaseRenderer(mounted);
             };
           }
         }
