@@ -119,6 +119,15 @@ final class GalleryViewportTests: XCTestCase {
     /// The simulator can put an "Open in ...?" confirmation or the App Store
     /// review prompt in front of the scene. Both are system prompts, not the
     /// app: dismiss them before the screenshot checks.
+    private var promptApps: [XCUIApplication] {
+        [
+            XCUIApplication(bundleIdentifier: "com.apple.springboard"),
+            XCUIApplication(bundleIdentifier: "com.apple.AppStore"),
+            XCUIApplication(bundleIdentifier: "com.apple.StoreKitUIService"),
+            XCUIApplication(bundleIdentifier: "dev.solidapp.sona"),
+        ]
+    }
+
     @MainActor
     private func launch(_ app: XCUIApplication) {
         app.launch()
@@ -135,21 +144,29 @@ final class GalleryViewportTests: XCTestCase {
     @MainActor
     @discardableResult
     private func dismissPrompt(_ label: String, timeout: TimeInterval) -> Bool {
-        let button = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-            .buttons[label]
-        guard button.waitForExistence(timeout: timeout) else { return false }
-        button.tap()
-        return true
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            for app in promptApps {
+                let button = app.buttons[label]
+                if button.exists {
+                    button.tap()
+                    return true
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.25)
+        } while Date() < deadline
+        return false
     }
 
     @MainActor
     private func dismissPrompts() {
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for label in ["Open", "Not Now"] {
-            let button = springboard.buttons[label]
-            if button.exists {
-                button.tap()
-                return
+        for app in promptApps {
+            for label in ["Open", "Not Now"] {
+                let button = app.buttons[label]
+                if button.exists {
+                    button.tap()
+                    return
+                }
             }
         }
     }
