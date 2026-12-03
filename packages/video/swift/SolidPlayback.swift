@@ -15,6 +15,7 @@ public final class SolidPlayback: UIView {
     private var progress: ((String, Double, Double) -> Void)?
     private var prepared: ((String?) -> Void)?
     private var surface: AVPlayerLayer { layer as! AVPlayerLayer }
+    private var fairPlay: FairPlayLoader?
     #if os(iOS)
     private var pictureInPicture: AVPictureInPictureController?
     private var pictureInPictureObserver: ((Bool) -> Void)?
@@ -61,7 +62,40 @@ public final class SolidPlayback: UIView {
         guard let url = URL(string: value), ["file","https","http"].contains(url.scheme?.lowercased() ?? "") else {
             completion("Unsupported media URL"); return
         }
-        let item = AVPlayerItem(url: url)
+        prepare(item: AVPlayerItem(url: url), completion: completion)
+    }
+
+    @objc public static func supportsFairPlay() -> Bool {
+        #if targetEnvironment(simulator)
+        return false
+        #else
+        return true
+        #endif
+    }
+
+    @objc(prepareFairPlayURL:certificateURL:licenseURL:headersJSON:completion:)
+    public func prepareFairPlay(
+        url value: String,
+        certificateURL: String,
+        licenseURL: String,
+        headersJSON: String,
+        completion: @escaping (String?) -> Void
+    ) {
+        guard Self.supportsFairPlay(),
+              let url = URL(string: value), url.scheme?.lowercased() == "https",
+              let certificate = URL(string: certificateURL), certificate.scheme?.lowercased() == "https",
+              let license = URL(string: licenseURL), license.scheme?.lowercased() == "https",
+              let headers = try? JSONDecoder().decode([String: String].self, from: Data(headersJSON.utf8)) else {
+            completion("FairPlay requires HTTPS media, certificate and license URLs"); return
+        }
+        let asset = AVURLAsset(url: url)
+        let loader = FairPlayLoader(certificate: certificate, license: license, headers: headers)
+        fairPlay = loader
+        asset.resourceLoader.setDelegate(loader, queue: .main)
+        prepare(item: AVPlayerItem(asset: asset), completion: completion)
+    }
+
+    private func prepare(item: AVPlayerItem, completion: @escaping (String?) -> Void) {
         prepared = completion
         itemObserver = item.observe(\.status, options: [.initial,.new]) { [weak self] item, _ in
             DispatchQueue.main.async {
@@ -201,6 +235,8 @@ public final class SolidPlayback: UIView {
     }
     @objc public func close() {
         progress = nil; prepared = nil
+        fairPlay?.cancel()
+        fairPlay = nil
         #if os(iOS)
         pictureInPicture?.delegate = nil
         pictureInPicture?.stopPictureInPicture()
@@ -245,3 +281,95 @@ extension SolidPlayback: AVPictureInPictureControllerDelegate {
     }
 }
 #endif
+
+/// Exchanges a streaming content key request with the app's FairPlay license server.
+private final class FairPlayLoader: NSObject, AVAssetResourceLoaderDelegate {
+    private enum Failure: LocalizedError {
+        case invalidResponse
+        case missingKeyDestination
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidResponse: return "The FairPlay server returned an invalid response"
+            case .missingKeyDestination: return "AVPlayer did not provide a key response destination"
+            }
+        }
+    }
+
+    private let certificate: URL
+    private let license: URL
+    private let headers: [String: String]
+    private var certificateTask: Task<Data, Error>?
+    private var pending: [ObjectIdentifier: Task<Void, Never>] = [:]
+
+    init(certificate: URL, license: URL, headers: [String: String]) {
+        self.certificate = certificate
+        self.license = license
+        self.headers = headers
+        super.init()
+    }
+
+    private static func bytes(_ request: URLRequest) async throws -> Data {
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200 ..< 300).contains(http.statusCode), !data.isEmpty else {
+            throw Failure.invalidResponse
+        }
+        return data
+    }
+
+    private func applicationCertificate() async throws -> Data {
+        if let task = certificateTask { return try await task.value }
+        let request = URLRequest(url: certificate)
+        let task = Task { try await Self.bytes(request) }
+        certificateTask = task
+        return try await task.value
+    }
+
+    func resourceLoader(
+        _ resourceLoader: AVAssetResourceLoader,
+        shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest
+    ) -> Bool {
+        guard let url = loadingRequest.request.url,
+              url.scheme?.lowercased() == "skd" else { return false }
+        let id = ObjectIdentifier(loadingRequest)
+        pending[id] = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.pending.removeValue(forKey: id) }
+            do {
+                let certificate = try await self.applicationCertificate()
+                try Task.checkCancellation()
+                let content = Data(url.absoluteString.dropFirst("skd://".count).utf8)
+                let spc = try loadingRequest.streamingContentKeyRequestData(
+                    forApp: certificate, contentIdentifier: content, options: nil
+                )
+                var request = URLRequest(url: self.license)
+                request.httpMethod = "POST"
+                request.httpBody = spc
+                request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+                for (name, value) in self.headers { request.setValue(value, forHTTPHeaderField: name) }
+                let key = try await Self.bytes(request)
+                try Task.checkCancellation()
+                guard let destination = loadingRequest.dataRequest else { throw Failure.missingKeyDestination }
+                destination.respond(with: key)
+                loadingRequest.finishLoading()
+            } catch {
+                if !Task.isCancelled { loadingRequest.finishLoading(with: error) }
+            }
+        }
+        return true
+    }
+
+    func resourceLoader(
+        _ resourceLoader: AVAssetResourceLoader,
+        didCancel loadingRequest: AVAssetResourceLoadingRequest
+    ) {
+        pending.removeValue(forKey: ObjectIdentifier(loadingRequest))?.cancel()
+    }
+
+    func cancel() {
+        certificateTask?.cancel()
+        for task in pending.values { task.cancel() }
+        pending.removeAll()
+    }
+}

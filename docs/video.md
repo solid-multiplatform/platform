@@ -191,6 +191,12 @@ A source is the media itself:
 | `live`     | A live stream.                                                                                      |
 | `metadata` | Title, artist, album, and artwork for the engine's system media session.                            |
 
+On supported Apple devices, a FairPlay source uses `drm.fairplay` with HTTPS
+`certificateUrl` and `licenseUrl` values. The license server receives the
+binary SPC in a POST with the supplied license headers and returns a binary CKC.
+The simulator exercises clear playback. FairPlay hardware playback needs the
+app's certificate and license service.
+
 ## The snapshot
 
 `player.snapshot` is everything there is to know about the player. It is immutable: a change makes a new object, and `subscribe` calls its listener once for each new one. The listener is not called at the time of subscribing; read `player.snapshot` for the current value. In a component:

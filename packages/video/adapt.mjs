@@ -79,7 +79,7 @@ export function adaptPlayer(engine, features = {}) {
     textTracks: from.canSelectTextTrack === true,
     quality: typeof engine.selectQuality === 'function',
     headers: from.canUseRequestHeaders === true,
-    drm: Object.freeze([]),
+    drm: Object.freeze([...(features.drm ?? [])]),
     pip: !!features.pip,
     autoPip: !!features.autoPip,
     backgroundAudio: !!features.backgroundAudio,
@@ -231,13 +231,8 @@ export function adaptPlayer(engine, features = {}) {
       const headers = source.headers;
       const withHeaders = headers !== undefined && Object.keys(headers).length;
       if (withHeaders) need('headers');
-      if (
-        source.drm &&
-        !Object.keys(source.drm).some((system) =>
-          capabilities.drm.includes(system),
-        )
-      )
-        throw new CapabilityError('drm');
+      const system = capabilities.drm.find((name) => source.drm?.[name]);
+      if (source.drm && !system) throw new CapabilityError('drm');
       alive();
       const started = ++generation;
       const before = engine.snapshot;
@@ -255,6 +250,7 @@ export function adaptPlayer(engine, features = {}) {
             adoptEngineDuration: true,
             authorization: withHeaders ? { headers } : undefined,
             ...(source.metadata && { metadata: source.metadata }),
+            ...(system && { drm: { system, license: source.drm[system] } }),
           }),
         );
       } catch (failure) {

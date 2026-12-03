@@ -14,7 +14,7 @@ export function createApplePlayer(
   return new NativePlayer(
     target,
     'avplayer',
-    (_request, emit) => {
+    (request, emit) => {
       if (typeof SolidPlayback === 'undefined')
         throw new PlayerOperationError(
           'engine-unavailable',
@@ -69,15 +69,30 @@ export function createApplePlayer(
       }
       return {
         async prepare(url) {
-          await new Promise((resolve, reject) =>
-            native.prepareURLCompletion(url, (error) =>
+          const fairPlay =
+            request.drm?.system === 'fairplay' && request.drm.license;
+          if (fairPlay && !fairPlay.certificateUrl)
+            throw new PlayerOperationError(
+              'unsupported-operation',
+              'FairPlay requires a certificateUrl',
+            );
+          await new Promise((resolve, reject) => {
+            const complete = (error) =>
               error
                 ? reject(
                     new PlayerOperationError('prepare-failed', String(error)),
                   )
-                : resolve(),
-            ),
-          );
+                : resolve();
+            if (fairPlay)
+              native.prepareFairPlayURLCertificateURLLicenseURLHeadersJSONCompletion(
+                url,
+                fairPlay.certificateUrl,
+                fairPlay.licenseUrl,
+                JSON.stringify(fairPlay.headers ?? {}),
+                complete,
+              );
+            else native.prepareURLCompletion(url, complete);
+          });
           tracks();
         },
         play: () => playbackAccepted(native.play()),
@@ -120,6 +135,7 @@ function appleVideoFor(target) {
         typeof SolidPlayback === 'undefined' ? undefined : SolidPlayback;
       const supportsBackground = bridge?.supportsBackgroundAudio?.() === true;
       const supportsPip = bridge?.supportsPictureInPicture?.() === true;
+      const supportsFairPlay = bridge?.supportsFairPlay?.() === true;
       let native;
       let onPip;
       let background = false;
@@ -145,6 +161,7 @@ function appleVideoFor(target) {
         },
       });
       return adaptPlayer(engine, {
+        ...(supportsFairPlay && { drm: ['fairplay'] }),
         ...(supportsBackground && {
           backgroundAudio: {
             set(value) {
