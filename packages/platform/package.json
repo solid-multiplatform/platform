@@ -219,6 +219,13 @@
         "default": "./dist/src/sdk/media.js"
       }
     },
+    "./video": {
+      "@solidtv/source": "./src/sdk/video.ts",
+      "import": {
+        "types": "./dist/src/sdk/video.d.ts",
+        "default": "./dist/src/sdk/video.js"
+      }
+    },
     "./sections": {
       "@solidtv/source": "./src/sdk/sections.ts",
       "import": {
