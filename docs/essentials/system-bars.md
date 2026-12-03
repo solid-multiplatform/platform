@@ -49,16 +49,20 @@ A target with no bars to style does nothing and returns a function that does not
 
 ## What each target does
 
-| Target             | `content`       | `color`                                       | `hidden`        |
-| ------------------ | --------------- | --------------------------------------------- | --------------- |
-| Android phone      | both bars       | both bars, below Android 15 only              | both bars       |
-| Web                | not available   | `statusBar.color` as the page's `theme-color` | not available   |
-| iOS                | no provider yet | no provider yet                               | no provider yet |
-| TVs, desktop, Roku | no bars         | no bars                                       | no bars         |
+| Target             | `content`     | `color`                                       | `hidden`                                |
+| ------------------ | ------------- | --------------------------------------------- | --------------------------------------- |
+| Android phone      | both bars     | both bars, below Android 15 only              | both bars                               |
+| Web                | not available | `statusBar.color` as the page's `theme-color` | not available                           |
+| iOS                | status bar    | drawn by the scene                            | status bar and home indicator auto-hide |
+| TVs, desktop, Roku | no bars       | no bars                                       | no bars                                 |
 
 On Android a bar the app has not styled follows the system: dark glyphs in light mode, light glyphs in dark mode. A `content` the app applied stays when the user switches between the two.
 
 From Android 15 an app is drawn edge to edge and both bars are transparent: draw the colour you want behind a bar in the scene. Where the bars are, per edge, is in `useViewport().insets.systemBars`.
+
+### iOS
+
+On iPhone, `statusBar.content` selects the glyph colour and `statusBar.hidden` controls visibility. `navigationBar.hidden` asks UIKit to auto-hide the home indicator. UIKit chooses its colour and can reveal it during interaction. Draw bar backgrounds in the scene.
 
 ## Where the bars are: insets
 

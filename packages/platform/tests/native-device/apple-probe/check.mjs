@@ -16,6 +16,7 @@ const phoneOnly = [
   'haptics',
   'notifications',
   'share',
+  'systemBars',
 ];
 const everywhere = [
   'colorScheme',
