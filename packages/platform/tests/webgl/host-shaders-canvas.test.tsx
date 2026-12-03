@@ -7,6 +7,11 @@
  */
 import { expect, test, vi } from 'vitest';
 import { startApp } from '@solid-multiplatform/platform/host';
+import {
+  CanvasRenderer,
+  CanvasTextRenderer,
+  RendererMain,
+} from '@solid-multiplatform/renderer/canvas';
 import { canvasHost } from '../../src/hosts/canvas';
 
 const RED = 0xff0000ff;
@@ -91,6 +96,88 @@ test('canvasHost draws borderRadius, border and gradients with no app-side shade
         /not registered|does not support|already exists/.test(String(call[0])),
       ),
     ).toBe(false);
+  } finally {
+    warn.mockRestore();
+    if (typeof stop === 'function') stop();
+    root.remove();
+  }
+});
+
+test('createShader gives null for a type nobody registered', () => {
+  const target = document.body.appendChild(document.createElement('div'));
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const renderer = new RendererMain(
+    {
+      appWidth: 400,
+      appHeight: 300,
+      numImageWorkers: 0,
+      renderEngine: CanvasRenderer,
+      fontEngines: [CanvasTextRenderer],
+    },
+    target,
+  );
+  try {
+    expect(renderer.createShader('NoSuchShader' as never)).toBe(null);
+  } finally {
+    warn.mockRestore();
+    renderer.destroy();
+    target.remove();
+  }
+});
+
+test('an app that names a shader type nobody registered draws its plain node', async () => {
+  const root = document.createElement('div');
+  root.style.cssText = 'width:400px;height:300px';
+  document.body.appendChild(root);
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const stop = startApp(
+    canvasHost(
+      { root, semantics: false, pointer: false },
+      { numImageWorkers: 0 },
+    ),
+    () => (
+      <view width={400} height={300}>
+        <view
+          x={20}
+          y={20}
+          width={200}
+          height={120}
+          color={BLUE}
+          shader={['NoSuchShader', { radius: 40 }] as never}
+        />
+      </view>
+    ),
+    {
+      renderer: {
+        appWidth: 400,
+        appHeight: 300,
+        devicePhysicalPixelRatio: 1,
+      } as never,
+    },
+  );
+  try {
+    // `createShader` said why it has no such shader.
+    expect(
+      warn.mock.calls.some((call) =>
+        /NoSuchShader is not registered/.test(String(call[0])),
+      ),
+    ).toBe(true);
+    const canvas = root.querySelector('canvas')!;
+    const context = canvas.getContext('2d')!;
+    const scale = canvas.width / 400;
+    const pixel = (x: number, y: number) => [
+      ...context.getImageData(
+        Math.round(x * scale),
+        Math.round(y * scale),
+        1,
+        1,
+      ).data,
+    ];
+    // The node is drawn, and plain: its corner is not cut away.
+    await vi.waitFor(() => {
+      expect(pixel(120, 80)[2]).toBeGreaterThan(200);
+      expect(pixel(22, 22)[2]).toBeGreaterThan(200);
+    });
   } finally {
     warn.mockRestore();
     if (typeof stop === 'function') stop();
