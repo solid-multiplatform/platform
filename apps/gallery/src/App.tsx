@@ -20,6 +20,7 @@ import {
 } from '@solid-multiplatform/platform/app';
 import { HostScope } from '@solid-multiplatform/platform/app';
 import { Column, Row } from '@solid-multiplatform/platform/primitives';
+import { zeroInsets } from '@solid-multiplatform/platform/viewport';
 import { Glyph, type GlyphName } from './components/Glyph';
 import { C, R, S, T } from './theme';
 import { uiFamily } from './family';
@@ -101,23 +102,33 @@ export function App(): JSX.Element {
   const sidebar = () => 248;
   const hasSidebar = () => family() === 'desktop';
   const tv = () => family() === 'tv';
-  const contentX = () => (hasSidebar() ? sidebar() : 0);
-  const tabHeight = () => 76 + viewport().safeArea.bottom;
+  const insets = () =>
+    family() === 'mobile' ? viewport().insets.safeArea : zeroInsets;
+  const footerX = () => (hasSidebar() ? sidebar() : 0);
+  const contentX = () => footerX() + insets().left;
+  const contentWidth = () => viewport().width - contentX() - insets().right;
+  const tabHeight = () => 76 + insets().bottom;
   const playerBottom = () => (family() === 'mobile' ? tabHeight() : 0);
   const bottomReserved = () => playerBottom() + (family() === 'tv' ? 0 : 62);
+  const contentHeight = () =>
+    viewport().height - insets().top - bottomReserved();
 
-  const navRow = (item: (typeof NAV)[number], side: boolean) => {
+  const tabWidth = () => contentWidth() / NAV.length;
+  const navRow = (item: (typeof NAV)[number], tabIndex?: () => number) => {
+    const side = tabIndex === undefined;
     const active = () => route() === item.route;
     const height = side ? (tv() ? 64 : 44) : 56;
     return (
       <view
-        width={side ? sidebar() - S(4) : viewport().width / NAV.length}
+        x={tabIndex === undefined ? 0 : tabIndex() * tabWidth()}
+        width={side ? sidebar() - S(4) : tabWidth()}
         height={height}
         borderRadius={side ? R.small : R.medium}
         color={active() && side ? C.raised : 0x00000000}
         display="flex"
         flexDirection={side ? 'row' : 'column'}
         alignItems="center"
+        updateLayoutOn={side ? undefined : tabWidth()}
         gap={side ? S(3) : S(1)}
         role="button"
         ariaLabel={item.label}
@@ -226,7 +237,7 @@ export function App(): JSX.Element {
               scroll="none"
               gap={S(1)}
             >
-              <For each={NAV}>{(item) => navRow(item, true)}</For>
+              <For each={NAV}>{(item) => navRow(item)}</For>
             </Column>
             <text
               x={S(6)}
@@ -241,17 +252,17 @@ export function App(): JSX.Element {
 
         <view
           x={contentX()}
-          y={0}
-          width={viewport().width - contentX()}
-          height={viewport().height - bottomReserved()}
+          y={insets().top}
+          width={contentWidth()}
+          height={contentHeight()}
           display="flex"
           flexDirection="column"
         >
           <Show when={route() === 'library'}>
             <Library
               family={family()}
-              width={viewport().width - contentX()}
-              height={viewport().height - bottomReserved()}
+              width={contentWidth()}
+              height={contentHeight()}
               onOpenCreate={() => setRoute('create')}
               onOpenAlbum={openAlbum}
               topNav={tv() ? topNav() : undefined}
@@ -261,15 +272,15 @@ export function App(): JSX.Element {
             <Watch
               family={family()}
               topNav={tv() ? topNav() : undefined}
-              width={viewport().width - contentX()}
-              height={viewport().height - bottomReserved()}
+              width={contentWidth()}
+              height={contentHeight()}
             />
           </Show>
           <Show when={route() === 'create'}>
             <Create
               family={family()}
-              width={viewport().width - contentX()}
-              height={viewport().height - bottomReserved()}
+              width={contentWidth()}
+              height={contentHeight()}
               onDone={() => setRoute('library')}
             />
           </Show>
@@ -278,8 +289,8 @@ export function App(): JSX.Element {
               album={album()!}
               family={family()}
               x={contentX()}
-              width={viewport().width - contentX()}
-              height={viewport().height - bottomReserved()}
+              width={contentWidth()}
+              height={contentHeight()}
               onBack={() => {
                 setRoute('library');
                 setAlbum(undefined);
@@ -291,16 +302,16 @@ export function App(): JSX.Element {
               family={family()}
               topNav={tv() ? topNav() : undefined}
               x={contentX()}
-              width={viewport().width - contentX()}
-              height={viewport().height - bottomReserved()}
+              width={contentWidth()}
+              height={contentHeight()}
             />
           </Show>
           <Show when={route() === 'performance'}>
             <Performance
               family={family()}
               topNav={tv() ? topNav() : undefined}
-              width={viewport().width - contentX()}
-              height={viewport().height - bottomReserved()}
+              width={contentWidth()}
+              height={contentHeight()}
             />
           </Show>
         </view>
@@ -308,21 +319,21 @@ export function App(): JSX.Element {
         <Show when={family() !== 'tv'}>
           {/* The player stays with the shell: the same track whatever screen. */}
           <view
-            x={contentX()}
+            x={footerX()}
             y={viewport().height - playerBottom() - 62}
-            width={viewport().width - contentX()}
+            width={viewport().width - footerX()}
             height={62}
             color={C.surface}
           >
             <view
               x={0}
               y={0}
-              width={viewport().width - contentX()}
+              width={viewport().width - footerX()}
               height={1}
               color={C.lineSoft}
             />
             <view
-              x={16}
+              x={insets().left + 16}
               y={10}
               width={40}
               height={40}
@@ -339,14 +350,19 @@ export function App(): JSX.Element {
                 }}
               />
             </view>
-            <text x={68} y={14} fontSize={T.caption} color={C.text}>
+            <text
+              x={insets().left + 68}
+              y={14}
+              fontSize={T.caption}
+              color={C.text}
+            >
               Carriage Return
             </text>
-            <text x={68} y={32} fontSize={10} color={C.muted}>
+            <text x={insets().left + 68} y={32} fontSize={10} color={C.muted}>
               Mira Vale
             </text>
             <view
-              x={viewport().width - contentX() - 52}
+              x={insets().left + contentWidth() - 52}
               y={14}
               width={34}
               height={34}
@@ -362,17 +378,17 @@ export function App(): JSX.Element {
               <Glyph name="play" size={12} color={C.text} />
             </view>
             <view
-              x={16}
+              x={insets().left + 16}
               y={56}
-              width={viewport().width - contentX() - 32}
+              width={contentWidth() - 32}
               height={2}
               borderRadius={1}
               color={C.lineSoft}
             />
             <view
-              x={16}
+              x={insets().left + 16}
               y={56}
-              width={(viewport().width - contentX() - 32) * 0.32}
+              width={(contentWidth() - 32) * 0.32}
               height={2}
               borderRadius={1}
               color={C.accent}
@@ -395,15 +411,8 @@ export function App(): JSX.Element {
               height={1}
               color={C.lineSoft}
             />
-            <view
-              x={0}
-              y={6}
-              width={viewport().width}
-              display="flex"
-              flexDirection="row"
-              alignItems="center"
-            >
-              <For each={NAV}>{(item) => navRow(item, false)}</For>
+            <view x={insets().left} y={6} width={contentWidth()}>
+              <For each={NAV}>{(item, index) => navRow(item, index)}</For>
             </view>
           </view>
         </Show>
