@@ -58,6 +58,7 @@ if (tv && installed('orientation'))
 
 const probed = [
   ...everywhere,
+  ...(tv ? [] : ['sceneSemantics']),
   // The share sheet is not presented: availability only.
   ...(tv ? [] : phoneOnly.filter((name) => name !== 'share')),
 ];

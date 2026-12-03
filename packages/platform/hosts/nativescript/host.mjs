@@ -12,6 +12,7 @@
 // There is no `document` here: keys come from the host's `KeyBridge`, touch
 // from the host's input scope. On Android phones the canvas exposes the
 // scene's virtual accessibility nodes alongside the host's native controls.
+import { iosSemantics } from './ios-semantics.mjs';
 import { androidSemantics } from './android-semantics.mjs';
 import { RendererMain } from '@solid-multiplatform/renderer';
 import { registerDefaultShaders } from '@solid-multiplatform/platform/shaders';
@@ -119,6 +120,8 @@ function launchEstablished(form, options, run) {
     history: options.history ?? host.history ?? createMemoryHistory(),
     back,
     exit,
+    ...(form.target === 'ios' &&
+      surface.ios && { semantics: iosSemantics(surface.ios) }),
     ...(form.target === 'android' &&
       surface.android && { semantics: androidSemantics(surface.android) }),
   });
