@@ -491,6 +491,23 @@
               "note": "x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and an easing with no SceneGraph curve near it fall back to the JavaScript clock. Frame pacing during animation has not been measured. Since that run the JavaScript clock's `repeat`, `stopMethod`, `restore` and easing names were changed to match the other backends, and `ease` maps to `outQuad` on the render thread; those are tested on a fake of the Roku SDK and have not run on a device."
             }
           }
+        },
+        {
+          "id": "spring",
+          "feature": "Spring animations (`spring` in the animation settings)",
+          "default": {
+            "status": "preview"
+          },
+          "cells": {
+            "web": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; five springs, under-, critically and over-damped, with and without a starting velocity, are compared on each sampled frame with a numerical integration of the spring equation, and land on their targets)"
+            },
+            "roku": {
+              "status": "preview",
+              "note": "Runs on the JavaScript clock, not on the render thread. Tested on a fake of the Roku SDK only (`packages/platform/tests/webgl/conformance-roku.test.tsx`); it has not run on a device."
+            }
+          }
         }
       ]
     },

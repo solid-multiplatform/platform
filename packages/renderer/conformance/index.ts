@@ -113,6 +113,37 @@ function cubicBezier(
 }
 
 /**
+ * Where a spring of the scene contract is `ms` after it began at `from` with
+ * `velocity` units per second, pulled to `to`: the equation of motion
+ * `mass * x'' = -stiffness * x - damping * x'`, integrated in steps of half
+ * a millisecond (Runge-Kutta). The suite's own reference: it shares no code
+ * with the solver the backends use.
+ */
+function springAt(
+  spring: { stiffness: number; damping: number; mass: number },
+  from: number,
+  to: number,
+  velocity: number,
+  ms: number,
+): number {
+  const { stiffness, damping, mass } = spring;
+  const pull = (x: number, v: number) => (-stiffness * x - damping * v) / mass;
+  const steps = Math.ceil(ms / 0.5);
+  const h = ms / 1000 / (steps || 1);
+  let x = from - to;
+  let v = velocity;
+  for (let i = 0; i < steps; i++) {
+    const a1 = pull(x, v);
+    const a2 = pull(x + (h / 2) * v, v + (h / 2) * a1);
+    const a3 = pull(x + (h / 2) * v + ((h * h) / 4) * a1, v + (h / 2) * a2);
+    const a4 = pull(x + h * v + ((h * h) / 2) * a2, v + h * a3);
+    x += h * v + ((h * h) / 6) * (a1 + a2 + a3);
+    v += (h / 6) * (a1 + 2 * a2 + 2 * a3 + a4);
+  }
+  return to + x;
+}
+
+/**
  * The curve names every backend knows, as CSS cubic-bezier control points,
  * and one `cubic-bezier()` string. `linear`, `step-start` and `step-end`
  * are the other names.
@@ -742,6 +773,91 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
     );
     await within(controller.waitUntilStopped(), PATIENCE, 'the second play');
     equal(node.x, 100, 'x at the end');
+  });
+
+  add('a spring follows its equation and lands on the target', async (r) => {
+    const standard = { stiffness: 170, damping: 26, mass: 1 };
+    const springs = [
+      // `{}` is the default spring; `duration` and `easing` are not used.
+      {
+        from: 0,
+        to: 1000,
+        velocity: 0,
+        is: standard,
+        settings: { duration: 1, easing: 'step-start', spring: {} },
+      },
+      // One that bounces, one that creeps, one thrown at its target, and
+      // one thrown from its target, which comes back.
+      ...[
+        {
+          from: 0,
+          to: 1000,
+          stiffness: 400,
+          damping: 20,
+          mass: 1,
+          velocity: 0,
+        },
+        {
+          from: 0,
+          to: 1000,
+          stiffness: 800,
+          damping: 120,
+          mass: 2,
+          velocity: 0,
+        },
+        { from: 0, to: 1000, ...standard, velocity: 3000 },
+        { from: 400, to: 400, ...standard, velocity: 2000 },
+      ].map(({ from, to, ...spring }) => ({
+        from,
+        to,
+        velocity: spring.velocity,
+        is: spring,
+        settings: { spring },
+      })),
+    ];
+    let nodes: SceneNode[] = [];
+    let controllers: SceneAnimationController[] = [];
+    let delayed!: SceneNode;
+    await alongside(
+      r,
+      500,
+      () => {
+        nodes = springs.map((spring) => box(r, r.root, spring.from));
+        controllers = springs.map((spring, i) =>
+          nodes[i]!.animate({ x: spring.to }, spring.settings),
+        );
+        delayed = box(r, r.root, 20);
+        return [
+          ...controllers,
+          delayed.animate({ x: 100 }, { spring: {}, delay: 300 }),
+        ];
+      },
+      (elapsed) => {
+        if (elapsed < 300 - MARGIN)
+          equal(
+            delayed.x,
+            20,
+            `x of a spring ${elapsed.toFixed(0)} ms into a 300 ms delay`,
+          );
+        for (let i = 0; i < springs.length; i++) {
+          const { is, from, to, velocity } = springs[i]!;
+          near(
+            nodes[i]!.x,
+            springAt(is, from, to, velocity, elapsed),
+            10,
+            `spring ${i} (stiffness ${is.stiffness}, damping ${is.damping}, mass ${is.mass}, velocity ${velocity}) after ${elapsed.toFixed(0)} ms`,
+          );
+        }
+      },
+    );
+    for (let i = 0; i < springs.length; i++) {
+      await within(
+        controllers[i]!.waitUntilStopped(),
+        PATIENCE,
+        'a spring resting',
+      );
+      equal(nodes[i]!.x, springs[i]!.to, `x of spring ${i} at rest`);
+    }
   });
 
   add('a text node reads back its text props', (renderer) => {
