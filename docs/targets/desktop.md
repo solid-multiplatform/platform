@@ -22,8 +22,9 @@ Linux is the only system verified end to end, with a window and the real scene. 
 
 The scene's GL surface is OpenGL ES 3. On macOS, supply ANGLE's `libEGL.dylib`
 and `libGLESv2.dylib` using `SDL_EGL_LIBRARY` and `SDL_OPENGL_LIBRARY`.
-Windows can use a native WGL ES profile. To select ANGLE on Windows, set
-`SDL_OPENGL_ES_DRIVER=1` and point the two library variables to its DLLs.
+Windows can use a native WGL ES profile. To select ANGLE on Windows, put its
+DLLs on `PATH`, set `SDL_OPENGL_ES_DRIVER=1` and point `SDL_EGL_LIBRARY` to
+`libEGL.dll`. SDL first loads the system's OpenGL library for WGL.
 The headless runtime requires no GL driver. [SDL OpenGL ES driver hint](https://wiki.libsdl.org/SDL3/SDL_HINT_OPENGL_ES_DRIVER)
 
 macOS binaries are ad-hoc signed by the linker; no developer certificate is involved. Windows builds use the console subsystem, so a packaged app shows a console window when started; this is not hidden yet.

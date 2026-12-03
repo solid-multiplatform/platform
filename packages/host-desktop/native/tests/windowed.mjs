@@ -36,14 +36,29 @@ export function angleEnvironment(chromium) {
       `Chromium SwiftShader is missing at ${swiftShader}`,
     );
 
-  return {
+  const env = {
     ...process.env,
     SDL_OPENGL_ES_DRIVER: '1',
     SDL_EGL_LIBRARY: egl,
-    SDL_OPENGL_LIBRARY: gles,
     ANGLE_DEFAULT_PLATFORM: windows ? 'swiftshader' : 'metal',
-    ...(windows && { VK_DRIVER_FILES: swiftShader }),
   };
+  if (windows) {
+    // SDL bootstraps WGL before switching to EGL. Its OpenGL library hint
+    // applies to both, so a GLES DLL there would fail the WGL bootstrap.
+    const libraryHint = Object.keys(env).find(
+      (key) => key.toUpperCase() === 'SDL_OPENGL_LIBRARY',
+    );
+    if (libraryHint) delete env[libraryHint];
+    const pathKey =
+      Object.keys(env).find((key) => key.toUpperCase() === 'PATH') ?? 'Path';
+    env[pathKey] = [libraries, env[pathKey]]
+      .filter(Boolean)
+      .join(path.delimiter);
+    env.VK_DRIVER_FILES = swiftShader;
+  } else {
+    env.SDL_OPENGL_LIBRARY = gles;
+  }
+  return env;
 }
 
 const script = fileURLToPath(import.meta.url);
