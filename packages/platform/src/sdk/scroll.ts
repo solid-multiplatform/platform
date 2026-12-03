@@ -919,8 +919,11 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     viewportSize: number,
     duration = 0,
   ) {
-    if (start < offset()) to(start, duration);
-    else if (end > offset() + viewportSize) to(end - viewportSize, duration);
+    // A renderer-driven flight publishes its logical offset at rest. The
+    // selection still needs to be compared with what's on screen now.
+    const current = flight !== null ? driver!.read() : offset();
+    if (start < current) to(start, duration);
+    else if (end > current + viewportSize) to(end - viewportSize, duration);
   }
 
   function stop() {
