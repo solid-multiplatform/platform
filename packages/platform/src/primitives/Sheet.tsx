@@ -1,7 +1,9 @@
-import type { JSX } from 'solid-js';
+import { createEffect, createMemo, on, onCleanup, type JSX } from 'solid-js';
+import type { SceneAnimationController } from '@solid-multiplatform/renderer/contracts';
 import type { ElementNode } from '../core/elementNode.js';
 import type { ForwardFocusHandler } from '../core/focusKeyTypes.js';
 import { isElementNode } from '../core/utils.js';
+import type { Point } from '../sdk/input.js';
 import { useTheme } from '../sdk/theme.jsx';
 import { viewport } from '../sdk/viewport.js';
 import { Modal } from './Modal.jsx';
@@ -30,6 +32,8 @@ export interface SheetProps {
   height?: number;
   /** Keep the panel above the software keyboard. Defaults to true. */
   avoidKeyboard?: boolean;
+  /** Drag the header down to dismiss. Defaults to false. */
+  swipeToDismiss?: boolean;
   initialFocus?: ElementNode | (() => ElementNode | undefined);
   children?: JSX.Element;
 }
@@ -40,11 +44,6 @@ export interface SheetProps {
  * and focus restoration.
  */
 export function Sheet(props: SheetProps): JSX.Element {
-  const theme = () => useTheme();
-  const height = () => props.height ?? Math.min(640, viewport().height * 0.6);
-  const bottom = () =>
-    viewport().insets.safeArea.bottom +
-    (props.avoidKeyboard === false ? 0 : viewport().insets.ime.bottom);
   return (
     <Modal
       visible={props.visible}
@@ -57,29 +56,159 @@ export function Sheet(props: SheetProps): JSX.Element {
       useSafeArea={false}
       initialFocus={props.initialFocus}
     >
+      <SheetPanel {...props} />
+    </Modal>
+  );
+}
+
+function SheetPanel(props: SheetProps): JSX.Element {
+  const theme = () => useTheme();
+  const height = () => props.height ?? Math.min(640, viewport().height * 0.6);
+  const top = createMemo(
+    () =>
+      viewport().height -
+      height() -
+      viewport().insets.safeArea.bottom -
+      (props.avoidKeyboard === false ? 0 : viewport().insets.ime.bottom),
+  );
+  const enabled =
+    props.swipeToDismiss === true && props.onRequestClose !== undefined;
+  let panel!: ElementNode;
+  let moving: SceneAnimationController | undefined;
+  let drag:
+    | {
+        start: number;
+        offset: number;
+        y: number;
+        time: number;
+        velocity: number;
+      }
+    | undefined;
+
+  function stop() {
+    const previous = moving;
+    moving = undefined;
+    previous?.stop();
+  }
+
+  if (enabled) {
+    onCleanup(stop);
+    createEffect(
+      on(
+        top,
+        () => {
+          drag = undefined;
+          stop();
+          panel.setImmediate('y', top());
+        },
+        { defer: true },
+      ),
+    );
+  }
+
+  function onDrag(
+    phase: 'start' | 'move' | 'end' | 'cancel',
+    point: Point,
+    origin: Point,
+  ) {
+    const time = performance.now();
+    if (phase === 'start') {
+      if (Math.abs(point.x - origin.x) > Math.abs(point.y - origin.y)) return;
+      stop();
+      drag = {
+        start: point.y,
+        offset: Math.max(0, panel.y - top()),
+        y: point.y,
+        time,
+        velocity: 0,
+      };
+      return;
+    }
+    if (!drag) return;
+
+    const distance = Math.max(0, drag.offset + point.y - drag.start);
+    if (phase !== 'cancel') {
+      if (drag.y !== point.y) {
+        const elapsed = Math.max(8, time - drag.time);
+        drag.velocity = (point.y - drag.y) / elapsed;
+        drag.y = point.y;
+        drag.time = time;
+      }
+      panel.setImmediate('y', top() + distance);
+    }
+    if (phase === 'move') return;
+
+    const velocity = time - drag.time < 80 ? drag.velocity : 0;
+    drag = undefined;
+    if (panel.y === top()) return;
+    const closing =
+      phase === 'end' && distance + Math.max(0, velocity) * 140 >= height() / 3;
+    const run = panel
+      .animate(
+        { y: closing ? viewport().height : top() },
+        {
+          spring: { stiffness: 260, damping: 34, velocity: velocity * 1_000 },
+        },
+      )
+      .start();
+    moving = run;
+
+    const finish = () => {
+      if (moving !== run) return;
+      moving = undefined;
+      if (closing) {
+        props.onRequestClose?.();
+        // A controlled sheet can decline a close request.
+        if (
+          typeof props.visible === 'function' ? props.visible() : props.visible
+        )
+          panel.setImmediate('y', top());
+      }
+    };
+    if (run.state === 'stopped') finish();
+    else void run.waitUntilStopped().then(finish);
+  }
+
+  return (
+    <view
+      ref={panel}
+      x={0}
+      y={top()}
+      width={viewport().width}
+      height={height()}
+      color={0x1d2937ff}
+      borderRadius={[theme().radius.medium, theme().radius.medium, 0, 0]}
+      forwardFocus={1}
+      onMouseClick={() => true}
+    >
       <view
-        x={0}
-        y={viewport().height - height() - bottom()}
         width={viewport().width}
-        height={height()}
-        color={0x1d2937ff}
-        borderRadius={[theme().radius.medium, theme().radius.medium, 0, 0]}
-        forwardFocus={1}
-        onMouseClick={() => true}
+        height={72}
+        onPointerDrag={enabled ? onDrag : undefined}
       >
         <text skipFocus x={28} y={24} fontSize={30} color={0xf2f6faff}>
           {props.title ?? props.label}
         </text>
-        <view
-          x={24}
-          y={82}
-          width={viewport().width - 48}
-          height={height() - 106}
-          forwardFocus={focusContent}
-        >
-          {props.children}
-        </view>
+        {enabled && (
+          <view
+            x={viewport().width / 2 - 18}
+            y={10}
+            width={36}
+            height={4}
+            borderRadius={2}
+            color={theme().colors.textMuted}
+          />
+        )}
       </view>
-    </Modal>
+      <view
+        x={24}
+        y={82}
+        width={viewport().width - 48}
+        height={height() - 106}
+        forwardFocus={focusContent}
+      >
+        {props.children}
+      </view>
+    </view>
   );
 }

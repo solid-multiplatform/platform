@@ -195,6 +195,10 @@ On a host without an editor the field still draws its label, placeholder and val
   Forward. Add `focusKey` to containers and `itemKey` to lists; focus follows
   the card, never its index. See [Screen history and keyed focus](/essentials/screen-history.md).
 
+Set `swipeToDismiss` on a `Sheet` to make its header draggable. Releasing
+beyond the dismissal threshold requests close after the panel moves offscreen.
+The content below the header keeps its own scroll gestures.
+
 ## Scrolling
 
 `Row` and `Column` scroll with the focus keys by default: `scroll="auto"`,
