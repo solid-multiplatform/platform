@@ -4,6 +4,7 @@ import {
   updateViewport,
   zeroInsets,
 } from '@solid-multiplatform/platform/viewport';
+import { readAndroidInsets } from './android-insets.mjs';
 
 let SafeAreaObserver;
 export function observeSafeArea(view, update) {
@@ -50,33 +51,9 @@ export function bindMobileViewport(root, target) {
     let reducedMotion = false;
     if (target === 'android' && root.android) {
       const view = root.android;
-      const insets = view.getRootWindowInsets?.();
-      if (insets && android.os.Build.VERSION.SDK_INT >= 30) {
-        const types = android.view.WindowInsets.Type;
-        const system = insets.getInsets(types.systemBars());
-        const cutout = insets.getInsets(types.displayCutout());
-        const bars = insets.getInsets(
-          types.systemBars() | types.displayCutout(),
-        );
-        safeArea = {
-          top: bars.top / scale,
-          right: bars.right / scale,
-          bottom: bars.bottom / scale,
-          left: bars.left / scale,
-        };
-        systemBars = {
-          top: system.top / scale,
-          right: system.right / scale,
-          bottom: system.bottom / scale,
-          left: system.left / scale,
-        };
-        displayCutout = {
-          top: cutout.top / scale,
-          right: cutout.right / scale,
-          bottom: cutout.bottom / scale,
-          left: cutout.left / scale,
-        };
-        keyboardInset = insets.getInsets(types.ime()).bottom / scale;
+      const insets = readAndroidInsets(view, scale);
+      if (insets) {
+        ({ safeArea, systemBars, displayCutout, keyboardInset } = insets);
         const night =
           (view.getContext().getResources().getConfiguration().uiMode &
             android.content.res.Configuration.UI_MODE_NIGHT_MASK) ===

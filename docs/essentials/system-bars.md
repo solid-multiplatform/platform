@@ -1,4 +1,4 @@
-# System bars
+# System bars and insets
 
 A phone has a status bar at the top (the clock, the battery) and a navigation bar at the bottom or on a side (Back and Home, or the gesture handle). `applySystemBarStyle` styles both. It is the only API for them.
 
@@ -45,6 +45,8 @@ function Player() {
 
 A target with no bars to style does nothing and returns a function that does nothing, so the call needs no guard. `serviceAvailable('systemBars')` says whether there is anything to style.
 
+`systemBarStyle()` returns what the app asks of the bars at this moment: every applied style, merged.
+
 ## What each target does
 
 | Target             | `content`       | `color`                                       | `hidden`        |
@@ -54,4 +56,56 @@ A target with no bars to style does nothing and returns a function that does not
 | iOS                | no provider yet | no provider yet                               | no provider yet |
 | TVs, desktop, Roku | no bars         | no bars                                       | no bars         |
 
+On Android a bar the app has not styled follows the system: dark glyphs in light mode, light glyphs in dark mode. A `content` the app applied stays when the user switches between the two.
+
 From Android 15 an app is drawn edge to edge and both bars are transparent: draw the colour you want behind a bar in the scene. Where the bars are, per edge, is in `useViewport().insets.systemBars`.
+
+## Where the bars are: insets
+
+A phone app is drawn edge to edge: the scene covers the whole window, behind the status bar, the navigation bar and the camera cutout. `useViewport().insets` (the `viewport()` signal) says how much of each edge they take, in the scene's units. It is the one place to ask.
+
+| Inset           | What it is                                                                             |
+| --------------- | -------------------------------------------------------------------------------------- |
+| `safeArea`      | Keep content inside this. The bars and the cutout together, per edge.                  |
+| `systemBars`    | The status and navigation bars alone.                                                  |
+| `displayCutout` | The camera housing alone.                                                              |
+| `ime`           | The software keyboard, measured from the bottom of the window. Zero when it is closed. |
+
+Each has `top`, `right`, `bottom` and `left`, and each is reactive.
+
+```tsx
+import { useViewport } from '@solid-multiplatform/platform/app';
+
+function Header() {
+  const viewport = useViewport();
+  // The colour runs behind the status bar; the title starts below it.
+  return (
+    <view
+      width={viewport().width}
+      height={viewport().insets.safeArea.top + 56}
+      color={0x101826ff}
+    >
+      <text y={viewport().insets.safeArea.top + 12} x={16}>
+        Library
+      </text>
+    </view>
+  );
+}
+```
+
+`<SafeArea>` and `<Screen>` apply `safeArea` for you; reach for the numbers when a surface should run behind a bar and only its content should clear it.
+
+Three things to know:
+
+- **The edges move.** In landscape the cutout is on the left or the right, depending on which way the phone was turned. With three-button navigation the navigation bar moves to the other side; with gesture navigation it stays at the bottom. Never assume the top and bottom are the only insets.
+- **The keyboard includes the navigation bar it covers.** `ime.bottom` is measured from the bottom of the window. The room to keep clear at the bottom is `Math.max(safeArea.bottom, ime.bottom)`, not their sum. `<Screen>` does this.
+- **The window does not shrink for the keyboard.** `viewport().height` stays the window's height while the keyboard is open; only `ime` changes.
+
+| Target        | `safeArea`                                               | `systemBars`, `displayCutout` | `ime`                 |
+| ------------- | -------------------------------------------------------- | ----------------------------- | --------------------- |
+| Android phone | bars and cutout, every Android version the host supports | each on its own               | the keyboard          |
+| iOS           | UIKit's safe area                                        | not separated: zero           | the keyboard          |
+| Web           | `env(safe-area-inset-*)`                                 | not separated: zero           | from `visualViewport` |
+| Desktop       | the scene's own title bar, at the top                    | the same, at the top          | none                  |
+
+Which of these is tested where is in the [feature matrix](/features.md).

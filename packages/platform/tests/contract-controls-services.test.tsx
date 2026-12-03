@@ -5,7 +5,11 @@ import { Select } from '@solid-multiplatform/platform/primitives';
 import { renderer, waitForUpdate } from './setup.js';
 import { capturePhoto, startRecording } from '../src/sdk/capture.js';
 import { openMicrophoneStream } from '../src/hosts/web-services/index.js';
-import { applySystemBarStyle, requestAppReview } from '../src/sdk/device.js';
+import {
+  applySystemBarStyle,
+  requestAppReview,
+  systemBarStyle,
+} from '../src/sdk/device.js';
 import { bindMediaKeys } from '../src/sdk/media.js';
 import { serviceAvailable } from '../src/sdk/registry.js';
 import {
@@ -387,13 +391,17 @@ v.describe('system bars and app review', () => {
       statusBar: { content: 'light', hidden: true },
       navigationBar: { content: 'light' },
     });
+    // What the app asks at this moment, for a host that restyles the bars.
+    v.expect(systemBarStyle()).toEqual(applied.at(-1));
     player();
     v.expect(applied.at(-1)).toEqual({
       statusBar: { content: 'light' },
       navigationBar: { content: 'light' },
     });
+    v.expect(systemBarStyle()).toEqual(applied.at(-1));
     app();
     v.expect(applied.at(-1)).toBe('restored');
+    v.expect(systemBarStyle()).toEqual({});
   });
 
   v.it(

@@ -3,7 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { blockingRuns, combinations, evaluate } from './ci-runs.mjs';
+import {
+  blockingRuns,
+  combinations,
+  evaluate,
+  pullRequestRuns,
+} from './ci-runs.mjs';
 
 /** A checkout with the given files; returns the files blocking PR jobs run. */
 function runsIn(files) {
@@ -284,6 +289,120 @@ jobs:
   ]);
 });
 
+/** Every pull-request run of each file in a checkout, with its `when`. */
+function allRunsIn(files) {
+  const base = mkdtempSync(path.join(os.tmpdir(), 'ci-runs-test-'));
+  try {
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(base, name)), { recursive: true });
+      writeFileSync(path.join(base, name), text);
+    }
+    return Object.fromEntries(
+      [...pullRequestRuns(base)].map(([file, jobs]) => [
+        file,
+        jobs.map(
+          (j) => `${j.workflow}:${j.job}${j.when ? ` (${j.when})` : ''}`,
+        ),
+      ]),
+    );
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+}
+
+const job = (name, run, extra = '') =>
+  `  ${name}:\n${extra}    runs-on: ubuntu-24.04\n    steps:\n      - run: ${run}\n`;
+
+test('a path filter proves nothing for a change elsewhere', () => {
+  const files = {
+    ...tests,
+    '.github/workflows/paths.yml': `on:\n  pull_request:\n    paths: ['src/**']\njobs:\n${job('j', 'node t/a.mjs')}`,
+    '.github/workflows/ignore.yml': `on:\n  pull_request:\n    paths-ignore: ['docs/**']\njobs:\n${job('j', 'node t/b.mjs')}`,
+    '.github/workflows/other.yml': `on:\n  pull_request:\n    paths-ignore: ['.github/workflows/paths.yml']\njobs:\n${job('j', 'node t/c.mjs')}`,
+    '.github/workflows/branches.yml': `on:\n  pull_request:\n    branches: [release]\njobs:\n${job('j', 'node t/d.mjs')}`,
+  };
+  assert.deepEqual(runsIn(files), { 't/c.mjs': ['other.yml:j'] });
+  const all = allRunsIn(files);
+  assert.deepEqual(all['t/a.mjs'], [
+    'paths.yml:j (only when a pull request changes src/**)',
+  ]);
+  assert.deepEqual(all['t/b.mjs'], [
+    'ignore.yml:j (not when a pull request changes only docs/**)',
+  ]);
+  assert.deepEqual(all['t/d.mjs'], [
+    'branches.yml:j (only on pull requests against release)',
+  ]);
+});
+
+test("a job gated on another job's output, or needing one, proves nothing", () => {
+  const files = {
+    ...tests,
+    '.github/workflows/ci.yml': `on: pull_request
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      runtime: \${{ steps.diff.outputs.runtime }}
+    steps:
+      - id: diff
+        run: echo runtime=true >> "$GITHUB_OUTPUT"
+${job('always', 'node t/a.mjs', '    needs: changes\n')}${job('gated', 'node t/b.mjs', "    needs: changes\n    if: needs.changes.outputs.runtime == 'true'\n")}${job('after', 'node t/c.mjs', '    needs: [changes, gated]\n')}`,
+  };
+  assert.deepEqual(runsIn(files), { 't/a.mjs': ['ci.yml:always'] });
+  const all = allRunsIn(files);
+  assert.deepEqual(all['t/b.mjs'], [
+    "ci.yml:gated (only when needs.changes.outputs.runtime == 'true')",
+  ]);
+  assert.match(
+    all['t/c.mjs'][0],
+    /^ci\.yml:after \(after gated, which runs only when/,
+  );
+});
+
+test("an action's script input is parsed as the shell it runs", () => {
+  const runs = runsIn({
+    ...tests,
+    'pkg/t/e.mjs': '',
+    '.github/workflows/ci.yml': `on: pull_request
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          working-directory: pkg
+          script: |
+            # node t/e.mjs
+            node t/e.mjs --serial emulator-5554 --out "$RUNNER_TEMP/out.json"
+            echo node ../t/a.mjs
+      - uses: some/other-action@v1
+        with:
+          script: node t/b.mjs
+`,
+  });
+  assert.deepEqual(runs, { 'pkg/t/e.mjs': ['ci.yml:emulator'] });
+});
+
+test('github.workspace is the checkout, so a branch on it can be decided', () => {
+  const runs = runsIn({
+    ...tests,
+    'run.sh': `set -e
+if [[ -n "\${RUNTIME:-}" ]]; then node t/a.mjs; fi
+`,
+    '.github/workflows/ci.yml': `on: pull_request
+jobs:
+  j:
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          RUNTIME: \${{ github.workspace }}/bin/runtime
+        run: bash run.sh
+`,
+  });
+  assert.deepEqual(Object.keys(runs).sort(), ['run.sh', 't/a.mjs']);
+});
+
 test('GitHub expressions are evaluated per matrix combination', () => {
   assert.equal(evaluate(true, {}), true);
   assert.equal(evaluate("${{ matrix.os != 'mac' }}", { os: 'linux' }), true);
@@ -320,4 +439,19 @@ test('this repository: what CI runs and what it skips', () => {
   assert.deepEqual(jobs('packages/platform/tests/cli/desktop-smoke.sh'), [
     'desktop-runtime.yml: linux',
   ]);
+  // The emulator runner's script input.
+  assert.deepEqual(
+    jobs('packages/platform/tests/native-device/android-probe.mjs'),
+    ['android.yml: android-services'],
+  );
+  // macOS and Windows run only when the changes job says the runtime changed.
+  assert.deepEqual(jobs('packages/host-desktop/native/tests/run.sh'), [
+    'desktop-runtime.yml: linux',
+  ]);
+  const gated = pullRequestRuns()
+    .get('packages/host-desktop/native/tests/run.sh')
+    .filter((j) => j.when)
+    .map((j) => j.job)
+    .sort();
+  assert.deepEqual(gated, ['macos', 'windows']);
 });

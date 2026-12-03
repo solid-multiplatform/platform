@@ -47,11 +47,22 @@ On a physical Pixel 7 Pro the first version of this request did not take: the de
 
 - `android` job (`android.yml`): `tests/cli/android-smoke.sh` creates an `android-tv` app (and, in the second matrix entry, an `android` phone app: `ANDROID_TARGET=android`) with `init`, adds the video package and one plugin of each Android kind, builds it twice, and inspects the APK: the plugin metadata, the video layout resource, and JNI and sidecar libraries for three ABIs. CI passes no emulator serial, so the script stops there. The app is not launched in CI.
 - The same script, given an emulator serial, installs the APK, starts it and checks the results of the Kotlin, JNI, service and sidecar plugins and of native playback with captions. That part runs only when you run it yourself.
-- `android-services` job (`android.yml`): runs `node tests/native-device/android-probe.mjs verify --form phone` on an API 35 emulator. A failing check fails the workflow.
-- `unit` job: `tests/native/*.test.mjs` test the host's GL context options, key mapping, scaling, rotation, the TV viewport and HTTP buffering in Node with fakes. `tests/host/native-host.test.ts` checks that `nativeHost` forwards an established history and creates one when the bootstrap supplies none.
+- `android-services` job (`android.yml`): runs `node tests/native-device/android-probe.mjs verify --form phone` on an API 35 emulator. A failing check fails the workflow. The job checks the phone service cells of the [feature matrix](/features.md) and verifies the phone host's viewport in screenshots (see "System bars and insets on a phone" below).
+- `unit` job: `tests/native/*.test.mjs` test the host's GL context options, key mapping, scaling, rotation, the TV viewport, inset reading and HTTP buffering in Node with fakes. `tests/host/native-host.test.ts` checks that `nativeHost` forwards an established history and creates one when the bootstrap supplies none.
 - Router history is supplied by the host and kept in memory; an unhandled Back goes one entry back before it leaves the app.
 
-No test builds the `android` (phone) target. No CI job draws a scene on Android.
+The Android TV service cells use the emulator runs recorded below.
+
+## System bars and insets on a phone
+
+- **Edge to edge.** NativeScript core (9.1) makes every activity edge to edge when it is created, on every Android version: the window covers the whole display and the bars are transparent (a three-button navigation bar keeps the system's scrim). The host adds nothing to that. A phone target's theme is the television's without `android:windowFullscreen`, so a phone keeps its status bar.
+- **Insets.** `hosts/nativescript/android-insets.mjs` reads the system bars, the cutout and the keyboard through AndroidX's `WindowInsetsCompat`, so Android 10 and older report them too. `bindMobileViewport` publishes them as `viewport().insets` on each layout pass and after a rotation; nothing polls.
+- **The keyboard.** The activity is `adjustResize`, which `WindowInsetsCompat` needs below Android 11 to see the keyboard. Because the window is edge to edge, Android does not resize it for the keyboard: `viewport().height` stays the window's height and the keyboard is reported once, as `insets.ime.bottom`.
+- **Glyphs.** NativeScript also restyles the bars' glyphs for the system's light or dark mode, at start and when it changes; `hosts/android/bar-glyphs.mjs` answers its question with what the app applied through `applySystemBarStyle`.
+
+`verify` checks this from outside the app (`tests/native-device/android-viewport.mjs`): for gesture and three-button navigation, in portrait and both landscapes, the app's `viewport()` must equal the display size and the bar, cutout and keyboard frames that `dumpsys window displays` reports, and a screenshot must show the window's colour behind every inset and the `<SafeArea>` colour filling exactly the rest.
+
+Known gap: when Android recreates the activity for a change the manifest does not handle (switching the navigation mode does), the scene stays black until the app is restarted. The check restarts the probe after it switches the navigation mode for that reason.
 
 ## Device procedures
 
@@ -61,7 +72,7 @@ No test builds the `android` (phone) target. No CI job draws a scene on Android.
 
 ## Not verified
 
-- `keyEvents` on Android TV: the ArrowDown shortcut did not fire on the TV emulator. It stays `preview`, and so does `keyEvents` on the phone.
+- `keyEvents` on Android TV: the ArrowDown shortcut did not fire on the TV emulator. It stays `preview`. The phone host passes no key target, so `keyEvents` is absent there.
 - `camera`, `filePicker` and `biometrics` are written but not device-verified. `request` has no provider because the runtime's `fetch` has no time bound.
 - Accessibility semantics are absent on Android and Android TV; `AccessibilityNodeProvider` is not implemented.
 - The Android TV frame gate is **not met in the strict sense**. The lost-frame defect is fixed: with the SurfaceView default, three 10-minute mixed passes on a physical TV rendered no frame the compositor failed to latch. A few late latches (6, 6 and 1 two-refresh intervals, clustered at trace start or just after the gallery transition) remain, and the canvas plugin's native frame callback still wakes the main thread 60 times a second while the scene is idle. See [Performance](/performance.md).
