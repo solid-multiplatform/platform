@@ -1,17 +1,16 @@
 name: Desktop runtime
 # Builds the native desktop runtime (Hermes, SDL3, the GL surface) and runs
 # every test of the desktop host on a virtual display with software GL.
+# Linux runs on every push and pull request: a change to the platform or the
+# renderer reaches the desktop target through the host suite and the
+# generated apps. macOS and Windows build the runtime for their own OS and
+# run only its headless tests, so a pull request runs them only when the
+# runtime or this workflow changed.
 on:
   push:
     branches: [main]
     tags: ['v*']
-    paths:
-      - 'packages/host-desktop/**'
-      - '.github/workflows/desktop-runtime.yml'
   pull_request:
-    paths:
-      - 'packages/host-desktop/**'
-      - '.github/workflows/desktop-runtime.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,6 +29,30 @@ env:
   # Where system packages come from when the runner's own mirror stalls.
   APT_MIRRORS: https://azure.archive.ubuntu.com/ubuntu/ https://archive.ubuntu.com/ubuntu/
 jobs:
+  # Whether this pull request touches the runtime: decides the macOS and
+  # Windows jobs. Anything other than a pull request builds every OS.
+  changes:
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
+    outputs:
+      runtime: ${{ steps.diff.outputs.runtime }}
+    steps:
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          runtime=true
+          # A diff GitHub will not list (too large) builds every OS.
+          if [[ -n "$PR" ]] && files=$(gh pr diff "$PR" --name-only); then
+            grep -qE '^(packages/host-desktop/|\.github/workflows/desktop-runtime\.yml$)' <<<"$files" ||
+              runtime=false
+          fi
+          echo "runtime=$runtime" | tee -a "$GITHUB_OUTPUT"
+
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -193,6 +216,38 @@ jobs:
           # The title bar test is its own step below.
           SOLID_DESKTOP_SKIP_CHROME: 1
         run: bash packages/host-desktop/tests/run.sh
+
+      # Generated apps on this runtime. The scripts skip without a runtime,
+      # so the runtime is named and must exist.
+      - name: Build the platform for the generated apps
+        run: pnpm build
+      - name: A generated desktop app presents its first frame
+        working-directory: packages/platform
+        env:
+          SOLID_DESKTOP_RUNTIME: ${{ github.workspace }}/packages/host-desktop/native/target/release/solid-desktop
+        run: |
+          set -euo pipefail
+          test -x "$SOLID_DESKTOP_RUNTIME"
+          bash tests/cli/desktop-smoke.sh | tee "$RUNNER_TEMP/desktop-smoke.log"
+          grep -Fq 'desktop smoke passed' "$RUNNER_TEMP/desktop-smoke.log"
+      # The same script as test.yml's projects job, here with a runtime: the
+      # desktop plugin runs and the desktop target builds.
+      - name: Generated projects, with the desktop plugin run
+        working-directory: packages/platform
+        env:
+          SOLID_DESKTOP_RUNTIME: ${{ github.workspace }}/packages/host-desktop/native/target/release/solid-desktop
+        run: |
+          test -x "$SOLID_DESKTOP_RUNTIME"
+          bash tests/cli/projects-smoke.sh
+      - name: The gallery presents its first frame
+        run: |
+          set -euo pipefail
+          pnpm --dir apps/gallery run build:desktop
+          SDL_VIDEODRIVER=x11 LIBGL_ALWAYS_SOFTWARE=1 \
+            timeout 60 xvfb-run -a -s "-screen 0 1280x720x24" \
+            packages/host-desktop/native/target/release/solid-desktop --first-frame-exit \
+            --script apps/gallery/dist/desktop/app.js 2>&1 | tee "$RUNNER_TEMP/gallery-desktop.log"
+          grep -Fxq 'first frame presented' "$RUNNER_TEMP/gallery-desktop.log"
       # The scene-drawn title bar needs a window manager and a window that
       # reports its state; a hosted runner with Openbox and software GL does
       # not always provide the latter, so this step reports rather than
@@ -251,6 +306,8 @@ jobs:
   # is not opened because macOS supplies no OpenGL ES driver of its own (see
   # docs/targets/desktop.md). Green on run 44474518719.
   macos:
+    needs: changes
+    if: needs.changes.outputs.runtime == 'true'
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -349,6 +406,8 @@ jobs:
   # Hermes is MSVC-built, but the glue is compiled with clang-cl: cl.exe
   # 19.44 rejects Hermes' C compound literals with C4576.
   windows:
+    needs: changes
+    if: needs.changes.outputs.runtime == 'true'
     runs-on: windows-2022
     timeout-minutes: 90
     steps:

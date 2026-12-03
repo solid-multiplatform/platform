@@ -1,0 +1,238 @@
+/**
+ * The player contract: one playback API for every target, with a different
+ * engine behind it on each (Media3, AVPlayer, the SceneGraph `Video` node, the
+ * browser engines). `conformance.mjs` holds the cases every engine passes.
+ *
+ * - `load` takes the media itself. No backend chooses a delivery for it.
+ * - What an engine cannot do is in `capabilities`, and the method for it
+ *   rejects with a {@link CapabilityError} naming that capability.
+ * - A player that is not playing schedules nothing: no timer, no poll.
+ */
+
+export type DrmSystem = 'widevine' | 'playready' | 'fairplay' | 'clearkey';
+
+export interface DrmLicense {
+  /** The licence server. */
+  readonly licenseUrl: string;
+  /** Request headers for the licence request. */
+  readonly headers?: Readonly<Record<string, string>>;
+}
+
+export interface Source {
+  /** The URL of a file or of a manifest. */
+  readonly src: string;
+  /**
+   * The MIME type, for a URL whose extension does not say:
+   * `application/vnd.apple.mpegurl`, `application/dash+xml`, `video/mp4`.
+   */
+  readonly type?: string;
+  /** Request headers for the media. Needs `capabilities.headers`. */
+  readonly headers?: Readonly<Record<string, string>>;
+  /**
+   * A licence per key system. The engine uses the first one it supports;
+   * with none of them in `capabilities.drm`, `load` rejects.
+   */
+  readonly drm?: { readonly [System in DrmSystem]?: DrmLicense };
+  /** Where to start, in seconds. */
+  readonly startAt?: number;
+  /** A live stream: no duration, and seekable only inside its window. */
+  readonly live?: boolean;
+}
+
+/**
+ * What this engine can do on this device. Each key gates the methods listed
+ * beside it: with the capability absent they reject with a
+ * {@link CapabilityError} whose `capability` is that key, in any state, and
+ * change nothing.
+ */
+export interface PlayerCapabilities {
+  /** The engine's name, for diagnostics: `media3`, `avplayer`, `scenegraph`. */
+  readonly engine: string;
+  /** `setRate`. */
+  readonly rate: boolean;
+  /** `setVolume`. */
+  readonly volume: boolean;
+  /** `setMuted`. */
+  readonly mute: boolean;
+  /** `selectAudioTrack`. */
+  readonly audioTracks: boolean;
+  /** `selectTextTrack`. */
+  readonly textTracks: boolean;
+  /** `selectQuality`. */
+  readonly quality: boolean;
+  /** `load` with `headers`. */
+  readonly headers: boolean;
+  /** `load` with `drm`: the key systems the engine can use. */
+  readonly drm: readonly DrmSystem[];
+  /** `enterPip` and `exitPip`. */
+  readonly pip: boolean;
+  /** `setAutoPip`. */
+  readonly autoPip: boolean;
+  /** `setBackgroundAudio`. */
+  readonly backgroundAudio: boolean;
+}
+
+export type PlayerState =
+  | 'idle'
+  | 'loading'
+  | 'playing'
+  | 'paused'
+  /** Wants to play and is waiting for data. */
+  | 'buffering'
+  | 'ended'
+  | 'error'
+  | 'disposed';
+
+export interface Track {
+  readonly id: string;
+  readonly label: string;
+  readonly language?: string;
+}
+
+export interface Quality {
+  readonly id: string;
+  readonly label: string;
+  readonly width: number;
+  readonly height: number;
+  /** Bits per second. */
+  readonly bitrate: number;
+}
+
+export type PlayerErrorCode =
+  /** A later `load`, `stop` or `dispose` took this operation's place. */
+  | 'aborted'
+  /** No source is loaded, or the player is disposed. */
+  | 'invalid-state'
+  /** The loaded source cannot do this: no such track, not seekable. */
+  | 'unsupported'
+  | 'network'
+  /** The origin refused the request. */
+  | 'unauthorized'
+  /** The URL no longer serves the media: missing, or expired. */
+  | 'not-found'
+  /** The device cannot decode the container or a codec. */
+  | 'unsupported-format'
+  /** The browser allows playback only from a user gesture. */
+  | 'autoplay-blocked'
+  /** The engine is not part of this build. */
+  | 'engine-unavailable'
+  /** The engine could not open or play the source and said no more. */
+  | 'load-failed'
+  | 'seek-failed'
+  | 'unknown';
+
+export interface PlayerFailure {
+  readonly code: PlayerErrorCode;
+  readonly message: string;
+}
+
+/**
+ * Everything observable about a player. Immutable: a change makes a new
+ * object, and the lists keep their identity until they change.
+ */
+export interface PlayerSnapshot {
+  readonly state: PlayerState;
+  /** Seconds. */
+  readonly position: number;
+  /** Seconds; null while unknown, and for a live stream. */
+  readonly duration: number | null;
+  /** The second up to which media is buffered; null when not reported. */
+  readonly buffered: number | null;
+  readonly seekable: boolean;
+  readonly live: boolean;
+  readonly rate: number;
+  /** 0 to 1. */
+  readonly volume: number;
+  readonly muted: boolean;
+  readonly audioTracks: readonly Track[];
+  readonly textTracks: readonly Track[];
+  readonly qualities: readonly Quality[];
+  /** The selected audio track's id. */
+  readonly audioTrack: string | null;
+  /** The selected text track's id; null with captions off. */
+  readonly textTrack: string | null;
+  /** The selected quality's id; null when the engine chooses. */
+  readonly quality: string | null;
+  /** The video is in a picture-in-picture window now. */
+  readonly pip: boolean;
+  readonly autoPip: boolean;
+  readonly backgroundAudio: boolean;
+  /** Set while `state` is `error`. */
+  readonly error: PlayerFailure | null;
+}
+
+export type PlayerListener = (snapshot: PlayerSnapshot) => void;
+
+/**
+ * Every method returns a promise. It resolves when the engine has accepted
+ * the command; the snapshot reports the result when the engine reaches it.
+ * It rejects with a {@link CapabilityError} or a {@link PlayerError}.
+ */
+export interface Player {
+  readonly capabilities: PlayerCapabilities;
+  readonly snapshot: PlayerSnapshot;
+  /**
+   * Calls `listener` with each new snapshot, never with an unchanged one and
+   * not at the time of subscribing. Returns the function that unsubscribes.
+   */
+  subscribe(listener: PlayerListener): () => void;
+
+  /**
+   * Loads a source and resolves once it can play, paused at `startAt`. A
+   * source that was loaded before is released. A `load` that a later `load`,
+   * `stop` or `dispose` overtakes rejects with `aborted`; one that fails
+   * leaves the player in `error`.
+   */
+  load(source: Source): Promise<void>;
+  /** Plays; from the beginning when the source has ended. */
+  play(): Promise<void>;
+  pause(): Promise<void>;
+  /** Moves to `seconds`, held inside the source's length. */
+  seek(seconds: number): Promise<void>;
+  /** Releases the source. The player is `idle` and can load again. */
+  stop(): Promise<void>;
+  /**
+   * Releases the engine. Every later call rejects with `invalid-state`,
+   * except `dispose`, which does nothing.
+   */
+  dispose(): Promise<void>;
+
+  /** Playback speed; 1 is normal. Kept across sources. */
+  setRate(rate: number): Promise<void>;
+  /** 0 to 1. Kept across sources. */
+  setVolume(level: number): Promise<void>;
+  /** Kept across sources. */
+  setMuted(muted: boolean): Promise<void>;
+  selectAudioTrack(id: string): Promise<void>;
+  /** `null` turns captions off. */
+  selectTextTrack(id: string | null): Promise<void>;
+  /** `null` lets the engine choose. */
+  selectQuality(id: string | null): Promise<void>;
+
+  /** Moves the video into a picture-in-picture window. */
+  enterPip(): Promise<void>;
+  exitPip(): Promise<void>;
+  /** Enter picture-in-picture when the app leaves the foreground playing. */
+  setAutoPip(enabled: boolean): Promise<void>;
+  /**
+   * Keep the sound playing when the app is not in the foreground. Without
+   * it the target's own rule applies: a phone pauses, a browser tab plays on.
+   */
+  setBackgroundAudio(enabled: boolean): Promise<void>;
+}
+
+export class CapabilityError extends Error {
+  constructor(capability: keyof PlayerCapabilities);
+  readonly name: 'CapabilityError';
+  readonly capability: keyof PlayerCapabilities;
+}
+
+export class PlayerError extends Error {
+  constructor(code: PlayerErrorCode, message: string, cause?: unknown);
+  readonly name: 'PlayerError';
+  readonly code: PlayerErrorCode;
+  readonly cause?: unknown;
+}
+
+/** The snapshot of a player with nothing loaded. */
+export const IDLE_SNAPSHOT: PlayerSnapshot;

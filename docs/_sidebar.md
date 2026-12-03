@@ -24,6 +24,7 @@
   - [Destroy animations](/flow/ondestroy.md)
   - [Showing and hiding](/flow/show_hide.md)
   - [Screen resolution](/essentials/screen_resolution.md)
+  - [System bars](/essentials/system-bars.md)
   - [Task scheduler](/essentials/taskscheduler.md)
 - Primitives
   - [Row and Column](/primitives/row_column.md)
@@ -52,6 +53,7 @@
   - [Announcer](/primitives/a11y.md)
 - Services
   - [Services (SDK)](/services.md)
+  - [Video](/video.md)
 - Extending
   - [Add a host](/add-a-host.md)
   - [Add a renderer backend](/add-a-backend.md)

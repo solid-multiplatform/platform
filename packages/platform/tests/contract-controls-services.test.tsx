@@ -7,7 +7,7 @@ import { capturePhoto, startRecording } from '../src/sdk/capture.js';
 import { openMicrophoneStream } from '../src/hosts/web-services/index.js';
 import { applySystemBarStyle, requestAppReview } from '../src/sdk/device.js';
 import { bindMediaKeys } from '../src/sdk/media.js';
-import { CapabilityError, serviceAvailable } from '../src/sdk/registry.js';
+import { serviceAvailable } from '../src/sdk/registry.js';
 import {
   expectIdleWebProviders,
   expectSameTurn,
@@ -313,29 +313,114 @@ v.describe('camera and microphone', () => {
 v.describe('system bars and app review', () => {
   useWebServices();
 
-  v.it('applies a host system-bar style and restores it', () => {
-    const calls: string[] = [];
+  /** A host whose bars are whatever the last `apply` asked for. */
+  const recordingBars = () => {
+    const applied: unknown[] = [];
     provide({
       systemBars: {
         apply(style) {
-          calls.push(`${style.statusBarColor}:${style.lightStatusIcons}`);
-          return () => calls.push('restored');
+          applied.push(style);
+          return () => applied.push('restored');
         },
       },
     });
-    const restore = applySystemBarStyle({
-      statusBarColor: 0x112233ff,
-      lightStatusIcons: false,
-    });
-    v.expect(calls).toEqual(['287454207:false']);
+    return applied;
+  };
+
+  v.it('applies a host system-bar style and restores it', () => {
+    const applied = recordingBars();
+    const style = {
+      statusBar: { content: 'light', color: 0x112233ff },
+      navigationBar: { hidden: true },
+    } as const;
+    const restore = applySystemBarStyle(style);
+    v.expect(applied).toEqual([style]);
     restore();
-    v.expect(calls).toEqual(['287454207:false', 'restored']);
+    v.expect(applied).toEqual([style, 'restored']);
+    // Withdrawing twice does nothing more.
+    restore();
+    v.expect(applied).toEqual([style, 'restored']);
   });
+
+  v.it('one style applied twice is two requests', () => {
+    const applied = recordingBars();
+    const style = { statusBar: { hidden: true } };
+    const first = applySystemBarStyle(style);
+    const second = applySystemBarStyle(style);
+    first();
+    first();
+    v.expect(applied.at(-1)).toEqual(style);
+    second();
+    v.expect(applied.at(-1)).toBe('restored');
+  });
+
+  v.it('a style the host refuses is not kept', () => {
+    let refuse = true;
+    const applied: unknown[] = [];
+    provide({
+      systemBars: {
+        apply(style) {
+          if (refuse) throw new Error('No foreground Android activity');
+          applied.push(style);
+          return () => {};
+        },
+      },
+    });
+    v.expect(() =>
+      applySystemBarStyle({ statusBar: { hidden: true } }),
+    ).toThrowError('No foreground');
+    refuse = false;
+    applySystemBarStyle({ statusBar: { content: 'dark' } })();
+    v.expect(applied).toEqual([{ statusBar: { content: 'dark' } }]);
+  });
+
+  v.it('styles stack: a later one wins field by field', () => {
+    const applied = recordingBars();
+    const app = applySystemBarStyle({
+      statusBar: { content: 'light' },
+      navigationBar: { content: 'light' },
+    });
+    const player = applySystemBarStyle({
+      statusBar: { hidden: true, content: undefined },
+    });
+    v.expect(applied.at(-1)).toEqual({
+      statusBar: { content: 'light', hidden: true },
+      navigationBar: { content: 'light' },
+    });
+    player();
+    v.expect(applied.at(-1)).toEqual({
+      statusBar: { content: 'light' },
+      navigationBar: { content: 'light' },
+    });
+    app();
+    v.expect(applied.at(-1)).toBe('restored');
+  });
+
+  v.it(
+    'styles withdrawn out of order leave what the remaining one asked',
+    () => {
+      const applied = recordingBars();
+      // A screen change: the new screen applies before the old one leaves.
+      const first = applySystemBarStyle({ statusBar: { content: 'light' } });
+      const second = applySystemBarStyle({ statusBar: { content: 'dark' } });
+      first();
+      v.expect(applied.at(-1)).toEqual({ statusBar: { content: 'dark' } });
+      second();
+      v.expect(applied.at(-1)).toBe('restored');
+      // Every apply but the last was undone before the next: the host is
+      // never left holding two styles.
+      v.expect(applied.filter((entry) => entry === 'restored').length).toBe(
+        applied.length / 2,
+      );
+    },
+  );
 
   v.it('the web provider uses the theme-color meta tag', () => {
     const existing = document.querySelector('meta[name="theme-color"]');
     existing?.remove();
-    const restore = applySystemBarStyle({ statusBarColor: 0x112233ff });
+    const restore = applySystemBarStyle({
+      statusBar: { color: 0x112233ff, content: 'light' },
+    });
     const meta = document.querySelector('meta[name="theme-color"]')!;
     v.expect(meta.getAttribute('content')).toBe('#112233');
     restore();
@@ -349,15 +434,14 @@ v.describe('system bars and app review', () => {
   });
 
   v.it(
-    'without a system-bars service nothing is styled and the page is not touched',
+    'without a system-bars service styling is a no-op and the page is not touched',
     async () => {
       const query = v.vi.spyOn(document, 'querySelector');
       const create = v.vi.spyOn(document, 'createElement');
       try {
         await withoutServices(async () => {
-          v.expect(() =>
-            applySystemBarStyle({ statusBarColor: 0x112233ff }),
-          ).toThrowError(CapabilityError);
+          // A TV or a desktop window has no bars: nothing to do, not an error.
+          applySystemBarStyle({ statusBar: { color: 0x112233ff } })();
           v.expect(await requestAppReview()).toBe(false);
         });
         v.expect(query).not.toHaveBeenCalled();

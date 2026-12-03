@@ -20,6 +20,7 @@ export {
 export { LinearGradient, type LinearGradientProps } from './LinearGradient.js';
 export { RadialGradient, type RadialGradientProps } from './RadialGradient.js';
 export { HolePunch, type HolePunchProps } from './HolePunch.js';
+export { Cutout, type CutoutProps } from './Cutout.js';
 export { EdgeFade, type EdgeFadeProps } from './EdgeFade.js';
 export { RadialProgress, type RadialProgressProps } from './RadialProgress.js';
 export { Blur, type BlurProps } from './Blur.js';
