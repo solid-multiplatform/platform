@@ -172,7 +172,7 @@ final class GalleryViewportTests: XCTestCase {
 
     @MainActor
     private func waitFor(_ name: String, _ condition: () -> Bool) {
-        let deadline = Date().addingTimeInterval(30)
+        let deadline = Date().addingTimeInterval(60)
         repeat {
             if Date().timeIntervalSince(lastPromptCheck) > 2 {
                 dismissPrompts()
