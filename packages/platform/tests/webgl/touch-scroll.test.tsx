@@ -126,7 +126,11 @@ test('a mouse drag flings a Row, snaps it and stops', async () => {
     // The controller and the renderer report when the flight and the
     // final draw finish, even when browser frames are delayed under load.
     expect(animate).toHaveBeenCalledTimes(1);
-    await animate.mock.results[0]!.value.waitUntilStopped();
+    const fling = animate.mock.results[0]!.value;
+    expect(fling.state).not.toBe('stopped');
+    row.updateLayout();
+    expect(fling.state).not.toBe('stopped');
+    await fling.waitUntilStopped();
     await vi.waitFor(
       () => {
         expect(idle).toBe(true);
