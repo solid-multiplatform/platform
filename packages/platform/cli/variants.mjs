@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import {
   existsSync,
   readdirSync,
@@ -148,8 +149,60 @@ export function checkTargets(root, requested) {
 
 // Vite watches the author's files while serving only the selected target tree.
 export function variantUpdates(target) {
+  let legacyRoot;
   return {
     name: 'solid-platform-variants',
+    configResolved(config) {
+      if (config.mode === 'legacy' && tvBrowsers.includes(target))
+        legacyRoot = config.root;
+    },
+    // Vite 8's legacy plugin compiles app chunks for Chrome 38, then
+    // bundles its SystemJS/polyfill loader separately. Rolldown emits
+    // arrow functions into that loader before any polyfill can run.
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        if (!legacyRoot) return;
+        for (const asset of Object.values(bundle)) {
+          if (!/(^|\/)polyfills-legacy[-.].*\.js$/.test(asset.fileName))
+            continue;
+          const fromTarget = createRequire(
+            path.join(legacyRoot, 'package.json'),
+          );
+          const fromLegacy = createRequire(
+            fromTarget.resolve('@vitejs/plugin-legacy'),
+          );
+          const map = bundle[asset.fileName + '.map'];
+          const source =
+            asset.type === 'chunk'
+              ? asset.code
+              : Buffer.from(asset.source).toString();
+          const result = fromLegacy('@babel/core').transformSync(source, {
+            presets: [
+              [
+                fromLegacy.resolve('@babel/preset-env'),
+                { targets: { chrome: '38' }, modules: false },
+              ],
+            ],
+            babelrc: false,
+            configFile: false,
+            minified: true,
+            sourceType: 'script',
+            ...(map && {
+              inputSourceMap: JSON.parse(String(map.source)),
+              sourceMaps: true,
+            }),
+          });
+          const field = asset.type === 'chunk' ? 'code' : 'source';
+          asset[field] = result.code;
+          if (map) {
+            map.source = JSON.stringify(result.map);
+            asset[field] +=
+              '\n//# sourceMappingURL=' + path.basename(map.fileName);
+          }
+        }
+      },
+    },
     configureServer(server) {
       const source = path.resolve(server.config.root, '../../src'),
         dest = path.join(server.config.root, 'work/src');

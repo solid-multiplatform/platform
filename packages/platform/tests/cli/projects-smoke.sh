@@ -70,11 +70,24 @@ test -f targets/tizen/dist/icons/close.png
 test -f targets/tizen/dist/icons/app-own.png
 corepack pnpm build tizen --legacy
 node "$framework/tests/cli/browser-smoke.mjs" targets/tizen/dist-legacy --tv
+if [[ "$(uname -s)/$(uname -m)" == Linux/x86_64 ]]; then
+  bash "$framework/tests/cli/chromium38.sh" targets/tizen/dist-legacy
+fi
 for tv in webos vizio; do
   cp plugins/greeting/web/index.mjs "plugins/greeting/$tv/index.mjs"
   corepack pnpm build "$tv"
   node "$framework/tests/cli/browser-smoke.mjs" "targets/$tv/dist" --tv
 done
+if [[ "$(uname -s)/$(uname -m)" == Linux/x86_64 ]]; then
+  corepack pnpm build webos --legacy
+  ipk=(targets/webos/dist-legacy-package/*.ipk)
+  package_root="$scratch/webos-legacy-package"
+  mkdir -p "$package_root"
+  ar p "${ipk[0]}" data.tar.gz | tar xz -C "$package_root"
+  manifest=$(find "$package_root" -name appinfo.json -print -quit)
+  test -n "$manifest"
+  bash "$framework/tests/cli/chromium38.sh" "$(dirname "$manifest")"
+fi
 # The PS4's empty-space click is Select, not a no-op.
 cp plugins/greeting/web/index.mjs plugins/greeting/ps4/index.mjs
 corepack pnpm build ps4
