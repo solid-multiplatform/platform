@@ -147,6 +147,8 @@ final class GalleryViewportTests: XCTestCase {
         let deadline = Date().addingTimeInterval(timeout)
         repeat {
             for app in promptApps {
+                let state = app.state
+                guard state != .notRunning, state != .unknown else { continue }
                 let button = app.buttons[label]
                 if button.exists {
                     button.tap()
@@ -161,6 +163,8 @@ final class GalleryViewportTests: XCTestCase {
     @MainActor
     private func dismissPrompts() {
         for app in promptApps {
+            let state = app.state
+            guard state != .notRunning, state != .unknown else { continue }
             for label in ["Open", "Not Now"] {
                 let button = app.buttons[label]
                 if button.exists {
