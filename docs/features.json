@@ -1819,7 +1819,7 @@
             "android": {
               "status": "device",
               "evidence": "docs/evidence/2026-12-03-android-video-phone.md (API 36 phone emulator; 17 of 17 player conformance cases pass on Media3 inside a generated app, the idle-timer case included)",
-              "note": "Rate, volume, audio and text tracks. No quality selection, DRM configuration, picture-in-picture or background playback behind the contract yet."
+              "note": "Rate, volume, audio and text tracks, picture-in-picture. No quality selection, DRM configuration or background playback behind the contract yet."
             },
             "ios,apple-tv": {
               "status": "tested",
@@ -1877,8 +1877,9 @@
               "evidence": "packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium a real click enters picture-in-picture on the engine's element, the browser's own exit reaches the snapshot, and a call outside a gesture is refused as `not-allowed`)"
             },
             "android": {
-              "status": "unavailable",
-              "note": "The `fullscreen` service still has the older whole-activity picture-in-picture; the player's own is not built yet."
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-03-android-video-pip-phone.md (API 36 phone emulator; `enterPip` pins the task and the small window shows the clip alone, `exitPip` brings the scene back, and with `setAutoPip` Home pins the task)",
+              "note": "Needs `\"video\": { \"pictureInPicture\": true }` in the app's config, which the build writes into the manifest. Entering by itself needs Android 12."
             }
           }
         }

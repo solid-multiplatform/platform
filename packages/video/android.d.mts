@@ -12,6 +12,8 @@ export function createAndroidPlayer(
 ): NativePlayer & {
   /** Playback speed, for the loaded source and every later one. */
   setRate(rate: number): Promise<void>;
+  /** The loaded video's size in pixels; undefined before it is known. */
+  videoSize(): { width: number; height: number } | undefined;
 };
 
 /**

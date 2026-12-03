@@ -4,7 +4,7 @@
 
 Which target plays what, and how that was checked, is in the [feature matrix](/features.md). The contract does not change that: a capability an engine does not have is reported as absent, not hidden.
 
-`<Video>` puts a player in the scene. It is on the web today; the other targets get it as their hosts get a video surface. Picture-in-picture is on the web. Background audio, and picture-in-picture elsewhere, are not in the package yet; until they are, an engine reports them as `false` in its capabilities.
+`<Video>` puts a player in the scene. It is on the web today; the other targets get it as their hosts get a video surface. Picture-in-picture is on the web and on Android. Background audio, and picture-in-picture elsewhere, are not in the package yet; until they are, an engine reports them as `false` in its capabilities.
 
 ## `<Video>`
 
@@ -73,6 +73,18 @@ Play, pause, stop and seek from there reach the player, and its state, position 
 `snapshot.pip` is true while the video is in its own window, however it got there or left: the system's own close button counts. Hide the controls that make no sense there.
 
 A browser enters picture-in-picture only while it handles a user's gesture, so call `enterPip` from the press itself. Outside one it rejects with a `PlayerError` whose code is `not-allowed`.
+
+On **Android** the app's activity has to declare that it can be shown small. An app made with the CLI asks for it in `solid-platform.config.json`, and the build writes the manifest entry:
+
+```json
+{ "video": { "pictureInPicture": true } }
+```
+
+Without it, or on a device without the feature (a TV), `capabilities.pip` is `false`. With it:
+
+- `enterPip()` gives the system the video's shape and the place it is on screen, so the window grows out of the video. `exitPip()` brings the app back to full screen.
+- Android shrinks the whole app, not the video. While the mode lasts the video takes the app's window over and the scene is not shown; the host has paused it, so the scene draws nothing there. When the mode ends the scene is back with the video in its place.
+- `setAutoPip(true)` (Android 12 and later; `capabilities.autoPip`) lets the system enter by itself when the person leaves the app **while the video plays**. A paused video stays behind.
 
 ### Set-up, once per target
 
