@@ -1,26 +1,30 @@
-import { Label, type GridLayout } from '@nativescript/core';
-import type { BackDispatcher } from '@solid-multiplatform/platform';
 import { createSignal } from 'solid-js';
 
-export function edgeBackProbe({
-  root,
-  back,
-}: {
-  root: GridLayout;
-  back: BackDispatcher;
-}) {
-  const status = new Label();
-  status.horizontalAlignment = 'center';
-  status.verticalAlignment = 'center';
-  status.color = 'white';
-  status.fontSize = 24;
-  status.accessibilityEnabled = true;
+export type EdgeBackHost = {
+  root: { ios: UIView };
+  back: {
+    push(handler: () => boolean): () => void;
+    onBack(handler: () => boolean, wants: () => boolean): () => void;
+  };
+};
+
+export function edgeBackProbe({ root, back }: EdgeBackHost) {
+  const view = root.ios;
+  const status = UILabel.new();
+  status.translatesAutoresizingMaskIntoConstraints = false;
+  status.textColor = UIColor.whiteColor;
+  status.font = UIFont.systemFontOfSize(24);
+  status.isAccessibilityElement = true;
   const show = (label: string) => {
     status.text = label;
     status.accessibilityLabel = label;
   };
   show('Overlay open');
-  root.addChild(status);
+  view.addSubview(status);
+  NSLayoutConstraint.activateConstraints([
+    status.centerXAnchor.constraintEqualToAnchor(view.centerXAnchor),
+    status.centerYAnchor.constraintEqualToAnchor(view.centerYAnchor),
+  ]);
 
   const [canGoBack, setCanGoBack] = createSignal(true);
   const removeNavigation = back.onBack(() => {
@@ -37,6 +41,6 @@ export function edgeBackProbe({
   return () => {
     removeOverlay();
     removeNavigation();
-    root.removeChild(status);
+    status.removeFromSuperview();
   };
 }

@@ -3,15 +3,13 @@
 // SOLID_SERVICES_PROBE set.
 import { mount as mountMedia } from './media-fixture';
 import { runServicesProbe } from './services-probe';
-import { edgeBackProbe } from './edge-back-probe';
-import type { GridLayout } from '@nativescript/core';
-import type { BackDispatcher } from '@solid-multiplatform/platform';
+import { edgeBackProbe, type EdgeBackHost } from './edge-back-probe';
 
 export function mount(
   plugins: unknown,
   fonts: unknown,
   input: unknown,
-  host: { target: string; root: GridLayout; back: BackDispatcher },
+  host: { target: string } & EdgeBackHost,
 ): () => void {
   if (
     NSProcessInfo.processInfo.environment.objectForKey('SOLID_EDGE_BACK_PROBE')

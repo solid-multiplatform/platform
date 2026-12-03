@@ -27,6 +27,7 @@ ui.source_build_phase.add_file_reference(project.main_group.new_file(ARGV.fetch(
 ui.build_configurations.each do |config|
   config.build_settings.merge!(
     'GENERATE_INFOPLIST_FILE' => 'YES',
+    'PRODUCT_NAME' => '$(TARGET_NAME)',
     'PRODUCT_BUNDLE_IDENTIFIER' => 'dev.solidmultiplatform.UITests',
     'SWIFT_VERSION' => '5.0',
     'TEST_TARGET_NAME' => app.name,
