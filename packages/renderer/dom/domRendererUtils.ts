@@ -3,9 +3,6 @@ import * as lng from '../webgl/exports/index.js';
 import { Config } from './config.js';
 import { DOMNode } from './domRenderer.js';
 
-const isFunction = (value: unknown): value is (t: number) => number =>
-  typeof value === 'function';
-
 // #region Color & Gradient Utils
 
 export const colorToRgba = (c: number) =>
@@ -155,28 +152,6 @@ export function applySubTextureScaling(
         `${maskPosX}px ${maskPosY}px`,
       );
     }
-  }
-}
-export function applyEasing(
-  easing: string | lng.TimingFunction,
-  progress: number,
-): number {
-  if (isFunction(easing)) {
-    return easing(progress);
-  }
-
-  switch (easing) {
-    case 'linear':
-    default:
-      return progress;
-    case 'ease-in':
-      return progress * progress;
-    case 'ease-out':
-      return progress * (2 - progress);
-    case 'ease-in-out':
-      return progress < 0.5
-        ? 2 * progress * progress
-        : -1 + (4 - 2 * progress) * progress;
   }
 }
 function interpolate(start: number, end: number, t: number): number {

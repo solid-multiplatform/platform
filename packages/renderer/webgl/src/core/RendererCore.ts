@@ -1,3 +1,8 @@
+import type { SceneCapabilities } from '../../../contracts.js';
+import {
+  EFFECT_KINDS,
+  NO_COMPOSITOR_PROPS,
+} from '../../../common/effects.js';
 import { EventEmitter } from '../common/EventEmitter.js';
 import { EMIT_BOUNDS_EVENTS } from '../common/flags.js';
 import {
@@ -487,6 +492,15 @@ export class RendererCore
     props?: Record<string, unknown>,
   ): ShaderNode | null {
     return this.shaders.create(name, props);
+  }
+
+  /** What this backend can do (the scene contract's `SceneCapabilities`). */
+  get capabilities(): SceneCapabilities {
+    const shaders = this.shaders;
+    return {
+      effects: EFFECT_KINDS.filter((kind) => shaders.has(kind)),
+      compositorProps: NO_COMPOSITOR_PROPS,
+    };
   }
 
   /**

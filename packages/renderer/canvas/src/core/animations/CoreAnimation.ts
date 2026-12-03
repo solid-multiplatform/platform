@@ -1,5 +1,6 @@
 import type { CoreNode, CoreNodeAnimateProps } from '../CoreNode.js';
 import { getTimingFunction, type TimingFunction } from '../utils.js';
+import { Spring, type SpringSettings } from '../../../../common/spring.js';
 import type {
   AnimationConfig,
   AnimationManager,
@@ -12,13 +13,16 @@ export interface AnimationSettings {
   delay: number;
   easing: string | TimingFunction;
   loop: boolean;
-  /**
-   * Number of times to play. Not implemented by this renderer's animation
-   * manager (WebGL/Canvas play once unless `loop` is set); honoured by
-   * solid's DOM renderer, which shares this type.
-   */
+  /** Number of times to play; 0, 1 or unset play once. */
   repeat: number;
+  /** ms between two plays of a `repeat`. */
+  repeatDelay: number;
   stopMethod: 'reverse' | false;
+  /**
+   * Move as a spring does (common/spring.ts): the spring gives the duration
+   * and the easing, and `duration` and `easing` are not used.
+   */
+  spring: Partial<SpringSettings>;
 }
 
 export function createAnimation(
@@ -83,18 +87,36 @@ export function createAnimation(
 
   const timingFunction =
     typeof easing === 'string' ? getTimingFunction(easing) : easing;
+  const springSettings = settings.spring;
+  const spring =
+    springSettings !== undefined && springSettings !== null
+      ? new Spring(
+          springSettings.stiffness,
+          springSettings.damping,
+          springSettings.mass,
+        )
+      : null;
 
   const config: AnimationConfig = {
     manager,
     node,
-    duration: settings.duration ?? 0,
+    duration: spring !== null ? spring.duration : (settings.duration ?? 0),
     delay,
     delayFor: delay,
     progress: 0,
     loop: settings.loop ?? false,
     repeat: settings.repeat ?? 0,
+    repeatDelay: settings.repeatDelay ?? 0,
+    // Plays after the first.
+    repeatsLeft: Math.max(1, settings.repeat ?? 0) - 1,
     stopMethod: settings.stopMethod ?? false,
+    reverses: settings.stopMethod === 'reverse',
     timingFunction,
+    spring,
+    springVelocity: springSettings?.velocity ?? 0,
+    eased: 0,
+    easedBefore: 0,
+    lastStep: 0,
     state: 'stopped',
     props: propValues,
     shaderProps: shaderPropValues,
@@ -108,11 +130,6 @@ export function createAnimation(
 
     start() {
       if (this.state !== 'running' && this.state !== 'scheduled') {
-        if (!this.stoppedPromise) {
-          this.stoppedPromise = new Promise((resolve) => {
-            this.stoppedResolve = resolve;
-          });
-        }
         this.manager.registerAnimation(this);
         this.state = 'scheduled';
       }
@@ -121,14 +138,19 @@ export function createAnimation(
 
     stop() {
       this.manager.unregisterAnimation(this);
-      if (this.stoppedResolve) {
-        this.stoppedResolve();
-        this.stoppedResolve = null;
-      }
+      // A run's promise ends with the run: a later run gets its own.
+      const resolve = this.stoppedResolve;
+      this.stoppedResolve = null;
+      this.stoppedPromise = null;
       // Reset values
       this.progress = 0;
+      this.eased = 0;
       this.delayFor = this.delay;
+      this.repeatsLeft = Math.max(1, this.repeat) - 1;
       this.state = 'stopped';
+      if (resolve) {
+        resolve();
+      }
       return this;
     },
 
@@ -139,7 +161,6 @@ export function createAnimation(
     },
 
     restore() {
-      this.stoppedResolve = null;
       this.stop();
       if (this.props) {
         const entries = Object.entries(this.props);
@@ -158,9 +179,39 @@ export function createAnimation(
       return this;
     },
 
+    /**
+     * The speed of the first prop now, in its units per second: a spring's
+     * from its solver as of the last frame, an eased run's from its last
+     * step. 0 when stopped or paused. A run not yet stepped reports the
+     * speed it starts with, so that one replaced within a frame hands that
+     * speed on.
+     */
+    get velocity() {
+      const first = this.propList !== null ? this.propList[0] : undefined;
+      if (
+        (this.state !== 'running' && this.state !== 'scheduled') ||
+        first === undefined
+      ) {
+        return 0;
+      }
+      const distance = first.target - first.start;
+      if (this.spring !== null) {
+        return this.spring.velocityOf(-distance, this.springVelocity);
+      }
+      const slope = this.eased - this.easedBefore;
+      return this.lastStep > 0 && slope > 0
+        ? (distance * slope * 1000) / this.lastStep
+        : 0;
+    },
+
     waitUntilStopped() {
+      if (this.state === 'stopped') {
+        return Promise.resolve();
+      }
       if (!this.stoppedPromise) {
-        this.stoppedPromise = Promise.resolve();
+        this.stoppedPromise = new Promise((resolve) => {
+          this.stoppedResolve = resolve;
+        });
       }
       return this.stoppedPromise;
     },

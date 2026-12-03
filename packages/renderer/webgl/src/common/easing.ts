@@ -10,6 +10,8 @@ export const EASE_BEZIER = 1;
 export const EASE_STEP_START = 2;
 export const EASE_STEP_END = 3;
 export const EASE_CUSTOM = 4;
+/** A spring (common/spring.ts), which `Animation` samples itself. */
+export const EASE_SPRING = 5;
 
 /**
  * A built-in easing resolved from its name (`resolveEasing`): its kind and,
