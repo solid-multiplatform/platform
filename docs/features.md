@@ -17,10 +17,10 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | Status      | Cells |
 | ----------- | ----- |
 | tested      | 202   |
-| device      | 47    |
-| preview     | 490   |
+| device      | 48    |
+| preview     | 491   |
 | in progress | 0     |
-| no          | 470   |
+| no          | 468   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
@@ -30,9 +30,9 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `vizio`           | 5      | 0      | 57      | 0           | 31  |
 | `ps4`             | 6      | 0      | 28      | 0           | 59  |
 | `roku`            | 5      | 17     | 19      | 0           | 52  |
-| `android`         | 40     | 7      | 25      | 0           | 21  |
+| `android`         | 40     | 8      | 25      | 0           | 20  |
 | `android-tv`      | 5      | 23     | 31      | 0           | 34  |
-| `ios`             | 32     | 0      | 27      | 0           | 34  |
+| `ios`             | 32     | 0      | 28      | 0           | 33  |
 | `apple-tv`        | 22     | 0      | 23      | 0           | 48  |
 | `desktop-linux`   | 34     | 0      | 25      | 0           | 34  |
 | `desktop-windows` | 0      | 0      | 54      | 0           | 39  |
@@ -288,7 +288,7 @@ A command is `tested` for a target when a CI job runs it for that target and che
 | --------------------------------------------------------- | ------- | ------- | ------- | ------- | ------- | ------- | ------- | ---------- | ------- | -------- | ------------- | --------------- | ------------- |
 | `solid-platform init`                                     | tested  | tested  | tested  | tested  | tested  | tested  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `solid-platform build <target>`                           | tested  | tested  | tested  | tested  | tested  | tested  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
-| `solid-platform dev <web\|desktop>`                       | preview | no      | no      | no      | no      | no      | no      | no         | no      | no       | preview       | preview         | preview       |
+| `solid-platform dev <web\|desktop\|android\|ios>`         | preview | no      | no      | no      | no      | no      | device  | no         | preview | no       | preview       | preview         | preview       |
 | `solid-platform doctor [target]`                          | tested  | tested  | tested  | tested  | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | `solid-platform run <target>`                             | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | `solid-platform devices`                                  | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
@@ -302,8 +302,9 @@ A command is `tested` for a target when a CI job runs it for that target and che
 
 Notes:
 
-- `solid-platform dev <web|desktop>`, web: Implemented for web; no test runs the dev server.
-- `solid-platform dev <web|desktop>`, desktop-linux, desktop-windows, desktop-macos: Builds and starts the app in the Rust + Hermes runtime; no automated test covers the dev window.
+- `solid-platform dev <web|desktop|android|ios>`, web: Implemented for web; no test runs the dev server.
+- `solid-platform dev <web|desktop|android|ios>`, ios: NativeScript run with source watching and target variants; simulator reload check awaits its first CI pass.
+- `solid-platform dev <web|desktop|android|ios>`, desktop-linux, desktop-windows, desktop-macos: Builds and starts the app in the Rust + Hermes runtime; no automated test covers the dev window.
 - `solid-platform run <target>`, web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: Device commands ran against faked tools only; no test installs and launches an app with `run`.
 - `solid-platform devices`, web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: Device commands ran against faked tools only; no test lists a real device with this command.
 - `solid-platform explain <target> <module>`, web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: The resolver has a unit test (tests/cli/variants.test.mjs); the command is not run for a target in CI.
@@ -571,3 +572,4 @@ Notes:
 - Playback adapter (`packages/video`), android: docs/evidence/2026-12-03-android-video-phone.md (API 36 phone emulator; 17 of 17 player conformance cases pass on Media3 inside a generated app, the idle-timer case included)
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), android: docs/evidence/2026-12-03-android-video-phone.md (API 36 phone emulator; a `<Video>` in a red scene plays a green clip, and a screenshot shows the clip at the node's size and place, filling the hole the scene cut)
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), android: docs/evidence/2026-12-03-android-video-pip-phone.md (API 36 phone emulator; `enterPip` pins the task and the small window shows the clip alone, `exitPip` brings the scene back, and with `setAutoPip` Home pins the task)
+- `solid-platform dev <web|desktop|android|ios>`, android: docs/evidence/2026-12-03-android-dev-reload.md (API 35 emulator; adding and deleting a target variant each updated the running app during the same dev session)

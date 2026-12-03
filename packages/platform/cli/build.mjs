@@ -1,3 +1,4 @@
+import { nativeDev } from './native-dev.mjs';
 import { packageTV } from './tv-package.mjs';
 import { stageSources, browserTVs, tvBrowsers } from './variants.mjs';
 import { CliError } from './context.mjs';
@@ -152,8 +153,8 @@ mount();
 ${tv ? '' : "if (import.meta.env.PROD && 'serviceWorker' in navigator) void registerServiceWorker({ url: './sw.js' });\n"}`;
 }
 
-function buildTarget(root, target, dev, legacy) {
-  if (dev && !['web', 'desktop'].includes(target))
+function buildTarget(root, target, dev, legacy, device) {
+  if (dev && !['web', 'desktop', 'android', 'ios'].includes(target))
     throw new Error(
       'Use build for native packages, then launch them with the device SDK.',
     );
@@ -191,7 +192,11 @@ function buildTarget(root, target, dev, legacy) {
       entries.join(',\n') +
       '\n};\n',
   );
-  stageSources(path.join(root, 'src'), path.join(work, 'src'), target);
+  const staged = stageSources(
+    path.join(root, 'src'),
+    path.join(work, 'src'),
+    target,
+  );
   if (target === 'desktop') {
     // The host package is the build tool and the runtime's launcher, both
     // from the app's dependencies. Node is never what runs the app.
@@ -451,6 +456,8 @@ export function mount(host = { target: '${target}' }) {
       }
     }
   }
+  if (dev === true && (target === 'android' || target === 'ios'))
+    return nativeDev(root, target, device, staged);
   if (target === 'apple-tv' || target === 'ios')
     command(
       'corepack',
@@ -477,7 +484,7 @@ export function mount(host = { target: '${target}' }) {
   }
 }
 
-export function build(root, target, dev = false, legacy = false) {
+export function build(root, target, dev = false, legacy = false, device) {
   if (!project(root).targets.includes(target))
     throw new Error('Unknown target: ' + target);
   const lock = path.join(root, 'targets', target, '.solid-build.lock');
@@ -490,9 +497,13 @@ export function build(root, target, dev = false, legacy = false) {
         lock,
     );
   }
+  const unlock = () => rmSync(lock, { recursive: true, force: true });
   try {
-    buildTarget(root, target, dev, legacy);
-  } finally {
-    rmSync(lock, { recursive: true, force: true });
+    const session = buildTarget(root, target, dev, legacy, device);
+    if (session) return session.finally(unlock);
+  } catch (error) {
+    unlock();
+    throw error;
   }
+  unlock();
 }
