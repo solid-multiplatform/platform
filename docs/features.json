@@ -1861,8 +1861,8 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium the browser engine plays a generated VP9 clip and passes the player conformance suite, the idle-timer case included)",
-              "note": "Checked in Chromium only: Playwright's WebKit and Firefox are not asked to decode the clip."
+              "evidence": "packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium and Firefox the browser engine plays a generated VP9 clip and passes the player conformance suite, the idle-timer case included)",
+              "note": "Chromium and Firefox. Playwright's WebKit is not asked to decode the clip."
             },
             "android": {
               "status": "device",
@@ -1897,7 +1897,7 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/video.test.tsx (test.yml: browser; the surface is under the canvas at the node, the scene is cut over it on WebGL and Canvas 2D, and in Chromium the page shows the clip through the cut while the position advances)"
+              "evidence": "packages/platform/tests/webgl/video.test.tsx (test.yml: browser; the surface is under the canvas at the node, the scene is cut over it on WebGL and Canvas 2D, and in Chromium and Firefox the page shows the clip through the cut while the position advances)"
             },
             "android": {
               "status": "device",
@@ -1922,7 +1922,8 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium a real click enters picture-in-picture on the engine's element, the browser's own exit reaches the snapshot, and a call outside a gesture is refused as `not-allowed`)"
+              "evidence": "packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium a real click enters picture-in-picture on the engine's element, the browser's own exit reaches the snapshot, and a call outside a gesture is refused as `not-allowed`)",
+              "note": "Chromium. Firefox has no picture-in-picture a page can ask for, and the engine reports the capability as absent there, which the same test checks."
             },
             "android": {
               "status": "device",
