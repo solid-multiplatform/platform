@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * Build the gallery into a signed Android APK.
+ * Build the gallery for Android, the iOS simulator, or Roku.
  *
  * The source here is the app. The CLI needs an `init`ed project (vendor
  * tarballs, an Android target, fonts), so this scaffolds one in a scratch
  * directory, copies `src/` and the project config over it, swaps the fonts
  * for the gallery's (Roboto regular and bold), and builds there:
  *
- *   node apps/gallery/build.mjs [--arm64]
+ *   node apps/gallery/build.mjs [--arm64|--tv|--ios|--roku]
  * Output: build/gallery-<arch>.apk
  */
 import { execFileSync } from 'node:child_process';
@@ -27,13 +27,18 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../..');
 const arm64 = process.argv.includes('--arm64');
 const tv = process.argv.includes('--tv');
+const ios = process.argv.includes('--ios');
 const roku = process.argv.includes('--roku');
-const targetName = roku ? 'roku' : tv ? 'android-tv' : 'android';
+const targetName = roku ? 'roku' : ios ? 'ios' : tv ? 'android-tv' : 'android';
 const arch = arm64 ? 'arm64' : 'x86_64';
 const abi = arm64 ? 'arm64-v8a' : 'x86_64';
-const scratch = roku
-  ? '/var/tmp/smp-gallery-roku'
-  : `/var/tmp/smp-gallery-${tv ? 'tv-' : ''}${arch === 'x86_64' ? 'x86' : arch}`;
+const scratch =
+  process.env.GALLERY_SCRATCH ??
+  (roku
+    ? '/var/tmp/smp-gallery-roku'
+    : ios
+      ? '/var/tmp/smp-gallery-ios'
+      : `/var/tmp/smp-gallery-${tv ? 'tv-' : ''}${arch === 'x86_64' ? 'x86' : arch}`);
 const javaHome = process.env.JAVA_HOME ?? '/usr/lib/jvm/java-21-openjdk';
 const env = {
   ...process.env,
@@ -96,21 +101,6 @@ writeFileSync(
   ),
 );
 
-if (!tv && !roku) {
-  step('Locking the gallery to portrait');
-  const manifestFile = path.join(
-    scratch,
-    `targets/${targetName}/App_Resources/Android/src/main/AndroidManifest.xml`,
-  );
-  writeFileSync(
-    manifestFile,
-    readFileSync(manifestFile, 'utf8').replace(
-      'android:name="com.tns.NativeScriptActivity"',
-      'android:name="com.tns.NativeScriptActivity"\n        android:screenOrientation="portrait"',
-    ),
-  );
-}
-
 step('Installing the gallery fonts (Roboto regular and bold)');
 const fontSource = path.join(repo, 'packages/platform/bench/public/fonts');
 const fontTarget = path.join(
@@ -133,7 +123,7 @@ if (roku) {
       cpSync(path.join(fontSource, name), path.join(fontTarget, name));
 }
 
-if (!roku) {
+if (!ios && !roku) {
   step(`Restricting the APK to ${abi}`);
   const gradleFile = path.join(
     scratch,
@@ -157,12 +147,19 @@ run(
   path.join(scratch, `targets/${targetName}`),
 );
 
-step('Staging and building the Android target');
+step(`Staging and building ${targetName}`);
 run(
   process.execPath,
   [path.join(repo, 'packages/platform/cli/main.mjs'), 'build', targetName],
   scratch,
 );
+
+if (ios) {
+  console.log(
+    `\nSimulator build: ${path.join(scratch, 'targets/ios/platforms/ios')}`,
+  );
+  process.exit(0);
+}
 
 if (roku) {
   step('Collecting the Roku package');
