@@ -126,6 +126,15 @@ Also changed:
 
 See [System bars](/essentials/system-bars.md).
 
+## Android phone: a status bar, and insets on every version
+
+Two changes to what an Android phone app looks like.
+
+- **A new phone target has a status bar.** `solid-platform init` copied the television theme, with `android:windowFullscreen`, into the phone target, so a phone app had no status bar at all. It no longer does. The scene still covers the whole window: it draws behind the bar, and `useViewport().insets.safeArea.top` is the bar's height. An existing project keeps its theme; to get the status bar, delete the `android:windowFullscreen` item from `targets/android/App_Resources/Android/src/main/res/values/styles.xml`. Content that started at `y` 0 is then under the bar: put it in `<Screen>` or `<SafeArea>`, or offset it by the inset.
+- **Android 10 and older report their insets.** The host read the insets only from Android 11, so on older phones every inset was zero, the keyboard included, although the window was already edge to edge and content sat under the bars. They are now reported on every version. An app that added its own margins for old Android should remove them.
+
+See [System bars and insets](/essentials/system-bars.md).
+
 ## What is new
 
 - Targets beyond browser TVs, a CLI and a project layout: [Getting started](/getting-started.md) and [Targets](/targets/README.md).
