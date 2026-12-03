@@ -169,3 +169,24 @@ Then use the family name:
 
 The DOM backend used by unit tests takes web fonts instead:
 `{ fontFamily, fontUrl }`.
+
+## Rich text with measured wrapping
+
+Use `RichText` when one paragraph needs several fonts or colours. Give it a width in scene units. The component measures the spans, wraps them together, then draws the resulting runs. The container defaults to the measured height. Set `maxLines` and `ellipsis` for a compact preview, or use `onLayout` to place another control below the result.
+
+```tsx
+import { RichText } from '@solid-multiplatform/platform/primitives';
+
+<RichText
+  width={320}
+  fontSize={22}
+  maxLines={2}
+  ellipsis
+  spans={[
+    { text: 'Now playing ', color: 0xb3b9c4ff },
+    { text: 'Northern Lights', color: 0xffffffff },
+  ]}
+/>;
+```
+
+A span can specify `fontFamily`, `fontSize` or `letterSpacing`. Load each chosen font in the app's font settings. For tests, `measure` accepts a deterministic text measurer. Use `onRunPress` for an action associated with an individual run. [Text and font settings](/app-api.md#text)

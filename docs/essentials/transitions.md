@@ -231,3 +231,7 @@ tile.lng.alpha = 0.5;
 
 In both, `this` is the `ElementNode`, `name` is the prop and `endValue` its
 target.
+
+## Fade a subtree on insertion and removal
+
+`FadeInOut` from `@solid-multiplatform/platform/primitives` animates its view's opacity as it enters and leaves the scene. Place the component inside the conditional that owns its lifetime. It accepts the same scene-node props as a view. For an existing element, `fadeIn(element)` starts the entrance and `await fadeOut(element)` waits for the exit before the caller removes it.
