@@ -8,6 +8,7 @@
 // change a device-wide setting (battery override, wifi and data, night mode,
 // the virtual sensors) only read, and say so in their row.
 import { createServer } from 'node:http';
+import { recreationCheck, viewportCheck } from './android-viewport.mjs';
 import {
   ANDROID_SERVICES,
   androidServiceSupported,
@@ -128,6 +129,51 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
   const events = (name) => app.read(name)?.value?.events ?? [];
   /** A later step's answer proves the app handled everything sent before. */
   const settled = () => app.step('available', { names: 'links' });
+
+  /**
+   * The TV scene's viewport: its 1920x1080 design at the display's pixels per
+   * unit, and on each edge the inset of the visible system-bar sources the
+   * system reports, in scene units. Nothing else may reserve room on a TV.
+   */
+  const tvViewport = async () => {
+    const sizes = [
+      ...shell('wm size').matchAll(/(?:Physical|Override) size: (\d+)x(\d+)/g),
+    ];
+    // An override, when there is one, is printed after the physical size.
+    const [width, height] = sizes.at(-1).slice(1).map(Number);
+    const scale = Math.min(width / 1920, height / 1080);
+    const px = { top: 0, right: 0, bottom: 0, left: 0 };
+    const sources = new Set();
+    for (const [, type, l, t, r, b] of shell('dumpsys window').matchAll(
+      /InsetsSource id=\S+ type=(statusBars|navigationBars|captionBar) frame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\] visible=true/g,
+    )) {
+      const [left, top, right, bottom] = [l, t, r, b].map(Number);
+      sources.add(type);
+      if (top <= 0 && left <= 0 && right >= width)
+        px.top = Math.max(px.top, bottom);
+      else if (bottom >= height && left <= 0 && right >= width)
+        px.bottom = Math.max(px.bottom, height - top);
+      else if (left <= 0) px.left = Math.max(px.left, right);
+      else if (right >= width) px.right = Math.max(px.right, width - left);
+    }
+    const v = await app.step('viewport');
+    expect(
+      v.width === 1920 && v.height === 1080,
+      `scene ${v.width}x${v.height}, not the 1920x1080 design`,
+    );
+    expect(near(v.scale, scale, 1e-6), `scale ${v.scale}, display ${scale}`);
+    for (const edge of Object.keys(px)) {
+      const expected = px[edge] / scale;
+      for (const kind of ['safeArea', 'systemBars'])
+        expect(
+          near(v.insets[kind][edge], expected, 0.5),
+          `${kind}.${edge} ${v.insets[kind][edge]}, the window reports ${expected}`,
+        );
+      expect(v.insets.ime[edge] === 0, `ime.${edge} ${v.insets.ime[edge]}`);
+    }
+    const area = Object.values(v.insets.safeArea).join(',');
+    return `1920x1080 at ${v.scale} px a unit on a ${width}x${height} display; safe area ${area} (${sources.size ? [...sources].join(', ') : 'no system-bar sources'} in the window's insets)`;
+  };
 
   const boot = await app.restart();
   const installed = new Set(boot.services);
@@ -1077,6 +1123,33 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
         }
         await restore();
       }
+      row.ms = Date.now() - started;
+      rows.push(row);
+      console.error(`${row.status.padEnd(14)} ${service}`);
+    }
+    const hostChecks = {
+      viewport: form === 'tv' ? tvViewport : viewportCheck,
+      activityRecreation: recreationCheck,
+    };
+    for (const [service, check] of Object.entries(hostChecks)) {
+      if (only && !only.includes(service)) continue;
+      const started = Date.now();
+      const row = { service, gate: 'host', status: 'pass' };
+      try {
+        row.detail = await check({
+          emulator,
+          app,
+          sdk: boot.sdk,
+          shared,
+          until,
+          expect,
+          restoring,
+        });
+      } catch (error) {
+        row.status = 'fail';
+        row.detail = error.message.split('\n')[0];
+      }
+      await restore();
       row.ms = Date.now() - started;
       rows.push(row);
       console.error(`${row.status.padEnd(14)} ${service}`);
