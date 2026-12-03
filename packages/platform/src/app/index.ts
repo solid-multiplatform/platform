@@ -44,6 +44,10 @@ export { Spacer } from '../primitives/Spacer.jsx';
 export { Row } from '../primitives/Row.jsx';
 export { Column } from '../primitives/Column.jsx';
 export { Grid } from '../primitives/Grid.jsx';
+export {
+  LayoutTransition,
+  type LayoutTransitionProps,
+} from '../primitives/LayoutTransition.jsx';
 export { VirtualColumn, VirtualRow } from '../primitives/Virtual.jsx';
 export { VirtualGrid } from '../primitives/VirtualGrid.jsx';
 export { Image } from '../primitives/Image.jsx';

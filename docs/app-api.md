@@ -332,6 +332,16 @@ layout size during the flight.
 </Show>
 ```
 
+Use `LayoutTransition` when an element stays mounted and its bounds change.
+Children lay out in the new box immediately. The renderer moves and scales the
+visual content from its current position to that box.
+
+```tsx
+<LayoutTransition bounds={panelBounds()}>
+  <DetailsPanel />
+</LayoutTransition>
+```
+
 ## Hooks
 
 - `useHost()`: `{ target, capabilities, native }`, the target's name, what the host can do, and its native root.
