@@ -84,15 +84,20 @@ export async function runChecks({ emulator, probe: app, form, shared }) {
   /** Brings the probe back to the front through its own link channel. */
   const front = () =>
     // Asked again while another app's activity is still arriving on top.
+    // Not `am start -W`, which the probe's steps use: over an app that is
+    // still starting (the browser's first launch) it has not returned in
+    // three minutes, though the link was delivered.
     until(
       'probe activity on top',
-      async () => {
+      () => {
         if (onTop()) return true;
-        await app.step('available', { names: 'links' });
-        return onTop();
+        shell(
+          `am start -a android.intent.action.VIEW -d 'solidprobe://run/available?id=front&names=links' ${id} >/dev/null`,
+        );
+        return false;
       },
       20000,
-      500,
+      1000,
     );
   let uid;
   const ownUid = () =>
@@ -625,11 +630,28 @@ export async function runChecks({ emulator, probe: app, form, shared }) {
     },
     async mediaSession() {
       const sessions = () => tryShell('dumpsys media_session');
-      const own = () =>
-        sessions()
-          .split(/\n(?=\s{2,6}\S.* \S+\/\S+ \(userId=\d+\))/)
-          .filter((block) => block.includes(id))
-          .join('\n');
+      // The probe's own session records: a line `<tag> <package>/<tag>/<n>
+      // (userId=<n>)` and the lines indented under it. Not every block that
+      // mentions the package: the dump ends with "Audio playback", which
+      // names the probe once it has played audio (the audio check), and it
+      // follows the last record, which may be another app's active session.
+      const own = () => {
+        const lines = sessions().split(/\r?\n/);
+        const records = [];
+        lines.forEach((line, at) => {
+          const header = /^(\s*)\S.* (\S+?)\/\S+ \(userId=\d+\)$/.exec(line);
+          if (header?.[2] !== id) return;
+          let end = at + 1;
+          while (
+            end < lines.length &&
+            lines[end].trim() &&
+            /^\s*/.exec(lines[end])[0].length > header[1].length
+          )
+            end++;
+          records.push(lines.slice(at, end).join('\n'));
+        });
+        return records.join('\n');
+      };
       const name = await record('media-session');
       await until('active session with metadata', () => {
         const dump = own();
@@ -647,8 +669,7 @@ export async function runChecks({ emulator, probe: app, form, shared }) {
         events(name).includes('pause'),
       );
       await app.step('media-session-clear');
-      // A loaded CI emulator can take tens of seconds to drop the session.
-      await until('session released', () => !/active=true/.test(own()), 60000);
+      await until('session released', () => !/active=true/.test(own()));
       return 'active with metadata; dispatched pause delivered; released';
     },
 

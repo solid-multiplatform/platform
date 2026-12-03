@@ -61,6 +61,11 @@ export class CoreShaderManager {
    * @param props
    * @returns
    */
+  /** Whether a type is registered under `name`. */
+  hasShaderType(name: string): boolean {
+    return this.shTypes[name] !== undefined;
+  }
+
   createShader<Name extends keyof ShaderMap>(
     name: Name,
     props?: Record<string, unknown>,

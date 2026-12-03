@@ -1,24 +1,28 @@
 #!/usr/bin/env bash
 # Without an emulator serial this checks the generated APK and its three ABI slices.
+# ANDROID_TARGET picks the form: android-tv (the default) or android (phone).
 set -euo pipefail
 serial="${1:-}"
+target="${ANDROID_TARGET:-android-tv}"
+if [[ "$target" != android-tv && "$target" != android ]]; then echo "Unknown Android target $target" >&2; exit 2; fi
 framework=$(pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-node cli/main.mjs init "$scratch/plugin-probe" --targets android-tv
+node cli/main.mjs init "$scratch/plugin-probe" --targets "$target"
 cd "$scratch/plugin-probe"
 corepack pnpm install
 # Users can add native modules to an application that has already been built.
-corepack pnpm build android-tv
+corepack pnpm build "$target"
 (cd "$framework/../video" && npm pack --silent --ignore-scripts --pack-destination "$scratch")
 corepack pnpm platform add video "$scratch"/solid-multiplatform-video-*.tgz
 corepack pnpm install --no-frozen-lockfile
-(cd targets/android-tv && corepack pnpm install --no-frozen-lockfile)
+(cd "targets/$target" && corepack pnpm install --no-frozen-lockfile)
 cp "$framework/tests/cli/android-media-fixture.ts" src/media.ts
-cp "$framework/tests/cli/media/caption.mp4" targets/android-tv/caption.mp4
-python3 - <<'PY'
+cp "$framework/tests/cli/media/caption.mp4" "targets/$target/caption.mp4"
+python3 - "$target" <<'PY'
+import sys
 from pathlib import Path
-file = Path("targets/android-tv/webpack.config.js")
+file = Path(f"targets/{sys.argv[1]}/webpack.config.js")
 source = file.read_text()
 anchor = "chainSolidTV(config);"
 assert source.count(anchor) == 1
@@ -49,8 +53,8 @@ export function mount(plugins, _fonts, _input, host) {
   return () => {};
 }
 APP
-corepack pnpm build android-tv
-apk=targets/android-tv/platforms/android/app/build/outputs/apk/debug/app-debug.apk
+corepack pnpm build "$target"
+apk=targets/$target/platforms/android/app/build/outputs/apk/debug/app-debug.apk
 python3 - "$apk" <<'PY'
 import sys,zipfile
 with zipfile.ZipFile(sys.argv[1]) as apk:
@@ -63,15 +67,16 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
             assert apk.read(f'lib/{cpu}/{lib}')[:4] == b'\x7fELF'
 print("Packaged JNI and executable plugins for all three Android ABIs")
 PY
-python3 - <<'PY'
+python3 - "$target" <<'PY'
+import sys
 from pathlib import Path
-module = Path('plugins/check-kotlin/android-tv')
+module = Path('plugins/check-kotlin') / sys.argv[1]
 command = next(module.glob('src/main/java/**/Commands.kt'))
 command.write_text(command.read_text().replace('fun run()', 'fun editedPluginCommand()'))
 binding = module / 'index.mjs'
 binding.write_text(binding.read_text().replace('Commands.run()', 'Commands.editedPluginCommand()'))
 PY
-corepack pnpm build android-tv
+corepack pnpm build "$target"
 python3 - "$apk" <<'PY'
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as apk:

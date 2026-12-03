@@ -5,6 +5,7 @@ import type {
 } from '../../common/IAnimationController.js';
 import { type TimingFunction } from '../utils.js';
 import { mergeColorProgress } from '../../utils.js';
+import type { Spring } from '../../../../common/spring.js';
 
 export interface PropValues {
   start: number;
@@ -22,8 +23,24 @@ export interface AnimationConfig extends IAnimationController {
   progress: number;
   loop: boolean;
   repeat: number;
+  repeatDelay: number;
+  /** Plays still to come after the current one. */
+  repeatsLeft: number;
   stopMethod: 'reverse' | false;
+  /** Made with `stopMethod: 'reverse'`; a one-shot reverse clears `stopMethod`. */
+  reverses: boolean;
   timingFunction: TimingFunction;
+  /** The spring of a `spring` animation, which then eases by it; else null. */
+  spring: Spring | null;
+  /** The starting velocity of a spring, in units per second. */
+  springVelocity: number;
+  /**
+   * The eased progress of the last frame and of the one before, and the ms
+   * the last frame advanced: the slope `velocity` reads for an eased run.
+   */
+  eased: number;
+  easedBefore: number;
+  lastStep: number;
   state: AnimationControllerState;
   props: Record<string, PropValues> | null;
   shaderProps: Record<string, PropValues> | null;
@@ -93,7 +110,7 @@ export class AnimationManager {
         }
       }
 
-      if (anim.progress === 0 && anim.state === 'scheduled') {
+      if (anim.state === 'scheduled') {
         anim.state = 'running';
       }
 
@@ -114,6 +131,7 @@ export class AnimationManager {
         }
       }
 
+      anim.lastStep = remainingDt;
       this.applyValues(anim);
 
       if (isFinished) {
@@ -121,6 +139,15 @@ export class AnimationManager {
           this.reverseValues(anim);
           anim.progress = 0;
           anim.delayFor = anim.delay;
+        } else if (anim.repeatsLeft > 0) {
+          anim.repeatsLeft--;
+          anim.progress = 0;
+          anim.delayFor = anim.repeatDelay;
+          if (anim.reverses) {
+            // Back to the forward leg, to play out and back again.
+            this.reverseValues(anim);
+            anim.stopMethod = 'reverse';
+          }
         } else {
           anim.stop();
         }
@@ -130,7 +157,19 @@ export class AnimationManager {
 
   private applyValues(anim: AnimationConfig) {
     const progress = anim.progress;
-    const easedProgress = anim.timingFunction(progress);
+    let easedProgress: number;
+    // What a spring's starting velocity adds to every prop.
+    let kick = 0;
+    const spring = anim.spring;
+    if (spring !== null) {
+      spring.sample(progress * anim.duration);
+      easedProgress = 1 - spring.a;
+      kick = spring.b * anim.springVelocity;
+    } else {
+      easedProgress = anim.timingFunction(progress);
+    }
+    anim.easedBefore = anim.eased;
+    anim.eased = easedProgress;
 
     const propKeys = anim.propKeys;
     if (propKeys !== null) {
@@ -140,6 +179,7 @@ export class AnimationManager {
         anim.propList!,
         progress,
         easedProgress,
+        kick,
       );
     }
 
@@ -154,6 +194,7 @@ export class AnimationManager {
         anim.shaderPropList!,
         progress,
         easedProgress,
+        kick,
       );
     }
   }
@@ -175,6 +216,7 @@ export class AnimationManager {
     values: PropValues[],
     progress: number,
     easedProgress: number,
+    kick: number,
   ) {
     const len = keys.length;
 
@@ -202,7 +244,8 @@ export class AnimationManager {
           easedProgress,
         );
       } else {
-        target[keys[i]!] = start + (value.target - start) * easedProgress;
+        target[keys[i]!] =
+          start + (value.target - start) * easedProgress + kick;
       }
     }
   }
