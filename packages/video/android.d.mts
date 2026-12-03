@@ -1,4 +1,5 @@
 import type { NativePlayer } from './native.mjs';
+import type { VideoPlayerPort } from './scene.mjs';
 interface Bounds {
   x: number;
   y: number;
@@ -8,4 +9,13 @@ interface Bounds {
 export function createAndroidPlayer(
   root: object,
   options?: { target?: 'android' | 'android-tv'; bounds?: Bounds },
-): NativePlayer;
+): NativePlayer & {
+  /** Playback speed, for the loaded source and every later one. */
+  setRate(rate: number): Promise<void>;
+};
+
+/**
+ * The Media3 engine as the `videoPlayer` service of an Android or Android TV
+ * app: `installServices({ videoPlayer: androidVideo })`.
+ */
+export const androidVideo: VideoPlayerPort;
