@@ -1,4 +1,3 @@
-import { Application, File, knownFolders } from '@nativescript/core';
 import { loadService } from '@solid-multiplatform/platform/services';
 
 /** The simulator reads this file after each incoming link. */
@@ -6,9 +5,13 @@ export function incomingLinks(): () => void {
   const simulate = NSProcessInfo.processInfo.environment.objectForKey(
     'SOLID_UNIVERSAL_LINKS_PROBE',
   );
-  const report = File.fromPath(
-    knownFolders.documents().path + '/incoming-links.json',
-  );
+  const path =
+    NSSearchPathForDirectoriesInDomains(9, 1, true).firstObject +
+    '/incoming-links.json';
+  const report = (value: unknown) =>
+    NSString.stringWithString(
+      JSON.stringify(value),
+    ).writeToFileAtomicallyEncodingError(path, true, NSUTF8StringEncoding);
   let stop = () => {};
   let active = true;
   void loadService('links')
@@ -22,17 +25,21 @@ export function incomingLinks(): () => void {
         );
         activity.webpageURL = NSURL.URLWithString(url);
         const app = UIApplication.sharedApplication;
-        const delegate = Application.ios.delegate.prototype;
-        delegate.applicationContinueUserActivityRestorationHandler.call(
-          app.delegate,
-          app,
-          activity,
-          () => {},
-        );
+        const delegate = app.delegate;
+        if (
+          !delegate?.applicationContinueUserActivityRestorationHandler?.(
+            app,
+            activity,
+            () => {},
+          )
+        )
+          throw new Error(
+            'running UIKit delegate declined the browsing activity',
+          );
       };
       if (simulate) deliver('https://links.example.test/cold');
       const result = { initial: links.initial(), warm: [] as string[] };
-      const write = () => report.writeTextSync(JSON.stringify(result));
+      const write = () => report(result);
       stop = links.subscribe((link) => {
         result.warm.push(link);
         write();
@@ -40,9 +47,7 @@ export function incomingLinks(): () => void {
       write();
       if (simulate) deliver('https://links.example.test/warm');
     })
-    .catch((error: unknown) =>
-      report.writeTextSync(JSON.stringify({ error: String(error) })),
-    );
+    .catch((error: unknown) => report({ error: String(error) }));
   return () => {
     active = false;
     stop();
