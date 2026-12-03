@@ -93,6 +93,7 @@ Declared in `src/sdk/services.ts` (`@solid-multiplatform/platform/services`):
 Media and files:
 
 - `mediaSession`, `fullscreen`, `thumbnails`: `src/sdk/media.ts` (`/media`)
+- `videoSurface`: `src/sdk/video.ts` (`/video`). A surface under the scene for a playback engine; `<Video>` of the [video package](/video.md) uses it. The web hosts provide it; no other host does yet.
 - `audio`: `src/sdk/audio.ts` (`/audio`)
 - `mediaCapabilities`: `src/sdk/drm.ts` (`/drm`)
 - `camera`, `microphone`: `src/sdk/capture.ts` (`/capture`)
@@ -124,6 +125,8 @@ The web host (`src/hosts/web.ts`) installs `webServices` and `webAppServices(nam
 - `media.manifest.ts`: `audio`, `fullscreen`, `filePicker`, `download`, `camera`, `microphone`, `mediaSession` (eager); `thumbnails`, `mediaCapabilities` (loaded on first use).
 - `sensors.manifest.ts`: `geolocation`, `sensors`.
 - `webAppServices(namespace, worker?)`: `settings` always. With a service worker registration, `notifications` go through the worker, and `push` and `jobs` are present where the worker supports them.
+
+On a browser TV (`tizen`, `webos`, `vizio`, `ps4`) the web host (`src/hosts/web.ts`) installs `webServices` without `haptics`, `orientation` and `systemBars`, which report `unavailable` there.
 
 Not provided in a browser: `appReview`, `secureStorage`, `fileSystem`, `maps`, `updateDelivery`, `updateSource`, `contacts`, `calendar`, `biometrics`, `menus`. They report `unavailable` there. For maps and update delivery the SDK opens a link through `openExternal` instead.
 

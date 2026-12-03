@@ -10,6 +10,7 @@ import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
 
 const prefetchFont = vi.fn();
 const loadFont = vi.fn(() => Promise.resolve());
+const destroy = vi.fn();
 
 vi.mock('@solid-multiplatform/renderer', () => {
   class RendererMain {
@@ -20,6 +21,7 @@ vi.mock('@solid-multiplatform/renderer', () => {
       loadFont,
     };
     on() {}
+    destroy = destroy;
   }
   return { RendererMain, prefetchFont };
 });
@@ -42,6 +44,7 @@ describe('loadFonts', () => {
   beforeEach(() => {
     prefetchFont.mockClear();
     loadFont.mockClear();
+    destroy.mockClear();
   });
 
   // Leave the module registry clean for any test file that loads afterwards.
@@ -79,6 +82,26 @@ describe('loadFonts', () => {
     expect(loadFont).toHaveBeenCalledWith('sdf', sdfFont);
     // Nothing to prefetch — the stage is right there.
     expect(prefetchFont).not.toHaveBeenCalled();
+  });
+
+  it('queues fonts for the replacement renderer after the first is released', async () => {
+    const init = await freshInit();
+    const previous = init.startLightningRenderer(
+      {},
+      document.createElement('div'),
+    );
+    init.releaseRenderer(previous);
+    expect(destroy).toHaveBeenCalledOnce();
+
+    const pending = init.loadFonts([sdfFont]);
+    expect(loadFont).not.toHaveBeenCalled();
+    const next = init.startLightningRenderer({}, document.createElement('div'));
+    await pending;
+    expect(loadFont).toHaveBeenCalledWith('sdf', sdfFont);
+
+    init.releaseRenderer(previous);
+    expect(init.getRenderer()).toBe(next);
+    expect(destroy).toHaveBeenCalledOnce();
   });
 
   it('rejects the deferred call when attaching fails', async () => {

@@ -1,3 +1,4 @@
+import { hexColor } from './hexColor.js';
 import { renderer } from './lightningInit.js';
 import {
   type BorderRadius,
@@ -30,6 +31,7 @@ import {
 } from './utils.js';
 import { isDev, SHADERS_ENABLED } from './env.js';
 import { Config, isDomRendererActive } from './config.js';
+import { wantsReducedMotion } from './motionPreference.js';
 import type {
   RendererMain,
   INode,
@@ -94,6 +96,61 @@ const stoppedAnimation: SceneAnimationController = {
   restore: () => stoppedAnimation,
   waitUntilStopped: () => Promise.resolve(),
 };
+/**
+ * What `animate()` returns while the user's reduced-motion preference is on:
+ * `start()` puts the props on their targets at once and the run counts as
+ * stopped, so `chain().start()` and any `waitUntilStopped()` caller go on.
+ * An animation that ends where it began (a loop, `stopMethod: 'reverse'`)
+ * moves nothing.
+ */
+function landedAnimation(
+  node: SceneNode,
+  props: Partial<AnimateProps>,
+  settings: AnimationSettings,
+): SceneAnimationController {
+  const lands = !settings.loop && settings.stopMethod !== 'reverse';
+  const target = node as unknown as Record<string, unknown>;
+  let before: Record<string, unknown> | undefined;
+  const write = (values: Record<string, unknown>) => {
+    for (const name in values) {
+      const value = values[name];
+      if (name !== 'shaderProps') target[name] = value;
+      else if (node.shader?.props) Object.assign(node.shader.props, value);
+    }
+  };
+  const controller: SceneAnimationController = {
+    state: 'stopped',
+    progress: 0,
+    velocity: 0,
+    start() {
+      if (lands) {
+        if (before === undefined) {
+          before = {};
+          for (const name in props) {
+            if (name === 'shaderProps') {
+              const original: Record<string, unknown> = {};
+              if (typeof props.shaderProps === 'object') {
+                for (const key in props.shaderProps)
+                  original[key] = node.shader?.props?.[key];
+              }
+              before[name] = original;
+            } else before[name] = target[name];
+          }
+        }
+        write(props);
+      }
+      return controller;
+    },
+    stop: () => controller,
+    pause: () => controller,
+    restore() {
+      if (before !== undefined) write(before);
+      return controller;
+    },
+    waitUntilStopped: () => Promise.resolve(),
+  };
+  return controller;
+}
 const elementDeleteQueue: ElementNode[] = [];
 
 export function enqueueDelete(node: ElementNode, n: number): void {
@@ -334,7 +391,13 @@ const parseAndAssignShaderProps = (
       name = actualPrefix + '-' + transformedKey;
       names[key] = name;
     }
-    props[name] = obj[key];
+    const value = obj[key];
+    props[name] =
+      typeof value === 'string' &&
+      (key === 'color' || key === 'fill') &&
+      value.startsWith('#')
+        ? hexColor(value)
+        : value;
   }
 };
 
@@ -1463,10 +1526,12 @@ export class ElementNode {
       if (isDev) console.log('NOT RENDERED! CANNOT ANIMATE');
       return stoppedAnimation;
     }
-    return (this.lng as SceneNode).animate(
-      props,
-      animationSettings || this.animationSettings || {},
-    );
+    const settings = animationSettings || this.animationSettings || {};
+    // The one place the reduced-motion preference reaches a direct
+    // animation; the `transition` prop is gated by Config.animationsEnabled.
+    if (wantsReducedMotion())
+      return landedAnimation(this.lng as SceneNode, props, settings);
+    return (this.lng as SceneNode).animate(props, settings);
   }
 
   chain(props: Partial<AnimateProps>, animationSettings?: AnimationSettings) {
@@ -2260,8 +2325,12 @@ LightningRendererNumberProps.forEach((key) => {
     get(): number {
       return this.lng[key];
     },
-    set(this: ElementNode, v: number) {
-      this._sendToLightningAnimatable(key, v);
+    set(this: ElementNode, v: number | string) {
+      const value =
+        typeof v === 'string' && key.startsWith('color') && v.startsWith('#')
+          ? hexColor(v)
+          : v;
+      this._sendToLightningAnimatable(key, value as number);
     },
   });
 });

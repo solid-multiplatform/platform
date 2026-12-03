@@ -36,6 +36,7 @@ export * from './sdk/list.js';
 export * from './sdk/crash.js';
 export * from './sdk/responsive.js';
 export * from './sdk/media.js';
+export type * from './sdk/video.js';
 export * from './sdk/sections.js';
 export * from './sdk/geolocation.js';
 export * from './sdk/biometrics.js';
