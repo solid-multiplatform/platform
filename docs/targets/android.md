@@ -64,7 +64,7 @@ The Android TV service cells use the emulator runs recorded below.
 
 `verify` checks this from outside the app (`tests/native-device/android-viewport.mjs`): for gesture and three-button navigation, in portrait and both landscapes, the app's `viewport()` must equal the display size and the bar, cutout and keyboard frames that `dumpsys window displays` reports, and a screenshot must show the window's colour behind every inset and the `<SafeArea>` colour filling exactly the rest.
 
-Known gap: when Android recreates the activity for a change the manifest does not handle (switching the navigation mode does), the scene stays black until the app is restarted. The check restarts the probe after it switches the navigation mode for that reason.
+When Android recreates a generated app’s activity, the host disposes the old scene and mounts the app again on a fresh Canvas in the same process. The app’s mounted component state and in-memory navigation history start over. A configuration change handled by the manifest, such as display density, keeps the mounted scene. The viewport check changes navigation modes without restarting the process. `verify --only activityRecreation` also checks the scene in screenshots after changes to the app locale, font scale and display density on phone and TV emulators.
 
 ## Device procedures
 
