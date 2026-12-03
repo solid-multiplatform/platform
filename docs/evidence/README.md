@@ -32,6 +32,7 @@ To add one, run the script, copy the versions and counts from its output into a 
 - [Video on a phone emulator](2026-12-03-android-video-phone.md)
 - [Picture-in-picture on a phone emulator](2026-12-03-android-video-pip-phone.md)
 - [Background video audio on a phone emulator](2026-12-03-android-video-background-phone.md)
+- [Gallery Watch on a phone emulator](2026-12-03-android-gallery-watch-phone.md)
 - [Android system bars on a phone emulator](2026-12-02-android-system-bars-phone.md)
 - [Android phone Back with predictive back, API 36 emulator](2026-12-02-android-back-phone-36.md)
 - [Android phone Back below API 33, API 30 emulator](2026-12-02-android-back-phone-30.md)

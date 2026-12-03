@@ -159,11 +159,33 @@ if (roku) {
 }
 
 if (!roku) {
-  step(`Restricting the APK to ${abi}`);
-  const gradleFile = path.join(
-    scratch,
-    `targets/${targetName}/App_Resources/Android/app.gradle`,
+  const target = path.join(scratch, 'targets', targetName);
+  step('Adding the Watch clip to the APK');
+  const media = path.join(target, 'media');
+  mkdirSync(media, { recursive: true });
+  cpSync(
+    path.join(here, 'public/media/session.webm'),
+    path.join(media, 'session.webm'),
   );
+  const webpack = path.join(target, 'webpack.config.js');
+  const config = readFileSync(webpack, 'utf8');
+  const anchor = 'chainSolidTV(config);';
+  if (config.split(anchor).length !== 2)
+    throw new Error('Expected the generated webpack.config.js');
+  writeFileSync(
+    webpack,
+    config.replace(
+      anchor,
+      anchor +
+        "\n    config.plugin('CopyWebpackPlugin').tap((args) => {\n" +
+        "      args[0].patterns.push({ from: path.resolve(__dirname, 'media'), to: 'media' });\n" +
+        '      return args;\n' +
+        '    });',
+    ),
+  );
+
+  step(`Restricting the APK to ${abi}`);
+  const gradleFile = path.join(target, 'App_Resources/Android/app.gradle');
   let gradle = readFileSync(gradleFile, 'utf8');
   gradle = gradle.replace(
     /ndk\s*\{[\s\S]*?\n\s*\}/,
