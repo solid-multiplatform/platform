@@ -186,10 +186,14 @@ export function mountApp(
       useFocusManager(options.keyMap, host.keys);
       const source = host.pointer;
       if (source !== undefined) {
-        const pointer = createScenePointer(rootNode, {
-          ...options.pointer,
-          cursor: source.setCursor && ((style) => source.setCursor!(style)),
-        });
+        const pointer = createScenePointer(
+          rootNode,
+          {
+            ...options.pointer,
+            cursor: source.setCursor && ((style) => source.setCursor!(style)),
+          },
+          host.keys,
+        );
         release.push(() => pointer.dispose(), source.connect(pointer));
         // Tab moves focus among the scene's stops (Shift+Tab backwards).
         // The focus manager's key map has no Tab: it is a keyboard concept,
