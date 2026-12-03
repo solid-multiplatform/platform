@@ -17,7 +17,6 @@ export interface AndroidFeatures {
   location: boolean;
   /** A fingerprint, face or iris sensor. */
   biometrics: boolean;
-  pictureInPicture: boolean;
   /** At least one of the sensors the SDK names. */
   sensors: boolean;
   /** An app answers the share sheet. */
@@ -117,7 +116,6 @@ export function detectAndroidFeatures(app: AndroidApp): AndroidFeatures {
       has('android.hardware.fingerprint') ||
       has('android.hardware.biometrics.face') ||
       has('android.hardware.biometrics.iris'),
-    pictureInPicture: has('android.software.picture_in_picture'),
     sensors: Object.values(SENSOR_FEATURES).some(has),
     share: opens(new Intent(Intent.ACTION_SEND).setType('text/plain')),
     browser: opens(

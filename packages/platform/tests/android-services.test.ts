@@ -53,7 +53,6 @@ const everything: AndroidFeatures = {
   camera: true,
   location: true,
   biometrics: true,
-  pictureInPicture: true,
   sensors: true,
   share: true,
   browser: true,
@@ -71,7 +70,6 @@ const nothing: AndroidFeatures = {
   camera: false,
   location: false,
   biometrics: false,
-  pictureInPicture: false,
   sensors: false,
   share: false,
   browser: false,
@@ -185,10 +183,10 @@ describe('androidManifestRequirements', () => {
     ).toEqual([]);
   });
 
-  test('picture-in-picture is an attribute of the activity', () => {
-    expect(androidManifestRequirements(['fullscreen'], 'tv').activity).toEqual({
-      'android:supportsPictureInPicture': 'true',
-    });
+  test('fullscreen needs no manifest entries on a phone', () => {
+    expect(
+      androidManifestRequirements(['fullscreen'], 'phone').activity,
+    ).toEqual({});
   });
 
   test('an unknown form is refused', () => {
@@ -230,9 +228,6 @@ describe('applyAndroidManifestRequirements', () => {
     expect(at('androidx.core.content.FileProvider')).toBeLessThan(close);
     expect(applied).toContain(
       '<service android:name="app.SyncJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />',
-    );
-    expect(applied).toContain(
-      '<activity android:supportsPictureInPicture="true" android:name="com.tns.NativeScriptActivity"',
     );
     expect(applied).toContain(
       '<uses-feature android:name="android.hardware.location.gps" android:required="false" />',
@@ -312,6 +307,7 @@ describe('androidServices', () => {
       'biometrics',
       'calendar',
       'contacts',
+      'fullscreen',
       'haptics',
       'maps',
       'notifications',
