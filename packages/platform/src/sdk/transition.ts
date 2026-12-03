@@ -86,7 +86,7 @@ export function useTransition(options: TransitionOptions): TransitionValues {
       stop();
       pendingEnter = false;
       const pose = visible ? bound.shown : bound.hidden;
-      const current = playTransitionPose(node, pose, options.duration);
+      const current = playTransitionPose(node, pose, options);
       if (current === undefined) {
         if (!visible) exited();
         return;

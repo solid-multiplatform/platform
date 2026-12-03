@@ -52,7 +52,7 @@ export function AnimatedNumber(props: AnimatedNumberProps): JSX.Element {
             entering = playTransitionPose(
               node,
               { alpha: 1, y: 0 },
-              props.duration,
+              { duration: props.duration },
             );
           }
 
@@ -64,7 +64,7 @@ export function AnimatedNumber(props: AnimatedNumberProps): JSX.Element {
                 alpha: 0,
                 y: -exitDirection * props.height,
               },
-              props.duration,
+              { duration: props.duration },
             );
             return leaving?.waitUntilStopped();
           }
