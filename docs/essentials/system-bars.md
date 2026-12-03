@@ -60,6 +60,8 @@ On Android a bar the app has not styled follows the system: dark glyphs in light
 
 From Android 15 an app is drawn edge to edge and both bars are transparent: draw the colour you want behind a bar in the scene. Where the bars are, per edge, is in `useViewport().insets.systemBars`.
 
+A generated phone app with a fixed theme uses light glyphs for a dark theme and dark glyphs for a light theme. A screen can override either bar with `applySystemBarStyle`. The default system theme follows the device.
+
 ### iOS
 
 On iPhone, `statusBar.content` selects the glyph colour and `statusBar.hidden` controls visibility. `navigationBar.hidden` asks UIKit to auto-hide the home indicator. UIKit chooses its colour and can reveal it during interaction. Draw bar backgrounds in the scene.
