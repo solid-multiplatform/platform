@@ -35,37 +35,48 @@ const BLACK = 0x000000ff;
 const WHITE = 0xffffffff;
 const RED = 0xff0000ff;
 
-function canvasPixels() {
+/**
+ * First and last x whose pixel is red in the band, NaN when none is.
+ *
+ * The band is read from the canvas in one `readPixels` call: a call per pixel
+ * is a synchronous round trip to the GPU process each, thousands of them for
+ * one band (see text-fit.test.tsx, where the same loop ran past its limit).
+ */
+function redRange(top: number, bottom: number, left = 0, right = 600) {
   const canvas = document.querySelector('canvas') as HTMLCanvasElement;
   const gl = (canvas.getContext('webgl2') ??
     canvas.getContext('webgl')) as WebGLRenderingContext;
   const scale = canvas.width / renderer.settings.appWidth;
-  const pixel = (x: number, y: number) => {
-    const out = new Uint8Array(4);
-    gl.readPixels(
-      Math.round(x * scale),
-      canvas.height - 1 - Math.round(y * scale),
-      1,
-      1,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      out,
-    );
-    return out;
-  };
-  return { scale, pixel };
-}
-
-/** First and last x whose pixel is red in the band, NaN when none is. */
-function redRange(top: number, bottom: number, left = 0, right = 600) {
-  const { pixel } = canvasPixels();
+  // The pixel a scene-unit cell is sampled at: its centre. GL rows count
+  // from the bottom of the canvas.
+  const column = (x: number) => Math.round((x + 0.5) * scale);
+  const row = (y: number) => canvas.height - 1 - Math.round((y + 0.5) * scale);
+  const x0 = Math.ceil(left);
+  const x1 = Math.ceil(right) - 1;
+  const y0 = Math.ceil(top);
+  const y1 = Math.ceil(bottom) - 1;
+  const originX = column(x0);
+  const originY = row(y1);
+  const width = column(x1) - originX + 1;
+  const height = row(y0) - originY + 1;
+  const pixels = new Uint8Array(width * height * 4);
+  gl.readPixels(
+    originX,
+    originY,
+    width,
+    height,
+    gl.RGBA,
+    gl.UNSIGNED_BYTE,
+    pixels,
+  );
   let first = NaN;
   let last = NaN;
-  for (let y = Math.ceil(top); y < bottom; y += 1) {
-    for (let x = Math.ceil(left); x < right; x += 1) {
-      const [r, g, b] = pixel(x + 0.5, y + 0.5);
+  for (let y = y0; y <= y1; y += 1) {
+    const line = (row(y) - originY) * width;
+    for (let x = x0; x <= x1; x += 1) {
+      const at = (line + column(x) - originX) * 4;
       // The quad's edges are antialiased: any clearly red pixel counts.
-      if (r! > 100 && g! < 100 && b! < 100) {
+      if (pixels[at]! > 100 && pixels[at + 1]! < 100 && pixels[at + 2]! < 100) {
         if (!(first <= x)) first = x;
         if (!(last >= x)) last = x;
       }

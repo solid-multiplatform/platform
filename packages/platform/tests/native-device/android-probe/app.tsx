@@ -249,15 +249,16 @@ export function mount(
     },
     systemBars: (args) => {
       restoreBars?.();
-      restoreBars =
-        args.restore === '1'
-          ? undefined
-          : device.applySystemBarStyle({
-              statusBarColor: 0xffff0000,
-              navigationBarColor: 0xff00ff00,
-              lightStatusIcons: args.light === '1',
-              lightNavigationIcons: args.light === '1',
-            });
+      restoreBars = undefined;
+      if (args.restore === '1') return args;
+      const bar = (content?: string, hidden?: string) => ({
+        ...(content ? { content: content as device.SystemBarContent } : {}),
+        ...(hidden ? { hidden: hidden === '1' } : {}),
+      });
+      restoreBars = device.applySystemBarStyle({
+        statusBar: bar(args.status, args.statusHidden),
+        navigationBar: bar(args.navigation, args.navigationHidden),
+      });
       return args;
     },
     openExternal: async (args) => {

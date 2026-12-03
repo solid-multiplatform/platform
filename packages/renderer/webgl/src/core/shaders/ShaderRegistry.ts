@@ -60,6 +60,7 @@ export interface ProgramHost {
     table: UniformTable,
     time: ((node: number) => number) | null,
     name: string,
+    erase: boolean,
   ): number;
   /** Bit i set when SYSTEM_UNIFORMS[i] is active in `program`. */
   systemMask(program: number): number;
@@ -609,6 +610,7 @@ export class ShaderRegistry {
         new UniformTable(),
         null,
         name,
+        false,
       );
     } catch (error) {
       if (failure === null) {
@@ -835,6 +837,7 @@ export class ShaderRegistry {
         slot.table,
         rec.timeOf,
         slot.variant === '' ? rec.name : rec.name + ':' + slot.variant,
+        type.erase === true,
       );
       // Kept dense (program ids grow from 0): perOpMatch reads them.
       const masks = this.masks;

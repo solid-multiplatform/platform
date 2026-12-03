@@ -65,8 +65,13 @@ function nativeHost() {
   return { host, sinks };
 }
 
+// These tests read what one flush wrote. A flush writes for `flushBudgetMs`
+// of wall time (8 ms by default) and leaves the rest of the dirty nodes to the
+// next one, so on a busy machine one `flush()` is not the whole scene. The
+// scenes here get a budget that cannot run out; roku-flush-budget.test.mjs
+// covers the budget itself, on a clock the test moves.
 function scene(t, host = nativeHost().host) {
-  const renderer = new SceneGraphRenderer({}, createElement('group'), host);
+  const renderer = new SceneGraphRenderer({ flushBudgetMs: Infinity }, createElement('group'), host);
   t.after(() => renderer.destroy());
   return renderer;
 }

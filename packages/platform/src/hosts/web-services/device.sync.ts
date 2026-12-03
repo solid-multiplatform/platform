@@ -182,17 +182,20 @@ export const memory: MemoryPort = {
   },
 };
 
-/** The browser has one system bar colour: the theme-color meta tag. */
+/**
+ * The browser has one system bar colour: the theme-color meta tag, taken from
+ * `statusBar.color`. A page cannot choose the glyph colour or hide the bar;
+ * the browser picks glyphs that contrast with the theme colour.
+ */
 export const systemBars: SystemBarsPort = {
   apply(style) {
+    const statusBarColor = style.statusBar?.color;
     const existing = document.querySelector('meta[name="theme-color"]');
     const previous = existing?.getAttribute('content') ?? null;
     let meta: HTMLMetaElement | null = existing as HTMLMetaElement | null;
     let created = false;
-    if (style.statusBarColor !== undefined) {
-      const color = `#${(style.statusBarColor >>> 8)
-        .toString(16)
-        .padStart(6, '0')}`;
+    if (statusBarColor !== undefined) {
+      const color = `#${(statusBarColor >>> 8).toString(16).padStart(6, '0')}`;
       if (!meta) {
         const createdMeta = document.createElement('meta');
         createdMeta.name = 'theme-color';
