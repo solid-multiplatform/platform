@@ -18,9 +18,9 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | ----------- | ----- |
 | tested      | 197   |
 | device      | 42    |
-| preview     | 490   |
+| preview     | 489   |
 | in progress | 0     |
-| no          | 454   |
+| no          | 455   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
@@ -31,7 +31,7 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `ps4`             | 6      | 0      | 27      | 0           | 58  |
 | `roku`            | 5      | 17     | 18      | 0           | 51  |
 | `android`         | 39     | 3      | 27      | 0           | 22  |
-| `android-tv`      | 5      | 22     | 30      | 0           | 34  |
+| `android-tv`      | 5      | 22     | 29      | 0           | 35  |
 | `ios`             | 29     | 0      | 28      | 0           | 34  |
 | `apple-tv`        | 21     | 0      | 22      | 0           | 48  |
 | `desktop-linux`   | 34     | 0      | 24      | 0           | 33  |
@@ -172,7 +172,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/registry.ts`). `tested
 | `keyEvents` (`src/sdk/shortcuts.ts`)     | tested  | preview | preview | preview | no      | device  | no      | preview    | tested  | tested   | tested        | preview         | preview       |
 | `audio` (`src/sdk/audio.ts`)             | preview | preview | preview | preview | no      | no      | tested  | device     | no      | no       | no            | no              | no            |
 | `mediaSession` (`src/sdk/media.ts`)      | preview | preview | preview | preview | no      | preview | tested  | device     | tested  | tested   | no            | no              | no            |
-| `fullscreen` (`src/sdk/media.ts`)        | preview | preview | preview | preview | no      | no      | tested  | preview    | no      | no       | no            | no              | no            |
+| `fullscreen` (`src/sdk/media.ts`)        | preview | preview | preview | preview | no      | no      | tested  | no         | no      | no       | no            | no              | no            |
 | `thumbnails` (`src/sdk/media.ts`)        | preview | preview | preview | preview | no      | no      | no      | no         | no      | no       | no            | no              | no            |
 | `mediaCapabilities` (`src/sdk/drm.ts`)   | tested  | preview | preview | preview | no      | preview | tested  | device     | no      | no       | no            | no              | no            |
 | `camera` (`src/sdk/capture.ts`)          | preview | preview | preview | preview | no      | no      | preview | preview    | no      | no       | no            | no              | no            |
@@ -226,7 +226,6 @@ Notes:
 - `mediaSession` (`src/sdk/media.ts`), web: The showcase probe reports unverified: it changes the system media controls.
 - `mediaSession` (`src/sdk/media.ts`), roku: `rokuServices` installs it (`packages/platform/hosts/roku/services.ts`); no device run has checked it.
 - `fullscreen` (`src/sdk/media.ts`), web: The showcase probe reports unverified: it needs a user gesture.
-- `fullscreen` (`src/sdk/media.ts`), android-tv: Reports unavailable on the TV emulator.
 - `thumbnails` (`src/sdk/media.ts`), web: The showcase probe reports unverified: it needs a video to decode.
 - `mediaCapabilities` (`src/sdk/drm.ts`), roku: `rokuServices` installs it (`packages/platform/hosts/roku/services.ts`); no device run has checked it.
 - `camera` (`src/sdk/capture.ts`), web: The showcase probe reports unverified: it asks for the camera.
@@ -451,7 +450,7 @@ Notes:
 - `mediaSession` (`src/sdk/media.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: metadata and a playback state set, a dispatched pause delivered, then released)
 - `mediaSession` (`src/sdk/media.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe sets metadata, a state and a command handler in a simulator)
 - `mediaSession` (`src/sdk/media.ts`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe sets metadata, a state and a command handler in a simulator)
-- `fullscreen` (`src/sdk/media.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: immersive on and off; picture-in-picture entered and left)
+- `fullscreen` (`src/sdk/media.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator checks the status bar while entering and exiting immersive mode)
 - `mediaCapabilities` (`src/sdk/drm.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `mediaCapabilities` to report ok in headless Chromium)
 - `mediaCapabilities` (`src/sdk/drm.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: decoder types and the DRM systems (Widevine, ClearKey))
 - `download` (`src/sdk/download.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: save() to Downloads; saveUrl() from a host server over adb reverse)

@@ -1501,11 +1501,7 @@
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: immersive on and off; picture-in-picture entered and left)"
-            },
-            "android-tv": {
-              "status": "preview",
-              "note": "Reports unavailable on the TV emulator."
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator checks the status bar while entering and exiting immersive mode)"
             }
           }
         },
