@@ -7,6 +7,7 @@ import {
   type JSX,
 } from 'solid-js';
 import { displayRefreshRate, getRenderer } from '@solid-multiplatform/platform';
+import { Column } from '@solid-multiplatform/platform/primitives';
 import type { UiFamily } from '../family';
 import { C, R, S, T } from '../theme';
 
@@ -137,12 +138,20 @@ export function Performance(props: {
     setCaptured({ p50: value.p50, p99: value.p99, hz: hz(), at: Date.now() });
   };
 
-  const stat = (label: string, value: string, accent = false) => (
+  const chartStatWidth = () =>
+    (width() - 2 * pad() - 2 * S(5) - 2 * S(3)) / 3;
+  const numberStatWidth = () => (width() - 2 * pad() - 2 * S(3)) / 3;
+  const stat = (
+    label: string,
+    value: string,
+    accent = false,
+    columnWidth?: number,
+  ) => (
     <view
       display="flex"
       flexDirection="column"
       gap={2}
-      width={tv() ? 220 : 140}
+      width={columnWidth ?? (tv() ? 220 : 140)}
     >
       <text fontSize={T.caption} color={C.muted} letterSpacing={0.8}>
         {label}
@@ -158,13 +167,13 @@ export function Performance(props: {
 
   return (
     <view width={width()} height={props.height} clipping>
-      <view
+      <Column
         width={width()}
         height={props.height}
-        display="flex"
-        flexDirection="column"
         gap={S(6)}
         padding={[0, pad()]}
+        scroll={tv() ? 'auto' : 'touch'}
+        selected={0}
       >
         {props.topNav}
         <view
@@ -243,10 +252,29 @@ export function Performance(props: {
                 color={0xffffff33}
               />
             </view>
-            <view display="flex" flexDirection="row" gap={S(6)}>
-              {stat('DISPLAY', hz() > 0 ? `${hz()} Hz` : 'n/a')}
-              {stat('FPS', fps() > 0 ? String(Math.round(fps())) : '—', true)}
-              {stat('CPU', `${stats().cpu.toFixed(1)} ms`)}
+            <view
+              display="flex"
+              flexDirection="row"
+              gap={mobile() ? S(3) : S(6)}
+            >
+              {stat(
+                'DISPLAY',
+                hz() > 0 ? `${hz()} Hz` : 'n/a',
+                false,
+                mobile() ? chartStatWidth() : undefined,
+              )}
+              {stat(
+                'FPS',
+                fps() > 0 ? String(Math.round(fps())) : '—',
+                true,
+                mobile() ? chartStatWidth() : undefined,
+              )}
+              {stat(
+                'CPU',
+                `${stats().cpu.toFixed(1)} ms`,
+                false,
+                mobile() ? chartStatWidth() : undefined,
+              )}
             </view>
           </view>
 
@@ -257,15 +285,53 @@ export function Performance(props: {
             gap={S(4)}
             width={tv() ? 420 : mobile() ? width() - 2 * pad() : 320}
           >
-            <view display="flex" flexDirection="row" gap={S(6)}>
-              {stat('FRAME BUDGET', `${budget().toFixed(1)} ms`)}
-              {stat('P50', `${stats().p50.toFixed(1)} ms`)}
-              {stat('P99', `${stats().p99.toFixed(1)} ms`)}
+            <view
+              display="flex"
+              flexDirection="row"
+              gap={mobile() ? S(3) : S(6)}
+            >
+              {stat(
+                'FRAME BUDGET',
+                `${budget().toFixed(1)} ms`,
+                false,
+                mobile() ? numberStatWidth() : undefined,
+              )}
+              {stat(
+                'P50',
+                `${stats().p50.toFixed(1)} ms`,
+                false,
+                mobile() ? numberStatWidth() : undefined,
+              )}
+              {stat(
+                'P99',
+                `${stats().p99.toFixed(1)} ms`,
+                false,
+                mobile() ? numberStatWidth() : undefined,
+              )}
             </view>
-            <view display="flex" flexDirection="row" gap={S(6)}>
-              {stat('DRAWS', draws() === undefined ? '—' : String(draws()))}
-              {stat('SAMPLES', String(samples().length))}
-              {stat('MODE', paused() ? 'paused' : 'live')}
+            <view
+              display="flex"
+              flexDirection="row"
+              gap={mobile() ? S(3) : S(6)}
+            >
+              {stat(
+                'DRAWS',
+                draws() === undefined ? '—' : String(draws()),
+                false,
+                mobile() ? numberStatWidth() : undefined,
+              )}
+              {stat(
+                'SAMPLES',
+                String(samples().length),
+                false,
+                mobile() ? numberStatWidth() : undefined,
+              )}
+              {stat(
+                'MODE',
+                paused() ? 'paused' : 'live',
+                false,
+                mobile() ? numberStatWidth() : undefined,
+              )}
             </view>
             <text
               fontSize={T.body}
@@ -335,7 +401,7 @@ export function Performance(props: {
             })()}
           </view>
         </view>
-      </view>
+      </Column>
     </view>
   );
 }

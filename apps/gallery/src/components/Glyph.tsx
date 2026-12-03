@@ -9,7 +9,9 @@ export type GlyphName =
   | 'filter'
   | 'calendar'
   | 'shuffle'
-  | 'play';
+  | 'play'
+  | 'pause'
+  | 'close';
 
 /**
  * Icons drawn as scene views rather than SVG textures: a handful of bars and
@@ -24,8 +26,16 @@ export function Glyph(props: {
 }): JSX.Element {
   const s = () => props.size;
   const c = () => props.color;
+  const thickness = Math.max(2, Math.round(s() * 0.11));
   const bar = (x: number, y: number, w: number, h: number, rotation = 0) => (
-    <view x={x} y={y} width={w} height={h} color={c()} rotation={rotation} />
+    <view
+      x={x}
+      y={y}
+      width={Math.max(w, thickness)}
+      height={Math.max(h, thickness)}
+      color={c()}
+      rotation={rotation}
+    />
   );
   const dot = (x: number, y: number, d: number) => (
     <view x={x} y={y} width={d} height={d} borderRadius={d / 2} color={c()} />
@@ -102,13 +112,64 @@ export function Glyph(props: {
             {bar(s() * 0.7, s() * 0.02, 2, s() * 0.24)}
           </>
         );
-      case 'play':
+      case 'play': {
+        const x0 = s() * 0.18;
+        const x1 = s() * 0.7;
+        const y0 = s() * 0.15;
+        const y1 = s() * 0.85;
+        const side = Math.hypot(x1 - x0, (y1 - y0) / 2);
+        const angle = Math.atan2((y1 - y0) / 2, x1 - x0);
+        const midX = (x0 + x1) / 2;
+        const topMidY = (3 * y0 + y1) / 4;
+        const bottomMidY = (y0 + 3 * y1) / 4;
         return (
           <>
-            {bar(s() * 0.2, s() * 0.1, s() * 0.52, 2, 0.9)}
-            {bar(s() * 0.2, s() * 0.9, s() * 0.52, 2, -0.9)}
+            {bar(x0 - thickness / 2, y0, thickness, y1 - y0)}
+            {bar(
+              midX - side / 2,
+              topMidY - thickness / 2,
+              side,
+              thickness,
+              angle,
+            )}
+            {bar(
+              midX - side / 2,
+              bottomMidY - thickness / 2,
+              side,
+              thickness,
+              -angle,
+            )}
           </>
         );
+      }
+      case 'pause':
+        return (
+          <>
+            {bar(s() * 0.26 - thickness / 2, s() * 0.15, thickness, s() * 0.7)}
+            {bar(s() * 0.7 - thickness / 2, s() * 0.15, thickness, s() * 0.7)}
+          </>
+        );
+      case 'close': {
+        const length = s() * 0.62;
+        return (
+          <>
+            {bar(
+              s() * 0.5 - length / 2,
+              s() * 0.5 - thickness / 2,
+              length,
+              thickness,
+              Math.PI / 4,
+            )}
+            {bar(
+              s() * 0.5 - length / 2,
+              s() * 0.5 - thickness / 2,
+              length,
+              thickness,
+              -Math.PI / 4,
+            )}
+          </>
+        );
+      }
       case 'shuffle':
         return (
           <>

@@ -9,12 +9,73 @@ import {
   Modal,
   Popover,
   RadioGroup,
+  Sheet,
 } from '@solid-multiplatform/platform/primitives';
 import type { UiFamily } from '../family';
 import { C, R, S, T } from '../theme';
 import { GhostButton } from './Library';
 
 const ABOUT = `## Sona\n\nA gallery built on Solid Multiplatform. One scene, three shells: a phone app, a ten-foot TV app and a desktop app.\n\n- Every primitive appears in a real flow\n- Covers and icons are drawn from data\n- The performance lab measures the frame budget where it runs`;
+
+/** A scene-drawn switch, for binary settings that are not checkboxes. */
+function Toggle(props: {
+  label: string;
+  checked: boolean;
+  onChange(checked: boolean): void;
+  width?: number;
+  height?: number;
+}): JSX.Element {
+  const [focused, setFocused] = createSignal(false);
+  const width = () => props.width ?? 300;
+  const height = () => props.height ?? 44;
+  const trackWidth = 44;
+  const trackHeight = 26;
+  const knob = 20;
+  return (
+    <view
+      width={width()}
+      height={height()}
+      color={focused() ? C.raised : 0x00000000}
+      borderRadius={R.small}
+      role="switch"
+      ariaLabel={props.label}
+      ariaChecked={props.checked}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      onEnter={() => props.onChange(!props.checked)}
+      onMouseClick={() => props.onChange(!props.checked)}
+      cursorStyle="pointer"
+    >
+      <view
+        x={8}
+        y={(height() - trackHeight) / 2}
+        width={trackWidth}
+        height={trackHeight}
+        borderRadius={trackHeight / 2}
+        color={props.checked ? C.accent : C.line}
+      >
+        <view
+          x={props.checked ? trackWidth - knob - 3 : 3}
+          y={(trackHeight - knob) / 2}
+          width={knob}
+          height={knob}
+          borderRadius={knob / 2}
+          color={C.onAccent}
+        />
+      </view>
+      <text
+        x={8 + trackWidth + 12}
+        y={(height() - T.label) / 2}
+        width={width() - trackWidth - 28}
+        contain="width"
+        fontSize={T.label}
+        color={C.text}
+      >
+        {props.label}
+      </text>
+    </view>
+  );
+}
 
 export function Settings(props: {
   family: UiFamily;
@@ -37,6 +98,30 @@ export function Settings(props: {
   const [advanced, setAdvanced] = createSignal(false);
   const [info, setInfo] = createSignal(false);
   const [reset, setReset] = createSignal(false);
+  const aboutWidth = () =>
+    Math.max(
+      0,
+      viewport().width -
+        viewport().insets.safeArea.left -
+        viewport().insets.safeArea.right -
+        48,
+    );
+  const aboutSheetHeight = () => Math.min(640, viewport().height * 0.8);
+  const aboutDialogWidth = () => Math.min(520, viewport().width - 48);
+  const aboutDialogContentWidth = () => aboutDialogWidth() - 2 * S(6);
+  const aboutBody = (width: number): JSX.Element => (
+    <>
+      <Markdown source={ABOUT} width={width} fontSize={T.body} color={C.text} />
+      <view
+        width={width}
+        display="flex"
+        flexDirection="row"
+        justifyContent="flexEnd"
+      >
+        <GhostButton label="Close" onPress={() => setAbout(false)} />
+      </view>
+    </>
+  );
 
   const section = (title: string, node: JSX.Element) => (
     <view
@@ -100,7 +185,7 @@ export function Settings(props: {
         {section(
           'Playback',
           <view display="flex" flexDirection="column" gap={S(3)}>
-            <Checkbox
+            <Toggle
               label="Crossfade between tracks"
               checked={crossfade()}
               onChange={setCrossfade}
@@ -159,16 +244,34 @@ export function Settings(props: {
         <view height={S(10)} />
       </Column>
 
+      <Sheet
+        visible={about() && mobile()}
+        onRequestClose={() => setAbout(false)}
+        label="About Sona"
+        title="About Sona"
+        height={aboutSheetHeight()}
+      >
+        <Column
+          width={aboutWidth()}
+          height={aboutSheetHeight() - 106}
+          gap={S(4)}
+          scroll="touch"
+          selected={0}
+        >
+          {aboutBody(aboutWidth())}
+        </Column>
+      </Sheet>
+
       <Modal
-        visible={about()}
+        visible={about() && !mobile()}
         onRequestClose={() => setAbout(false)}
         label="About Sona"
         initialFocus={undefined}
       >
         <view
-          x={Math.max(24, (viewport().width - 520) / 2)}
+          x={Math.max(24, (viewport().width - aboutDialogWidth()) / 2)}
           y={Math.max(60, viewport().height / 2 - 220)}
-          width={Math.min(520, viewport().width - 48)}
+          width={aboutDialogWidth()}
           color={C.surface}
           borderRadius={R.medium}
           padding={S(6)}
@@ -177,15 +280,15 @@ export function Settings(props: {
           gap={S(4)}
           onMouseClick={() => true}
         >
-          <Markdown
-            source={ABOUT}
-            width={Math.min(520, viewport().width - 48) - S(12)}
-            fontSize={T.body}
-            color={C.text}
-          />
-          <view display="flex" flexDirection="row" justifyContent="flexEnd">
-            <GhostButton label="Close" onPress={() => setAbout(false)} />
-          </view>
+          <Column
+            width={aboutDialogContentWidth()}
+            height={Math.min(440, viewport().height - 120)}
+            gap={S(4)}
+            scroll="auto"
+            selected={0}
+          >
+            {aboutBody(aboutDialogContentWidth())}
+          </Column>
         </view>
       </Modal>
 

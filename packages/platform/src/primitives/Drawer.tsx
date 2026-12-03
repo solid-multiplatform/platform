@@ -146,17 +146,22 @@ export function Drawer(props: DrawerProps): JSX.Element {
           onMouseClick={() => props.onRequestClose?.()}
           cursorStyle="pointer"
         >
-          <text
-            x={0}
-            y={10}
-            width={44}
-            contain="width"
-            textAlign="center"
-            fontSize={theme().typography.label}
+          <view
+            x={12}
+            y={21}
+            width={20}
+            height={2}
+            rotation={Math.PI / 4}
             color={theme().colors.text}
-          >
-            x
-          </text>
+          />
+          <view
+            x={12}
+            y={21}
+            width={20}
+            height={2}
+            rotation={-Math.PI / 4}
+            color={theme().colors.text}
+          />
         </view>
       </view>
     </Modal>

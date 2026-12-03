@@ -147,10 +147,16 @@ export function Watch(props: {
           />
         </view>
 
-        <Row width={content()} height={44} gap={S(3)} scroll="none">
+        <Row
+          width={content()}
+          height={44}
+          gap={mobile() ? S(2) : S(3)}
+          scroll="none"
+        >
           <Action
             label={playing() ? 'Pause' : 'Play'}
             primary
+            width={mobile() ? 112 : 132}
             autofocus={tv()}
             onPress={() =>
               run((current) => (playing() ? current.pause() : current.play()))
@@ -161,7 +167,7 @@ export function Watch(props: {
               label={
                 snapshot()?.pip ? 'Back to the page' : 'Picture in picture'
               }
-              width={176}
+              width={mobile() ? 132 : 176}
               onPress={() =>
                 run((current) =>
                   current.snapshot.pip ? current.exitPip() : current.enterPip(),

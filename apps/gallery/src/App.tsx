@@ -284,6 +284,7 @@ export function App(): JSX.Element {
                 setRoute('library');
                 setAlbum(undefined);
               }}
+              onPlay={() => setRoute('watch')}
             />
           </Show>
           <Show when={route() === 'settings'}>
@@ -355,8 +356,14 @@ export function App(): JSX.Element {
               display="flex"
               alignItems="center"
               justifyContent="center"
-              onEnter={() => undefined}
-              onMouseClick={() => undefined}
+              role="button"
+              ariaLabel="Open Watch"
+              onEnter={() => {
+                setRoute('watch');
+              }}
+              onMouseClick={() => {
+                setRoute('watch');
+              }}
               cursorStyle="pointer"
             >
               <Glyph name="play" size={12} color={C.text} />

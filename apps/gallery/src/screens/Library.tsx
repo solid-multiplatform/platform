@@ -26,6 +26,8 @@ export function GradientButton(props: {
       display="flex"
       alignItems="center"
       justifyContent="center"
+      role="button"
+      ariaLabel={props.label}
       linearGradient={{
         colors: [C.accent, 0xb8442aff],
         angle: 120,
@@ -66,6 +68,8 @@ export function GhostButton(props: {
       display="flex"
       alignItems="center"
       justifyContent="center"
+      role="button"
+      ariaLabel={props.label}
       onEnter={() => props.onPress?.()}
       onMouseClick={() => props.onPress?.()}
       cursorStyle="pointer"
@@ -130,6 +134,8 @@ function AlbumCard(props: {
       display="flex"
       flexDirection="column"
       gap={S(2)}
+      role="button"
+      ariaLabel={props.album.title}
       onEnter={() => props.onOpen?.(props.album)}
       onMouseClick={() => props.onOpen?.(props.album)}
       cursorStyle="pointer"

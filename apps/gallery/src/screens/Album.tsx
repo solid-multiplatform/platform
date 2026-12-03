@@ -24,6 +24,7 @@ export function AlbumScreen(props: {
   /** The screen's x in the scene, for overlays anchored by hand. */
   x?: number;
   onBack?(): void;
+  onPlay?(): void;
   topNav?: JSX.Element;
 }): JSX.Element {
   const tv = () => props.family === 'tv';
@@ -42,6 +43,7 @@ export function AlbumScreen(props: {
         label="Play"
         width={tv() ? 168 : 128}
         height={tv() ? 60 : 44}
+        onPress={props.onPlay}
       />
       <view
         x={tv() ? 180 : 140}
@@ -52,6 +54,7 @@ export function AlbumScreen(props: {
           label="Shuffle"
           width={tv() ? 148 : 112}
           height={tv() ? 60 : 44}
+          onPress={props.onPlay}
         />
       </view>
       <IconButton

@@ -19,6 +19,10 @@ export function Cover(props: {
 }): JSX.Element {
   const size = () => props.size;
   const radius = () => props.radius ?? R.medium;
+  const initialsSize = () => Math.max(12, size() * 0.17);
+  const yearSize = () => Math.max(9, size() * 0.055);
+  const yearY = () => size() - size() * 0.035 - yearSize();
+  const initialsY = () => yearY() - size() * 0.015 - initialsSize();
   const [a, b] = props.album.palette;
   return (
     <view
@@ -54,8 +58,8 @@ export function Cover(props: {
         <>
           <text
             x={size() * 0.08}
-            y={size() - size() * 0.2}
-            fontSize={Math.max(12, size() * 0.17)}
+            y={initialsY()}
+            fontSize={initialsSize()}
             color={0xffffffdd}
             letterSpacing={1}
           >
@@ -63,8 +67,8 @@ export function Cover(props: {
           </text>
           <text
             x={size() * 0.08}
-            y={size() - size() * 0.09}
-            fontSize={Math.max(9, size() * 0.055)}
+            y={yearY()}
+            fontSize={yearSize()}
             color={0xffffff99}
           >
             {String(props.album.year)}
