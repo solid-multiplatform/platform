@@ -114,6 +114,8 @@ export type PlayerErrorCode =
   | 'unsupported-format'
   /** The browser allows playback only from a user gesture. */
   | 'autoplay-blocked'
+  /** The system allows this only from a user gesture, or not now. */
+  | 'not-allowed'
   /** The engine is not part of this build. */
   | 'engine-unavailable'
   /** The engine could not open or play the source and said no more. */

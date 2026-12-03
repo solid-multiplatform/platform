@@ -4,7 +4,7 @@
  * so the platform's `tsc` script fails when a declaration stops holding.
  */
 import { adaptPlayer } from '../adapt.mjs';
-import { createAndroidPlayer } from '../android.mjs';
+import { androidVideo, createAndroidPlayer } from '../android.mjs';
 import { createApplePlayer } from '../apple.mjs';
 import { playerConformance } from '../conformance.mjs';
 import {
@@ -29,6 +29,14 @@ export const players: Player[] = [
   adaptPlayer(createRokuPlayer({})),
   createFakePlayer({ capabilities: { pip: false } }),
 ];
+
+// A target passes what the vendored shape has no word for.
+export const withFeatures: Player = adaptPlayer(createAndroidPlayer({}), {
+  rate: { set: (rate) => void rate.toFixed() },
+  pip: { enter() {}, exit: async () => {}, subscribe: () => () => {} },
+});
+// @ts-expect-error -- picture-in-picture has to say when the mode changes
+adaptPlayer(createAndroidPlayer({}), { pip: { enter() {}, exit() {} } });
 
 // The fake is a Player with a clock, and fits the conformance harness.
 const fake = createFakePlayer();
@@ -57,6 +65,8 @@ void fake.load({ src: 'a', drm: { widevine: 'https://licence.test/' } });
 // imported, and `webVideo` is one.
 export const engine: Promise<VideoPlayerPort> = loadService('videoPlayer');
 export const web: VideoPlayerPort = webVideo;
+export const android: VideoPlayerPort = androidVideo;
+void createAndroidPlayer({}).setRate(2);
 export const video = Video({
   src: { src: 'https://media.test/a.mp4', startAt: 2 },
   autoplay: true,

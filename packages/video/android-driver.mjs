@@ -50,6 +50,7 @@ export function pendingAndroidDriver(start, bind) {
     'play',
     'pause',
     'seek',
+    'setRate',
     'setPictureMode',
     'setVolume',
     'setMuted',

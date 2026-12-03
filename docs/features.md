@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1170 cells: 90 features on 13 targets.
+1183 cells: 91 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 193   |
-| device      | 42    |
+| tested      | 194   |
+| device      | 45    |
 | preview     | 490   |
 | in progress | 0     |
-| no          | 445   |
+| no          | 454   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 41     | 0      | 30      | 0           | 19  |
-| `tizen`           | 5      | 0      | 60      | 0           | 25  |
-| `webos`           | 6      | 0      | 59      | 0           | 25  |
-| `vizio`           | 5      | 0      | 59      | 0           | 26  |
-| `ps4`             | 6      | 0      | 27      | 0           | 57  |
-| `roku`            | 5      | 17     | 18      | 0           | 50  |
-| `android`         | 36     | 3      | 28      | 0           | 23  |
-| `android-tv`      | 5      | 22     | 29      | 0           | 34  |
-| `ios`             | 29     | 0      | 28      | 0           | 33  |
-| `apple-tv`        | 21     | 0      | 22      | 0           | 47  |
-| `desktop-linux`   | 34     | 0      | 24      | 0           | 32  |
-| `desktop-windows` | 0      | 0      | 53      | 0           | 37  |
-| `desktop-macos`   | 0      | 0      | 53      | 0           | 37  |
+| `web`             | 42     | 0      | 30      | 0           | 19  |
+| `tizen`           | 5      | 0      | 60      | 0           | 26  |
+| `webos`           | 6      | 0      | 59      | 0           | 26  |
+| `vizio`           | 5      | 0      | 59      | 0           | 27  |
+| `ps4`             | 6      | 0      | 27      | 0           | 58  |
+| `roku`            | 5      | 17     | 18      | 0           | 51  |
+| `android`         | 36     | 6      | 27      | 0           | 22  |
+| `android-tv`      | 5      | 22     | 30      | 0           | 34  |
+| `ios`             | 29     | 0      | 28      | 0           | 34  |
+| `apple-tv`        | 21     | 0      | 22      | 0           | 48  |
+| `desktop-linux`   | 34     | 0      | 24      | 0           | 33  |
+| `desktop-windows` | 0      | 0      | 53      | 0           | 38  |
+| `desktop-macos`   | 0      | 0      | 53      | 0           | 38  |
 
 ## Rendering backends
 
@@ -252,18 +252,23 @@ Notes:
 
 ## Video
 
-| Feature                                                        | web    | tizen   | webos   | vizio   | ps4     | roku   | android | android-tv | ios    | apple-tv | desktop-linux | desktop-windows | desktop-macos |
-| -------------------------------------------------------------- | ------ | ------- | ------- | ------- | ------- | ------ | ------- | ---------- | ------ | -------- | ------------- | --------------- | ------------- |
-| Playback adapter (`packages/video`)                            | tested | preview | preview | preview | preview | device | preview | preview    | tested | tested   | no            | no              | no            |
-| `<Video>` scene component (`@solid-multiplatform/video/scene`) | tested | preview | preview | preview | preview | no     | no      | no         | no     | no       | no            | no              | no            |
+| Feature                                                            | web    | tizen   | webos   | vizio   | ps4     | roku   | android | android-tv | ios    | apple-tv | desktop-linux | desktop-windows | desktop-macos |
+| ------------------------------------------------------------------ | ------ | ------- | ------- | ------- | ------- | ------ | ------- | ---------- | ------ | -------- | ------------- | --------------- | ------------- |
+| Playback adapter (`packages/video`)                                | tested | preview | preview | preview | preview | device | device  | preview    | tested | tested   | no            | no              | no            |
+| `<Video>` scene component (`@solid-multiplatform/video/scene`)     | tested | preview | preview | preview | preview | no     | device  | preview    | no     | no       | no            | no              | no            |
+| Picture-in-picture through the player (`enterPip`, `snapshot.pip`) | tested | no      | no      | no      | no      | no     | device  | no         | no     | no       | no            | no              | no            |
 
 Notes:
 
 - Playback adapter (`packages/video`), web: Chromium and Firefox. Playwright's WebKit is not asked to decode the clip.
 - Playback adapter (`packages/video`), roku: The adapter owns a SceneGraph Video node beneath the app surface; the player is never stacked above the UI. DRM was not exercised (no licence server); per-player volume is not available (mute only).
-- Playback adapter (`packages/video`), android-tv: CI checks that the APK contains the Media3 player; nothing plays in CI.
+- Playback adapter (`packages/video`), android: Rate, volume, audio and text tracks, picture-in-picture. No quality selection, DRM configuration or background playback behind the contract yet.
+- Playback adapter (`packages/video`), android-tv: CI checks that the APK contains the Media3 player; nothing plays in CI. The phone run above uses the same engine code.
 - Playback adapter (`packages/video`), desktop-linux, desktop-windows, desktop-macos: `packages/video/desktop.mjs` drives mpv through `node:net` and `node:child_process` and needs `host.window.nativeVideoId`; the Rust + Hermes desktop runtime has none of them, and the package README says it does not run there.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), tizen, webos, vizio, ps4: The same host and `<video>` engine as web. Not run on a TV; Tizen's AVPlay engine has no surface yet.
+- `<Video>` scene component (`@solid-multiplatform/video/scene`), android-tv: The same surface and engine as the phone. Not run on a TV emulator.
+- Picture-in-picture through the player (`enterPip`, `snapshot.pip`), web: Chromium. Firefox has no picture-in-picture a page can ask for, and the engine reports the capability as absent there, which the same test checks.
+- Picture-in-picture through the player (`enterPip`, `snapshot.pip`), android: Needs `"video": { "pictureInPicture": true }` in the app's config, which the build writes into the manifest. Entering by itself needs Android 12.
 
 ## CLI commands
 
@@ -399,8 +404,8 @@ Notes:
 - `clipboard` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe writes and reads back in a simulator)
 - `clipboard` (`src/sdk/device.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; the clipboard round-trips)
 - `share` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the chooser appears and Back dismisses it)
-- `haptics` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a vibration reaches vibrator_manager)
-- `haptics` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe performs an impact in a simulator)
+- `haptics` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; phone verify checks vibrator_manager for vibration and selection, success, warning and error feedback constants)
+- `haptics` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe calls impact, selection and the three notifications without an error in a simulator, which cannot vibrate)
 - `deviceInfo` (`src/sdk/device.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `deviceInfo` to report ok in headless Chromium)
 - `deviceInfo` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: platform, app version, model and OS version)
 - `deviceInfo` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads platform ios, model and OS version in a simulator)
@@ -468,6 +473,7 @@ Notes:
 - Playback adapter (`packages/video`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium and Firefox the browser engine plays a generated VP9 clip and passes the player conformance suite, the idle-timer case included)
 - Playback adapter (`packages/video`), ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; AVPlayer opens a clip, plays until time advances, pauses and seeks in a simulator, not on a physical device)
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; the surface is under the canvas at the node, the scene is cut over it on WebGL and Canvas 2D, and in Chromium and Firefox the page shows the clip through the cut while the position advances)
+- Picture-in-picture through the player (`enterPip`, `snapshot.pip`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium a real click enters picture-in-picture on the engine's element, the browser's own exit reaches the snapshot, and a call outside a gesture is refused as `not-allowed`)
 - `solid-platform init`, web, tizen, webos, vizio, ps4, roku, desktop-linux: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; `init --targets web,desktop,roku,tizen,webos,vizio,ps4` from the packed package on Linux)
 - `solid-platform init`, android, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; `init --targets android-tv` and `init --targets android`, one per matrix entry)
 - `solid-platform init`, ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple)
@@ -542,3 +548,6 @@ Notes:
 - `download` (`src/sdk/download.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; save() to Downloads and saveUrl() over adb reverse; 35 rows, 0 failed)
 - `fileSystem` (`src/sdk/files.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; round trip and five refused traversals or symlink escapes; 35 rows, 0 failed)
 - Playback adapter (`packages/video`), roku: docs/evidence/2026-11-19-roku-video.md (TCL 50S435, Roku OS 16.0.4; VIDEO RESULT passed=16 failed=0 -- opens paused at 3 s, plays, pauses/resumes, Fwd seeks, reaches the end, maps a 404 to prepare-failed with the firmware code and message, teardown pending=0; runner packages/platform/tests/roku-device/run-video.mjs, public HTTPS source)
+- Playback adapter (`packages/video`), android: docs/evidence/2026-12-03-android-video-phone.md (API 36 phone emulator; 17 of 17 player conformance cases pass on Media3 inside a generated app, the idle-timer case included)
+- `<Video>` scene component (`@solid-multiplatform/video/scene`), android: docs/evidence/2026-12-03-android-video-phone.md (API 36 phone emulator; a `<Video>` in a red scene plays a green clip, and a screenshot shows the clip at the node's size and place, filling the hole the scene cut)
+- Picture-in-picture through the player (`enterPip`, `snapshot.pip`), android: docs/evidence/2026-12-03-android-video-pip-phone.md (API 36 phone emulator; `enterPip` pins the task and the small window shows the clip alone, `exitPip` brings the scene back, and with `setAutoPip` Home pins the task)
