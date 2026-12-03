@@ -156,15 +156,19 @@ export default function App() {
     };
     for (const c of playerConformance(harness)) {
       const entry: Result['conformance'][number] = { name: c.name };
+      let watchdog: ReturnType<typeof setTimeout> | undefined;
       try {
-        await Promise.race([
-          c.run(),
-          wait(60000).then(() => {
-            throw new Error('timed out after 60 s');
-          }),
-        ]);
+        const deadline = new Promise<never>((_, reject) => {
+          watchdog = setTimeout(
+            () => reject(new Error('timed out after 60 s')),
+            60000,
+          );
+        });
+        await Promise.race([c.run(), deadline]);
       } catch (error) {
         entry.error = String((error as Error).message ?? error);
+      } finally {
+        clearTimeout(watchdog);
       }
       for (const surface of made.splice(0)) surface.release();
       result.conformance.push(entry);
