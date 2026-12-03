@@ -265,6 +265,11 @@ Its timed moves update the offset signal for callers that need intermediate
 values. To animate a scene node through the renderer, give `createScrollEngine`
 a driver or use the touch-scrolling primitives.
 
+Use `onPullToRefresh` on a `Column` with `scroll="touch"` to reload content.
+The callback runs on release once the content stretches 64 scene units or a
+quarter of the viewport height, whichever is smaller. The renderer returns the
+content to the edge while the app handles the refresh.
+
 Sources: Apple's [Scroll views](https://developer.apple.com/design/human-interface-guidelines/scroll-views)
 (page-by-page only where it fits; show partial content at the edge; no
 same-orientation nesting; scroll automatically only as far as needed),

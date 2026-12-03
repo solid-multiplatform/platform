@@ -202,6 +202,8 @@ const SAMPLE_BLEND_CURRENT = 0.2;
 const RELEASE_BLEND_LATEST = 0.25;
 /** A settle is finished within half a scene unit of its target. */
 const SETTLE_EPSILON = 0.5;
+/** Maximum stretch required to refresh from the leading edge. */
+const PULL_TO_REFRESH_DISTANCE = 64;
 /** A frame longer than this (a background tab) is not allowed to jump. */
 const MAX_FRAME_MS = 64;
 /**
@@ -316,6 +318,8 @@ export interface ScrollEngineOptions {
   onOffset?: (offset: number) => void;
   /** Called once when a drag, fling, snap or rubber-band return rests. */
   onSettle?: () => void;
+  /** A vertical drag was released beyond the leading-edge refresh threshold. */
+  onPullToRefresh?: () => void;
   /** Time source; tests pass a fake clock. Defaults to `performance.now`. */
   now?: () => number;
   /** Frame scheduler; tests pass a fake one. Defaults to `requestAnimationFrame`. */
@@ -973,7 +977,13 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
       }
       return;
     }
+    const refresh =
+      axis === 'y' &&
+      offset() <= -Math.min(PULL_TO_REFRESH_DISTANCE, visible / 4)
+        ? options.onPullToRefresh
+        : undefined;
     release();
+    refresh?.();
   }
 
   function drag(phase: 'start' | 'move' | 'end' | 'cancel', point: Point) {
