@@ -57,6 +57,7 @@ These still carry the old project's name on `main`. Use them as they are. They w
 - `LazyUp` was removed. Use `LazyRow` and `LazyColumn`.
 - The Node.js desktop host (`packages/platform/hosts/desktop`) is gone. An app's desktop build now runs in the Rust runtime that embeds Hermes, and no Node process starts the app. Install the host package into the app with `solid-platform add desktop`, then `corepack pnpm install`; the CLI builds bytecode through it. See [Desktop](/targets/desktop.md).
 - The exports `@solid-multiplatform/platform/services/desktop` and `@solid-multiplatform/platform/editor/desktop` were removed with that host. They were host internals; apps use the SDK (`menus`, `update`, text fields through `TextField`) which the desktop host now provides.
+- `PlatformCapabilities` (`useCapabilities()` and a host's `capabilities`) no longer has `insets` or `haptics`. They were fixed per target and disagreed with the hosts. `insets` was `true` on Android TV and tvOS, whose hosts report no insets. `haptics` said nothing about whether a haptics service was installed, and nothing read either flag. Use `serviceAvailable('haptics') === 'available'` (`@solid-multiplatform/platform/services`) instead of `haptics`. Read `viewport().insets` (`@solid-multiplatform/platform/viewport`) instead of `insets`; the insets are zero where the host reports none. A host that set either flag in its `capabilities` should remove it.
 
 ## Flex: padding offsets children on the cross axis
 
