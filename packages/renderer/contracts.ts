@@ -253,6 +253,8 @@ export interface SceneNode extends SceneNodeProps {
   /** Position in root coordinates after every ancestor's translation. */
   readonly absX: number;
   readonly absY: number;
+  /** The axis-aligned box in the last composed frame, including ancestor transforms. */
+  getWorldBounds?(): { x: number; y: number; width: number; height: number };
   readonly renderState: number;
   /**
    * Inserts `child` before `before` in paint order, or appends it when
