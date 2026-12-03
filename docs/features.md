@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1183 cells: 91 features on 13 targets.
+1209 cells: 93 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 194   |
-| device      | 45    |
-| preview     | 490   |
+| tested      | 199   |
+| device      | 43    |
+| preview     | 496   |
 | in progress | 0     |
-| no          | 454   |
+| no          | 471   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 42     | 0      | 30      | 0           | 19  |
-| `tizen`           | 5      | 0      | 60      | 0           | 26  |
-| `webos`           | 6      | 0      | 59      | 0           | 26  |
-| `vizio`           | 5      | 0      | 59      | 0           | 27  |
-| `ps4`             | 6      | 0      | 27      | 0           | 58  |
-| `roku`            | 5      | 17     | 18      | 0           | 51  |
-| `android`         | 36     | 6      | 27      | 0           | 22  |
-| `android-tv`      | 5      | 22     | 30      | 0           | 34  |
-| `ios`             | 29     | 0      | 28      | 0           | 34  |
-| `apple-tv`        | 21     | 0      | 22      | 0           | 48  |
-| `desktop-linux`   | 34     | 0      | 24      | 0           | 33  |
-| `desktop-windows` | 0      | 0      | 53      | 0           | 38  |
-| `desktop-macos`   | 0      | 0      | 53      | 0           | 38  |
+| `web`             | 42     | 0      | 32      | 0           | 19  |
+| `tizen`           | 5      | 0      | 58      | 0           | 30  |
+| `webos`           | 6      | 0      | 57      | 0           | 30  |
+| `vizio`           | 5      | 0      | 57      | 0           | 31  |
+| `ps4`             | 6      | 0      | 28      | 0           | 59  |
+| `roku`            | 5      | 17     | 19      | 0           | 52  |
+| `android`         | 40     | 3      | 28      | 0           | 22  |
+| `android-tv`      | 5      | 23     | 31      | 0           | 34  |
+| `ios`             | 29     | 0      | 30      | 0           | 34  |
+| `apple-tv`        | 22     | 0      | 23      | 0           | 48  |
+| `desktop-linux`   | 34     | 0      | 25      | 0           | 34  |
+| `desktop-windows` | 0      | 0      | 54      | 0           | 39  |
+| `desktop-macos`   | 0      | 0      | 54      | 0           | 39  |
 
 ## Rendering backends
 
@@ -68,6 +68,7 @@ Notes:
 | Focus and key handling                                                                        | tested  | preview | preview | preview | tested  | device  | preview | preview    | preview | preview  | tested        | preview         | preview       |
 | Focus visibility policy (`focusVisibility`)                                                   | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Pointer and touch input (`src/sdk/input.ts`)                                                  | tested  | preview | preview | preview | tested  | no      | preview | no         | preview | no       | tested        | preview         | preview       |
+| Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard)             | preview | no      | no      | no      | no      | no      | tested  | device     | preview | tested   | no            | no              | no            |
 | Touch scrolling (`scroll="touch"` on Row and Column)                                          | tested  | no      | no      | no      | preview | no      | preview | no         | preview | no       | preview       | preview         | preview       |
 | Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips)                     | tested  | no      | no      | no      | preview | no      | preview | no         | preview | no       | preview       | preview         | preview       |
 | Markdown and agent chat (`Markdown`, `ChatMessage`, `@solid-multiplatform/platform/markdown`) | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
@@ -78,6 +79,7 @@ Notes:
 | Shapes, borders, gradients and shadows                                                        | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Animation (`animateProp`, transitions)                                                        | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Spring animations (`spring` in the animation settings)                                        | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
+| Reduced motion (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`)        | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 
 Notes:
 
@@ -95,6 +97,10 @@ Notes:
 - Focus visibility policy (`focusVisibility`), desktop-linux: The policy is tested in jsdom and in the showcase in a browser; no test in the desktop runtime checks it.
 - Pointer and touch input (`src/sdk/input.ts`), tizen: `tests/cli/browser-smoke.mjs --tv` (test.yml: projects) maps clicks through four viewport sizes on the generated Tizen build, but in desktop Chromium. No test runs on a Tizen TV.
 - Pointer and touch input (`src/sdk/input.ts`), android, ios: Touch through `hosts/nativescript/touch.mjs`.
+- Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), web: `src/sdk/browser-viewport.ts` reads `env(safe-area-inset-*)` and `visualViewport`. No test reads an inset in a browser that has one.
+- Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), tizen, webos, vizio, ps4: `bindTVViewport` (`hosts/web-tv/viewport.mjs`) publishes a zero safe area: a TV browser reports no overscan margin.
+- Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), roku: The Roku host publishes no viewport; the insets keep their zero defaults.
+- Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), ios: The safe area and the keyboard through UIKit (`hosts/nativescript/viewport.mjs`); `systemBars` and `displayCutout` are zero. No test reads them on a simulator.
 - Touch scrolling (`scroll="touch"` on Row and Column), tizen, webos, vizio, roku, android-tv, apple-tv: Touch scrolling is opt-in for pointer-touch hosts; televisions keep the focus-driven scroll modes, even when the browser reports a mouse (webOS).
 - Touch scrolling (`scroll="touch"` on Row and Column), ps4: The PS4 host feeds the same scene pointer and mouse events; no test drives the rail through `ps4Host`.
 - Touch scrolling (`scroll="touch"` on Row and Column), android, ios: Same engine through `hosts/nativescript/touch.mjs`; not yet driven on an emulator.
@@ -122,6 +128,7 @@ Notes:
 - Shapes, borders, gradients and shadows, roku: Rounded corners, borders, gradients, four-corner colours and shadows; the forced image-fallback tier also passed 26/26.
 - Animation (`animateProp`, transitions), roku: x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and an easing with no SceneGraph curve near it fall back to the JavaScript clock. Frame pacing during animation has not been measured. Since that run the JavaScript clock's `repeat`, `repeatDelay` (the prop rests at the end value), the `delay` before each lap of a loop, `stopMethod`, `restore`, `start()` on a finished animation (it plays again; on the render thread the request now says where from) and easing names were changed to match the other backends, and `ease` maps to `outQuad` on the render thread; those are tested on a fake of the Roku SDK and have not run on a device.
 - Spring animations (`spring` in the animation settings), roku: Runs on the JavaScript clock, not on the render thread. Tested on a fake of the Roku SDK only (`packages/platform/tests/webgl/conformance-roku.test.tsx`); it has not run on a device.
+- Reduced motion (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`), web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: Decided in core, in one place, and covered by `packages/platform/tests/contract-reduced-motion.test.tsx` in jsdom; no test turns the preference on on a target.
 
 ## App authoring surface
 
@@ -158,15 +165,15 @@ One row per port declared on `ServiceProviders` (`src/sdk/registry.ts`). `tested
 | `request` (`src/sdk/services.ts`)        | tested  | preview | preview | preview | no      | device  | no      | no         | no      | no       | tested        | preview         | preview       |
 | `clipboard` (`src/sdk/device.ts`)        | tested  | preview | preview | preview | no      | no      | tested  | device     | tested  | no       | tested        | preview         | preview       |
 | `share` (`src/sdk/device.ts`)            | preview | preview | preview | preview | no      | no      | tested  | device     | preview | no       | no            | no              | no            |
-| `haptics` (`src/sdk/device.ts`)          | preview | preview | preview | preview | no      | no      | tested  | no         | tested  | no       | no            | no              | no            |
+| `haptics` (`src/sdk/device.ts`)          | preview | no      | no      | no      | no      | no      | tested  | no         | tested  | no       | no            | no              | no            |
 | `deviceInfo` (`src/sdk/device.ts`)       | tested  | preview | preview | preview | no      | device  | tested  | device     | tested  | tested   | tested        | preview         | preview       |
 | `battery` (`src/sdk/device.ts`)          | tested  | preview | preview | preview | no      | no      | tested  | preview    | tested  | no       | tested        | preview         | preview       |
 | `memory` (`src/sdk/device.ts`)           | tested  | preview | preview | preview | no      | device  | tested  | device     | tested  | tested   | tested        | preview         | preview       |
 | `display` (`src/sdk/display.ts`)         | no      | no      | no      | no      | no      | no      | tested  | preview    | no      | no       | no            | no              | no            |
 | `keepAwake` (`src/sdk/device.ts`)        | preview | preview | preview | preview | no      | no      | tested  | device     | tested  | tested   | tested        | preview         | preview       |
 | `openExternal` (`src/sdk/device.ts`)     | preview | preview | preview | preview | no      | no      | tested  | device     | tested  | tested   | tested        | preview         | preview       |
-| `orientation` (`src/sdk/device.ts`)      | preview | preview | preview | preview | no      | no      | tested  | no         | tested  | no       | no            | no              | no            |
-| `systemBars` (`src/sdk/device.ts`)       | tested  | preview | preview | preview | no      | no      | tested  | no         | no      | no       | no            | no              | no            |
+| `orientation` (`src/sdk/device.ts`)      | preview | no      | no      | no      | no      | no      | tested  | no         | tested  | no       | no            | no              | no            |
+| `systemBars` (`src/sdk/device.ts`)       | tested  | no      | no      | no      | no      | no      | tested  | no         | no      | no       | no            | no              | no            |
 | `appReview` (`src/sdk/device.ts`)        | no      | no      | no      | no      | no      | no      | preview | no         | tested  | no       | no            | no              | no            |
 | `locale` (`src/sdk/i18n.ts`)             | tested  | preview | preview | preview | no      | device  | tested  | device     | tested  | tested   | tested        | preview         | preview       |
 | `colorScheme` (`src/sdk/theme.tsx`)      | tested  | preview | preview | preview | no      | no      | tested  | device     | tested  | tested   | tested        | preview         | preview       |
@@ -206,6 +213,7 @@ Notes:
 - `share` (`src/sdk/device.ts`), web: The showcase probe reports unverified: it opens the system share sheet.
 - `share` (`src/sdk/device.ts`), ios: Availability only: the simulator probe does not present the share sheet.
 - `haptics` (`src/sdk/device.ts`), web: The showcase probe reports unverified: only a person can feel a vibration.
+- `haptics` (`src/sdk/device.ts`), tizen, webos, vizio: Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`).
 - `deviceInfo` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `battery` (`src/sdk/device.ts`), android-tv: Offered on a TV only when the app asks for previews (`ANDROID_TV_PREVIEW_SERVICES` in `providers/android/manifest.ts`); the TV emulator could not check it.
 - `battery` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
@@ -216,6 +224,8 @@ Notes:
 - `openExternal` (`src/sdk/device.ts`), web: The showcase probe reports unverified: it opens another application.
 - `openExternal` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `orientation` (`src/sdk/device.ts`), web: The showcase probe reports unverified: it rotates the screen.
+- `orientation` (`src/sdk/device.ts`), tizen, webos, vizio: Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`).
+- `systemBars` (`src/sdk/device.ts`), tizen, webos, vizio: Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`).
 - `appReview` (`src/sdk/device.ts`), android: Written but not device-verified; the phone probe reports it unavailable.
 - `locale` (`src/sdk/i18n.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `colorScheme` (`src/sdk/theme.tsx`), apple-tv: The service answers. A simulator appearance change was not reported, so live updates stay unverified on tvOS.
@@ -254,9 +264,9 @@ Notes:
 
 | Feature                                                            | web    | tizen   | webos   | vizio   | ps4     | roku   | android | android-tv | ios    | apple-tv | desktop-linux | desktop-windows | desktop-macos |
 | ------------------------------------------------------------------ | ------ | ------- | ------- | ------- | ------- | ------ | ------- | ---------- | ------ | -------- | ------------- | --------------- | ------------- |
-| Playback adapter (`packages/video`)                                | tested | preview | preview | preview | preview | device | device  | preview    | tested | tested   | no            | no              | no            |
-| `<Video>` scene component (`@solid-multiplatform/video/scene`)     | tested | preview | preview | preview | preview | no     | device  | preview    | no     | no       | no            | no              | no            |
-| Picture-in-picture through the player (`enterPip`, `snapshot.pip`) | tested | no      | no      | no      | no      | no     | device  | no         | no     | no       | no            | no              | no            |
+| Playback adapter (`packages/video`)                                | tested | preview | preview | preview | preview | device | tested  | preview    | tested | tested   | no            | no              | no            |
+| `<Video>` scene component (`@solid-multiplatform/video/scene`)     | tested | preview | preview | preview | preview | no     | tested  | preview    | no     | no       | no            | no              | no            |
+| Picture-in-picture through the player (`enterPip`, `snapshot.pip`) | tested | no      | no      | no      | no      | no     | tested  | no         | no     | no       | no            | no              | no            |
 
 Notes:
 
@@ -357,6 +367,8 @@ Notes:
 - Pointer and touch input (`src/sdk/input.ts`), web: packages/platform/tests/cli/browser-smoke.mjs (test.yml: projects; a real pointer clicks the generated app and the focused control is asserted in Chromium)
 - Pointer and touch input (`src/sdk/input.ts`), ps4: packages/platform/tests/webgl/ps4-host.test.tsx (test.yml: browser; real mouse events move focus and click-select in Chromium, Firefox and WebKit) and packages/platform/tests/host/ps4-input.test.tsx (test.yml: unit; a click on empty space presses Enter on the focused node)
 - Pointer and touch input (`src/sdk/input.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a real mouse moves, clicks and scrolls, with xdotool when it is installed)
+- Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; the viewport row compares per-edge bar, cutout and keyboard insets with the window manager and checks SafeArea in screenshots across rotations and navigation modes). Additional runs: docs/evidence/2026-12-03-android-viewport-phone.md (API 36) and docs/evidence/2026-12-03-android-viewport-phone-api29.md (API 29).
+- Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the services probe fails unless the 1920x1080 scene reports a safe area on every edge in a tvOS simulator)
 - Touch scrolling (`scroll="touch"` on Row and Column), web: packages/platform/tests/webgl/touch-scroll.test.tsx (test.yml: browser; pointer events drag a Row, it flings, snaps and stops; the suite runs in the Chromium, Firefox and WebKit browser projects)
 - Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; in Chromium and WebKit a real mouse hovers a control, right-clicks a menu and drives it with ArrowDown and Enter, Escape closes it, the wheel scrolls the virtual list, a drag selects and copies a paragraph, and the scene stays idle for 2 s afterwards) with packages/platform/tests/scene-pointer.test.tsx (test.yml: unit; enter/leave fire once per crossing, the cursor follows `cursorStyle`, a secondary click reaches the nearest `onPointerContext` and is not a click, a disabled control stops it, and Escape cancels a drag; with contract-row-column.test.tsx, contract-tooltip.test.ts and contract-scroll-gestures.test.ts for wheel/page steps, tooltip delay and delta normalisation)
 - Screen history with keyed focus restore (`createScreenHistory`), web: packages/platform/tests/webgl/screen-history.test.tsx (test.yml: browser; a keyed card opens a detail route, the data is reordered in `restore`, and hardware Back focuses the same card in Chromium, Firefox and WebKit)
@@ -471,9 +483,12 @@ Notes:
 - `calendar` (`src/sdk/calendar.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: inserted events read in order within limit and range, then removed)
 - `biometrics` (`src/sdk/biometrics.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe gets the expected not-enrolled refusal in a simulator)
 - Playback adapter (`packages/video`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium and Firefox the browser engine plays a generated VP9 clip and passes the player conformance suite, the idle-timer case included)
+- Playback adapter (`packages/video`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; runs player conformance on Media3 in a generated app, including the idle timer check)
 - Playback adapter (`packages/video`), ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; AVPlayer opens a clip, plays until time advances, pauses and seeks in a simulator, not on a physical device)
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; the surface is under the canvas at the node, the scene is cut over it on WebGL and Canvas 2D, and in Chromium and Firefox the page shows the clip through the cut while the position advances)
+- `<Video>` scene component (`@solid-multiplatform/video/scene`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; a screenshot checks that a playing clip fills the cutout at the `<Video>` node's size and position)
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium a real click enters picture-in-picture on the engine's element, the browser's own exit reaches the snapshot, and a call outside a gesture is refused as `not-allowed`)
+- Picture-in-picture through the player (`enterPip`, `snapshot.pip`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; checks `enterPip`, `exitPip`, and auto-entry on Home using the pinned task and screenshots)
 - `solid-platform init`, web, tizen, webos, vizio, ps4, roku, desktop-linux: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; `init --targets web,desktop,roku,tizen,webos,vizio,ps4` from the packed package on Linux)
 - `solid-platform init`, android, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; `init --targets android-tv` and `init --targets android`, one per matrix entry)
 - `solid-platform init`, ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple)
@@ -512,11 +527,12 @@ Notes:
 - Host contract (`startApp` / `HostDefinition`), android-tv: docs/evidence/2026-11-18-android-starter-tv.md (API 36 TV emulator; a generated starter whose entry calls `startApp(nativeHost({ form: 'tv' }), ...)` ran and rendered)
 - Text rendering, roku: docs/evidence/2026-11-18-roku-text.md (TCL 50S435, Roku OS 16.0.4; TEXT RESULT passed=23 failed=0)
 - Focus and key handling, roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; focus moves, Select activates, Back is consumed, Play maps through `rokuKeyMap`; HOST RESULT passed=48 failed=0)
+- Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), android-tv: docs/evidence/2026-12-02-android-tv-viewport.md (API 36 TV emulator; the scene's 1920x1080 design at the display's scale, and a zero safe area matching the window's inset sources, none)
 - Shapes, borders, gradients and shadows, roku: docs/evidence/2026-11-18-roku-visual.md (TCL 50S435, Roku OS 16.0.4; VISUAL DONE tier=device passed=26 failed=0)
 - Animation (`animateProp`, transitions), roku: docs/evidence/2026-11-18-roku-motion.md (TCL 50S435, Roku OS 16.0.4; x/y/alpha run on the SceneGraph render thread; PASS paused, move land, interrupt land, paused alpha, restored, chain, no timers while animating or after settling, native run ended after 5036 ms)
-- `/app` components the starter uses (`Screen`, `Text`, `Button`), android: docs/evidence/2026-11-18-android-starter-phone.md (generated starter on an API 36 phone emulator: `Pressed 3 times`)
+- `/app` components the starter uses (`Screen`, `Text`, `Button`), android: docs/evidence/2026-12-03-android-starter-phone.md (generated starter on an API 36 phone emulator; the screen renders and three taps update the button and count)
 - `/app` components the starter uses (`Screen`, `Text`, `Button`), android-tv: docs/evidence/2026-11-18-android-starter-tv.md (generated starter on an API 36 TV emulator: `Pressed 3 times`)
-- Generated starter app (one component), android: docs/evidence/2026-11-18-android-starter-phone.md (a freshly generated starter on an API 36 phone emulator)
+- Generated starter app (one component), android: docs/evidence/2026-12-03-android-starter-phone.md (generated starter on an API 36 phone emulator; launch, three taps and rotation)
 - Generated starter app (one component), android-tv: docs/evidence/2026-11-18-android-starter-tv.md (a freshly generated starter on an API 36 TV emulator)
 - `settings` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; write, read back and survive a relaunch; HOST RESULT passed=48 failed=0)
 - `settings` (`src/sdk/services.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; the XML holds the value and reads back after a force-stop; 35 rows, 0 failed)
@@ -548,6 +564,3 @@ Notes:
 - `download` (`src/sdk/download.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; save() to Downloads and saveUrl() over adb reverse; 35 rows, 0 failed)
 - `fileSystem` (`src/sdk/files.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; round trip and five refused traversals or symlink escapes; 35 rows, 0 failed)
 - Playback adapter (`packages/video`), roku: docs/evidence/2026-11-19-roku-video.md (TCL 50S435, Roku OS 16.0.4; VIDEO RESULT passed=16 failed=0 -- opens paused at 3 s, plays, pauses/resumes, Fwd seeks, reaches the end, maps a 404 to prepare-failed with the firmware code and message, teardown pending=0; runner packages/platform/tests/roku-device/run-video.mjs, public HTTPS source)
-- Playback adapter (`packages/video`), android: docs/evidence/2026-12-03-android-video-phone.md (API 36 phone emulator; 17 of 17 player conformance cases pass on Media3 inside a generated app, the idle-timer case included)
-- `<Video>` scene component (`@solid-multiplatform/video/scene`), android: docs/evidence/2026-12-03-android-video-phone.md (API 36 phone emulator; a `<Video>` in a red scene plays a green clip, and a screenshot shows the clip at the node's size and place, filling the hole the scene cut)
-- Picture-in-picture through the player (`enterPip`, `snapshot.pip`), android: docs/evidence/2026-12-03-android-video-pip-phone.md (API 36 phone emulator; `enterPip` pins the task and the small window shows the clip alone, `exitPip` brings the scene back, and with `setAutoPip` Home pins the task)
