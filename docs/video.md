@@ -252,7 +252,7 @@ try {
 }
 ```
 
-`CapabilityError` here has the name and the `capability` field of the platform's (`@solid-multiplatform/platform/services`), but it is this package's own class: the video package does not depend on the platform package. Import it from `@solid-multiplatform/video/contract` for `instanceof`, or test `error.name === 'CapabilityError'`.
+There is one `CapabilityError` to an app. The video package and the platform (`@solid-multiplatform/platform/services`) each have a class of that name, because the engines run without the platform, and `error instanceof CapabilityError` is true with either class for the other's errors: what counts is the name `CapabilityError` and a `capability` that is a string. So one `catch` covers a host without a service and a player without a capability.
 
 ## Test with the fake player
 

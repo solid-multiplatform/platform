@@ -7,11 +7,22 @@
 
 /**
  * The engine does not have this feature on this device. `capability` is the
- * key of `Player.capabilities` that says so. Same shape as the platform's
- * `CapabilityError` (`src/sdk/registry.ts`), which this package cannot
- * import: it does not depend on the platform package.
+ * key of `Player.capabilities` that says so.
+ *
+ * The platform has a class of the same name (`src/sdk/registry.ts`), which
+ * this module cannot import: the engines run without the platform. To an
+ * app they are one thing: `instanceof` is true, with either class, for any
+ * error named `CapabilityError` whose `capability` is a string.
  */
 export class CapabilityError extends Error {
+  static [Symbol.hasInstance](value) {
+    return (
+      typeof value === 'object' &&
+      value !== null &&
+      value.name === 'CapabilityError' &&
+      typeof value.capability === 'string'
+    );
+  }
   constructor(capability) {
     super('Unavailable capability: ' + capability);
     this.name = 'CapabilityError';

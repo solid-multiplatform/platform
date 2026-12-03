@@ -277,6 +277,31 @@ v.describe('<Video>', () => {
     },
   );
 
+  v.it('on a backend that cannot erase, the node stays empty', async () => {
+    // What SceneGraph declares: every effect but `cutout`.
+    const declared = Object.getOwnPropertyDescriptor(scene, 'capabilities');
+    Object.defineProperty(scene, 'capabilities', {
+      configurable: true,
+      value: { effects: ['rounded'], compositorProps: [] },
+    });
+    let node!: lng.ElementNode;
+    const dispose = renderer.render(() => (
+      <Video ref={node} src={GOOD} autoplay width={320} height={180} />
+    ));
+    try {
+      await settle();
+      // The surface and the player are there; the scene is not cut.
+      v.expect(fakes.surfaces[0]!.placed).toHaveLength(1);
+      v.expect(fakes.players[0]!.snapshot.state).toBe('playing');
+      v.expect(node.color).not.toBe(0xffffffff);
+      v.expect(node.lng.shader?.shaderType).not.toBe('cutout');
+    } finally {
+      dispose();
+      if (declared) Object.defineProperty(scene, 'capabilities', declared);
+      else delete (scene as { capabilities?: unknown }).capabilities;
+    }
+  });
+
   v.it('reports a source that cannot be loaded', async () => {
     const errors: { name: string; code: string }[] = [];
     const dispose = renderer.render(() => (
