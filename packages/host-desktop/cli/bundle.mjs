@@ -13,6 +13,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { builtRuntime } from './runtime.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const packages = path.resolve(here, '../..');
@@ -148,10 +149,7 @@ function solidPlugin(babel, preset) {
 }
 
 /** The runtime this checkout builds. */
-export const defaultRuntime = path.resolve(
-  here,
-  '../native/target/release/solid-desktop',
-);
+export const defaultRuntime = builtRuntime;
 
 /**
  * Bundle `entry` into `outfile`. With `bytecode`, also compile it with

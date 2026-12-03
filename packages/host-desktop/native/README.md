@@ -79,7 +79,7 @@ Without a script named, the runtime runs `../resources/app.hbc` (or `app.js`) be
 <name>-<version>-linux-x64.tar.gz
 ```
 
-The directory runs from wherever it is put: nothing in it names a path, and the bytecode records the script as `app.js`. No AppImage is made: that needs `appimagetool` or `mksquashfs` and an AppImage runtime, which would have to be downloaded at build time.
+The directory runs from wherever it is put: nothing in it names a path, and the bytecode records the script as `app.js`. Windows packages use `bin/<name>.exe` with the same resources layout. macOS packages use a `.app` bundle with `Contents/MacOS` and `Contents/Resources`. Linux AppImage creation needs separate tooling.
 
 `cargo build --release --features static-sdl` compiles SDL from source (the `sdl3-src` crate, with CMake) into the executable, with the X11 and Wayland drivers and without the parts nothing here calls: 13.3 MB stripped instead of 10.6 MB (10.2 instead of 7.5 without the default features), and nothing of SDL to install where the app runs. CI builds this one on every platform, runs a package of it on Linux and keeps the executables as the released runtimes. SDL then opens the system's libX11, libwayland and libEGL when it starts, as the shared library does. Without the feature a package's `README.txt` lists SDL 3 as a requirement.
 
@@ -153,4 +153,4 @@ Frames are paced by the buffer swap when it waits for the display, and by the cl
 
 ## Not done yet
 
-`Intl.DisplayNames` and compact and significant-digit notation, gamepads, unlocking a locked keyring or answering its prompts, notifications' actions, notifications, connectivity and secure storage on Windows and macOS (and connectivity on a Linux without NetworkManager), tray and menus, accessibility on Windows and macOS, losing and recreating the GL context (`renderer.destroy()` leaves its GL objects until the process exits), an AppImage, packaging an app (not the runtime) for Windows and macOS, a Windows GUI subsystem build without the console window, opening a window on macOS without an EGL/ANGLE implementation, handing a link to an instance that is already running. HTTPS trusts Mozilla's roots compiled in, not the system's store. Response bodies are buffered whole; there are no streams.
+`Intl.DisplayNames` and compact and significant-digit notation, gamepads, unlocking a locked keyring or answering its prompts, notifications' actions, notifications, connectivity and secure storage on Windows and macOS (and connectivity on a Linux without NetworkManager), tray and menus, accessibility on Windows and macOS, losing and recreating the GL context (`renderer.destroy()` leaves its GL objects until the process exits), an AppImage, a Windows GUI subsystem build without the console window, opening a window on macOS without an EGL/ANGLE implementation, handing a link to an instance that is already running. HTTPS trusts Mozilla's compiled-in roots. Response bodies are buffered whole.

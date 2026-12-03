@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// Packages an app for Linux: a directory that runs from wherever it is put,
-// and a .tar.gz of it.
+// Packages an app in a relocatable directory and a .tar.gz of it.
 //
 //   <name>/
 //     bin/<name>            the runtime
@@ -10,7 +9,9 @@
 //     <appId>.png           the icon
 //     README.txt            how to install it and what it needs
 //
-// The runtime finds resources/ from its own executable, and the app's asset
+// macOS uses the standard .app/Contents/MacOS and .app/Contents/Resources
+// directories. Windows uses the portable layout with an .exe in bin/.
+// The runtime finds resources from its own executable, and the app's asset
 // paths are relative to resources/, so nothing in the package names where it
 // was built or where it is installed.
 //
@@ -47,7 +48,7 @@ import { findRuntime, platformName, runtimeDiagnostics } from './runtime.mjs';
  * @property {string} version The app's version, as in `1.2.0`.
  * @property {string} outDir Where `<name>/` and the archive are written.
  * @property {string} [title] The name people see; `name` when absent.
- * @property {string} [icon] A PNG or SVG file.
+ * @property {string} [icon] A PNG or SVG on Linux and Windows, or ICNS on macOS.
  * @property {string[]} [assets] Files and directories copied into
  *   `resources/` under their own names: the app loads `fonts/a.png` when
  *   `fonts` is listed here.
@@ -64,7 +65,7 @@ import { findRuntime, platformName, runtimeDiagnostics } from './runtime.mjs';
  *
  * @typedef {object} PackageResult
  * @property {string} directory The relocatable app directory.
- * @property {string} executable `bin/<name>` in it.
+ * @property {string} executable The runnable file within the packaged directory.
  * @property {string} archive The `.tar.gz` of the directory.
  * @property {undefined} appImage Not built: see the note.
  * @property {'static' | 'dynamic'} sdl How the packaged runtime links SDL.
@@ -72,6 +73,7 @@ import { findRuntime, platformName, runtimeDiagnostics } from './runtime.mjs';
  */
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 const APP_ID = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+$/;
 const SCHEME = /^[a-z][a-z0-9+.-]*$/;
 
@@ -79,8 +81,45 @@ const SCHEME = /^[a-z][a-z0-9+.-]*$/;
 const entryValue = (text) =>
   String(text).replace(/\\/g, '\\\\').replace(/\n/g, '\\n');
 
+const xmlValue = (text) =>
+  String(text)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;');
+
+function writeMacInfo(directory, { appId, name, title, version, icon }) {
+  const values = {
+    CFBundleIdentifier: appId,
+    CFBundleName: name,
+    CFBundleDisplayName: title,
+    CFBundleExecutable: name,
+    CFBundlePackageType: 'APPL',
+    CFBundleShortVersionString: version.split(/[-+]/, 1)[0],
+    CFBundleVersion: version.split(/[-+]/, 1)[0],
+    ...(icon !== undefined && { CFBundleIconFile: 'app.icns' }),
+  };
+  writeFileSync(
+    path.join(directory, 'Contents', 'Info.plist'),
+    [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+      '<plist version="1.0">',
+      '<dict>',
+      ...Object.entries(values).flatMap(([key, value]) => [
+        `  <key>${key}</key>`,
+        `  <string>${xmlValue(value)}</string>`,
+      ]),
+      '</dict>',
+      '</plist>',
+      '',
+    ].join('\n'),
+  );
+}
+
 /**
- * Package an app for the system this runs on. Linux x64 only.
+ * Package an app for the system this runs on.
  *
  * @param {PackageOptions} options
  * @returns {Promise<PackageResult>}
@@ -100,9 +139,12 @@ export async function packageDesktop(options) {
     bytecode = true,
     minify = true,
   } = options;
-  if (platformName !== 'linux-x64') {
+  const mac = platformName === 'darwin-arm64';
+  const windows = platformName === 'win32-x64';
+  const linux = platformName === 'linux-x64';
+  if (!linux && !mac && !windows) {
     throw new Error(
-      `packageDesktop: packaging on ${platformName} is not implemented; only linux-x64 is`,
+      `packageDesktop: packaging on ${platformName} is not implemented`,
     );
   }
   for (const [option, value] of Object.entries({
@@ -121,6 +163,16 @@ export async function packageDesktop(options) {
       `packageDesktop: name "${name}" must be letters, digits, ".", "_" and "-"`,
     );
   }
+  if (
+    windows &&
+    (name.endsWith('.') ||
+      /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name))
+  ) {
+    throw new Error(`packageDesktop: name "${name}" is reserved on Windows`);
+  }
+  if (!VERSION.test(version)) {
+    throw new Error(`packageDesktop: invalid version "${version}"`);
+  }
   if (!APP_ID.test(appId)) {
     throw new Error(
       `packageDesktop: appId "${appId}" must look like com.example.app`,
@@ -135,19 +187,29 @@ export async function packageDesktop(options) {
     );
   }
   const iconType = icon === undefined ? '' : path.extname(icon).toLowerCase();
-  if (icon !== undefined && !['.png', '.svg'].includes(iconType)) {
-    throw new Error('packageDesktop: the icon must be a .png or .svg file');
+  if (
+    icon !== undefined &&
+    !(mac ? ['.icns'] : ['.png', '.svg']).includes(iconType)
+  ) {
+    throw new Error(
+      `packageDesktop: the icon must be ${mac ? 'an .icns' : 'a .png or .svg'} file`,
+    );
   }
   const runtime = options.runtime ?? findRuntime();
   const made = runtimeDiagnostics(runtime);
 
-  const directory = path.resolve(outDir, name);
-  const resources = path.join(directory, 'resources');
+  const directory = path.resolve(outDir, mac ? `${name}.app` : name);
+  const bin = path.join(directory, mac ? 'Contents/MacOS' : 'bin');
+  const resources = path.join(
+    directory,
+    mac ? 'Contents/Resources' : 'resources',
+  );
+  const executable = path.join(bin, windows ? `${name}.exe` : name);
   // A package made before is replaced; anything else with that name is
   // somebody's directory and is left alone.
   if (
     existsSync(directory) &&
-    !existsSync(path.join(directory, 'bin', name)) &&
+    !(existsSync(executable) && existsSync(path.join(resources, 'app.json'))) &&
     readdirSync(directory).length > 0
   ) {
     throw new Error(
@@ -155,7 +217,7 @@ export async function packageDesktop(options) {
     );
   }
   rmSync(directory, { recursive: true, force: true });
-  mkdirSync(path.join(directory, 'bin'), { recursive: true });
+  mkdirSync(bin, { recursive: true });
   mkdirSync(resources, { recursive: true });
 
   // Read by the runtime before SDL starts, which is why it is a file and not
@@ -179,70 +241,91 @@ export async function packageDesktop(options) {
     cpSync(asset, target, { recursive: true });
   }
 
-  const executable = path.join(directory, 'bin', name);
   copyFileSync(runtime, executable);
   chmodSync(executable, 0o755);
   if (icon !== undefined) {
-    copyFileSync(icon, path.join(directory, appId + iconType));
+    copyFileSync(
+      icon,
+      mac
+        ? path.join(resources, 'app.icns')
+        : path.join(directory, appId + iconType),
+    );
   }
-
-  // Exec names the program, not a path: the entry is valid wherever the
-  // app is, once bin/<name> is on the PATH (README.txt).
-  const entryLines = [
-    '[Desktop Entry]',
-    'Type=Application',
-    `Name=${entryValue(title)}`,
-    `Exec=${name} %U`,
-    ...(icon === undefined ? [] : [`Icon=${appId}`]),
-    'Terminal=false',
-    'Categories=Utility;',
-    `X-AppVersion=${entryValue(version)}`,
-    ...(scheme === undefined ? [] : [`MimeType=x-scheme-handler/${scheme};`]),
-  ];
-  writeFileSync(
-    path.join(directory, `${appId}.desktop`),
-    entryLines.join('\n') + '\n',
-  );
+  if (mac) {
+    writeMacInfo(directory, { appId, name, title, version, icon });
+  } else if (linux) {
+    // Exec names the program so the entry works with bin/<name> on PATH.
+    const entryLines = [
+      '[Desktop Entry]',
+      'Type=Application',
+      `Name=${entryValue(title)}`,
+      `Exec=${name} %U`,
+      ...(icon === undefined ? [] : [`Icon=${appId}`]),
+      'Terminal=false',
+      'Categories=Utility;',
+      `X-AppVersion=${entryValue(version)}`,
+      ...(scheme === undefined ? [] : [`MimeType=x-scheme-handler/${scheme};`]),
+    ];
+    writeFileSync(
+      path.join(directory, `${appId}.desktop`),
+      entryLines.join('\n') + '\n',
+    );
+  }
 
   const notes = [];
   if (made.sdlLinkage === 'dynamic') {
     notes.push(
-      `Needs SDL ${made.sdl.split('.')[0]} installed (libSDL3.so.0, version ${made.sdl} or later): this runtime does not contain it.`,
+      `Needs SDL ${made.sdl.split('.')[0]} installed (${mac ? 'libSDL3.dylib' : windows ? 'SDL3.dll' : 'libSDL3.so.0'}, version ${made.sdl} or later): this runtime does not contain it.`,
     );
   } else {
     notes.push(
       `SDL ${made.sdl} is part of the executable (video drivers: ${made.videoDrivers.join(', ')}).`,
     );
   }
-  notes.push(
-    'Needs the C and C++ standard libraries (glibc, libstdc++), and OpenGL ES 3 through EGL (Mesa or a vendor driver) with X11 or Wayland.',
-  );
+  if (linux)
+    notes.push(
+      'Needs the C and C++ standard libraries (glibc, libstdc++), and OpenGL ES 3 through EGL (Mesa or a vendor driver) with X11 or Wayland.',
+    );
+  if (mac)
+    notes.push(
+      'Set SDL_EGL_LIBRARY and SDL_OPENGL_LIBRARY to the installed ANGLE EGL and GLES libraries before launching.',
+    );
+  if (windows)
+    notes.push(
+      'Needs an OpenGL ES 3 driver. Set SDL_OPENGL_ES_DRIVER=1, SDL_EGL_LIBRARY and SDL_OPENGL_LIBRARY to use ANGLE.',
+    );
   const appImageNote =
     'No AppImage was built: that needs appimagetool or mksquashfs and an AppImage runtime, and none is downloaded at build time.';
   writeFileSync(
-    path.join(directory, 'README.txt'),
+    path.join(mac ? resources : directory, 'README.txt'),
     [
       `${title} ${version}`,
       '',
-      `Run it:      ./bin/${name}`,
-      'The directory can be moved anywhere; keep bin/ and resources/ together.',
+      `Run it:      ${path.relative(mac ? path.dirname(directory) : directory, executable)}`,
+      mac
+        ? 'Move or copy the .app bundle as a whole.'
+        : 'Move or copy the directory as a whole.',
       '',
-      'Install it for the launcher:',
-      `  ln -s "$PWD/bin/${name}" ~/.local/bin/${name}`,
-      `  cp ${appId}.desktop ~/.local/share/applications/`,
-      ...(icon === undefined
-        ? []
-        : [
-            `  cp ${appId}${iconType} ~/.local/share/icons/hicolor/${iconType === '.svg' ? 'scalable' : '256x256'}/apps/`,
-          ]),
-      ...(scheme === undefined
-        ? []
-        : [
-            `  xdg-mime default ${appId}.desktop x-scheme-handler/${scheme}`,
+      ...(linux
+        ? [
+            'Install it for the launcher:',
+            `  ln -s "$PWD/bin/${name}" ~/.local/bin/${name}`,
+            `  cp ${appId}.desktop ~/.local/share/applications/`,
+            ...(icon === undefined
+              ? []
+              : [
+                  `  cp ${appId}${iconType} ~/.local/share/icons/hicolor/${iconType === '.svg' ? 'scalable' : '256x256'}/apps/`,
+                ]),
+            ...(scheme === undefined
+              ? []
+              : [
+                  `  xdg-mime default ${appId}.desktop x-scheme-handler/${scheme}`,
+                  '',
+                  `Links that start with ${scheme}: then open this app.`,
+                ]),
             '',
-            `Links that start with ${scheme}: then open this app.`,
-          ]),
-      '',
+          ]
+        : []),
       'Requirements:',
       ...notes.map((note) => `  ${note}`),
       '',
@@ -253,21 +336,22 @@ export async function packageDesktop(options) {
     outDir,
     `${name}-${version}-${platformName}.tar.gz`,
   );
-  // The system's tar: Node has none, and every Linux has this one.
-  execFileSync('tar', [
-    '-czf',
-    archive,
-    '-C',
-    path.dirname(directory),
-    path.basename(directory),
-  ]);
+  // Relative inputs also work with Git Bash tar, where a drive colon
+  // in an archive argument denotes a remote host.
+  execFileSync(
+    'tar',
+    ['-czf', path.basename(archive), path.basename(directory)],
+    {
+      cwd: path.dirname(directory),
+    },
+  );
   return {
     directory,
     executable,
     archive,
     appImage: undefined,
     sdl: made.sdlLinkage,
-    notes: [...notes, appImageNote],
+    notes: linux ? [...notes, appImageNote] : notes,
   };
 }
 

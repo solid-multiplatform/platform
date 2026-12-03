@@ -44,6 +44,6 @@ The full host suite is `bash tests/run.sh` in the package above it; it needs a b
 
 The executable is about 10.6 MB stripped on Linux x64 (13.3 MB with SDL linked in), and presents the fixture's first frame 61 ms after start from bytecode. The loop blocks while idle: no timers, no polling, and nothing scheduled while a scene is settled.
 
-Known limits: a window on macOS needs ANGLE through `SDL_EGL_LIBRARY` and `SDL_OPENGL_LIBRARY`. Gamepads are not delivered. HTTP response bodies are buffered whole, and HTTPS uses Mozilla's compiled-in roots. App packaging for macOS and Windows is pending.
+Known limits: a window on macOS needs ANGLE through `SDL_EGL_LIBRARY` and `SDL_OPENGL_LIBRARY`. Gamepads are not delivered. HTTP response bodies are buffered whole, and HTTPS uses Mozilla's compiled-in roots. App packaging creates a portable Windows directory or an unsigned macOS `.app` bundle on those platforms.
 
 The runtime's design, measurements and internal layout are in [native/README.md](native/README.md); how the target is built and tested is in [docs/targets/desktop.md](../../docs/targets/desktop.md).

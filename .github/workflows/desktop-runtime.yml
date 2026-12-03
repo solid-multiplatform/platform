@@ -393,6 +393,9 @@ jobs:
         run: |
           pnpm exec playwright install --no-shell chromium
           node ../host-desktop/native/tests/windowed.mjs "$(node -p 'require("playwright").chromium.executablePath()')"
+      - name: Launch the relocated app package
+        working-directory: packages/platform
+        run: node ../host-desktop/tests/package/portable.mjs "$(node -p 'require("playwright").chromium.executablePath()')"
       - name: Archive the runtime for the release
         run: |
           set -euo pipefail
@@ -507,6 +510,10 @@ jobs:
         run: |
           pnpm exec playwright install --no-shell chromium
           node ../host-desktop/native/tests/windowed.mjs "$(node -p 'require("playwright").chromium.executablePath()')"
+      - name: Launch the relocated app package
+        working-directory: packages/platform
+        shell: bash
+        run: node ../host-desktop/tests/package/portable.mjs "$(node -p 'require("playwright").chromium.executablePath()')"
       - name: Archive the runtime for the release
         shell: bash
         run: |

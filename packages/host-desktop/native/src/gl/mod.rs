@@ -109,7 +109,7 @@ pub unsafe fn create_context(window: *mut SDL_Window) -> Result<(), String> {
         // rather than only what SDL said.
         let hint = if cfg!(target_os = "macos") {
             "\nmacOS has no OpenGL ES driver of its own: the scene needs an EGL implementation \
-             (ANGLE) that SDL can load (SDL_VIDEO_EGL_DRIVER). Run --headless for everything but drawing."
+             (ANGLE) that SDL can load (SDL_EGL_LIBRARY and SDL_OPENGL_LIBRARY). Run --headless without drawing."
         } else {
             ""
         };
