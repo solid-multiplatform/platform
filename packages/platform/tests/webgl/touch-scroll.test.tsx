@@ -1,7 +1,7 @@
 // A `Row scroll="touch"` in a real browser engine: pointer events go through
 // the web host's pointer sink, the rail follows the drag, the release flings,
 // the rail snaps to item + gap, and a settled rail requests no more frames.
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import type { ElementNode } from '@solid-multiplatform/platform';
 import { startApp } from '@solid-multiplatform/platform/host';
 import { webHost } from '@solid-multiplatform/platform/host/web';
@@ -118,9 +118,18 @@ test('a mouse drag flings a Row, snaps it and stops', async () => {
     // The page/row itself is clipped, so the drag reached the rail.
     send('pointerup', 100, 100);
 
-    // The horizontal Row snaps to item + gap. Wait for the engine to rest
-    // (it writes the exact slot on its last frame), then for the renderer to
-    // go quiet.
+    // The horizontal Row snaps to item + gap. Wait until it is on a slot,
+    // then for it to stay there and for the renderer to go quiet. "No change
+    // for a while" alone is not rest: with every browser test file running
+    // at once, frames here have come more than 400 ms apart in mid-fling.
+    const offSlot = () => {
+      const at = -row.x;
+      return Math.abs(at - Math.round(at / (ITEM + GAP)) * (ITEM + GAP));
+    };
+    await vi.waitFor(() => expect(offSlot()).toBeLessThan(0.05), {
+      timeout: 12_000,
+      interval: 32,
+    });
     await waitForStable(() => row.x);
     await settle();
 
