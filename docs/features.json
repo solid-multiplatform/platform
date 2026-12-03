@@ -1861,8 +1861,8 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium the browser engine plays a generated VP9 clip and passes the player conformance suite, the idle-timer case included)",
-              "note": "Checked in Chromium only: Playwright's WebKit and Firefox are not asked to decode the clip."
+              "evidence": "packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium and Firefox the browser engine plays a generated VP9 clip and passes the player conformance suite, the idle-timer case included)",
+              "note": "Chromium and Firefox. Playwright's WebKit is not asked to decode the clip."
             },
             "ios,apple-tv": {
               "status": "tested",
@@ -1892,7 +1892,7 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/video.test.tsx (test.yml: browser; the surface is under the canvas at the node, the scene is cut over it on WebGL and Canvas 2D, and in Chromium the page shows the clip through the cut while the position advances)"
+              "evidence": "packages/platform/tests/webgl/video.test.tsx (test.yml: browser; the surface is under the canvas at the node, the scene is cut over it on WebGL and Canvas 2D, and in Chromium and Firefox the page shows the clip through the cut while the position advances)"
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview",

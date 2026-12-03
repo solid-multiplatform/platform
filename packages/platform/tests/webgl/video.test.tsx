@@ -8,8 +8,10 @@
  * position must advance. Then the player conformance suite runs against the
  * browser engine.
  *
- * Playback is checked in Chromium, whose build has the clip's codecs (VP9,
- * Opus). The surface and the cut are checked in every engine.
+ * Playback is checked in Chromium and Firefox, which both decode the clip
+ * (VP9, Opus). Playwright's WebKit is left out: it could not be run where
+ * these cases were written, so nothing is known about what it decodes. The
+ * surface and the cut are checked in every engine.
  *
  *   pnpm test:webgl
  */
@@ -32,7 +34,7 @@ const HEIGHT = 270;
 /** Where the video is, in scene coordinates. */
 const BOX = { x: 120, y: 60, width: 240, height: 135 };
 
-const chromium = server.browser === 'chromium';
+const plays = server.browser === 'chromium' || server.browser === 'firefox';
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(check: () => boolean, what: string, ms = 10000) {
@@ -189,7 +191,7 @@ describe.each(['webgl', 'canvas'] as const)('<Video> on %s', (backend) => {
     expect(document.querySelector('video'), 'after unmount').toBeNull();
   });
 
-  test.runIf(chromium)(
+  test.runIf(plays)(
     'plays: the position advances and the page shows the clip',
     async () => {
       const scene = await show(backend, CLIP);
@@ -246,7 +248,7 @@ for (const kind of ['Timeout', 'Interval'] as const) {
   };
 }
 
-describe.runIf(chromium)(
+describe.runIf(plays)(
   'the browser engine passes the player conformance suite',
   () => {
     const containers: HTMLElement[] = [];
