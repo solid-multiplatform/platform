@@ -173,6 +173,36 @@ final class GalleryViewportTests: XCTestCase {
                 }
             }
         }
+        // The App Store review prompt is a remote view; its buttons are not
+        // always exposed to XCUITest. The title is, so use it to recognize the
+        // sheet and tap the Not Now button's position instead.
+        let title = NSPredicate(format: "label CONTAINS %@", "Enjoying")
+        for app in promptApps {
+            let state = app.state
+            guard state != .notRunning, state != .unknown else { continue }
+            guard app.staticTexts.matching(title).firstMatch.exists else {
+                continue
+            }
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
+                .tap()
+            return
+        }
+    }
+
+    @MainActor
+    private func dumpPrompts() {
+        for (name, id) in [
+            ("springboard", "com.apple.springboard"),
+            ("appstore", "com.apple.AppStore"),
+            ("storekit", "com.apple.StoreKitUIService"),
+            ("app", "dev.solidapp.sona"),
+        ] {
+            let app = XCUIApplication(bundleIdentifier: id)
+            guard app.state != .notRunning, app.state != .unknown else {
+                continue
+            }
+            print("PROMPT DUMP \(name)\n\(app.debugDescription)")
+        }
     }
 
     @MainActor
@@ -202,6 +232,7 @@ final class GalleryViewportTests: XCTestCase {
             if condition() { return }
             Thread.sleep(forTimeInterval: 0.25)
         } while Date() < deadline
+        dumpPrompts()
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = "\(name) timeout"
         shot.lifetime = .keepAlways
