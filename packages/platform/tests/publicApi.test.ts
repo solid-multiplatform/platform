@@ -327,12 +327,13 @@ v.describe('Exports: runtime export names of every entry point', () => {
   });
 
   v.test(
-    '@solid-multiplatform/platform/primitives (src/primitives/index.ts): 111 names',
+    '@solid-multiplatform/platform/primitives (src/primitives/index.ts): 112 names',
     () => {
       v.expect(names(primitives)).toEqual([
         'ALPHA_FULL',
         'ALPHA_NONE',
         'Alert',
+        'AnimatedNumber',
         'Announcer',
         'AppErrorBoundary',
         'BorderBoxStyle',
@@ -565,9 +566,10 @@ v.describe('Exports: runtime export names of every entry point', () => {
   // The authoring surface: what an app imports. A name here is a promise to
   // every app; add one only with an example in docs/app-api.md.
   // src/app/index.ts and src/app/entry.ts.
-  v.test('@solid-multiplatform/platform/app: 63 names', () => {
+  v.test('@solid-multiplatform/platform/app: 64 names', () => {
     v.expect(names(app)).toEqual([
       'Alert',
+      'AnimatedNumber',
       'AppErrorBoundary',
       'Button',
       'Column',

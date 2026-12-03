@@ -275,6 +275,14 @@ come from the mobile demo's researched scroller
 
 ## Enter and exit transitions
 
+`AnimatedNumber` from `@solid-multiplatform/platform/app` slides the old and
+new text inside a fixed box when `value` changes. Use `format` for a label or
+formatted number.
+
+```tsx
+<AnimatedNumber value={count()} width={160} height={36} fontSize={24} />
+```
+
 `Presence` from `@solid-multiplatform/platform/app` is a scene view that keeps
 its children mounted while it exits. Pass regular view props for layout.
 
