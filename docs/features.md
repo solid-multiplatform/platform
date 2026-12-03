@@ -4,7 +4,7 @@
 
 A cell says `tested` only when an automated test in this repository runs that feature on that target and a blocking pull-request job in `.github/workflows` runs that test; it says `device` only when it cites a committed record of a run on a physical device, an emulator or a simulator. The evidence, and whether the run used a device, an emulator or a simulator, is listed under [Evidence](#evidence). No `tested` cell claims a physical device.
 
-- **tested**: an automated test runs it on that target.
+- **tested**: an automated test runs it on that target in a blocking pull-request job. For a native target that job uses an emulator or a simulator, never a physical device; a check that a blocking job runs on an emulator makes a cell `tested`, not `device`.
 - **device**: a recorded run on a physical device, an emulator or a simulator verified it; the cell cites the record of the run under [`docs/evidence/`](evidence/README.md).
 - **preview**: implemented on main, with no automated test on that target.
 - **in progress**: in an open pull request, not on main.
@@ -322,7 +322,7 @@ Notes:
 
 ## Evidence
 
-`node scripts/feature-matrix.mjs --check` (`pnpm docs:check`, in the `lint` job) enforces this list. A `tested` cell names the test file that covers it, then the workflow and job that run it, and what it checks; the check fails unless that job runs the file on pull requests, without `continue-on-error`, through commands whose failure fails the job (`scripts/ci-runs.mjs`). A workflow limited by a `paths` filter counts: `desktop-runtime.yml` runs only on pull requests that change `packages/host-desktop`. A `device` cell names a run record under `docs/evidence/`: the date, the target, the OS version, whether a physical device, an emulator or a simulator ran it, the script and the result. The check fails if the record is missing a field, names a script that is not in the repository, or does not list the cell's target. The raw output of device runs is not in the repository.
+`node scripts/feature-matrix.mjs --check` (`pnpm docs:check`, in the `lint` job) enforces this list. A `tested` cell names the test file that covers it, then the workflow and job that run it, and what it checks; the check fails unless that job runs the file on every pull request, without `continue-on-error`, through commands whose failure fails the job (`scripts/ci-runs.mjs`). A run that happens on some pull requests only is no evidence: a workflow with a `paths` filter, or a job gated on which files changed (the `macos` and `windows` jobs of `desktop-runtime.yml`). A `device` cell names a run record under `docs/evidence/`: the date, the target, the OS version, whether a physical device, an emulator or a simulator ran it, the script and the result. The check fails if the record is missing a field, names a script that is not in the repository, or does not list the cell's target. The raw output of device runs is not in the repository.
 
 ### Tested
 
