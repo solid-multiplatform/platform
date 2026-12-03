@@ -1244,7 +1244,7 @@
             },
             "android": {
               "status": "device",
-              "evidence": "docs/evidence/2026-12-02-android-system-bars-phone.md (API 36 phone emulator; the glyph colour and the visibility of each bar set and restored, and the glyphs kept across a system theme change, read from the window manager; `color` applies below Android 15 only and was not run there)"
+              "evidence": "docs/evidence/2026-12-03-android-system-bars-phone.md (API 36 phone emulator; the glyph colour and the visibility of each bar set and restored, the glyphs kept across a system theme change and the bars restored when one style replaces another, read from the window manager; `color` applies below Android 15 only and was not run there)"
             }
           }
         },
