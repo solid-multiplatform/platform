@@ -281,7 +281,7 @@ export function createBackDispatcher(
         )
           return true;
       }
-      return navigationWants?.() === true;
+      return navigationWants ? navigationWants() : navigation !== undefined;
     },
     handle(handleOptions = {}) {
       // 1. Work already in flight consumes Back while it cancels.

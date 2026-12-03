@@ -457,6 +457,18 @@ v.describe('BackDispatcher.wants', () => {
     stop();
   });
 
+  v.it(
+    'an existing navigation callback receives Back without a predicate',
+    () => {
+      const back = createBackDispatcher({ onExit: () => {} });
+      const remove = back.onBack(() => true);
+      v.expect(back.wants()).toBe(true);
+      v.expect(back.handle()).toBe(true);
+      remove();
+      v.expect(back.wants()).toBe(false);
+    },
+  );
+
   v.it('without a navigation fallback nothing is wanted at the root', () => {
     const back = createBackDispatcher({ onExit: () => {} });
     v.expect(back.wants()).toBe(false);
