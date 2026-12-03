@@ -228,6 +228,22 @@ onCleanup(player.subscribe(setSnapshot));
 
 A player that is not playing schedules nothing: no timer and no poll runs while it is loaded and paused, or idle.
 
+### Playback callback cadence
+
+The contract leaves playback cadence to the engine. These measurements count
+callbacks during a three-second window after a local clip started playing.
+
+| Engine                  | Callbacks | Window  | Callbacks per second |
+| ----------------------- | --------- | ------- | -------------------- |
+| Chromium browser player | 11        | 3.001 s | 3.67                 |
+| Firefox browser player  | 10        | 3.014 s | 3.32                 |
+| Media3 phone emulator   | 3         | 3.002 s | 1.00                 |
+
+The browser player follows the media element's time events. Media3 polls once
+per second during playback. The AVPlayer bridge registers a half-second
+observer, and the Roku adapter requests one-second position notifications.
+Apple and Roku still need runtime measurements.
+
 ## Capabilities
 
 `player.capabilities` says what this engine can do on this device. Read it before offering a control:
