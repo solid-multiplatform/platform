@@ -35,6 +35,10 @@ export function packageTV(dir, target, name, legacy, config = {}) {
       `<?xml version="1.0" encoding="UTF-8"?>
 <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="https://solid.app/${name}" version="${version}" viewmodes="maximized">
   <tizen:application id="${packageId}.${name}" package="${packageId}" required_version="2.3"/>
+  <tizen:app-control>
+    <tizen:src name="index.html" reload="disable"/>
+    <tizen:operation name="http://samsung.com/appcontrol/operation/eden_resume"/>
+  </tizen:app-control>
   <content src="index.html"/><name>${name}</name><icon src="icon.png"/>
   <tizen:profile name="tv-samsung"/><tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
 </widget>\n`,
