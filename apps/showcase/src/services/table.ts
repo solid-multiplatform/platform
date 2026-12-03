@@ -81,6 +81,18 @@ export const serviceTable: Record<ServiceName, ServiceSpec> = {
     judge: 'the marker reads back and is gone after remove',
     probe: async () => storeRoundTrip(await loadService('secureStorage')),
   },
+  display: {
+    call: "loadService('display').get()",
+    judge: 'a finite, non-negative refresh rate in Hz (zero when unknown)',
+    probe: async () => {
+      const { refreshRate } = (await loadService('display')).get();
+      return expect(
+        Number.isFinite(refreshRate) && refreshRate >= 0,
+        refreshRate + ' Hz',
+        'invalid refresh rate',
+      );
+    },
+  },
   lifecycle: {
     call: "loadService('lifecycle').active()",
     judge: 'a boolean',

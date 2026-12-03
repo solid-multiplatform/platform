@@ -23,7 +23,7 @@ import { createBrowserHistory } from './web-history.js';
 import { bindBackKey, createBackDispatcher } from '../sdk/shortcuts.js';
 import { browserEditorHost } from '../sdk/editor.js';
 import { bindPointerEvents, type PointerSource } from '../sdk/input.js';
-import { installServices, type ProviderMap } from '../sdk/registry.js';
+import { installServices } from '../sdk/registry.js';
 import { browserSemantics } from '../sdk/semantics.js';
 import { webAppServices, webServices } from './web-services/index.js';
 
@@ -32,11 +32,12 @@ import { webAppServices, webServices } from './web-services/index.js';
  * all but the phone's. A TV has no vibration motor, does not rotate and has
  * no system bars, so those report `unavailable` there.
  */
-const tvWebServices: ProviderMap = Object.fromEntries(
-  Object.entries(webServices).filter(
-    ([name]) => !['haptics', 'orientation', 'systemBars'].includes(name),
-  ),
-);
+const {
+  haptics: _haptics,
+  orientation: _orientation,
+  systemBars: _systemBars,
+  ...tvWebServices
+} = webServices;
 
 export interface WebHostOptions {
   /** The element to draw in, or its id. Defaults to `app`. */
