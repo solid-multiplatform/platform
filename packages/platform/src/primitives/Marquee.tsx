@@ -76,8 +76,8 @@ export function MarqueeText(props: MarqueeTextProps) {
         easing: props.easing,
       }
 
-      text1.lng.x = 0
-      text2.lng.x = textWidth() + scrollGap()
+      text1.setImmediate('x', 0)
+      text2.setImmediate('x', textWidth() + scrollGap())
 
       const a1 = text1.animate({x: -textWidth() -scrollGap()}, options).start()
       const a2 = text2.animate({x: 0}, options).start()

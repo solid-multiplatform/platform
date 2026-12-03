@@ -123,14 +123,7 @@ export function bindTouchScroll(
   // each write with a 180 ms ease, lagging the finger and the settle; bypass
   // it for the engine's own writes and put it back for everything else.
   function writeAxis(value: number) {
-    const transition = node.transition;
-    if (transition === undefined) {
-      node[axis] = value;
-      return;
-    }
-    node.transition = undefined;
-    node[axis] = value;
-    node.transition = transition;
+    node.setImmediate(axis, value);
   }
 
   const engine = createScrollEngine({

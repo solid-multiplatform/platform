@@ -516,7 +516,15 @@ const LightningRendererNumberProps = [
   'x',
   'y',
   'zIndex',
-];
+] as const;
+
+type ImmediateProp =
+  | (typeof LightningRendererNumberProps)[number]
+  | 'width'
+  | 'height';
+// Setters run synchronously. Keep the scope local to the element, including
+// any related props written by the same setter, such as an aspect ratio.
+let immediateNode: ElementNode | undefined;
 
 const LightningRendererNonAnimatingProps = [
   'absX',
@@ -1461,10 +1469,27 @@ export class ElementNode {
       : shaderProps;
   }
 
+  /** Renderer's current viewport classification for this element. */
+  get renderState(): RendererNode['renderState'] {
+    return this.lng.renderState as RendererNode['renderState'];
+  }
+
+  /** Write a numeric prop through its setter, without starting a transition. */
+  setImmediate(name: ImmediateProp, value: number): void {
+    const previous = immediateNode;
+    immediateNode = this;
+    try {
+      this[name] = value;
+    } finally {
+      immediateNode = previous;
+    }
+  }
+
   _sendToLightningAnimatable(name: string, value: number) {
     if (
       this.rendered &&
       this.transition &&
+      immediateNode !== this &&
       Config.animationsEnabled &&
       (this.transition === true ||
         this.transition[name] ||

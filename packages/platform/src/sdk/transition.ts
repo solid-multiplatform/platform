@@ -63,15 +63,9 @@ function bindElement(
 
 /** Apply the initial pose without triggering a transition on an element prop. */
 function writePose(node: ElementNode, pose: Pose) {
-  const transition = node.transition;
-  node.transition = undefined;
-  try {
-    node.alpha = pose.alpha;
-    if (pose.y !== undefined) node.y = pose.y;
-    if (pose.scale !== undefined) node.scale = pose.scale;
-  } finally {
-    node.transition = transition;
-  }
+  node.setImmediate('alpha', pose.alpha);
+  if (pose.y !== undefined) node.setImmediate('y', pose.y);
+  if (pose.scale !== undefined) node.setImmediate('scale', pose.scale);
 }
 
 /**

@@ -193,13 +193,12 @@ onMount(() => {
 });
 ```
 
-To set one value without its transition, write to the backend node:
+Use `setImmediate` to write a numeric prop through its usual setter and skip
+its transition. An animation already running on that property continues.
 
 ```ts
-tile.lng.alpha = 0.5;
+tile.setImmediate('alpha', 0.5);
 ```
-
-`lng` is a legacy name and will be renamed before 1.0.
 
 ## Reduced motion
 
