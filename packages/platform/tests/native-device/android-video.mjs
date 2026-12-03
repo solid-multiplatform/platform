@@ -30,7 +30,10 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mediaSessionRecords } from './android-media-session.mjs';
+import {
+  mediaSessionRecords,
+  playbackServiceRecord,
+} from './android-media-session.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const framework = path.resolve(here, '../..');
@@ -444,9 +447,7 @@ async function drive({ serial, app, out }) {
     const ownSession = () =>
       mediaSessionRecords(shell('dumpsys media_session'), id);
     const playbackService = () =>
-      shell(
-        `dumpsys activity services ${id}/dev.solidmultiplatform.video.PlaybackService`,
-      );
+      playbackServiceRecord(shell(`dumpsys activity services ${id}`), id);
 
     go('start-background');
     await backgroundStep('enabled');
@@ -489,7 +490,7 @@ async function drive({ serial, app, out }) {
     go('return-from-background');
     await backgroundStep('stopped');
     await until(
-      () => !ownSession() && !playbackService().includes('ServiceRecord{'),
+      () => !ownSession() && !playbackService(),
       10000,
       'the session and service to stop',
     );
