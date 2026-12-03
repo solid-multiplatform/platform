@@ -218,8 +218,10 @@ class AnimationController implements lng.IAnimationController {
       this.backward = !this.backward;
       this.wait = delay;
     } else if (loop) {
+      // A lap waits `delay` at the start, as the first one does.
       this.backward = false;
       this.wait = delay;
+      this.write(0);
     } else if (this.playsLeft > 0) {
       this.playsLeft--;
       this.backward = false;

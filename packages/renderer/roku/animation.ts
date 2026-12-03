@@ -48,6 +48,10 @@ export class Animation extends Events {
   private lastStep = 0;
   /** On the way back of a `stopMethod: 'reverse'` run. */
   private backward = false;
+  /** The plays after the first that a run has; `repeat` counts them down. */
+  private plays: number;
+  /** The next tick begins a play of a `repeat`, from the start value. */
+  private rewound = false;
 
   constructor(init: AnimationInit) {
     super();
@@ -67,6 +71,7 @@ export class Animation extends Events {
     }
     // `repeat` is the number of plays; this counts the ones after the first.
     this.repeat = Math.max(0, (init.repeat || 0) - 1);
+    this.plays = this.repeat;
     this.reverses = !!init.reverse;
     this.loop = !!init.loop;
     this.repeatDelay = Math.max(0, init.repeatDelay || 0);
@@ -96,6 +101,27 @@ export class Animation extends Events {
     this.finished = true;
     this.active = false;
     this.emit('stop');
+    return this;
+  }
+  /** Plays the run again from its initial value, as a first `start()` does. */
+  replay(): this {
+    if (this.removed) return this;
+    this.backward = false;
+    this.startValue = this.initialValue;
+    this.t = 0;
+    this.repeat = this.plays;
+    this.started = false;
+    this.wait = this.delay;
+    this.lastStep = 0;
+    this.rewound = true;
+    if (this.spring) {
+      this.springVelocity = this.restVelocity;
+      this.spring.sample(0);
+    }
+    this.paused = false;
+    this.finished = false;
+    this.active = true;
+    if (this.onWake) this.onWake();
     return this;
   }
   /** Return to the initial value and stop. */
@@ -147,7 +173,10 @@ export class Animation extends Events {
     } else {
       this.t = Math.min(1, this.t + delta / this.duration);
     }
-    this.valueBefore = this.value;
+    // A play that begins while the prop still rests at the last one's end
+    // is measured from its own start.
+    this.valueBefore = this.rewound ? this.at(0) : this.value;
+    this.rewound = false;
     this.lastStep = delta;
     const spring = this.spring;
     if (spring && this.t < 1) {
@@ -163,21 +192,29 @@ export class Animation extends Events {
       if (this.reverses && (this.loop || !this.backward)) {
         this.backward = !this.backward;
         this.t = 0;
+        this.wait = this.delay;
         this.emit('loop');
         return true;
       }
       if (this.loop || this.repeat > 0) {
-        if (!this.loop) this.repeat--;
         this.t = 0;
-        this.wait = this.repeatDelay;
         // A loop/repeat starts over from the animation's initial value, not
         // from the value it just reached (which would leave it pinned at the
-        // target forever). Reset immediately so the repeat delay does not
-        // hold the final frame.
+        // target forever).
         this.backward = false;
         this.startValue = this.initialValue;
-        this.value = this.at(0);
-        if (this.onUpdate) this.onUpdate(this.value);
+        if (this.loop) {
+          // A lap waits `delay` at the start, as the first one does.
+          this.wait = this.delay;
+          this.value = this.at(0);
+          if (this.onUpdate) this.onUpdate(this.value);
+        } else {
+          // The next play of a `repeat` waits `repeatDelay` where this one
+          // ended.
+          this.repeat--;
+          this.wait = this.repeatDelay;
+          this.rewound = true;
+        }
         this.emit('loop');
         return true;
       }
@@ -239,7 +276,14 @@ export class AnimationController extends Events {
   }
 
   start(): this {
-    if (this.over) return this;
+    if (this.over) {
+      // A run that has ended plays again from where it began.
+      this.over = false;
+      this.state = 'running';
+      for (let i = 0; i < this.entries.length; i++) this.entries[i].replay();
+      if (this.entries.length === 0 || this.entries.every((entry) => entry.done)) this.finish();
+      return this;
+    }
     const paused = this.state === 'paused';
     this.state = 'running';
     for (let i = 0; i < this.entries.length; i++) { if (paused) this.entries[i].resume();else this.entries[i].start(); }
