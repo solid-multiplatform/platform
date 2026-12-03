@@ -16,7 +16,7 @@ import {
 } from '@solid-multiplatform/platform/app';
 
 const history = createScreenHistory<{ scroll: number }>({
-  capture: () => ({ scroll: listRef()?.lng.y ?? 0 }),
+  capture: () => ({ scroll: listRef()?.y ?? 0 }),
   // Back and Forward always remount and call this. A stale entry expects you
   // to revalidate (bypass a query cache when needed).
   restore: async (entry, { signal }) => {
