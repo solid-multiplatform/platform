@@ -273,6 +273,29 @@ come from the mobile demo's researched scroller
 (`archive/mobile-demo/src/scroller.ts`, whose README records its sources);
 `src/sdk/scroll.ts` keeps the same constants.
 
+## Enter and exit transitions
+
+`useTransition` from `@solid-multiplatform/platform/transition` animates the scene
+element that receives `ref`. Render the subtree while `mounted()` is true.
+
+```tsx
+const panel = useTransition({ when: open, type: 'slide-up' });
+
+<Show when={panel.mounted()}>
+  <view ref={panel.ref} y={120} width={400} height={240} />
+</Show>;
+```
+
+`fade` is the default. `slide-up` and `slide-down` offset the element's initial
+`y` by `distance` (24 scene units by default). `scale` starts or ends at 96% of
+the element's initial scale. Each variant fades to or from zero alpha. A
+transition takes 220 ms by default and finishes immediately with `duration: 0`
+or reduced motion.
+
+Content that starts visible uses its visible properties immediately. Reopening
+during an exit keeps the subtree mounted and animates from its current pose.
+`onExited` runs after the completed exit unmounts the subtree.
+
 ## Hooks
 
 - `useHost()`: `{ target, capabilities, native }`, the target's name, what the host can do, and its native root.
