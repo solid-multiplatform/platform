@@ -5,7 +5,12 @@ export const Application = {
       // No packaged layout: the adapter makes a plain PlayerView.
       getResources: () => ({ getIdentifier: () => 0 }),
       getPackageName: () => 'test',
+      // Whether the device has picture-in-picture: ./media3.mjs sets it.
+      getPackageManager: () => ({
+        hasSystemFeature: () => Application.android.pictureInPicture === true,
+      }),
     },
+    foregroundActivity: undefined,
   },
 };
 

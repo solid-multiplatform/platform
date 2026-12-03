@@ -13,6 +13,7 @@ import {
   rokuComponentEntry,
 } from './app-entry.mjs';
 import { iconPlace, stageIcons } from './icons.mjs';
+import { applyAndroidConfig } from './android-manifest.mjs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
@@ -389,8 +390,20 @@ export function mount(host = { target: '${target}' }) {
       path.join(root, 'assets/fonts'),
       browser ? path.join(dir, 'public/fonts') : path.join(work, 'fonts'),
     );
-  if (target === 'android-tv' || target === 'android')
+  if (target === 'android-tv' || target === 'android') {
     android(root, work, plugins, target);
+    // The manifest entries the app's config asks for.
+    const manifest = applyAndroidConfig(root, target, project(root));
+    // The manifest is the app's own file: say what the build put in it.
+    if (manifest.added.length)
+      console.log(
+        `Added to ${path.relative(root, manifest.file)}, for solid-platform.config.json: ${manifest.added.join(', ')}`,
+      );
+    if (manifest.unavailable.length)
+      console.warn(
+        `solid-platform.config.json: ${target} has no provider for ${manifest.unavailable.join(', ')}`,
+      );
+  }
   command(
     'corepack',
     [

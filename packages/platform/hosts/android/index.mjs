@@ -9,9 +9,9 @@ import { installServices } from '@solid-multiplatform/platform/services';
 import { androidServices } from '../nativescript/providers/android/manifest.ts';
 
 // A layout under the canvas for a playback engine, made on first use.
-const videoSurface = (root) => () =>
+const videoSurface = (root, canvas) => () =>
   import('../nativescript/video-surface.mjs').then((m) =>
-    m.nativeVideoSurface(root),
+    m.nativeVideoSurface(root, canvas),
   );
 
 export function runAndroid(loadApp, { services } = {}) {
@@ -31,7 +31,7 @@ export function runAndroid(loadApp, { services } = {}) {
           form: 'phone',
           app: Application.android,
         }),
-        videoSurface: videoSurface(root),
+        videoSurface: videoSurface(root, canvas),
       });
       Utils.android.setDarkModeHandler({ handler: lightBarGlyphs });
       const stopViewport = bindMobileViewport(root, 'android');

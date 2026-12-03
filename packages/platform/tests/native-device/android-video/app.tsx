@@ -5,12 +5,18 @@
 // First the player conformance suite, against the engine the generated entry
 // installed (`videoPlayer`) on a surface of the host (`videoSurface`). Then a
 // red scene with one `<Video>` playing a clip that is plain green: the driver
-// looks for the green in a screenshot.
+// looks for the green in a screenshot. Then picture-in-picture: entered and
+// left through the player, and entered by the system when the app is left.
+// Between those steps the app waits for the driver, which checks the device
+// from outside and then makes the file the app is waiting for.
 import { File, knownFolders } from '@nativescript/core';
 import { useViewport } from '@solid-multiplatform/platform/app';
 import { loadService } from '@solid-multiplatform/platform/services';
 import { playerConformance } from '@solid-multiplatform/video/conformance';
-import type { PlayerSnapshot } from '@solid-multiplatform/video/contract';
+import type {
+  Player,
+  PlayerSnapshot,
+} from '@solid-multiplatform/video/contract';
 import { Video } from '@solid-multiplatform/video/scene';
 import { createSignal, onMount, Show } from 'solid-js';
 
@@ -63,6 +69,8 @@ interface Result {
     later?: number;
     errors: string[];
   };
+  /** Each step as it is reached; the driver reads them in order. */
+  pip?: { available: boolean; auto: boolean; steps: string[] };
   done?: boolean;
   failure?: string;
 }
@@ -74,7 +82,57 @@ export default function App() {
   const file = File.fromPath(knownFolders.documents().path + '/video.json');
   const save = () => file.writeTextSync(JSON.stringify(result));
   let snapshot: PlayerSnapshot | undefined;
+  let player: Player | undefined;
   const errors: string[] = [];
+  const folder = knownFolders.documents().path;
+  /** Waits until the driver has looked: it makes files/<name>. */
+  const driver = async (name: string) => {
+    while (!File.exists(folder + '/' + name)) await wait(200);
+  };
+  const reach = async (test: () => boolean, what: string) => {
+    for (let i = 0; i < 100 && !test(); i++) await wait(100);
+    if (!test()) throw new Error('never: ' + what);
+  };
+
+  async function pictureInPicture() {
+    const current = player!;
+    const pip = (result.pip = {
+      available: current.capabilities.pip,
+      auto: current.capabilities.autoPip,
+      steps: [] as string[],
+    });
+    const step = (name: string) => {
+      pip.steps.push(name);
+      save();
+    };
+    save();
+    if (!pip.available) return;
+    // The driver looks at the task before anything is entered.
+    await driver('start');
+    await current.enterPip();
+    await reach(() => snapshot?.pip === true, 'snapshot.pip');
+    step('entered');
+    await driver('entered');
+    await current.exitPip();
+    await reach(() => snapshot?.pip === false, 'snapshot.pip false');
+    step('left');
+    await driver('left');
+    if (!pip.auto) return;
+    // The system enters by itself only for a video that is playing.
+    await current.seek(0);
+    await current.play();
+    await current.setAutoPip(true);
+    await reach(() => snapshot?.state === 'playing', 'playing');
+    step('armed');
+    // The driver presses Home.
+    await reach(() => snapshot?.pip === true, 'the system entering');
+    step('auto-entered');
+    await driver('auto-entered');
+    await current.exitPip();
+    await reach(() => snapshot?.pip === false, 'snapshot.pip false');
+    await current.setAutoPip(false);
+    step('auto-left');
+  }
 
   async function conformance() {
     const [surfaces, players] = await Promise.all([
@@ -138,6 +196,7 @@ export default function App() {
     save();
     conformance()
       .then(watch)
+      .then(pictureInPicture)
       .catch((error: Error) => {
         result.failure = String(error.stack ?? error);
       })
@@ -154,6 +213,7 @@ export default function App() {
           {...BOX}
           src={CLIP}
           autoplay
+          onPlayer={(created) => (player = created)}
           onSnapshot={(next) => (snapshot = next)}
           onError={(error) => errors.push(String(error))}
         />

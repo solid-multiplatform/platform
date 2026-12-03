@@ -17,7 +17,7 @@ await player.play();
 
 `/scene` exports `<Video>`, the scene component: the host puts a surface under the scene, the engine fills it, and the node cuts the scene open over it. It needs the platform package (an optional peer dependency) and two services: the host's `videoSurface` and the target's engine as `videoPlayer`. `/web` exports `webVideo`, that service for a browser, and `/android` exports `androidVideo`, the Media3 one. The web and Android hosts have a surface; an app made with the CLI gets the engine installed by its generated entry.
 
-What an engine cannot do is `false` in `player.capabilities`, and the method for it rejects with a `CapabilityError`. The browser engine has rate and picture-in-picture, the Media3 engine has rate. No engine has DRM configuration or background audio behind the contract yet; they report so. `/conformance` holds the cases every player passes and `/fake` a player without an engine for tests. The contract is described in [docs/video.md](../../docs/video.md).
+What an engine cannot do is `false` in `player.capabilities`, and the method for it rejects with a `CapabilityError`. The browser engine and the Media3 engine have rate and picture-in-picture. No engine has DRM configuration or background audio behind the contract yet; they report so. `/conformance` holds the cases every player passes and `/fake` a player without an engine for tests. The contract is described in [docs/video.md](../../docs/video.md).
 
 ## Engines
 

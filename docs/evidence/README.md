@@ -29,5 +29,6 @@ To add one, run the script, copy the versions and counts from its output into a 
 - [Generated starter on a phone emulator](2026-11-18-android-starter-phone.md)
 - [Generated starter on a TV emulator](2026-11-18-android-starter-tv.md)
 - [Video on a phone emulator](2026-12-03-android-video-phone.md)
+- [Picture-in-picture on a phone emulator](2026-12-03-android-video-pip-phone.md)
 - [Android system bars on a phone emulator](2026-12-02-android-system-bars-phone.md)
 - [Android system bars across a theme change, on a phone emulator](2026-12-03-android-system-bars-phone.md)

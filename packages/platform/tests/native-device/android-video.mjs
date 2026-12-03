@@ -14,8 +14,11 @@
 // generated entry installed, on a surface of the host. Checked from outside,
 // in a screenshot of a red scene with one `<Video>` playing a plain green
 // clip: the green is there, it is the size of the node, and it fills the hole
-// the scene cut for it. The package is uninstalled afterwards. Only
-// emulators are accepted.
+// the scene cut for it. Then picture-in-picture, which the app's config asks
+// for: `enterPip` pins the task (`dumpsys activity`) and the small window
+// shows the clip and nothing of the scene; `exitPip` brings the scene back
+// with the clip in its hole; and with `setAutoPip`, Home pins the task. The
+// package is uninstalled afterwards. Only emulators are accepted.
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   copyFileSync,
@@ -73,6 +76,20 @@ function build(app) {
       'android',
     ]);
     run('corepack', ['pnpm', 'install'], app);
+    // The app asks for picture-in-picture in its config; the build writes
+    // the manifest entry.
+    const settings = path.join(app, 'solid-platform.config.json');
+    writeFileSync(
+      settings,
+      JSON.stringify(
+        {
+          ...JSON.parse(readFileSync(settings, 'utf8')),
+          video: { pictureInPicture: true },
+        },
+        null,
+        2,
+      ) + '\n',
+    );
     // The video package, as an app gets it: a packed archive and `add video`.
     const packed = path.join(scratch, 'video');
     mkdirSync(packed, { recursive: true });
@@ -228,21 +245,178 @@ async function drive({ serial, app, out }) {
       `     Android ${shell('getprop ro.build.version.release').trim()} (API ${shell('getprop ro.build.version.sdk').trim()}), ${shell('getprop ro.product.model').trim()}`,
     );
 
-    // The scene stage: a screenshot while the clip is on screen.
+    const save = (name) => {
+      const png = path.join(out, `android-video-${name}.png`);
+      writeFileSync(png, adb(['exec-out', 'screencap', '-p'], 'buffer'));
+      console.log('     ' + png);
+    };
+    /** Lets the app go on: it waits for this file after each step. */
+    const go = (name) => shell(`run-as ${id} touch files/${name}`);
+    const failure = () => {
+      const result = read();
+      if (result?.failure) throw new Error('The app failed: ' + result.failure);
+      return result;
+    };
+    const step = (name) =>
+      until(
+        () => (failure()?.pip?.steps.includes(name) ? read() : undefined),
+        30000,
+        'the app to reach "' + name + '"',
+      );
+    // The task's line in the activity dump says which windowing mode it is in.
+    const pinned = () =>
+      shell('dumpsys activity activities')
+        .split('\n')
+        .some(
+          (line) =>
+            line.includes('Task{') &&
+            line.includes(id) &&
+            line.includes('mode=pinned'),
+        );
+    /**
+     * The clip in the scene: the node's size, at the node's left edge, and
+     * filling the hole the scene cut for it.
+     */
+    const inScene = (shot, scene, when) => {
+      const scale = shot.width / scene.viewport.width;
+      const green = bounds(shot, (pixel) => near(pixel, GREEN, 60));
+      assert(green, `${when}: the clip is on screen`);
+      const expected = {
+        width: scene.box.width * scale,
+        height: scene.box.height * scale,
+      };
+      assert(
+        Math.abs(green.width - expected.width) <= 4 &&
+          Math.abs(green.height - expected.height) <= 4,
+        `${when}: it has the node's size: ${green.width} x ${green.height} px for ${expected.width} x ${expected.height}`,
+      );
+      assert(
+        Math.abs(green.left - scene.box.x * scale) <= 2,
+        `${when}: it is at the node's left edge: ${green.left} px for ${scene.box.x * scale}`,
+      );
+      // The hole, in the rows around the clip: everything there that is not
+      // the scene's red. A surface that missed the hole would leave part of
+      // it black, or hide part of the clip behind the red.
+      const cut = bounds(
+        {
+          width: shot.width,
+          height: Math.min(shot.height, green.top + green.height + 8),
+          at: (x, y) => (y < green.top - 8 ? RED : shot.at(x, y)),
+        },
+        (pixel) => !near(pixel, RED, 60),
+      );
+      assert(
+        cut &&
+          Math.abs(cut.left - green.left) <= 2 &&
+          Math.abs(cut.top - green.top) <= 2 &&
+          Math.abs(cut.width - green.width) <= 3 &&
+          Math.abs(cut.height - green.height) <= 3,
+        `${when}: it fills the hole the scene cut: hole ${cut?.width} x ${cut?.height} at ${cut?.left},${cut?.top}; clip at ${green.left},${green.top}`,
+      );
+      return green;
+    };
+
+    // The suite, then the scene: a screenshot while the clip is on screen.
     const playing = await until(
-      () => {
-        const result = read();
-        return result?.scene || result?.done ? result : undefined;
-      },
+      () => (failure()?.scene ? read() : undefined),
       240000,
       'the conformance suite and the scene',
     );
-    const shot = capture(emulator);
-    const png = path.join(out, 'android-video.png');
-    writeFileSync(png, adb(['exec-out', 'screencap', '-p'], 'buffer'));
-    console.log('     ' + png);
+    const first = capture(emulator);
+    save('scene');
+    for (const entry of playing.conformance)
+      console.log(
+        (entry.error ? 'FAIL ' : 'ok   ') +
+          'conformance: ' +
+          entry.name +
+          (entry.error ? '\n       ' + entry.error : ''),
+      );
+    const failed = playing.conformance.filter((entry) => entry.error);
+    assert(
+      playing.conformance.length > 0 && failed.length === 0,
+      `${playing.conformance.length - failed.length} of ${playing.conformance.length} conformance cases pass on Media3`,
+    );
+    assert(
+      playing.capabilities.rate === true &&
+        playing.capabilities.volume === true,
+      'the engine reports rate and volume',
+    );
+    const scene = playing.scene;
+    assert(
+      scene.errors.length === 0,
+      '<Video> reported no error' + scene.errors.join('; '),
+    );
+    assert(
+      scene.state === 'playing' && scene.position > 0.5,
+      `<Video> plays: ${scene.state} at ${scene.position.toFixed(2)} s of ${scene.duration}`,
+    );
+    inScene(first, scene, 'in the scene');
+
+    // Picture-in-picture, through the player.
+    const offered = await until(() => failure()?.pip, 30000, 'the next step');
+    assert(
+      offered.available && offered.auto,
+      'the engine offers picture-in-picture and entering by itself',
+    );
+    assert(!pinned(), 'the task is not pinned before');
+    go('start');
+    await step('entered');
+    await until(pinned, 10000, 'the pinned task');
+    assert(true, 'enterPip: the task is pinned, and snapshot.pip is true');
+    // The window settles after its animation.
+    await sleep(1500);
+    const small = capture(emulator);
+    save('pip');
+    const window = bounds(small, (pixel) => near(pixel, GREEN, 60));
+    assert(
+      window && window.width < first.width / 1.5,
+      `the small window shows the clip: ${window?.width} x ${window?.height} px`,
+    );
+    assert(
+      Math.abs(window.width / window.height - 16 / 9) < 0.08,
+      `it has the clip's shape: ${(window.width / window.height).toFixed(3)} for 1.778`,
+    );
+    // Nothing of the scene in it: no red in or around the clip.
+    const ring = 12;
+    let red = 0;
+    for (
+      let y = Math.max(0, window.top - ring);
+      y < Math.min(small.height, window.top + window.height + ring);
+      y++
+    )
+      for (
+        let x = Math.max(0, window.left - ring);
+        x < Math.min(small.width, window.left + window.width + ring);
+        x++
+      )
+        if (near(small.at(x, y), RED, 30)) red++;
+    assert(
+      red === 0,
+      `the scene is not in the small window: ${red} red pixels`,
+    );
+    go('entered');
+
+    await step('left');
+    await until(() => !pinned(), 10000, 'the task to leave the pinned mode');
+    assert(true, 'exitPip: the task is not pinned, and snapshot.pip is false');
+    await sleep(1500);
+    inScene(capture(emulator), scene, 'back in the scene');
+    save('back');
+    go('left');
+
+    // Entering by itself: the driver leaves the app while the clip plays.
+    await step('armed');
+    shell('input keyevent KEYCODE_HOME');
+    await until(pinned, 10000, 'the pinned task after Home');
+    await step('auto-entered');
+    assert(true, 'setAutoPip: Home pins the task, and snapshot.pip is true');
+    go('auto-entered');
+    await step('auto-left');
+    await until(() => !pinned(), 10000, 'the task to leave the pinned mode');
+    assert(true, 'exitPip brings the app back from there too');
+
     const result = await until(
-      () => (read()?.done ? read() : undefined),
+      () => (failure()?.done ? read() : undefined),
       20000,
       'the result',
     );
@@ -250,80 +424,9 @@ async function drive({ serial, app, out }) {
       path.join(out, 'android-video.json'),
       JSON.stringify(result, null, 2) + '\n',
     );
-    assert(!result.failure, 'the app ran its checks' + (result.failure ?? ''));
-
-    // In the app: the suite against the engine the entry installed.
-    for (const entry of result.conformance)
-      console.log(
-        (entry.error ? 'FAIL ' : 'ok   ') +
-          'conformance: ' +
-          entry.name +
-          (entry.error ? '\n       ' + entry.error : ''),
-      );
-    const failed = result.conformance.filter((entry) => entry.error);
-    assert(
-      result.conformance.length > 0 && failed.length === 0,
-      `${result.conformance.length - failed.length} of ${result.conformance.length} conformance cases pass on Media3`,
-    );
-    assert(
-      result.capabilities.rate === true && result.capabilities.volume === true,
-      'the engine reports rate and volume',
-    );
-
-    // `<Video>` in the scene.
-    const scene = playing.scene ?? result.scene;
-    assert(
-      scene && scene.errors.length === 0,
-      '<Video> reported no error' + (scene?.errors.join('; ') ?? ''),
-    );
-    assert(
-      scene.state === 'playing' && scene.position > 0.5,
-      `<Video> plays: ${scene.state} at ${scene.position.toFixed(2)} s of ${scene.duration}`,
-    );
     assert(
       result.scene.later > scene.position,
       `the position advances: ${scene.position.toFixed(2)} to ${result.scene.later.toFixed(2)} s`,
-    );
-
-    // From outside: the clip's green in the red scene.
-    const scale = shot.width / scene.viewport.width;
-    const green = bounds(shot, (pixel) => near(pixel, GREEN, 60));
-    assert(green, 'the clip is on screen');
-    const expected = {
-      width: scene.box.width * scale,
-      height: scene.box.height * scale,
-    };
-    assert(
-      Math.abs(green.width - expected.width) <= 4 &&
-        Math.abs(green.height - expected.height) <= 4,
-      `it has the node's size: ${green.width} x ${green.height} px for ${expected.width} x ${expected.height}`,
-    );
-    assert(
-      Math.abs(green.left - scene.box.x * scale) <= 2,
-      `it is at the node's left edge: ${green.left} px for ${scene.box.x * scale}`,
-    );
-    // The hole the scene cut, in the rows around the clip: everything there
-    // that is not the scene's red. A surface that missed the hole would
-    // leave part of it black, or hide part of the clip behind the red.
-    const top = green.top - Math.round(scene.box.y * scale);
-    const cut = bounds(
-      {
-        width: shot.width,
-        height: Math.min(shot.height, green.top + green.height + 8),
-        at: (x, y) => (y < green.top - 8 ? RED : shot.at(x, y)),
-      },
-      (pixel) => !near(pixel, RED, 60),
-    );
-    assert(
-      cut &&
-        Math.abs(cut.left - green.left) <= 2 &&
-        Math.abs(cut.top - green.top) <= 2 &&
-        Math.abs(cut.width - green.width) <= 3 &&
-        Math.abs(cut.height - green.height) <= 3,
-      `it fills the hole the scene cut: hole ${cut?.width} x ${cut?.height} at ${cut?.left},${cut?.top}; clip at ${green.left},${green.top}`,
-    );
-    console.log(
-      `     scene origin is ${top} px below the top of the screen (system bars)`,
     );
   } finally {
     tryShell('am force-stop ' + id);

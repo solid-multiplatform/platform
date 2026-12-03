@@ -7,9 +7,9 @@ import { installServices } from '@solid-multiplatform/platform/services';
 import { androidServices } from '../nativescript/providers/android/manifest.ts';
 
 // A layout under the canvas for a playback engine, made on first use.
-const videoSurface = (root) => () =>
+const videoSurface = (root, canvas) => () =>
   import('../nativescript/video-surface.mjs').then((m) =>
-    m.nativeVideoSurface(root),
+    m.nativeVideoSurface(root, canvas),
   );
 
 // The scene draws into a SurfaceView by default: with a TextureView Android
@@ -40,7 +40,7 @@ export function runAndroidTV(
           app: Application.android,
           keyTarget: bridge,
         }),
-        videoSurface: videoSurface(root),
+        videoSurface: videoSurface(root, canvas),
       });
       const unbindInput = bindAndroidInput(
         bridge,

@@ -1,3 +1,5 @@
+import { Application } from './nativescript-core.mjs';
+
 // Stands in for the Media3 classes android.mjs calls, with an ExoPlayer that
 // plays a ten-second title on a clock the test moves. It follows ExoPlayer
 // where the adapter depends on it, as seen on an emulator: callbacks come
@@ -7,12 +9,108 @@
 // READY after the caller has moved on.
 const BUFFERING = 2;
 const READY = 3;
+// ActivityInfo.FLAG_SUPPORTS_PICTURE_IN_PICTURE
+const SUPPORTS_PICTURE_IN_PICTURE = 0x400000;
 const ENDED = 4;
 const AUDIO = 1;
 const TEXT = 3;
 
-export function installMedia3({ duration = 10, failures = [] } = {}) {
+/**
+ * `pip`: the device has picture-in-picture; `declared`: the app's activity
+ * declares it in its manifest; `sdk`: the Android API level.
+ */
+export function installMedia3({
+  duration = 10,
+  failures = [],
+  pip = false,
+  declared = pip,
+  sdk = 36,
+} = {}) {
   const players = [];
+
+  // The activity, as far as picture-in-picture goes.
+  const activity = {
+    mode: false,
+    params: undefined,
+    listeners: new Set(),
+    started: [],
+    getComponentName: () => 'test/.Activity',
+    getClass: () => 'Activity',
+    getPackageManager: () => ({
+      getActivityInfo: () => ({
+        flags: declared ? SUPPORTS_PICTURE_IN_PICTURE : 0,
+      }),
+    }),
+    isInPictureInPictureMode: () => activity.mode,
+    setPictureInPictureParams(params) {
+      activity.params = params;
+    },
+    /** The mode changes, by the app's call or by the system. */
+    change(mode) {
+      if (activity.mode === mode) return;
+      activity.mode = mode;
+      for (const listener of Array.from(activity.listeners))
+        listener.accept({ isInPictureInPictureMode: () => mode });
+    },
+    enterPictureInPictureMode(params) {
+      activity.params = params;
+      activity.change(true);
+      return true;
+    },
+    // Bringing the task to the front is how the mode is left.
+    startActivity(intent) {
+      activity.started.push(intent);
+      activity.change(false);
+    },
+    addOnPictureInPictureModeChangedListener(listener) {
+      activity.listeners.add(listener);
+    },
+    removeOnPictureInPictureModeChangedListener(listener) {
+      activity.listeners.delete(listener);
+    },
+  };
+  Application.android.pictureInPicture = pip;
+  Application.android.foregroundActivity = activity;
+  globalThis.android = {
+    os: { Build: { VERSION: { SDK_INT: sdk } } },
+    app: {
+      PictureInPictureParams: {
+        Builder: class {
+          params = {};
+          setAspectRatio(ratio) {
+            this.params.aspectRatio = ratio;
+            return this;
+          }
+          setSourceRectHint(rect) {
+            this.params.sourceRectHint = rect;
+            return this;
+          }
+          setAutoEnterEnabled(enabled) {
+            this.params.autoEnter = enabled;
+            return this;
+          }
+          build() {
+            return this.params;
+          }
+        },
+      },
+    },
+    util: {
+      Rational: class {
+        constructor(numerator, denominator) {
+          this.value = numerator / denominator;
+        }
+      },
+    },
+    graphics: { Rect: class {} },
+    content: {
+      Intent: class {
+        addFlags(flags) {
+          this.flags = flags;
+        }
+      },
+    },
+  };
 
   class ExoPlayer {
     listeners = new Set();
@@ -76,6 +174,11 @@ export function installMedia3({ duration = 10, failures = [] } = {}) {
     }
     getPlayWhenReady() {
       return this.playWhenReady;
+    }
+    getVideoSize() {
+      return this.state === 1
+        ? { width: 0, height: 0 }
+        : { width: 160, height: 90 };
     }
     /** Lets `seconds` of the clock pass. */
     advance(seconds) {
@@ -191,8 +294,17 @@ export function installMedia3({ duration = 10, failures = [] } = {}) {
     },
   };
 
+  globalThis.androidx.core = {
+    util: {
+      Consumer: function (callbacks) {
+        return callbacks;
+      },
+    },
+  };
+
   return {
     players,
+    activity,
     /** The engine of the source loaded last. */
     get current() {
       return players.findLast((player) => !player.released);

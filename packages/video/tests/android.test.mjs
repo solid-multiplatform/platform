@@ -54,15 +54,24 @@ for (const kind of ['Timeout', 'Interval']) {
 const intervals = () => Array.from(timers.values()).filter(Boolean);
 const turn = () => new Promise((resolve) => setImmediate(resolve));
 
-function harness() {
+function harness(device = {}) {
   let media3;
+  let surface;
   return {
     get media3() {
       return media3;
     },
+    get surface() {
+      return surface;
+    },
     create() {
-      media3 = installMedia3({ failures: [missing.src] });
-      return androidVideo.create({ container: layout() });
+      media3 = installMedia3({ failures: [missing.src], ...device });
+      surface = {
+        container: layout(),
+        alone: [],
+        fullWindow: (on) => surface.alone.push(on),
+      };
+      return androidVideo.create(surface);
     },
     source,
     missing,
@@ -140,4 +149,70 @@ test("the player's view fills the host's surface, under what is there", async ()
   await player.dispose();
   assert.deepEqual(container.children, ['something the host put there']);
   void h;
+});
+
+test('with picture-in-picture declared, the engine passes the suite with it', async (t) => {
+  const h = harness({ pip: true });
+  for (const c of playerConformance(h)) await t.test(c.name, c.run);
+});
+
+test('picture-in-picture is offered only where the device and the manifest have it', async () => {
+  for (const [device, pip, autoPip] of [
+    [{ pip: true }, true, true],
+    // Android 8 to 11: no auto-enter in the params.
+    [{ pip: true, sdk: 30 }, true, false],
+    [{ pip: true, sdk: 25 }, false, false],
+    // The device has it, the app's manifest does not declare it.
+    [{ pip: true, declared: false }, false, false],
+    // A TV.
+    [{ pip: false, declared: true }, false, false],
+  ]) {
+    const player = await harness(device).create();
+    assert.equal(player.capabilities.pip, pip, JSON.stringify(device));
+    assert.equal(player.capabilities.autoPip, autoPip, JSON.stringify(device));
+    await player.dispose();
+  }
+});
+
+test("the window takes the video's shape, and the surface takes the window", async () => {
+  const h = harness({ pip: true });
+  const player = await h.create();
+  const { activity } = h.media3;
+  await player.load(source);
+  await player.play();
+  await player.enterPip();
+  assert.equal(player.snapshot.pip, true);
+  // 160 by 90: sixteen to nine.
+  assert.equal(activity.params.aspectRatio.value, 1.778);
+  assert.deepEqual(h.surface.alone, [true]);
+  // The window's own close or expand button: the system's doing.
+  activity.change(false);
+  assert.equal(player.snapshot.pip, false);
+  assert.deepEqual(h.surface.alone, [true, false]);
+  // Leaving through the player brings the task to the front.
+  await player.enterPip();
+  await player.exitPip();
+  assert.equal(activity.started.length, 1);
+  assert.equal(player.snapshot.pip, false);
+  await player.dispose();
+  assert.equal(activity.listeners.size, 0, 'nothing listens after dispose');
+});
+
+test('entering by itself is on only while the video plays', async () => {
+  const h = harness({ pip: true });
+  const player = await h.create();
+  const { activity } = h.media3;
+  await player.load(source);
+  await player.setAutoPip(true);
+  assert.equal(activity.params.autoEnter, false, 'paused');
+  await player.play();
+  assert.equal(activity.params.autoEnter, true, 'playing');
+  await player.pause();
+  assert.equal(activity.params.autoEnter, false, 'paused again');
+  await player.play();
+  await player.setAutoPip(false);
+  assert.equal(activity.params.autoEnter, false, 'switched off');
+  await player.setAutoPip(true);
+  await player.dispose();
+  assert.equal(activity.params.autoEnter, false, 'a disposed player');
 });

@@ -9,7 +9,7 @@ import { GridLayout } from '@nativescript/core';
 import { getRenderer } from '@solid-multiplatform/platform';
 import { Cutout } from '@solid-multiplatform/renderer/webgl/shaders';
 
-export function nativeVideoSurface(root) {
+export function nativeVideoSurface(root, canvas) {
   let prepared = false;
   return {
     create() {
@@ -26,22 +26,45 @@ export function nativeVideoSurface(root) {
       // First child: under the canvas and under anything placed earlier.
       root.insertChild(container, 0);
       let released = false;
+      let placed;
+      let alone = false;
+      const lay = () => {
+        if (alone) {
+          container.marginLeft = 0;
+          container.marginTop = 0;
+          container.width = '100%';
+          container.height = '100%';
+        } else if (placed) {
+          // Scene units to the layout's own (density-independent) units: one
+          // to one on a phone, half on a 1920-unit TV stage drawn at 960 dp.
+          const scale = root.getActualSize().width / getRenderer().root.w;
+          container.marginLeft = placed.x * scale;
+          container.marginTop = placed.y * scale;
+          container.width = placed.width * scale;
+          container.height = placed.height * scale;
+        }
+      };
       return {
         container,
         place(rect) {
           if (released) return;
-          // Scene units to the layout's own (density-independent) units: one
-          // to one on a phone, half on a 1920-unit TV stage drawn at 960 dp.
-          const scale = root.getActualSize().width / getRenderer().root.w;
-          container.marginLeft = rect.x * scale;
-          container.marginTop = rect.y * scale;
-          container.width = rect.width * scale;
-          container.height = rect.height * scale;
+          placed = rect;
+          lay();
           container.visibility = 'visible';
+        },
+        // The window is the video's while it is shown small: the surface
+        // fills it, and the scene, which the host has paused by then, is
+        // not drawn over it.
+        fullWindow(on) {
+          if (released || alone === on) return;
+          alone = on;
+          canvas.opacity = on ? 0 : 1;
+          lay();
         },
         release() {
           if (released) return;
           released = true;
+          if (alone) canvas.opacity = 1;
           root.removeChild(container);
         },
       };

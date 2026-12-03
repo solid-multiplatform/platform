@@ -1,5 +1,6 @@
 import { Application, View } from '@nativescript/core';
 import { adaptPlayer } from './adapt.mjs';
+import { PlayerError } from './contract.mjs';
 import { NativePlayer, PlayerOperationError } from './native.mjs';
 import { pendingAndroidDriver } from './android-driver.mjs';
 
@@ -240,6 +241,8 @@ function bindEngine(root, bounds, context, player, emit, preparedView) {
 export function createAndroidPlayer(root, { target = 'android', bounds } = {}) {
   // Kept across sources: each source has an ExoPlayer of its own.
   let rate = 1;
+  // The ExoPlayer of the source that is loaded.
+  let media3;
   const player = new NativePlayer(
     target,
     'media3',
@@ -247,6 +250,7 @@ export function createAndroidPlayer(root, { target = 'android', bounds } = {}) {
       const context = Application.android.context;
       const bind = (engine, view) => {
         if (rate !== 1) engine.setPlaybackSpeed(rate);
+        media3 = engine;
         return bindEngine(root, bounds, context, engine, emit, view);
       };
       const factory =
@@ -286,7 +290,138 @@ export function createAndroidPlayer(root, { target = 'android', bounds } = {}) {
         throw error;
     }
   };
+  /** The loaded video's size in pixels; undefined before it is known. */
+  player.videoSize = () => {
+    const size = media3?.getVideoSize();
+    return size && size.width > 0 && size.height > 0
+      ? { width: size.width, height: size.height }
+      : undefined;
+  };
   return player;
+}
+
+// ActivityInfo.FLAG_SUPPORTS_PICTURE_IN_PICTURE, which is hidden.
+const SUPPORTS_PICTURE_IN_PICTURE = 0x400000;
+// Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | FLAG_ACTIVITY_SINGLE_TOP
+const TO_FRONT = 0x00020000 | 0x20000000;
+// The narrowest and the widest window the system accepts.
+const WIDEST = 2.39;
+
+/**
+ * Picture-in-picture for one player, when the device has it and the app's
+ * activity declares it (`android:supportsPictureInPicture`, which the CLI
+ * writes for `video.pictureInPicture` in the app's config). Otherwise
+ * nothing: the player reports the capability as absent.
+ *
+ * The system shrinks the whole activity. So that the small window shows the
+ * video and nothing else, the host's surface takes the window over while
+ * the mode lasts (`surface.fullWindow`). The host pauses the scene by itself:
+ * the activity is paused in picture-in-picture.
+ */
+function pictureInPicture(engine, surface) {
+  const app = Application.android;
+  const activity = () => app.foregroundActivity ?? app.startActivity;
+  const sdk = android.os.Build.VERSION.SDK_INT;
+  const start = activity();
+  if (
+    sdk < 26 ||
+    !start ||
+    !app.context
+      .getPackageManager()
+      .hasSystemFeature('android.software.picture_in_picture') ||
+    !(
+      start.getPackageManager().getActivityInfo(start.getComponentName(), 0)
+        .flags & SUPPORTS_PICTURE_IN_PICTURE
+    )
+  )
+    return {};
+
+  let auto = false;
+  let playing = false;
+  const params = () => {
+    const builder = new android.app.PictureInPictureParams.Builder();
+    const size = engine.videoSize();
+    if (size) {
+      const ratio = Math.max(
+        1 / WIDEST,
+        Math.min(WIDEST, size.width / size.height),
+      );
+      builder.setAspectRatio(
+        new android.util.Rational(Math.round(ratio * 1000), 1000),
+      );
+    }
+    // Where the video is now: the system animates the window from there.
+    const view = surface.container.android;
+    const rect = new android.graphics.Rect();
+    if (view?.getGlobalVisibleRect(rect)) builder.setSourceRectHint(rect);
+    // Entering by itself is for a video that is playing: a paused one stays
+    // behind when the app is left.
+    if (sdk >= 31) builder.setAutoEnterEnabled(auto && playing);
+    return builder.build();
+  };
+  const refresh = () => activity().setPictureInPictureParams(params());
+
+  const features = {
+    pip: {
+      enter() {
+        let entered = false;
+        try {
+          entered = activity().enterPictureInPictureMode(params());
+        } catch {
+          // The activity is not in a state to enter (not resumed).
+        }
+        if (!entered)
+          throw new PlayerError(
+            'not-allowed',
+            'The system did not enter picture-in-picture',
+          );
+      },
+      // There is no call that leaves the mode: the task is brought back to
+      // the front, which is what the window's own expand button does.
+      exit() {
+        const current = activity();
+        if (!current.isInPictureInPictureMode()) return;
+        const intent = new android.content.Intent(current, current.getClass());
+        intent.addFlags(TO_FRONT);
+        current.startActivity(intent);
+      },
+      subscribe(listener) {
+        const current = activity();
+        const consumer = new androidx.core.util.Consumer({
+          accept(info) {
+            const active = info.isInPictureInPictureMode();
+            surface.fullWindow?.(active);
+            listener(active);
+          },
+        });
+        current.addOnPictureInPictureModeChangedListener(consumer);
+        // While auto-enter is wanted, the params follow play and pause.
+        const unsubscribe = engine.subscribe((snapshot) => {
+          const now = snapshot.state === 'playing';
+          if (now === playing) return;
+          playing = now;
+          if (auto) refresh();
+        });
+        return () => {
+          unsubscribe();
+          current.removeOnPictureInPictureModeChangedListener(consumer);
+          if (auto && sdk >= 31) {
+            auto = false;
+            refresh();
+          }
+        };
+      },
+    },
+  };
+  // Before Android 12 an app enters from `onUserLeaveHint` itself; not done.
+  if (sdk >= 31)
+    features.autoPip = {
+      set(enabled) {
+        auto = enabled;
+        refresh();
+      },
+    };
+  return features;
 }
 
 /**
@@ -298,6 +433,7 @@ export const androidVideo = {
     const engine = createAndroidPlayer(surface.container);
     return adaptPlayer(engine, {
       rate: { set: (rate) => engine.setRate(rate) },
+      ...pictureInPicture(engine, surface),
     });
   },
 };
