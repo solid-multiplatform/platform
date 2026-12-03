@@ -123,10 +123,18 @@ export function validateConfig(raw, source = 'config', allowed = available) {
       fail('deepLinks.' + key, 'unknown key (known: schemes, hosts)');
   const schemes = strings('deepLinks.schemes', config.deepLinks?.schemes);
   schemes.forEach((scheme, i) => {
-    if (!/^[a-z][a-z0-9+.-]*$/.test(scheme))
-      fail(`deepLinks.schemes[${i}]`, 'expected a URL scheme without "://"');
+    if (!/^[a-z][a-z0-9+.-]*$/.test(scheme) || /^(?:http|https)$/.test(scheme))
+      fail(`deepLinks.schemes[${i}]`, 'expected a custom URL scheme without "://"');
   });
-  const hosts = strings('deepLinks.hosts', config.deepLinks?.hosts);
+  const hosts = strings('deepLinks.hosts', config.deepLinks?.hosts).map((host, i) => {
+    const name = host.replace(/^\*\./, '');
+    if (
+      name.length > 253 ||
+      !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(name)
+    )
+      fail(`deepLinks.hosts[${i}]`, 'expected a DNS host without protocol, port or path');
+    return host.toLowerCase();
+  });
   const services = strings('services', config.services);
   // What the video package may do beyond playing: each needs an entry in
   // the app's manifest, which the build writes.

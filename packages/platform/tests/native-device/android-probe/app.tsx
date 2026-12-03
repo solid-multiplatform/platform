@@ -620,7 +620,10 @@ export function mount(
   };
 
   async function run(link: string): Promise<void> {
-    const match = /^solidprobe:\/\/run\/([^?]+)(?:\?(.*))?$/.exec(link);
+    const match =
+      /^(?:solidprobe:\/\/|https:\/\/links\.example\.test\/)run\/([^?]+)(?:\?(.*))?$/.exec(
+        link,
+      );
     if (!match) return;
     const args: Args = {};
     for (const pair of (match[2] ?? '').split('&')) {

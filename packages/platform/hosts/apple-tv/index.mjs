@@ -7,7 +7,7 @@ import { captureAppleLinks } from '../apple/links.mjs';
 import { runNativeApp } from '../nativescript/boot.mjs';
 
 export function runAppleTV(loadApp) {
-  const links = captureAppleLinks();
+  const links = captureAppleLinks(Application.ios);
   runNativeApp('apple-tv', loadApp, (_canvas, bridge) => {
     // Lazy providers: nothing is constructed until the app uses a service.
     const removeServices = installServices(

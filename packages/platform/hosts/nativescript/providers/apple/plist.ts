@@ -30,9 +30,10 @@ const requirements: Readonly<Record<string, Requirement>> = {
     backgroundModes: ['fetch'],
     infoPlistKeys: ['BGTaskSchedulerPermittedIdentifiers'],
   },
-  // URL schemes. Universal links are not delivered by the `links` provider,
-  // so it asks for no associated-domains entitlement.
-  links: { infoPlistKeys: ['CFBundleURLTypes'] },
+  links: {
+    infoPlistKeys: ['CFBundleURLTypes'],
+    entitlements: ['com.apple.developer.associated-domains'],
+  },
   mediaSession: { backgroundModes: ['audio'] },
   push: {
     backgroundModes: ['remote-notification'],

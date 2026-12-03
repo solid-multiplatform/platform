@@ -9,7 +9,7 @@ import { runNativeApp } from '../nativescript/boot.mjs';
 
 /** Forward a UIKit tap in scene coordinates, taking the view's measured size into account. */
 export function runIOS(loadApp) {
-  const links = captureAppleLinks();
+  const links = captureAppleLinks(Application.ios);
   const orientation = captureAppleOrientation();
   // The host's history is created by `runNativeApp` and passed to the app;
   // iOS has no hardware Back to drive it (the system swipe is out of scope).
