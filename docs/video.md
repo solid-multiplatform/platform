@@ -4,7 +4,7 @@
 
 Which target plays what, and how that was checked, is in the [feature matrix](/features.md). The contract does not change that: a capability an engine does not have is reported as absent, not hidden.
 
-`<Video>` puts a player in the scene. It is on the web today; the other targets get it as their hosts get a video surface. Picture-in-picture and background audio are not in the package yet; until they are, an engine reports `pip`, `autoPip` and `backgroundAudio` as `false`.
+`<Video>` puts a player in the scene. It is on the web today; the other targets get it as their hosts get a video surface. Picture-in-picture is on the web. Background audio, and picture-in-picture elsewhere, are not in the package yet; until they are, an engine reports them as `false` in its capabilities.
 
 ## `<Video>`
 
@@ -33,18 +33,46 @@ The video is not drawn by the scene. The host puts a surface **under** the scene
 - The cut erases everything painted before the node, so a `<Video>` works on a screen with an opaque background.
 - The scene does not redraw while the video plays. A playing video costs the scene no frames.
 
-| Prop           | Meaning                                                                                                |
-| -------------- | ------------------------------------------------------------------------------------------------------ |
-| `src`          | A URL, or a [source](#play-something). Changing it loads the new one; without one the player stops.    |
-| `autoplay`     | Play as soon as the source has loaded.                                                                 |
-| `borderRadius` | Corner radius of the video: a number, or four.                                                         |
-| `onPlayer`     | Called once with the [player](#the-snapshot), when the surface and the engine exist.                   |
-| `onSnapshot`   | Called with each new snapshot.                                                                         |
-| `onError`      | A load or play that failed, or a host with no video. Without it the failure is an unhandled rejection. |
+| Prop           | Meaning                                                                                                              |
+| -------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `src`          | A URL, or a [source](#play-something). Changing it loads the new one; without one the player stops.                  |
+| `autoplay`     | Play as soon as the source has loaded.                                                                               |
+| `borderRadius` | Corner radius of the video: a number, or four.                                                                       |
+| `mediaSession` | `{ title, artist?, album?, artwork? }`: puts the player in the system's media controls. See [below](#media-session). |
+| `onPlayer`     | Called once with the [player](#the-snapshot), when the surface and the engine exist.                                 |
+| `onSnapshot`   | Called with each new snapshot.                                                                                       |
+| `onError`      | A load or play that failed, or a host with no video. Without it the failure is an unhandled rejection.               |
 
 Position and size are the node's own props (`x`, `y`, `width`, `height`, flex props), as on a `<view>`. `color` and `shader` belong to the cut and are ignored.
 
 A browser lets a page start a video **with sound** only from a user's gesture. For `autoplay` without one, mute first: `onPlayer={(player) => player.setMuted(true)}`. Otherwise `onError` gets a `PlayerError` with the code `autoplay-blocked`, and the app shows a play button.
+
+### Media session
+
+With `mediaSession`, the player appears in the system's media controls: the lock screen, a notification, a headset's or a remote's keys, a browser's media hub.
+
+```tsx
+<Video
+  src={film.url}
+  mediaSession={{ title: film.title, artist: film.studio, artwork: film.art }}
+/>
+```
+
+Play, pause, stop and seek from there reach the player, and its state, position and speed are shown there. It goes through the host's `mediaSession` [service](/services.md). Without the prop nothing is wired, and on a host with no such service the prop does nothing. A playing position is not reported on every tick: the system moves it forward itself, and is told when playback starts or stops, changes speed, or jumps.
+
+### Picture-in-picture
+
+```tsx
+<Show when={player()?.capabilities.pip}>
+  <Button onPress={() => player()!.enterPip().catch(showWhy)}>
+    Picture in picture
+  </Button>
+</Show>
+```
+
+`snapshot.pip` is true while the video is in its own window, however it got there or left: the system's own close button counts. Hide the controls that make no sense there.
+
+A browser enters picture-in-picture only while it handles a user's gesture, so call `enterPip` from the press itself. Outside one it rejects with a `PlayerError` whose code is `not-allowed`.
 
 ### Set-up, once per target
 
@@ -185,6 +213,7 @@ Two kinds, both rejections:
 | `not-found`          | The URL no longer serves the media: missing, or expired.         |
 | `unsupported-format` | The device cannot decode the container or a codec.               |
 | `autoplay-blocked`   | The browser allows playback only from a user gesture.            |
+| `not-allowed`        | The system allows this only from a user gesture, or not now.     |
 | `engine-unavailable` | The engine is not part of this build.                            |
 | `load-failed`        | The engine could not open or play the source and said no more.   |
 | `seek-failed`        | The position is not a number, or the engine could not seek.      |

@@ -4,8 +4,12 @@
  * module loads the browser engine (hls.js, mediabunny), so install it as a
  * function: `videoPlayer: () => import('@solid-multiplatform/video/web')
  * .then((m) => m.webVideo)`.
+ *
+ * Rate and picture-in-picture are the element's own, which is why the
+ * engine has its own element: the vendored player knows neither.
  */
 import { adaptPlayer } from './adapt.mjs';
+import { PlayerError } from './contract.mjs';
 import { createPlayer } from './upstream/index.js';
 
 export const webVideo = {
@@ -15,7 +19,45 @@ export const webVideo = {
     video.style.cssText =
       'display:block;width:100%;height:100%;object-fit:contain;background:#000';
     surface.container.append(video);
-    const player = adaptPlayer(createPlayer({ platform: 'html5', video }));
+    const features = {
+      rate: {
+        set(rate) {
+          // A load puts the rate back to the default one: set both.
+          video.defaultPlaybackRate = rate;
+          video.playbackRate = rate;
+        },
+      },
+    };
+    if (document.pictureInPictureEnabled && video.requestPictureInPicture)
+      features.pip = {
+        enter: () =>
+          video.requestPictureInPicture().then(
+            () => {},
+            (error) => {
+              // Outside a user's gesture, or with the feature disabled.
+              throw new PlayerError('not-allowed', error.message, error);
+            },
+          ),
+        exit: () =>
+          document.pictureInPictureElement === video
+            ? document.exitPictureInPicture()
+            : undefined,
+        // Fires for the browser's own close button too.
+        subscribe(listener) {
+          const entered = () => listener(true);
+          const left = () => listener(false);
+          video.addEventListener('enterpictureinpicture', entered);
+          video.addEventListener('leavepictureinpicture', left);
+          return () => {
+            video.removeEventListener('enterpictureinpicture', entered);
+            video.removeEventListener('leavepictureinpicture', left);
+          };
+        },
+      };
+    const player = adaptPlayer(
+      createPlayer({ platform: 'html5', video }),
+      features,
+    );
     const dispose = player.dispose;
     player.dispose = () => dispose().finally(() => video.remove());
     return player;
