@@ -12,6 +12,7 @@ import {
   command,
   copy,
   framework,
+  json,
   project,
   write,
   writeJson,
@@ -256,7 +257,32 @@ export function buildWithPhoneBranding(root, directory, target, args) {
   const config = project(root);
   const icon = pick(config.icons, target);
   const splash = pick(config.splash, target);
-  if (!icon && !splash) return command('corepack', args, directory);
+  const state = path.join(directory, 'platforms', '.solid-phone-branding.json');
+  const previous = existsSync(state) ? json(state) : {};
+  const wanted = { icon: Boolean(icon), splash: Boolean(splash) };
+  const branded = wanted.icon || wanted.splash;
+  const removing =
+    (previous.icon && !wanted.icon) || (previous.splash && !wanted.splash);
+  const build = (env) => {
+    if (removing) {
+      // The native builder can keep merged resources from the old source
+      // directory even after it has removed the generated input files.
+      const output = target === 'android' ? 'android/app/build' : 'ios/build';
+      rmSync(path.join(directory, 'platforms', output), {
+        recursive: true,
+        force: true,
+      });
+    }
+    if (branded)
+      writeJson(state, {
+        icon: previous.icon || wanted.icon,
+        splash: previous.splash || wanted.splash,
+      });
+    command('corepack', args, directory, env);
+    if (branded) writeJson(state, wanted);
+    else rmSync(state, { force: true });
+  };
+  if (!branded) return build();
   const files = {
     icon: icon && path.resolve(root, icon),
     splash: splash && path.resolve(root, splash),
@@ -287,13 +313,13 @@ export function buildWithPhoneBranding(root, directory, target, args) {
 const solidPlatformAuthored = module.exports.default ?? module.exports;
 const { preparePhoneBranding } = require(${JSON.stringify(stage)});
 module.exports.default = {
-...solidPlatformAuthored,
-appResourcesPath: preparePhoneBranding(${JSON.stringify(directory)}, solidPlatformAuthored.appResourcesPath, ${JSON.stringify(target)}, ${JSON.stringify(files)}),
+  ...solidPlatformAuthored,
+  appResourcesPath: preparePhoneBranding(${JSON.stringify(directory)}, solidPlatformAuthored.appResourcesPath, ${JSON.stringify(target)}, ${JSON.stringify(files)}),
 };\n`,
     { flag: 'wx' },
   );
   try {
-    command('corepack', args, directory, {
+    build({
       ...process.env,
       NATIVESCRIPT_CONFIG_NAME: alternate,
     });
