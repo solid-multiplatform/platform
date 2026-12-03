@@ -90,9 +90,10 @@ try {
   const report = JSON.parse(line.slice('PORTABLE '.length));
   assert.deepEqual(report.pixel, [255, 0, 0, 255]);
   assert.equal(report.text, 'relocated');
+  // Compare filesystem identities even when TEMP uses a Windows 8.3 alias.
   assert.equal(
-    realpathSync(report.appDir),
-    realpathSync(path.join(moved, root, resources)),
+    realpathSync.native(report.appDir),
+    realpathSync.native(path.join(moved, root, resources)),
   );
   console.log(
     `Packaged ${process.platform} app found its relocated resources and drew its first frame.`,
