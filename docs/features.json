@@ -453,6 +453,32 @@
           }
         },
         {
+          "id": "icons",
+          "feature": "Framework icons (`IconImage`, `CloseIcon`, `ChevronIcon`)",
+          "default": {
+            "status": "preview",
+            "note": "Every build stages the framework set beside the fonts, and `tests/cli/unit/icons.test.mjs` (test.yml: unit) asserts the staged files for each target in Node; no test draws an icon on this target, and no icon has been seen on a physical device."
+          },
+          "cells": {
+            "web": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/icons.test.tsx (test.yml: browser; a framework icon is loaded from the base the app's settings name, drawn at the node's size and tinted by its colour, on WebGL and Canvas in Chromium, WebKit and Firefox) with tests/cli/projects-smoke.sh (test.yml: projects; the web build serves the five icons and the app's own)"
+            },
+            "tizen": {
+              "status": "preview",
+              "note": "`tests/cli/projects-smoke.sh` (test.yml: projects) asserts the icons in the Tizen build, which is driven in desktop Chromium; the drawing is the web backend tested on `web`. No TV hardware."
+            },
+            "roku": {
+              "status": "preview",
+              "note": "`tests/cli/projects-smoke.sh` (test.yml: projects) asserts the icons in the channel ZIP at `pkg:/icons` and the base in the generated entry; nothing draws one on a Roku, and no icon has been seen on a device."
+            },
+            "desktop-linux": {
+              "status": "preview",
+              "note": "`tests/cli/projects-smoke.sh` (desktop-runtime.yml: linux) asserts the icons in the desktop bundle; no test draws one in the desktop runtime."
+            }
+          }
+        },
+        {
           "id": "shapes-effects",
           "feature": "Shapes, borders, gradients and shadows",
           "default": {
@@ -488,7 +514,7 @@
             "roku": {
               "status": "device",
               "evidence": "docs/evidence/2026-11-18-roku-motion.md (TCL 50S435, Roku OS 16.0.4; x/y/alpha run on the SceneGraph render thread; PASS paused, move land, interrupt land, paused alpha, restored, chain, no timers while animating or after settling, native run ended after 5036 ms)",
-              "note": "x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and an easing with no SceneGraph curve near it fall back to the JavaScript clock. Frame pacing during animation has not been measured. Since that run the JavaScript clock's `repeat`, `stopMethod`, `restore` and easing names were changed to match the other backends, and `ease` maps to `outQuad` on the render thread; those are tested on a fake of the Roku SDK and have not run on a device."
+              "note": "x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and an easing with no SceneGraph curve near it fall back to the JavaScript clock. Frame pacing during animation has not been measured. Since that run the JavaScript clock's `repeat`, `repeatDelay` (the prop rests at the end value), the `delay` before each lap of a loop, `stopMethod`, `restore`, `start()` on a finished animation (it plays again; on the render thread the request now says where from) and easing names were changed to match the other backends, and `ease` maps to `outQuad` on the render thread; those are tested on a fake of the Roku SDK and have not run on a device."
             }
           }
         },
@@ -590,8 +616,8 @@
               "evidence": "docs/evidence/2026-11-18-android-starter-tv.md (a freshly generated starter on an API 36 TV emulator)"
             },
             "desktop-linux": {
-              "status": "preview",
-              "note": "`packages/platform/tests/cli/desktop-smoke.sh` runs `init --targets desktop`, `add desktop <tgz>` and `build desktop`, then runs the bytecode under Xvfb until it prints \"first frame presented\"; no workflow runs it."
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/desktop-smoke.sh (desktop-runtime.yml: linux; `init --targets desktop`, `add desktop <tgz>` and `build desktop`, then the bytecode presents its first frame under Xvfb; the step fails unless the script reports that it passed)"
             }
           }
         }
@@ -617,8 +643,8 @@
               "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; write, read back and survive a relaunch; HOST RESULT passed=48 failed=0)"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; the XML holds the value and reads back after a force-stop; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the XML holds the value and reads back after a force-stop)"
             },
             "android-tv": {
               "status": "device",
@@ -650,8 +676,8 @@
               "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; cipher text in the registry, plaintext absent, survives a relaunch; HOST RESULT passed=48 failed=0)"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; ciphertext in prefs, plaintext grep 0, decrypts after restart; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: ciphertext in prefs, no plaintext, decrypts after a restart)"
             },
             "android-tv": {
               "status": "device",
@@ -690,8 +716,8 @@
               "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; active on start and a suspend/resume pair; HOST RESULT passed=48 failed=0)"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; events [true,false,true,false]; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: events [true,false,true,false])"
             },
             "android-tv": {
               "status": "device",
@@ -734,8 +760,8 @@
               "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; reports online; HOST RESULT passed=48 failed=0)"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; events [false,true], listener released after dispose; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: offline then online events; no callback after dispose)"
             },
             "android-tv": {
               "status": "device",
@@ -774,8 +800,8 @@
               "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; launch and running deep links reach the service; HOST RESULT passed=48 failed=0)"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; cold and warm VIEW intents; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: cold and warm VIEW intents)"
             },
             "android-tv": {
               "status": "device",
@@ -816,8 +842,8 @@
               "status": "preview"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; posted and seen in `dumpsys notification` after the permission was granted; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: refused while revoked; posted and listed by dumpsys notification once granted)"
             },
             "ios": {
               "status": "tested",
@@ -859,8 +885,8 @@
               "note": "Only with the app's own service worker and Background Sync."
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; scheduled an hour out and ran when forced; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: scheduled an hour out, ran when forced)"
             },
             "android-tv": {
               "status": "device",
@@ -914,8 +940,8 @@
               "status": "preview"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; round trip; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a round trip)"
             },
             "android-tv": {
               "status": "device",
@@ -950,8 +976,8 @@
               "status": "preview"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; the chooser appeared and Back dismissed it; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the chooser appears and Back dismisses it)"
             },
             "android-tv": {
               "status": "device",
@@ -979,8 +1005,8 @@
               "note": "Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`)."
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; vibrator_manager entry; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a vibration reaches vibrator_manager)"
             },
             "ios": {
               "status": "tested",
@@ -1007,8 +1033,8 @@
               "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; platform, model, OS and app version from the device; HOST RESULT passed=48 failed=0)"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; platform, appVersion, model, osVersion; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: platform, app version, model and OS version)"
             },
             "android-tv": {
               "status": "device",
@@ -1047,8 +1073,8 @@
               "status": "preview"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; level and charging state, then reset; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: level and charging state from an override, then reset)"
             },
             "ios": {
               "status": "tested",
@@ -1087,8 +1113,8 @@
               "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; lowMemory and levels; HOST RESULT passed=48 failed=0)"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; 2.4 GiB from MemTotal; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: deviceMemoryGb from MemTotal)"
             },
             "android-tv": {
               "status": "device",
@@ -1119,8 +1145,13 @@
             "status": "unavailable"
           },
           "cells": {
-            "android,android-tv": {
+            "android-tv": {
               "status": "preview",
+              "note": "Android provider: `getMode().getRefreshRate()`, every mode's rate, and a `DisplayManager.DisplayListener` for changes; the host asks the window for the panel's highest mode at start-up, again after a mode switch, and again when the SurfaceView (re)creates its Surface, and pins the exact mode through `preferredDisplayModeId` at the current resolution. Unit tests: packages/platform/tests/display-service.test.ts and packages/renderer/tests/frame-loop.test.mjs (unit job). Measured on a phone emulator with the guest vsync at 120 Hz: 8.33 ms p50 frame deltas; at 60 Hz: 16.67 ms; an idle scene drew 0 frames. A multi-mode panel switch was not reproduced: the emulator exposes one mode. On a Pixel 7 Pro the start-up-only request left the app at 60 fps while the panel touch-boosted to 120 Hz; the surface and mode requests above are the fix, and the FPS meter now reports the display rate and the frame's own cost so the next device run distinguishes a rate request from a slow frame."
+            },
+            "android": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the refresh rate and the supported rates, compared with dumpsys display)",
               "note": "Android provider: `getMode().getRefreshRate()`, every mode's rate, and a `DisplayManager.DisplayListener` for changes; the host asks the window for the panel's highest mode at start-up, again after a mode switch, and again when the SurfaceView (re)creates its Surface, and pins the exact mode through `preferredDisplayModeId` at the current resolution. Unit tests: packages/platform/tests/display-service.test.ts and packages/renderer/tests/frame-loop.test.mjs (unit job). Measured on a phone emulator with the guest vsync at 120 Hz: 8.33 ms p50 frame deltas; at 60 Hz: 16.67 ms; an idle scene drew 0 frames. A multi-mode panel switch was not reproduced: the emulator exposes one mode. On a Pixel 7 Pro the start-up-only request left the app at 60 fps while the panel touch-boosted to 120 Hz; the surface and mode requests above are the fix, and the FPS meter now reports the display rate and the frame's own cost so the next device run distinguishes a rate request from a slow frame."
             }
           }
@@ -1140,8 +1171,8 @@
               "status": "preview"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; window flag on and off; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the window flag on, then off)"
             },
             "android-tv": {
               "status": "device",
@@ -1180,8 +1211,8 @@
               "status": "preview"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; browser activity on top, probe brought back; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a browser activity on top, then the probe brought back)"
             },
             "android-tv": {
               "status": "device",
@@ -1221,8 +1252,8 @@
               "note": "Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`)."
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; landscape, portrait and released; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: landscape, portrait, then released)"
             },
             "ios": {
               "status": "tested",
@@ -1246,8 +1277,8 @@
               "note": "Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`)."
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-12-02-android-system-bars-phone.md (API 36 phone emulator; the glyph colour and the visibility of each bar set and restored, read from the window manager; `color` applies below Android 15 only and was not run there)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the glyph colour and the visibility of each bar set and restored, the glyphs kept across a system theme change and the bars restored when one style replaces another, read from `dumpsys window`. The same run on an API 36 emulator is recorded in docs/evidence/2026-12-03-android-system-bars-phone.md. `color` applies below Android 15 only and is not run)"
             }
           }
         },
@@ -1287,8 +1318,8 @@
               "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a BCP 47 tag from the device; HOST RESULT passed=48 failed=0)"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; language tag en-US; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a BCP 47 language tag)"
             },
             "android-tv": {
               "status": "device",
@@ -1327,8 +1358,8 @@
               "status": "preview"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; dark and light events, none after dispose; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: dark and light events, none after dispose)"
             },
             "android-tv": {
               "status": "device",
@@ -1412,8 +1443,8 @@
               "status": "preview"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; focus held while playing and released on stop; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: audio focus held while playing, released on stop)"
             },
             "android-tv": {
               "status": "device",
@@ -1436,8 +1467,8 @@
               "status": "preview"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; metadata, a dispatched pause, then released; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: metadata and a playback state set, a dispatched pause delivered, then released)"
             },
             "android-tv": {
               "status": "device",
@@ -1472,8 +1503,8 @@
               "status": "preview"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; immersive on and off, picture-in-picture entered and left; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: immersive on and off; picture-in-picture entered and left)"
             },
             "android-tv": {
               "status": "preview",
@@ -1512,8 +1543,8 @@
               "status": "preview"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; 18 decoder types and Widevine/ClearKey; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: decoder types and the DRM systems (Widevine, ClearKey))"
             },
             "android-tv": {
               "status": "device",
@@ -1580,8 +1611,8 @@
               "status": "preview"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; save() to Downloads and saveUrl() over adb reverse; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: save() to Downloads; saveUrl() from a host server over adb reverse)"
             },
             "android-tv": {
               "status": "device",
@@ -1637,8 +1668,8 @@
           },
           "cells": {
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; round trip and five refused traversals or symlink escapes; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a round trip; traversals and a symlink escape refused)"
             },
             "android-tv": {
               "status": "device",
@@ -1677,8 +1708,8 @@
               "status": "preview"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; a geo fix read once and by a watch; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a geo fix read once and by a watch; no registration after dispose)"
             },
             "android-tv": {
               "status": "preview",
@@ -1705,8 +1736,8 @@
               "status": "preview"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; values read and the connection held only while watched; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: values read, and the sensor connection held only while watched)"
             },
             "android-tv": {
               "status": "preview",
@@ -1725,8 +1756,8 @@
               "status": "preview"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; the geo: intent resolved and the probe was brought back; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the geo: intent resolved, then the probe brought back)"
             }
           }
         },
@@ -1741,8 +1772,8 @@
               "status": "preview"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; 2,000 rows read over 7 frames, pages and search; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: 2,000 contacts read in pages without a long frame; search finds one)"
             }
           }
         },
@@ -1757,8 +1788,8 @@
               "status": "preview"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; events inserted, read in order and removed; 35 rows, 0 failed)"
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: inserted events read in order within limit and range, then removed)"
             }
           }
         },
@@ -1867,13 +1898,13 @@
               "status": "tested",
               "evidence": "packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; `init --targets web,desktop,roku,tizen,webos,vizio,ps4` from the packed package on Linux)"
             },
-            "android-tv": {
-              "status": "tested",
-              "evidence": "packages/platform/tests/cli/android-smoke.sh (android.yml: android)"
-            },
             "ios,apple-tv": {
               "status": "tested",
               "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple)"
+            },
+            "android-tv,android": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/android-smoke.sh (android.yml: android; `init --targets android-tv` and `init --targets android`, one per matrix entry)"
             }
           }
         },
@@ -1904,17 +1935,17 @@
               "status": "tested",
               "evidence": "packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; the channel zip's contents are asserted)"
             },
-            "android-tv": {
-              "status": "tested",
-              "evidence": "packages/platform/tests/cli/android-smoke.sh (android.yml: android; the debug APK's contents are asserted)"
-            },
             "ios,apple-tv": {
               "status": "tested",
               "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; simulator build, then launched)"
             },
             "desktop-linux": {
-              "status": "preview",
-              "note": "`tests/cli/projects-smoke.sh` builds it only when a runtime is present, and no CI job provides one; `tests/cli/desktop-smoke.sh` builds bytecode and proves a first frame on a machine with a runtime."
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/desktop-smoke.sh (desktop-runtime.yml: linux; `build desktop` writes the bytecode and fonts, and the runtime presents its first frame)"
+            },
+            "android-tv,android": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/android-smoke.sh (android.yml: android; the debug APK's contents are asserted for the TV and the phone matrix entries)"
             }
           }
         },
@@ -1990,16 +2021,16 @@
               "evidence": "packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; the plugin's component is asserted inside the channel zip)"
             },
             "desktop-linux": {
-              "status": "preview",
-              "note": "`tests/cli/projects-smoke.sh` runs `plugins run desktop` only when the machine has a desktop runtime; the `projects` job builds none, so CI skips that step."
-            },
-            "android-tv": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/android-smoke.sh (android.yml: android; Kotlin, JNI, service and sidecar plugins are asserted inside the APK)"
+              "evidence": "packages/platform/tests/cli/projects-smoke.sh (desktop-runtime.yml: linux; with the runtime named, `plugins run desktop` prints the plugin's result)"
             },
             "ios,apple-tv": {
               "status": "tested",
               "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; the Swift plugin returns its result in a simulator)"
+            },
+            "android-tv,android": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/android-smoke.sh (android.yml: android; Kotlin, JNI, service and sidecar plugins are asserted inside the APK, for the TV and the phone)"
             }
           }
         },
@@ -2057,13 +2088,13 @@
             "status": "preview"
           },
           "cells": {
-            "android-tv": {
-              "status": "tested",
-              "evidence": "packages/platform/tests/cli/android-smoke.sh (android.yml: android; the Media3 player is asserted inside the APK)"
-            },
             "ios,apple-tv": {
               "status": "tested",
               "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; the added adapter plays a clip in a simulator)"
+            },
+            "android-tv,android": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/android-smoke.sh (android.yml: android; the Media3 player is asserted inside the APK, for the TV and the phone)"
             }
           }
         },
@@ -2074,9 +2105,13 @@
             "status": "unavailable"
           },
           "cells": {
-            "desktop-linux,desktop-windows,desktop-macos": {
+            "desktop-linux": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/desktop-smoke.sh (desktop-runtime.yml: linux; `add desktop <tgz>` installs the packed host into a generated app, which then builds and runs)"
+            },
+            "desktop-windows,desktop-macos": {
               "status": "preview",
-              "note": "Installs the host package or downloads a prebuilt runtime. Resolution is unit-tested (`tests/cli/unit/add-desktop.test.mjs`); `tests/cli/projects-smoke.sh` installs it only when a built runtime is present, and no CI job provides one."
+              "note": "Resolution is unit-tested (`tests/cli/unit/add-desktop.test.mjs`); no CI job adds the host to an app on Windows or macOS."
             }
           }
         }
@@ -2139,12 +2174,9 @@
             "status": "unavailable"
           },
           "cells": {
-            "android": {
-              "status": "preview"
-            },
-            "android-tv": {
+            "android-tv,android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/android-smoke.sh (android.yml: android; asserts the APK and its three ABI slices; not installed on a device in CI)"
+              "evidence": "packages/platform/tests/cli/android-smoke.sh (android.yml: android; asserts the APK and its three ABI slices for the TV and the phone; not installed on a device in CI)"
             }
           }
         },

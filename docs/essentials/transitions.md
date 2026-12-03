@@ -66,11 +66,11 @@ The settings mean the same on every target. Times are in ms.
 | Setting       | Meaning                                                                                                     |
 | ------------- | ----------------------------------------------------------------------------------------------------------- |
 | `duration`    | The length of one play.                                                                                     |
-| `delay`       | The wait before the first play.                                                                             |
+| `delay`       | The wait before the first play, before every lap of a `loop`, and before the way back of `stopMethod`.      |
 | `easing`      | A name, a `cubic-bezier(x1, y1, x2, y2)` string, or a function from progress to eased progress.             |
 | `loop`        | Play again and again until `stop()`.                                                                        |
 | `repeat`      | How many times to play. `0` and `1` play once.                                                              |
-| `repeatDelay` | The wait between two plays of a `repeat`.                                                                   |
+| `repeatDelay` | The wait between two plays of a `repeat`, at the value the play ended on. A `loop` does not use it.         |
 | `stopMethod`  | `'reverse'`: having reached the target, play back to the start and stop there. With `loop`, back and forth. |
 | `spring`      | Move as a spring does; see [Springs](#springs).                                                             |
 
@@ -147,7 +147,8 @@ onMount(() => {
 
 The controller has:
 
-- `start()`: starts the run, or resumes it after `pause()`.
+- `start()`: starts the run, or resumes it after `pause()`. On an animation
+  that has ended or was stopped, it plays again from where it began.
 - `pause()`: holds the props where they are. A paused animation schedules
   nothing.
 - `stop()`: ends the run. The props stay where they are.
