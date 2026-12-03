@@ -307,6 +307,43 @@
           }
         },
         {
+          "id": "viewport-insets",
+          "feature": "Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "web": {
+              "status": "preview",
+              "note": "`src/sdk/browser-viewport.ts` reads `env(safe-area-inset-*)` and `visualViewport`. No test reads an inset in a browser that has one."
+            },
+            "android": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; the viewport row compares per-edge bar, cutout and keyboard insets with the window manager and checks SafeArea in screenshots across rotations and navigation modes). Additional runs: docs/evidence/2026-12-03-android-viewport-phone.md (API 36) and docs/evidence/2026-12-03-android-viewport-phone-api29.md (API 29)."
+            },
+            "ios": {
+              "status": "preview",
+              "note": "The safe area and the keyboard through UIKit (`hosts/nativescript/viewport.mjs`); `systemBars` and `displayCutout` are zero. No test reads them on a simulator."
+            },
+            "tizen,webos,vizio,ps4": {
+              "status": "unavailable",
+              "note": "`bindTVViewport` (`hosts/web-tv/viewport.mjs`) publishes a zero safe area: a TV browser reports no overscan margin."
+            },
+            "roku": {
+              "status": "unavailable",
+              "note": "The Roku host publishes no viewport; the insets keep their zero defaults."
+            },
+            "android-tv": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-02-android-tv-viewport.md (API 36 TV emulator; the scene's 1920x1080 design at the display's scale, and a zero safe area matching the window's inset sources, none)"
+            },
+            "apple-tv": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the services probe fails unless the 1920x1080 scene reports a safe area on every edge in a tvOS simulator)"
+            }
+          }
+        },
+        {
           "id": "touch-scrolling",
           "feature": "Touch scrolling (`scroll=\"touch\"` on Row and Column)",
           "default": {
@@ -400,7 +437,11 @@
               "status": "preview",
               "note": "Back goes through the dispatcher and the host's exitApp; no device run of keyed restore yet."
             },
-            "android,android-tv": {
+            "android": {
+              "status": "preview",
+              "note": "Hardware and gesture Back reach the dispatcher through an androidx `OnBackPressedCallback` with predictive back, enabled only while `back.wants()` is true; at the root the system handles the press (docs/evidence/2026-12-02-android-back-phone-36.md, docs/evidence/2026-12-02-android-back-phone-30.md). No test asserts keyed restore on a device."
+            },
+            "android-tv": {
               "status": "preview",
               "note": "Hardware Back goes through the dispatcher; no test asserts keyed restore on a device."
             },
@@ -567,7 +608,7 @@
             },
             "android": {
               "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-starter-phone.md (generated starter on an API 36 phone emulator: `Pressed 3 times`)"
+              "evidence": "docs/evidence/2026-12-03-android-starter-phone.md (generated starter on an API 36 phone emulator; the screen renders and three taps update the button and count)"
             },
             "android-tv": {
               "status": "device",
@@ -618,7 +659,7 @@
             },
             "android": {
               "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-starter-phone.md (a freshly generated starter on an API 36 phone emulator)"
+              "evidence": "docs/evidence/2026-12-03-android-starter-phone.md (generated starter on an API 36 phone emulator; launch, three taps and rotation)"
             },
             "android-tv": {
               "status": "device",
@@ -1010,15 +1051,16 @@
               "note": "The showcase probe reports unverified: only a person can feel a vibration."
             },
             "tizen,webos,vizio": {
-              "status": "preview"
+              "status": "unavailable",
+              "note": "Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`)."
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a vibration reaches vibrator_manager)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; phone verify checks vibrator_manager for vibration and selection, success, warning and error feedback constants)"
             },
             "ios": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe performs an impact in a simulator)"
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe calls impact, selection and the three notifications without an error in a simulator, which cannot vibrate)"
             }
           }
         },
@@ -1256,7 +1298,8 @@
               "note": "The showcase probe reports unverified: it rotates the screen."
             },
             "tizen,webos,vizio": {
-              "status": "preview"
+              "status": "unavailable",
+              "note": "Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`)."
             },
             "android": {
               "status": "tested",
@@ -1280,7 +1323,8 @@
               "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `systemBars` to report ok in headless Chromium)"
             },
             "tizen,webos,vizio": {
-              "status": "preview"
+              "status": "unavailable",
+              "note": "Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`)."
             },
             "android": {
               "status": "tested",

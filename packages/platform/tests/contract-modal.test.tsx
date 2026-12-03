@@ -121,6 +121,51 @@ v.describe('Modal', () => {
     v.expect(lng.activeElement()).toBe(trigger);
     dispose();
   });
+
+  v.it(
+    'an open dialog wants Back, so Android delivers it at the root',
+    async () => {
+      const [open, setOpen] = createSignal(false);
+      const closed = v.vi.fn(() => setOpen(false));
+      const back = lng.createBackDispatcher();
+      let trigger!: lng.ElementNode;
+
+      const dispose = renderer.render(() => {
+        useFocusManager();
+        return (
+          <>
+            <view
+              ref={(node) => (trigger = node as lng.ElementNode)}
+              width={100}
+              height={40}
+              autofocus
+            />
+            <Modal visible={open} label="Confirm" onRequestClose={closed}>
+              <view width={320} height={200} />
+            </Modal>
+          </>
+        );
+      });
+
+      await waitForUpdate();
+      trigger.setFocus();
+      await flush();
+      v.expect(back.wants()).toBe(false);
+
+      setOpen(true);
+      await waitForUpdate();
+      await flush();
+      v.expect(back.wants()).toBe(true);
+      // The press itself still closes the dialog once.
+      v.expect(back.handle()).toBe(true);
+      v.expect(closed).toHaveBeenCalledTimes(1);
+
+      await waitForUpdate();
+      await flush();
+      v.expect(back.wants()).toBe(false);
+      dispose();
+    },
+  );
 });
 
 v.describe('Toast', () => {
@@ -324,8 +369,7 @@ v.describe('dialog surfaces', () => {
       (node) => node.color === 0x1d2937ff && node.width === 1920,
     );
     const popover = find(
-      (node) =>
-        node.color === theme.colors.surfaceRaised && node.width === 280,
+      (node) => node.color === theme.colors.surfaceRaised && node.width === 280,
     );
     const drawer = find((node) => node.width === 360 && node.height === 1080);
 
