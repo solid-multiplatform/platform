@@ -4,7 +4,7 @@
  * so the platform's `tsc` script fails when a declaration stops holding.
  */
 import { adaptPlayer } from '../adapt.mjs';
-import { createAndroidPlayer } from '../android.mjs';
+import { androidVideo, createAndroidPlayer } from '../android.mjs';
 import { createApplePlayer } from '../apple.mjs';
 import { playerConformance } from '../conformance.mjs';
 import {
@@ -65,6 +65,8 @@ void fake.load({ src: 'a', drm: { widevine: 'https://licence.test/' } });
 // imported, and `webVideo` is one.
 export const engine: Promise<VideoPlayerPort> = loadService('videoPlayer');
 export const web: VideoPlayerPort = webVideo;
+export const android: VideoPlayerPort = androidVideo;
+void createAndroidPlayer({}).setRate(2);
 export const video = Video({
   src: { src: 'https://media.test/a.mp4', startAt: 2 },
   autoplay: true,

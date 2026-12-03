@@ -76,7 +76,11 @@ A browser enters picture-in-picture only while it handles a user's gesture, so c
 
 ### Set-up, once per target
 
-`<Video>` needs two services. The host provides `videoSurface`. The app's entry for a target installs that target's engine as `videoPlayer`:
+`<Video>` needs two services. The host provides `videoSurface`. The target's engine is the `videoPlayer` service.
+
+**An app made with the CLI needs nothing.** When the app depends on the video package (`solid-platform add video …`), the generated entry of a target installs that target's engine.
+
+An app with entries of its own installs it there, once:
 
 ```ts
 // main.web.tsx
@@ -88,13 +92,14 @@ installServices({
 });
 ```
 
-Written as a function, the engine (hls.js and the browser decoders) is loaded when the first `<Video>` mounts, not at start-up.
+Written as a function, the engine (on the web: hls.js and the browser decoders) is loaded when the first `<Video>` mounts, not at start-up.
 
-| Target                            | `videoSurface`          | `videoPlayer`                                                                |
-| --------------------------------- | ----------------------- | ---------------------------------------------------------------------------- |
-| Web (WebGL and Canvas 2D)         | `webHost`, `canvasHost` | `webVideo` from `@solid-multiplatform/video/web`                             |
-| Tizen, webOS, Vizio, PS4          | the same host           | `webVideo`, where the TV plays through a `<video>` element. Not run on a TV. |
-| Android, iOS, tvOS, Roku, desktop | not yet                 | not yet. Use the engine directly, [as below](#get-a-player).                 |
+| Target                    | `videoSurface`               | `videoPlayer`                                                                                              |
+| ------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Web (WebGL and Canvas 2D) | `webHost`, `canvasHost`      | `webVideo` from `@solid-multiplatform/video/web`                                                           |
+| Android, Android TV       | `runAndroid`, `runAndroidTV` | `androidVideo` from `@solid-multiplatform/video/android` (Media3)                                          |
+| Tizen, webOS, Vizio, PS4  | the same host as web         | `webVideo`, where the TV plays through a `<video>` element. Not run on a TV, and not installed by the CLI. |
+| iOS, tvOS, Roku, desktop  | not yet                      | not yet. Use the engine directly, [as below](#get-a-player).                                               |
 
 ### Limits
 

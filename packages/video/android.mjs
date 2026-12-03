@@ -1,4 +1,5 @@
 import { Application, View } from '@nativescript/core';
+import { adaptPlayer } from './adapt.mjs';
 import { NativePlayer, PlayerOperationError } from './native.mjs';
 import { pendingAndroidDriver } from './android-driver.mjs';
 
@@ -115,18 +116,34 @@ function bindEngine(root, bounds, context, player, emit, preparedView) {
     }
     player.setTrackSelectionParameters(builder.build());
   };
+  // Media3 has no position event: the position is read once a second, and
+  // only while it moves. A paused or ended player holds no timer.
+  const poll = (on) => {
+    clearInterval(timer);
+    timer = on ? setInterval(time, 1000) : undefined;
+  };
   const listener = new androidx.media3.common.Player.Listener({
     onTracksChanged: tracks,
+    // A seek: the one way the position changes without playing.
+    onPositionDiscontinuity: time,
     onPlaybackStateChanged(state) {
       if (state === 3) {
         time();
         ready?.();
       } else if (state === 4) emit({ state: 'ended' });
-      else if (state === 2) emit({ state: 'buffering' });
+      // Media3 buffers after every seek, paused or not. Only a player that
+      // is meant to be playing is `buffering`; a paused one stays paused.
+      else if (state === 2 && player.getPlayWhenReady())
+        emit({ state: 'buffering' });
     },
     onIsPlayingChanged(playing) {
+      poll(playing);
       if (playing) emit({ state: 'playing' });
-      else if (player.getPlaybackState() === 3) emit({ state: 'paused' });
+      else {
+        // Where it stopped, which the last tick may not have seen.
+        time();
+        if (player.getPlaybackState() === 3) emit({ state: 'paused' });
+      }
     },
     onPlayerError() {
       const e = new PlayerOperationError(
@@ -147,7 +164,6 @@ function bindEngine(root, bounds, context, player, emit, preparedView) {
         if (view.android) loaded();
         else view.once('loaded', loaded);
         player.addListener(listener);
-        timer = setInterval(time, 1000);
         player.setMediaItem(androidx.media3.common.MediaItem.fromUri(url));
         if (!disposed) player.prepare();
       });
@@ -156,7 +172,13 @@ function bindEngine(root, bounds, context, player, emit, preparedView) {
     selectTextTrack: (id) => select(3, id),
     play: () => player.play(),
     pause: () => player.pause(),
-    seek: (s) => player.seekTo(Math.round(s * 1000)),
+    seek(s) {
+      player.seekTo(Math.round(s * 1000));
+      // Media3 answers with the target at once, but reports the seek in a
+      // callback that can come after the caller has moved on.
+      time();
+    },
+    setRate: (rate) => player.setPlaybackSpeed(rate),
     setPictureMode(mode) {
       view.android.setResizeMode(mode === 'fill' ? 4 : 0);
     },
@@ -216,13 +238,17 @@ function bindEngine(root, bounds, context, player, emit, preparedView) {
 }
 
 export function createAndroidPlayer(root, { target = 'android', bounds } = {}) {
-  return new NativePlayer(
+  // Kept across sources: each source has an ExoPlayer of its own.
+  let rate = 1;
+  const player = new NativePlayer(
     target,
     'media3',
     (_request, emit) => {
       const context = Application.android.context;
-      const bind = (engine, view) =>
-        bindEngine(root, bounds, context, engine, emit, view);
+      const bind = (engine, view) => {
+        if (rate !== 1) engine.setPlaybackSpeed(rate);
+        return bindEngine(root, bounds, context, engine, emit, view);
+      };
       const factory =
         globalThis.dev?.solidmultiplatform?.video?.AndroidPlayerFactory;
       if (factory) {
@@ -249,4 +275,29 @@ export function createAndroidPlayer(root, { target = 'android', bounds } = {}) {
       canSelectAudioTrack: true,
     },
   );
+  /** Playback speed, for the loaded source and every later one. */
+  player.setRate = async (value) => {
+    rate = value;
+    try {
+      await player.perform('setRate', value);
+    } catch (error) {
+      // No source is loaded: the next one starts at this rate.
+      if (!['invalid-state', 'unsupported-operation'].includes(error.code))
+        throw error;
+    }
+  };
+  return player;
 }
+
+/**
+ * The Media3 engine as the `videoPlayer` service: its PlayerView fills the
+ * host's surface, under the scene.
+ */
+export const androidVideo = {
+  create(surface) {
+    const engine = createAndroidPlayer(surface.container);
+    return adaptPlayer(engine, {
+      rate: { set: (rate) => engine.setRate(rate) },
+    });
+  },
+};
