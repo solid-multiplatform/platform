@@ -164,3 +164,28 @@ This creates `plugins/greeting` with an implementation for each configured targe
 - [Layout](/flow/layout.md) and [Styling](/essentials/styling.md): writing UI.
 - [Services](/services.md): calling device features.
 - [Feature matrix](/features.md): what is tested on which target.
+
+## Phone app icon and splash
+
+`icons` and `splash` in `solid-platform.config.json` can name one PNG file or
+map `android`, `ios`, and `default` to different files. File paths are relative
+to the project root. If the map only has dimensions such as `1024` or
+`1024x1024`, the phone build uses the largest entry. The iOS icon must be a
+1024 by 1024 PNG. [Apple app icons](https://developer.apple.com/documentation/xcode/configuring-your-app-icon)
+
+```json
+{
+  "icons": { "default": "art/icon.png" },
+  "splash": {
+    "android": "art/android-launch.png",
+    "ios": "art/iphone-launch.png"
+  }
+}
+```
+
+`solid-platform build` packages these images from staged copies of
+`App_Resources`. Your authored launcher and launch-screen resources stay in
+place. Changing the path replaces the staged artwork on the next build.
+Removing either setting returns that part of the native package to your
+authored resources. The Android system controls the splash icon mask on
+Android 12 and later. [Android splash screens](https://developer.android.com/develop/ui/views/launch/splash-screen)

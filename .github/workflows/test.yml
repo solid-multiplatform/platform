@@ -220,3 +220,7 @@ jobs:
       - name: Invoke Swift command in simulator
         timeout-minutes: 12
         run: bash tests/cli/apple-smoke.sh ${{ matrix.target }} launch
+      - name: Check configured phone artwork in simulator builds
+        if: matrix.target == 'ios'
+        timeout-minutes: 16
+        run: node tests/cli/phone-branding-smoke.mjs ios
