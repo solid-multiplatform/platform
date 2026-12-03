@@ -28,11 +28,12 @@ export function runNativeApp(
   loadApp,
   bindDevice,
   createCanvas = () => new Canvas(),
+  createRoot = () => new GridLayout(),
 ) {
   installShims();
   Application.run({
     create() {
-      const root = new GridLayout();
+      const root = createRoot();
       // iOS screen bounds already include the viewport's UIKit safe insets.
       // Keep GridLayout from adding the same offset to its native children.
       if (target === 'ios') root.iosIgnoreSafeArea = true;

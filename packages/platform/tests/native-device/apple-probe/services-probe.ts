@@ -9,7 +9,7 @@ import {
   serviceAvailable,
 } from '@solid-multiplatform/platform/services';
 import type {} from '@solid-multiplatform/platform/biometrics';
-import type {} from '@solid-multiplatform/platform/device';
+import { applySystemBarStyle } from '@solid-multiplatform/platform/device';
 import type {} from '@solid-multiplatform/platform/files';
 import type {} from '@solid-multiplatform/platform/geolocation';
 import type {} from '@solid-multiplatform/platform/media';
@@ -61,6 +61,7 @@ export async function runServicesProbe(form: 'phone' | 'tv'): Promise<void> {
       'notifications',
       'orientation',
       'share',
+      'systemBars',
     ] as const
   ).filter((name) => serviceAvailable(name) === 'unavailable');
   write();
@@ -122,6 +123,43 @@ export async function runServicesProbe(form: 'phone' | 'tv'): Promise<void> {
     expect(application.idleTimerDisabled === false, 'idle timer still off');
   });
   if (form === 'phone') {
+    await check('systemBars', async () => {
+      const window = UIApplication.sharedApplication.keyWindow!;
+      const controller = window.rootViewController!;
+      const manager = window.windowScene!.statusBarManager!;
+      const before = controller.preferredStatusBarStyle;
+      const wasHidden = manager.statusBarHidden;
+      const home = controller.prefersHomeIndicatorAutoHidden;
+      const restore = applySystemBarStyle({
+        statusBar: { content: 'light', hidden: !wasHidden },
+        navigationBar: { hidden: !home },
+      });
+      const waitForVisibility = async (hidden: boolean) => {
+        for (let i = 0; i < 50 && manager.statusBarHidden !== hidden; i++)
+          await wait(100);
+        expect(
+          manager.statusBarHidden === hidden,
+          'system status bar visibility',
+        );
+      };
+      try {
+        await waitForVisibility(!wasHidden);
+        expect(controller.preferredStatusBarStyle === 1, 'light glyphs');
+        expect(
+          controller.prefersHomeIndicatorAutoHidden !== home,
+          'home indicator preference',
+        );
+      } finally {
+        restore();
+      }
+      await waitForVisibility(wasHidden);
+      expect(controller.preferredStatusBarStyle === before, 'glyphs restored');
+      expect(
+        controller.prefersHomeIndicatorAutoHidden === home,
+        'home indicator restored',
+      );
+      return 'status bar visibility and controller preferences applied and restored';
+    });
     await check('clipboard', async () => {
       const port = await loadService('clipboard');
       await port.writeText('solid-probe');
