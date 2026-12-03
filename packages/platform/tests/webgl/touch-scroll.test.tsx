@@ -100,11 +100,21 @@ test('a mouse drag flings a Row, snaps it and stops', async () => {
       );
     };
 
-    // Drag left from x=500 to x=100 over about 100 ms: a real fling.
-    send('pointerdown', 500, 100);
-    for (let x = 470; x >= 100; x -= 30) {
-      await sleep(9);
-      send('pointermove', x, 100);
+    // Give the synthetic drag a fixed cadence. Timer delays in a busy browser
+    // can otherwise leave the same pointer positions with too little velocity
+    // to fling. Release and the renderer use the real clock.
+    let sampleTime = performance.now() - 224;
+    const clock = vi
+      .spyOn(performance, 'now')
+      .mockImplementation(() => sampleTime);
+    try {
+      send('pointerdown', 500, 100);
+      for (let x = 470; x >= 110; x -= 30) {
+        sampleTime += 16;
+        send('pointermove', x, 100);
+      }
+    } finally {
+      clock.mockRestore();
     }
     // The rail followed the pointer.
     const dragged = -row.x;
