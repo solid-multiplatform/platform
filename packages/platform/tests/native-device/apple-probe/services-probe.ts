@@ -16,6 +16,7 @@ import type {} from '@solid-multiplatform/platform/media';
 import type {} from '@solid-multiplatform/platform/i18n';
 import type {} from '@solid-multiplatform/platform/shortcuts';
 import type {} from '@solid-multiplatform/platform/theme';
+import { viewport } from '@solid-multiplatform/platform/viewport';
 
 const NSDocumentDirectory = 9;
 const NSUserDomainMask = 1;
@@ -393,6 +394,8 @@ export async function runServicesProbe(form: 'phone' | 'tv'): Promise<void> {
       return 'requested';
     });
   }
+  // What the host published, as the scene reads it; check.mjs judges it.
+  results.viewport = viewport();
   results.done = true;
   write();
 }

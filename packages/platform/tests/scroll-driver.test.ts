@@ -1,7 +1,5 @@
-// The scroll engine with a driver: a fling or a glide is one animation the
-// driver runs (the renderer, for a node), on the path the engine would have
-// stepped a frame at a time. Each case runs a twin engine without a driver
-// on the same fake clock and compares the two.
+// The scroll engine delegates flings, glides and bounces to the renderer.
+// Compare its animation paths against the stepped engine on a fake clock.
 import { describe, expect, test } from 'vitest';
 import { createScrollEngine, type ScrollDriver } from '../src/sdk/scroll.js';
 
@@ -198,40 +196,107 @@ describe('scroll engine with a driver', () => {
     expect(run.to).toBe(200);
 
     // To the edge the two agree; the twin crosses it inside one frame.
-    let peak = 0;
-    let speedAtEdge = 0;
     while (p.clock.now() - run.began + 16 < run.duration) {
       p.advance(16);
       const elapsed = p.clock.now() - run.began;
       expect(Math.abs(run.at(elapsed) - p.twin.offset())).toBeLessThan(0.5);
     }
     p.advance(16);
-    speedAtEdge = p.twin.velocity();
+    const speedAtEdge = p.twin.velocity();
     expect(p.twin.offset()).toBe(200);
 
-    // The animation ends at the edge: the engine takes over with the speed
-    // the content has there, and runs the bounce on frames.
+    // The bounce starts with the edge velocity and goes out to the peak.
     await run.finish();
     expect(p.driven.offset()).toBe(200);
     expect(p.driven.velocity()).toBeCloseTo(speedAtEdge, 3);
-    expect(p.clock.pending()).toBe(1);
+    const outward = p.state.runs[1]!;
+    expect(outward.from).toBe(200);
+    expect(outward.to).toBeGreaterThan(201);
+
     let frames = 0;
-    while (p.clock.pending() > 0 && frames++ < 1000) {
-      p.clock.advance(16);
-      peak = Math.max(peak, p.driven.offset());
-    }
     let twinPeak = 200;
-    frames = 0;
     while (p.twinClock.pending() > 0 && frames++ < 1000) {
       p.twinClock.advance(16);
       twinPeak = Math.max(twinPeak, p.twin.offset());
     }
-    expect(peak).toBeGreaterThan(201);
-    expect(Math.abs(peak - twinPeak)).toBeLessThan(1);
+    expect(Math.abs(outward.to - twinPeak)).toBeLessThan(1);
+    p.clock.advance(outward.duration);
+    const speedAtPeak = p.driven.velocity();
+    await outward.finish();
+    const back = p.state.runs[2]!;
+    expect(back.from).toBe(outward.to);
+    expect(back.to).toBe(200);
+    expect(p.driven.velocity()).toBeCloseTo(speedAtPeak, 6);
+    await back.finish();
     expect(p.driven.offset()).toBe(200);
     expect(p.twin.offset()).toBe(200);
     expect(p.driven.settled()).toBe(true);
+    expect(p.state.runs).toHaveLength(3);
+    expect(p.clock.requested()).toBe(0);
+    expect(p.settles()).toBe(1);
+  });
+
+  test('cancelled overscroll returns along the same curve in one animation', async () => {
+    const p = pair(1_200, 1_000);
+    for (const engine of [p.driven, p.twin]) {
+      engine.dragAxis('start', 0);
+      engine.dragAxis('move', 150);
+      engine.dragAxis('cancel', 150);
+    }
     expect(p.state.runs).toHaveLength(1);
+    const run = p.state.runs[0]!;
+    expect(run.from).toBeLessThan(0);
+    expect(run.to).toBe(0);
+    for (const dt of [13, 24, 16, 32, 8, 16]) {
+      p.advance(dt);
+      expect(run.at(p.clock.now() - run.began)).toBeCloseTo(p.twin.offset(), 6);
+    }
+    await run.finish();
+    expect(p.driven.offset()).toBe(0);
+    expect(p.driven.settled()).toBe(true);
+    expect(p.clock.requested()).toBe(0);
+  });
+
+  test('an inward fling from overscroll decelerates into bounds without frames', async () => {
+    const p = pair(10_000, 1_000);
+    for (const engine of [p.driven, p.twin]) engine.dragAxis('start', 0);
+    for (const [dt, position] of [
+      [40, 100],
+      [16, 80],
+      [16, 60],
+      [16, 40],
+    ]) {
+      p.advance(dt!);
+      for (const engine of [p.driven, p.twin])
+        engine.dragAxis('move', position!);
+    }
+    for (const engine of [p.driven, p.twin]) engine.dragAxis('end', 40);
+    expect(p.state.runs).toHaveLength(1);
+    const run = p.state.runs[0]!;
+    expect(run.from).toBeLessThan(0);
+    for (let elapsed = 16; elapsed < run.duration; elapsed += 16) {
+      p.advance(16);
+      expect(Math.abs(run.at(elapsed) - p.twin.offset())).toBeLessThan(0.5);
+    }
+    p.advance(16);
+    await run.finish();
+    expect(p.driven.offset()).toBe(p.twin.offset());
+    expect(p.driven.offset()).toBeGreaterThan(0);
+    expect(p.clock.requested()).toBe(0);
+  });
+
+  test('a finger can interrupt the outward leg without starting the return', async () => {
+    const p = pair(1_200, 1_000);
+    p.fling(150);
+    await p.state.runs[0]!.finish();
+    const outward = p.state.runs[1]!;
+    p.clock.advance(outward.duration / 2);
+    p.driven.dragAxis('start', 0);
+    await Promise.resolve();
+    expect(p.driven.offset()).toBeCloseTo(outward.at(outward.duration / 2), 6);
+    expect(p.state.runs).toHaveLength(2);
+    expect(p.clock.requested()).toBe(0);
+    expect(p.settles()).toBe(0);
   });
 
   test('to() with a duration is one animation that ends when the stepped glide does', async () => {

@@ -24,6 +24,7 @@ const sleep = (ms: number) =>
 
 async function fling(
   content: ElementNode,
+  contentWidth: number,
   driven: boolean,
   distance: number,
 ): Promise<FlingCount> {
@@ -78,7 +79,7 @@ async function fling(
       : undefined,
   });
   try {
-    engine.layout(20_000, 1_000);
+    engine.layout(contentWidth, 1_000);
     engine.dragAxis('start', 0);
     for (let i = 1; i <= 3; i++) {
       dragTime = i * 16;
@@ -109,6 +110,7 @@ async function fling(
  */
 export async function countFling(
   render: (code: () => unknown) => () => void,
+  contentWidth = 20_000,
 ): Promise<{
   stepped: FlingCount;
   driven: FlingCount;
@@ -116,8 +118,8 @@ export async function countFling(
   let content!: ElementNode;
   const dispose = render(() => (
     <view width={1000} height={200} clipping>
-      <view ref={content} width={20_000} height={200}>
-        {Array.from({ length: 12 }, (_, i) => (
+      <view ref={content} width={contentWidth} height={200}>
+        {Array.from({ length: Math.min(12, contentWidth / 200) }, (_, i) => (
           <view x={i * 200} width={180} height={200} color={0x385f92ff} />
         ))}
       </view>
@@ -125,8 +127,8 @@ export async function countFling(
   ));
   try {
     await sleep(200);
-    const stepped = await fling(content, false, 120);
-    const driven = await fling(content, true, 120);
+    const stepped = await fling(content, contentWidth, false, 120);
+    const driven = await fling(content, contentWidth, true, 120);
     return { stepped, driven };
   } finally {
     dispose();
