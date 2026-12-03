@@ -184,6 +184,10 @@ test("the entry installs the target's playback engine, where it has one", () => 
     ['android-tv', 'android', 'androidVideo'],
     ['ios', 'apple', 'appleVideo'],
     ['apple-tv', 'apple', 'appleTVVideo'],
+    ['tizen', 'web', 'webVideo'],
+    ['webos', 'web', 'webVideo'],
+    ['vizio', 'web', 'webVideo'],
+    ['ps4', 'web', 'webVideo'],
   ]) {
     const lines = videoEngine(target);
     // As a function: the engine's module loads with the first video.
@@ -198,6 +202,6 @@ test("the entry installs the target's playback engine, where it has one", () => 
   }
   // No surface under the scene there yet: nothing is installed, and
   // `<Video>` reports the missing service.
-  for (const target of ['roku', 'tizen', 'webos', 'desktop'])
+  for (const target of ['roku', 'desktop'])
     assert.equal(videoEngine(target), '', target);
 });
