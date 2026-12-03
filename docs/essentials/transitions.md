@@ -59,11 +59,29 @@ Config.animationSettings = {
 };
 ```
 
-The settings are `duration`, `delay`, `easing`, `loop`, `repeat`, `repeatDelay`
-and `stopMethod` (`'reverse'` or `false`). Times are in ms. `easing` is a name
-or a function from progress to eased progress.
-
 Set `animationSettings` on one element to change its defaults.
+
+The settings mean the same on every target. Times are in ms.
+
+| Setting       | Meaning                                                                                                     |
+| ------------- | ----------------------------------------------------------------------------------------------------------- |
+| `duration`    | The length of one play.                                                                                     |
+| `delay`       | The wait before the first play.                                                                             |
+| `easing`      | A name, a `cubic-bezier(x1, y1, x2, y2)` string, or a function from progress to eased progress.             |
+| `loop`        | Play again and again until `stop()`.                                                                        |
+| `repeat`      | How many times to play. `0` and `1` play once.                                                              |
+| `repeatDelay` | The wait between two plays of a `repeat`.                                                                   |
+| `stopMethod`  | `'reverse'`: having reached the target, play back to the start and stop there. With `loop`, back and forth. |
+
+The easing names are `linear`, `step-start`, `step-end`, and the CSS curves
+`ease`, `ease-in`, `ease-out`, `ease-in-out` and `ease-in-`, `ease-out-`,
+`ease-in-out-` followed by `sine`, `cubic`, `circ` or `back` (`ease-out-cubic`).
+A name is the same curve on every target. An unknown name eases linearly.
+
+On Roku, `x`, `y` and `alpha` run on the device's render thread when the
+easing is within 8% of one of the device's own curves; that covers every name
+above except the `back` curves and the steps, which run from JavaScript and
+are exact.
 
 ## Animating directly
 
@@ -83,8 +101,17 @@ onMount(() => {
 <view ref={tile} width={312} height={132} alpha={0} color={0x253040ff} />;
 ```
 
-The controller has `start()`, `stop()`, `pause()`, `restore()`, a `state`, and
-`waitUntilStopped()`, which returns a promise.
+The controller has:
+
+- `start()`: starts the run, or resumes it after `pause()`.
+- `pause()`: holds the props where they are. A paused animation schedules
+  nothing.
+- `stop()`: ends the run. The props stay where they are.
+- `restore()`: ends the run and puts the props back to their values from
+  before it.
+- `waitUntilStopped()`: a promise that resolves when the run stops.
+- `state`: `'stopped'` before `start()` and after the run, `'running'`,
+  `'paused'`, or `'scheduled'` between `start()` and the first frame.
 
 The node must be rendered. Calling `animate` earlier does nothing.
 

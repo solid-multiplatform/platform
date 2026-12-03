@@ -132,25 +132,62 @@ export type SceneAnimatableProps = Partial<
   > & { scale: number; mount: number; pivot: number }
 >;
 
+/**
+ * Every backend runs these the same way; the conformance suite holds each
+ * to it. Times are in ms.
+ */
 export interface SceneAnimationSettings {
+  /** The length of one play. */
   duration: number;
+  /** The wait before the first play. */
   delay: number;
-  /** An easing name, or a function from progress to eased progress. */
+  /**
+   * A name, a CSS `cubic-bezier(x1, y1, x2, y2)` string, or a function from
+   * progress to eased progress. The names are `linear`, `step-start`,
+   * `step-end`, and the CSS curves `ease`, `ease-in`, `ease-out`,
+   * `ease-in-out` and `ease-in-`, `ease-out-`, `ease-in-out-` followed by
+   * `sine`, `cubic`, `circ` or `back`. An unknown name eases linearly.
+   */
   easing: string | ((progress: number) => number);
+  /** Play again and again until `stop()`. */
   loop: boolean;
+  /** How many times to play. 0 and 1 play once. */
   repeat: number;
+  /** The wait between two plays of a `repeat`. */
   repeatDelay: number;
+  /**
+   * `'reverse'`: having reached the target, play back to the start and stop
+   * there. With `loop`, back and forth.
+   */
   stopMethod: 'reverse' | false;
 }
 
+/**
+ * What `animate` and `animateProp` return. `animate` returns it not started:
+ * `state` is `'stopped'` and nothing moves until `start()`.
+ */
 export interface SceneAnimationController {
+  /** Starts the run, or resumes it after `pause()`. */
   start(): SceneAnimationController;
+  /** Ends the run. The props stay where they are. */
   stop(): SceneAnimationController;
+  /** Holds the props where they are until `start()`. Schedules nothing. */
   pause(): SceneAnimationController;
-  /** Puts the animated props back to their values from before the run. */
+  /**
+   * Ends the run and puts the animated props back to their values from
+   * before it, also when the run has already ended.
+   */
   restore(): SceneAnimationController;
-  /** Resolves when the current run stops, naturally or through `stop()`. */
+  /**
+   * Resolves when the current run stops: at its end, or through `stop()` or
+   * `restore()`. At once when no run is under way. Each run has its own.
+   */
   waitUntilStopped(): Promise<void>;
+  /**
+   * `'stopped'` before `start()` and after the run; `'scheduled'` from
+   * `start()` to the first frame of a backend that has one; `'running'`;
+   * `'paused'`.
+   */
   readonly state: 'scheduled' | 'running' | 'paused' | 'stopped';
 }
 
@@ -181,11 +218,16 @@ export interface SceneNode extends SceneNodeProps {
    * `before` is null. A child that is already a child is moved.
    */
   insertBefore(child: SceneNode, before: SceneNode | null): void;
+  /** A controller that animates `props` from where they are once started. */
   animate(
     props: SceneAnimatableProps,
     settings: Partial<SceneAnimationSettings>,
   ): SceneAnimationController;
-  /** Animates one numeric prop; replaces a running animation of that prop. */
+  /**
+   * Animates one numeric prop, started. A running animation of that prop is
+   * replaced: the prop goes on from where it is, and the controller of the
+   * replaced one is this one or is stopped.
+   */
   animateProp(
     name: string,
     value: number,

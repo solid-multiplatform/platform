@@ -23,6 +23,8 @@ export interface AnimationInit {
   loop?: boolean;
   repeat?: number;
   repeatDelay?: number;
+  /** Play back to the start once the target is reached (`stopMethod: 'reverse'`). */
+  reverse?: boolean;
   onUpdate?: (value: number) => void;
   onWake?: () => void;
   /** Optional eased-progress -> value map (color interpolation). */

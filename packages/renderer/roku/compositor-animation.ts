@@ -1,4 +1,5 @@
 import { Events } from './events.js';
+import { bezierEasing, easingCurve } from '../common/easing.js';
 import type { AnimationSettings } from './animation.js';
 
 let nextMotionSerial = 0;
@@ -11,8 +12,9 @@ export interface MotionSink {
   send(action: MotionAction, serial: number, target: number, duration: number, easing: string, reply: (feedback: MotionFeedback) => void): void;
   dispose(): void;
 }
+/** This backend's own names. A contract name is matched by its curve. */
 const nativeEasings: Record<string, string> = {
-  linear: 'linear', ease: 'inOutQuad', 'ease-in': 'inQuad', 'ease-out': 'outQuad', 'ease-in-out': 'inOutQuad',
+  linear: 'linear',
   easeIn: 'inQuad', easeOut: 'outQuad', easeInOut: 'inOutQuad', quadIn: 'inQuad', quadOut: 'outQuad',
   quadInOut: 'inOutQuad', cubicIn: 'inCubic', cubicOut: 'outCubic', cubicInOut: 'inOutCubic',
 };
@@ -55,33 +57,6 @@ function inOut(t: number, power: number): number {
     : 1 - Math.pow(-2 * t + 2, power) / 2;
 }
 
-/** The y a cubic-bezier with these control points gives at `x = u`. */
-function bezierProgress(
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-): (u: number) => number {
-  const cx = 3 * x1;
-  const bx = 3 * (x2 - x1) - cx;
-  const ax = 1 - cx - bx;
-  const cy = 3 * y1;
-  const by = 3 * (y2 - y1) - cy;
-  const ay = 1 - cy - by;
-  const xAt = (t: number) => ((ax * t + bx) * t + cx) * t;
-  const yAt = (t: number) => ((ay * t + by) * t + cy) * t;
-  return (u) => {
-    let lo = 0;
-    let hi = 1;
-    for (let i = 0; i < 24; i++) {
-      const mid = (lo + hi) / 2;
-      if (xAt(mid) < u) lo = mid;
-      else hi = mid;
-    }
-    return yAt((lo + hi) / 2);
-  };
-}
-
 /** The samples a match is measured on: 21 points, ends included. */
 const SAMPLES = Array.from({ length: 21 }, (_, i) => i / 20);
 /** A named curve within this RMS of the bezier is the same curve in practice. */
@@ -95,10 +70,11 @@ const matches = new Map<string, string | undefined>();
 const MATCH_LIMIT = 32;
 
 /**
- * The named SceneGraph easing closest to a `cubic-bezier` string, or undefined
- * when none is close enough. Roku's `Animation` node only takes a named curve;
- * the framework's default list transitions are beziers, which used to fall
- * back to the JavaScript clock even though the render thread could run them.
+ * The named SceneGraph easing closest to a contract easing (a curve name or
+ * a `cubic-bezier` string), or undefined when none is close enough. Roku's
+ * `Animation` node only takes a named curve; the framework's default list
+ * transitions are beziers, which used to fall back to the JavaScript clock
+ * even though the render thread could run them.
  * The match is within 8% RMS over the curve, not an identity: a bezier closer
  * to no named curve stays on the JavaScript clock, where it is exact.
  */
@@ -112,22 +88,13 @@ export function nearestNativeEasing(easing: string): string | undefined {
 }
 
 function matchBezier(easing: string): string | undefined {
-  const match = /^cubic-bezier\(\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)\s*\)$/.exec(
-    easing.trim(),
-  );
-  if (match === null) return undefined;
-  const [x1, y1, x2, y2] = match.slice(1, 5).map(Number) as [
-    number,
-    number,
-    number,
-    number,
-  ];
-  if (![x1, y1, x2, y2].every((value) => Number.isFinite(value)))
-    return undefined;
+  const points = easingCurve(easing);
+  if (points === null) return undefined;
+  const [x1, y1, x2, y2] = points;
   // A control point outside 0..1 overshoots or anticipates on purpose. No
   // named curve does, however close the average is.
   if (y1 < 0 || y1 > 1 || y2 < 0 || y2 > 1) return undefined;
-  const curve = bezierProgress(x1, y1, x2, y2);
+  const curve = bezierEasing(x1, y1, x2, y2);
   const samples = SAMPLES.map(curve);
   let best: string | undefined;
   let bestError = Infinity;
@@ -152,10 +119,8 @@ export function compositorEasing(settings: AnimationSettings): string | undefine
   if (typeof easing !== 'string') return undefined;
   const named = nativeEasings[easing];
   if (named !== undefined) return named;
-  // A bezier with a scene easing name near it runs on the render thread too.
-  return easing.startsWith('cubic-bezier(')
-    ? nearestNativeEasing(easing)
-    : undefined;
+  // A curve with a scene easing name near it runs on the render thread too.
+  return nearestNativeEasing(easing);
 }
 
 export class CompositorAnimation extends Events {
@@ -215,7 +180,6 @@ export class CompositorAnimation extends Events {
     this.state = 'stopped';this.send('stop');this.emit('stop');return this;
   }
   restore(): this { if (!this.removed) this.begin(this.initial, 0);return this; }
-  reverse(): this { if (!this.removed) this.begin(this.initial, this.duration);return this; }
   retarget(target: number): this { if (!this.removed) this.begin(target, this.duration);return this; }
   tick(_delta: number): boolean { return !this.done; }
   remove() { if (this.removed) return;this.removed = true;this.state = 'stopped';this.serial++;this.sink.dispose();this.emit('stop'); }

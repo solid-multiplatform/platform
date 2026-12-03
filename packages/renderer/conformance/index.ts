@@ -10,6 +10,7 @@
  */
 import {
   RenderState,
+  type SceneAnimationController,
   type SceneNode,
   type SceneRenderer,
   type SceneTextNode,
@@ -59,6 +60,85 @@ function order(
       `${what}: paint order is [${actual.map((n) => n.x).join(', ')}], expected [${expected.map((n) => n.x).join(', ')}] (by x)`,
     );
 }
+
+function near(
+  actual: number,
+  expected: number,
+  tolerance: number,
+  what: string,
+): void {
+  if (!(Math.abs(actual - expected) <= tolerance))
+    fail(`${what}: expected ${expected} within ${tolerance}, got ${actual}`);
+}
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** `promise`, or a failure when it has not settled after `ms`. */
+function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(
+      () =>
+        reject(
+          new Error(`scene conformance: ${what} did not happen in ${ms} ms`),
+        ),
+      ms,
+    );
+    promise.then((value) => {
+      clearTimeout(timer);
+      resolve(value);
+    }, reject);
+  });
+}
+
+/**
+ * The y of a CSS cubic-bezier at x = `progress`, by bisection. The suite's
+ * own reference: it shares no code with any backend's easing.
+ */
+function cubicBezier(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  progress: number,
+): number {
+  const at = (a: number, b: number, t: number) =>
+    3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t * t * t;
+  let low = 0;
+  let high = 1;
+  for (let i = 0; i < 40; i++) {
+    const mid = (low + high) / 2;
+    if (at(x1, x2, mid) < progress) low = mid;
+    else high = mid;
+  }
+  return at(y1, y2, (low + high) / 2);
+}
+
+/**
+ * The curve names every backend knows, as CSS cubic-bezier control points,
+ * and one `cubic-bezier()` string. `linear`, `step-start` and `step-end`
+ * are the other names.
+ */
+const EASINGS: Record<string, [number, number, number, number]> = {
+  ease: [0.25, 0.1, 0.25, 1],
+  'ease-in': [0.42, 0, 1, 1],
+  'ease-out': [0, 0, 0.58, 1],
+  'ease-in-out': [0.42, 0, 0.58, 1],
+  'ease-in-sine': [0.12, 0, 0.39, 0],
+  'ease-out-sine': [0.61, 1, 0.88, 1],
+  'ease-in-out-sine': [0.37, 0, 0.63, 1],
+  'ease-in-cubic': [0.32, 0, 0.67, 0],
+  'ease-out-cubic': [0.33, 1, 0.68, 1],
+  'ease-in-out-cubic': [0.65, 0, 0.35, 1],
+  'ease-in-circ': [0.55, 0, 1, 0.45],
+  'ease-out-circ': [0, 0.55, 0.45, 1],
+  'ease-in-out-circ': [0.85, 0, 0.15, 1],
+  'ease-in-back': [0.36, 0, 0.66, -0.56],
+  'ease-out-back': [0.34, 1.56, 0.64, 1],
+  'ease-in-out-back': [0.68, -0.6, 0.32, 1.6],
+  'cubic-bezier(0.2, 0, 0, 1)': [0.2, 0, 0, 1],
+};
+
+/** How long a case waits for something an animation should do, in ms. */
+const PATIENCE = 3000;
 
 export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
   const cases: ConformanceCase[] = [];
@@ -219,6 +299,451 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
     equal(node.alpha, 0.5, 'alpha after animateProp');
   });
 
+  /** Frames until `done()` holds; fails when it never does. */
+  const until = async (done: () => boolean, what: string) => {
+    const started = Date.now();
+    while (!done()) {
+      if (Date.now() - started > PATIENCE)
+        fail(`${what} did not happen in ${PATIENCE} ms`);
+      await h.settle();
+    }
+  };
+  /**
+   * A linear easing that counts how often progress went back: once per lap
+   * of a loop, a repeat or a reverse. A frame that takes a whole lap in one
+   * step hides it, so the count is never too high and may be too low.
+   */
+  const lapCounter = () => {
+    let last = 0;
+    const counter = {
+      laps: 0,
+      easing(progress: number) {
+        if (progress < last) counter.laps++;
+        last = progress;
+        return progress;
+      },
+    };
+    return counter;
+  };
+
+  // No case below reads a wall clock, and none fails because frames came
+  // late. Where a case needs to know how far an animation should be, a
+  // linear animation started in the same turn tells it: the two step
+  // together, whatever the frames do, and a backend's animation clock may
+  // run ahead of the wall clock (one that steps in whole display frames
+  // does). Where a case needs an animation in mid-flight, the animation is
+  // far longer than any wait.
+
+  /** The duration of an animation that a case catches in mid-flight, in ms. */
+  const LONG = 20000;
+  /** How far short of a wait, in ms, a frame still counts as inside it. */
+  const MARGIN = 40;
+
+  /**
+   * Runs `check(elapsed)` on each sampled frame of a linear animation of
+   * `duration` ms, with the ms it has run. `make` returns the animations
+   * under test, not started: they are started with the linear one, one
+   * call after the other, so a backend that reads a clock at `start()`
+   * starts them together too. When no frame fell inside the run, the whole
+   * of it is run again, three times at most.
+   */
+  const alongside = async (
+    r: SceneRenderer,
+    duration: number,
+    make: () => SceneAnimationController[],
+    check: (elapsed: number) => void,
+  ) => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const linear = box(r, r.root, 0);
+      const reference = linear.animate(
+        { x: 1000 },
+        { duration, easing: 'linear' },
+      );
+      const made = make();
+      reference.start();
+      for (const controller of made) controller.start();
+      let samples = 0;
+      await until(() => {
+        const progress = linear.x / 1000;
+        if (progress > 0 && progress < 1) {
+          samples++;
+          check(progress * duration);
+        }
+        return reference.state === 'stopped';
+      }, 'a linear animation ending');
+      if (samples > 0) return;
+      for (const controller of made) controller.stop();
+    }
+    fail(`no frame fell inside a ${duration} ms animation, three times over`);
+  };
+
+  add('animate moves nothing until start()', async (r) => {
+    const waiting = box(r, r.root, 0);
+    const idle = waiting.animate({ x: 50 }, { duration: 1 });
+    equal(idle.state, 'stopped', 'state before start()');
+    const other = box(r, r.root, 0);
+    await within(
+      other.animate({ x: 50 }, { duration: 1 }).start().waitUntilStopped(),
+      PATIENCE,
+      'another animation ending',
+    );
+    await h.settle();
+    equal(waiting.x, 0, 'x of a node whose animation was never started');
+    await within(idle.start().waitUntilStopped(), PATIENCE, 'its own end');
+    equal(waiting.x, 50, 'x after it was started');
+  });
+
+  add('a named easing follows its CSS curve', async (r) => {
+    const names = Object.keys(EASINGS);
+    let eased: SceneNode[] = [];
+    let stepStart!: SceneNode;
+    let stepEnd!: SceneNode;
+    let controllers: SceneAnimationController[] = [];
+    await alongside(
+      r,
+      600,
+      () => {
+        eased = names.map(() => box(r, r.root, 0));
+        stepStart = box(r, r.root, 0);
+        stepEnd = box(r, r.root, 0);
+        const run = (node: SceneNode, easing: string) =>
+          node.animate({ x: 1000 }, { duration: 600, easing });
+        controllers = eased.map((node, i) => run(node, names[i]!));
+        controllers.push(
+          run(stepStart, 'step-start'),
+          run(stepEnd, 'step-end'),
+        );
+        return controllers;
+      },
+      (elapsed) => {
+        const progress = elapsed / 600;
+        const at = ' at progress ' + progress.toFixed(3);
+        for (let i = 0; i < names.length; i++) {
+          const [x1, y1, x2, y2] = EASINGS[names[i]!]!;
+          near(
+            eased[i]!.x,
+            1000 * cubicBezier(x1, y1, x2, y2, progress),
+            10,
+            names[i] + at,
+          );
+        }
+        equal(stepStart.x, 1000, 'step-start' + at);
+        equal(stepEnd.x, 0, 'step-end' + at);
+      },
+    );
+    for (const controller of controllers)
+      await within(controller.waitUntilStopped(), PATIENCE, 'an eased end');
+    for (const node of [...eased, stepStart, stepEnd])
+      equal(node.x, 1000, 'x at the end of an eased animation');
+  });
+
+  add('an easing function maps progress to eased progress', async (r) => {
+    let eased!: SceneNode;
+    let controller!: SceneAnimationController;
+    let outside = NaN;
+    const square = (progress: number) => {
+      if (!(progress >= 0 && progress <= 1)) outside = progress;
+      return progress * progress;
+    };
+    await alongside(
+      r,
+      400,
+      () => {
+        eased = box(r, r.root, 0);
+        controller = eased.animate(
+          { x: 1000 },
+          { duration: 400, easing: square },
+        );
+        return [controller];
+      },
+      (elapsed) => {
+        const progress = elapsed / 400;
+        near(eased.x, 1000 * progress * progress, 10, 'x at ' + progress);
+      },
+    );
+    await within(controller.waitUntilStopped(), PATIENCE, 'the eased end');
+    equal(eased.x, 1000, 'x at the end');
+    if (outside === outside)
+      fail('the easing function was called with progress ' + outside);
+  });
+
+  add('a colour animates channel by channel', async (r) => {
+    let node!: SceneNode;
+    let controller!: SceneAnimationController;
+    await alongside(
+      r,
+      400,
+      () => {
+        node = box(r, r.root, 0);
+        node.color = 0xff0000ff;
+        controller = node.animate(
+          { color: 0x0000ffff },
+          { duration: 400, easing: 'linear' },
+        );
+        return [controller];
+      },
+      (elapsed) => {
+        const progress = elapsed / 400;
+        const color = node.color;
+        const at = ' at progress ' + progress.toFixed(3);
+        near(color >>> 24, 255 * (1 - progress), 6, 'red' + at);
+        equal((color >>> 16) & 0xff, 0, 'green' + at);
+        near((color >>> 8) & 0xff, 255 * progress, 6, 'blue' + at);
+        equal(color & 0xff, 0xff, 'alpha' + at);
+      },
+    );
+    await within(controller.waitUntilStopped(), PATIENCE, 'the colour end');
+    equal(node.color, 0x0000ffff, 'color at the end');
+  });
+
+  for (const same of [true, false])
+    add(
+      'animateProp on a moving prop goes on from where it is, ' +
+        (same ? 'with the same settings object' : 'with new settings'),
+      async (r) => {
+        const node = box(r, r.root, 0);
+        const settings = { duration: 400, easing: 'linear' };
+        const first = node.animateProp('x', 1000, settings);
+        await until(() => node.x > 100, 'x passing 100');
+        const at = node.x;
+        const second = node.animateProp(
+          'x',
+          0,
+          same ? settings : { duration: 400, easing: 'linear' },
+        );
+        equal(node.x, at, 'x right after the second animateProp');
+        if (second !== first && first.state !== 'stopped')
+          fail('the replaced controller is ' + first.state + ', not stopped');
+        await h.settle();
+        if (!(node.x <= at && node.x >= 0))
+          fail(`x left ${at} for ${node.x}, away from its new target 0`);
+        await within(second.waitUntilStopped(), PATIENCE, 'the second end');
+        equal(node.x, 0, 'x at the end');
+        await h.settle();
+        equal(node.x, 0, 'x a frame after the end');
+      },
+    );
+
+  add('waitUntilStopped waits for each run of a reused prop', async (r) => {
+    const node = box(r, r.root, 0);
+    const settings = { duration: 100, easing: 'linear' };
+    await within(
+      node.animateProp('x', 100, settings).waitUntilStopped(),
+      PATIENCE,
+      'the first run ending',
+    );
+    equal(node.x, 100, 'x after the first run');
+    const second = node.animateProp('x', 200, settings);
+    let stopped = false;
+    const wait = second.waitUntilStopped().then(() => {
+      stopped = true;
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    if (stopped && node.x !== 200)
+      fail('waitUntilStopped resolved while x was still ' + node.x);
+    await within(wait, PATIENCE, 'the second run ending');
+    equal(node.x, 200, 'x after the second run');
+  });
+
+  add('pause holds the value and start resumes from it', async (r) => {
+    const node = box(r, r.root, 0);
+    const controller = node
+      .animate({ x: 1000 }, { duration: LONG, easing: 'linear' })
+      .start();
+    let stopped = false;
+    void controller.waitUntilStopped().then(() => {
+      stopped = true;
+    });
+    await until(() => node.x > 0, 'x leaving 0');
+    equal(controller.state, 'running', 'state while x moves');
+    controller.pause();
+    equal(controller.state, 'paused', 'state after pause()');
+    const held = node.x;
+    await sleep(100);
+    await h.settle();
+    equal(node.x, held, 'x while paused');
+    if (stopped) fail('waitUntilStopped resolved while paused');
+    controller.start();
+    await until(() => {
+      if (node.x < held) fail(`x resumed from ${node.x}, behind ${held}`);
+      return node.x > held;
+    }, 'x moving on after the resume');
+    equal(controller.state, 'running', 'state after the resume');
+    controller.stop();
+
+    // Paused before its first frame, a run still plays in full.
+    const short = node.animate({ x: 50 }, { duration: 100 }).start();
+    short.pause();
+    const at = node.x;
+    await h.settle();
+    equal(node.x, at, 'x of a run paused before its first frame');
+    await within(
+      short.start().waitUntilStopped(),
+      PATIENCE,
+      'the end of a run resumed',
+    );
+    equal(node.x, 50, 'x at the end of the resumed run');
+  });
+
+  add('stop leaves the props where they are', async (r) => {
+    const node = box(r, r.root, 0);
+    const controller = node
+      .animate({ x: 1000 }, { duration: LONG, easing: 'linear' })
+      .start();
+    const wait = controller.waitUntilStopped();
+    await until(() => node.x > 0, 'x leaving 0');
+    controller.stop();
+    const at = node.x;
+    equal(controller.state, 'stopped', 'state after stop()');
+    await within(wait, PATIENCE, 'waitUntilStopped resolving after stop()');
+    await h.settle();
+    equal(node.x, at, 'x a frame after stop()');
+    if (!(at > 0 && at < 1000)) fail('stop() moved x to ' + at);
+  });
+
+  add('restore puts the props back and stops', async (r) => {
+    const node = box(r, r.root, 20);
+    const controller = node
+      .animate({ x: 1000, alpha: 0.2 }, { duration: LONG, easing: 'linear' })
+      .start();
+    const wait = controller.waitUntilStopped();
+    await until(() => node.x > 20, 'x leaving 20');
+    controller.restore();
+    equal(node.x, 20, 'x after restore()');
+    equal(node.alpha, 1, 'alpha after restore()');
+    equal(controller.state, 'stopped', 'state after restore()');
+    await within(wait, PATIENCE, 'waitUntilStopped resolving after restore()');
+    await h.settle();
+    equal(node.x, 20, 'x a frame after restore()');
+
+    const ended = node.animate({ x: 500 }, { duration: 1 }).start();
+    await within(ended.waitUntilStopped(), PATIENCE, 'a second run ending');
+    equal(node.x, 500, 'x after the second run');
+    ended.restore();
+    equal(node.x, 20, 'x after restore() on a run that had ended');
+  });
+
+  add('a looping animation runs until it is stopped', async (r) => {
+    const node = box(r, r.root, 0);
+    const counter = lapCounter();
+    const controller = node
+      .animate({ x: 100 }, { duration: 60, loop: true, easing: counter.easing })
+      .start();
+    let stopped = false;
+    void controller.waitUntilStopped().then(() => {
+      stopped = true;
+    });
+    await until(() => counter.laps >= 2 || stopped, 'a third lap starting');
+    if (stopped) fail('a looping animation stopped by itself');
+    controller.stop();
+    equal(controller.state, 'stopped', 'state after stop()');
+    await within(controller.waitUntilStopped(), PATIENCE, 'the loop stopping');
+  });
+
+  add('repeat is the number of plays', async (r) => {
+    let node!: SceneNode;
+    let controller!: SceneAnimationController;
+    let counter = lapCounter();
+    // Three plays of 100 ms: not over before 300 ms, and started over twice
+    // at most.
+    await alongside(
+      r,
+      400,
+      () => {
+        counter = lapCounter();
+        node = box(r, r.root, 0);
+        controller = node.animate(
+          { x: 100 },
+          { duration: 100, repeat: 3, easing: counter.easing },
+        );
+        return [controller];
+      },
+      (elapsed) => {
+        if (elapsed < 300 - MARGIN && controller.state === 'stopped')
+          fail(`three 100 ms plays were over after ${elapsed.toFixed(0)} ms`);
+      },
+    );
+    await within(controller.waitUntilStopped(), PATIENCE, 'the third play');
+    if (counter.laps > 2)
+      fail(`repeat: 3 started over ${counter.laps} times, not twice`);
+    equal(node.x, 100, 'x at the end');
+  });
+
+  add('stopMethod reverse plays back to the start, then stops', async (r) => {
+    const node = box(r, r.root, 20);
+    const counter = lapCounter();
+    // Read in the easing call, which every step makes: the way back reads
+    // the x the way out ended on.
+    let furthest = 20;
+    const easing = (progress: number) => {
+      if (node.x > furthest) furthest = node.x;
+      return counter.easing(progress);
+    };
+    const controller = node
+      .animate({ x: 100 }, { duration: 120, stopMethod: 'reverse', easing })
+      .start();
+    await within(controller.waitUntilStopped(), PATIENCE, 'the way back');
+    equal(furthest, 100, 'the furthest x on the way');
+    equal(node.x, 20, 'x at the end');
+    if (counter.laps > 1)
+      fail(`the animation turned round ${counter.laps} times, not once`);
+  });
+
+  add('delay holds the animation at its start', async (r) => {
+    let node!: SceneNode;
+    let controller!: SceneAnimationController;
+    await alongside(
+      r,
+      400,
+      () => {
+        node = box(r, r.root, 20);
+        controller = node.animate({ x: 100 }, { duration: 100, delay: 300 });
+        return [controller];
+      },
+      (elapsed) => {
+        if (elapsed >= 300 - MARGIN) return;
+        equal(node.x, 20, `x ${elapsed.toFixed(0)} ms into a 300 ms delay`);
+        if (controller.state === 'stopped')
+          fail(`stopped ${elapsed.toFixed(0)} ms into a 300 ms delay`);
+      },
+    );
+    await within(controller.waitUntilStopped(), PATIENCE, 'the delayed end');
+    equal(node.x, 100, 'x at the end');
+  });
+
+  add('repeatDelay holds the next play back', async (r) => {
+    let node!: SceneNode;
+    let controller!: SceneAnimationController;
+    let counter = lapCounter();
+    await alongside(
+      r,
+      400,
+      () => {
+        counter = lapCounter();
+        node = box(r, r.root, 0);
+        controller = node.animate(
+          { x: 100 },
+          {
+            duration: 50,
+            repeat: 2,
+            repeatDelay: 300,
+            easing: counter.easing,
+          },
+        );
+        return [controller];
+      },
+      (elapsed) => {
+        if (elapsed >= 50 + 300 - MARGIN) return;
+        const at = `${elapsed.toFixed(0)} ms into a 50 ms play and a 300 ms wait`;
+        equal(counter.laps, 0, 'plays begun after the first, ' + at);
+        if (controller.state === 'stopped') fail('stopped ' + at);
+      },
+    );
+    await within(controller.waitUntilStopped(), PATIENCE, 'the second play');
+    equal(node.x, 100, 'x at the end');
+  });
+
   add('a text node reads back its text props', (renderer) => {
     const text: SceneTextNode = renderer.createTextNode({
       text: 'Hello',
@@ -263,6 +788,73 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
       const added = scheduled() - before - 1;
       if (added > 0)
         fail(added + ' callbacks were scheduled while the scene was idle');
+    });
+  }
+
+  if (h.scheduled) {
+    const scheduled = h.scheduled;
+    /**
+     * Fails unless 150 ms pass with nothing scheduled, in one of three
+     * tries. A frame loop left running schedules in every one; a late
+     * one-off wake (a backend still finishing its start-up) only in one.
+     */
+    const quiet = async (when: string) => {
+      let added = 0;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await h.settle();
+        await h.settle();
+        const before = scheduled();
+        await sleep(150);
+        // The sleep above is this check's own timer.
+        added = scheduled() - before - 1;
+        if (added <= 0) return;
+      }
+      fail(added + ' callbacks were scheduled ' + when);
+    };
+
+    add('nothing is scheduled after an animation ends', async (r) => {
+      const node = box(r, r.root, 0);
+      await within(
+        node.animate({ x: 50 }, { duration: 60 }).start().waitUntilStopped(),
+        PATIENCE,
+        'the end',
+      );
+      await quiet('after the animation ended');
+      await within(
+        node.animateProp('x', 0, { duration: 60 }).waitUntilStopped(),
+        PATIENCE,
+        'the animateProp end',
+      );
+      await quiet('after animateProp ended');
+    });
+
+    add('nothing is scheduled after an animation is stopped', async (r) => {
+      const node = box(r, r.root, 0);
+      const controller = node.animate({ x: 1000 }, { duration: LONG }).start();
+      await until(() => node.x > 0, 'x leaving 0');
+      controller.stop();
+      await quiet('after stop()');
+      const looping = node
+        .animate({ x: 50 }, { duration: 60, loop: true })
+        .start();
+      await h.settle();
+      looping.stop();
+      await quiet('after a loop was stopped');
+    });
+
+    add('a paused animation schedules nothing', async (r) => {
+      const node = box(r, r.root, 0);
+      const controller = node.animate({ x: 1000 }, { duration: LONG }).start();
+      await until(() => node.x > 0, 'x leaving 0');
+      controller.pause();
+      await quiet('while the animation was paused');
+      controller.stop();
+    });
+
+    add('an animation never started schedules nothing', async (r) => {
+      const node = box(r, r.root, 0);
+      node.animate({ x: 1000 }, { duration: LONG });
+      await quiet('for an animation that was never started');
     });
   }
 
