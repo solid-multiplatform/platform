@@ -10,6 +10,7 @@ import {
   type RendererMainSettings,
 } from '@solid-multiplatform/renderer';
 import type { SceneRenderer } from '@solid-multiplatform/renderer/contracts';
+import { Cutout } from '@solid-multiplatform/renderer/webgl/shaders';
 import { registerDefaultShaders } from '../core/shaders.js';
 import type {
   HostContext,
@@ -133,6 +134,12 @@ export function createWebHost(
     surface: HTMLElement,
   ) => SceneRenderer,
   loadFonts?: HostContext['loadFonts'],
+  /**
+   * Registers the backend's `cutout` shader with the scene. With it the host
+   * offers `videoSurface`; it is called with the first surface, so an app
+   * that shows no video compiles nothing for it.
+   */
+  registerCutout?: () => void,
 ): HostDefinition<HTMLElement> {
   const target = options.target ?? 'web';
   return {
@@ -143,6 +150,12 @@ export function createWebHost(
       const removeServices = installServices({
         ...(target === 'web' ? webServices : tvWebServices),
         ...webAppServices(options.namespace ?? 'app'),
+        ...(registerCutout && {
+          videoSurface: () =>
+            import('./web-video.js').then((m) =>
+              m.webVideoSurface(surface, registerCutout),
+            ),
+        }),
       });
       const viewport = options.viewport?.(surface) ?? {
         dispose: bindBrowserViewport(surface),
@@ -216,16 +229,19 @@ export function createWebHost(
 export function webHost(
   options: WebHostOptions = {},
 ): HostDefinition<HTMLElement> {
-  return createWebHost(options, (settings, surface) => {
-    const renderer = new RendererMain(
-      settings as RendererMainSettings,
-      surface,
-    );
-    // Rounded corners, borders, shadows and gradients are shaders of the
-    // WebGL backend: an app started on this host draws them without asking.
-    // Only `webHost` reaches this module's shader import; `createWebHost`
-    // with another backend leaves it to the bundler to drop.
-    registerDefaultShaders(renderer);
-    return renderer;
-  });
+  let renderer: RendererMain;
+  return createWebHost(
+    options,
+    (settings, surface) => {
+      renderer = new RendererMain(settings as RendererMainSettings, surface);
+      // Rounded corners, borders, shadows and gradients are shaders of the
+      // WebGL backend: an app started on this host draws them without asking.
+      // Only `webHost` reaches this module's shader import; `createWebHost`
+      // with another backend leaves it to the bundler to drop.
+      registerDefaultShaders(renderer);
+      return renderer;
+    },
+    undefined,
+    () => renderer.registerShaderType('cutout', Cutout),
+  );
 }

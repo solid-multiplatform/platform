@@ -1,5 +1,3 @@
-import { viewport } from './viewport.js';
-
 interface Controller {
   start(): unknown;
   stop(): unknown;
@@ -20,7 +18,8 @@ export function transition(
     running.set(node, tracks);
   }
   const owned = new Map<string, Controller>();
-  const immediate = viewport().reducedMotion || options.duration === 0;
+  // Reduced motion is the node's business: its `animate` lands at once.
+  const immediate = options.duration === 0;
   for (const [name, value] of Object.entries(props)) {
     const old = tracks.get(name);
     old?.stop();

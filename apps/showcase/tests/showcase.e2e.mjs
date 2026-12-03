@@ -76,6 +76,8 @@ const WEB_SERVICES = [
   'sensors',
   // webAppServices
   'settings',
+  // web.ts itself: it needs the host's root and renderer
+  'videoSurface',
 ].sort();
 // A TV's browser host leaves out the phone's services (`tvWebServices`).
 const INSTALLED =

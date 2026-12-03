@@ -15,6 +15,12 @@ export interface PlayerConformanceHarness {
    * waits that long; a simulated one steps its clock.
    */
   elapse(seconds: number): Promise<void>;
+  /**
+   * Runs `action` while a user's gesture is being handled, for an engine
+   * that enters picture-in-picture only then (a browser). Without it the
+   * action is simply called.
+   */
+  gesture?(action: () => Promise<void>): Promise<void>;
   /** How far a position may be from the expected one, in seconds. Default 0.5. */
   tolerance?: number;
   /**
