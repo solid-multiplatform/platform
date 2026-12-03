@@ -921,16 +921,15 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       if (has.pictureInPicture && has.sdk >= 26) {
         const pinned = () => {
           const dump = tryShell('dumpsys activity activities');
-          return dump
-            .split(/\n(?=\s*\* Task\{)/)
-            .find(
-              (task) =>
-                task.includes(id) &&
-                /mode=pinned|WINDOWING_MODE_PINNED/i.test(task),
-            );
+          return dump.split(/\n(?=\s*\* Task\{)/).find((task) => {
+            // The activity's previous configuration can still say pinned
+            // while its task is already fullscreen. Use the task header.
+            const header = task.split('\n', 1)[0];
+            return header.includes(id) && /\bmode=pinned\b/i.test(header);
+          });
         };
         await app.step('pip');
-        const pinnedTask = await until('activity pinned', pinned);
+        await until('activity pinned', pinned);
         const useMenu = form === 'phone' && has.sdk >= 31;
         if (useMenu) {
           // Tap the stock phone PiP menu's fullscreen control. Bringing the
