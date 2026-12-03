@@ -93,6 +93,7 @@ Declared in `src/sdk/services.ts` (`@solid-multiplatform/platform/services`):
 Media and files:
 
 - `mediaSession`, `fullscreen`, `thumbnails`: `src/sdk/media.ts` (`/media`)
+- `videoSurface`: `src/sdk/video.ts` (`/video`). A surface under the scene for a playback engine; `<Video>` of the [video package](/video.md) uses it. The web hosts provide it; no other host does yet.
 - `audio`: `src/sdk/audio.ts` (`/audio`)
 - `mediaCapabilities`: `src/sdk/drm.ts` (`/drm`)
 - `camera`, `microphone`: `src/sdk/capture.ts` (`/capture`)
