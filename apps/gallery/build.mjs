@@ -8,7 +8,8 @@
  * for the gallery's (Roboto regular and bold), and builds there:
  *
  *   node apps/gallery/build.mjs [--arm64|--tv|--ios|--roku]
- * Output: build/gallery-<arch>.apk
+ * Android output: build/gallery-<arch>.apk. The iOS simulator build stays
+ * in the generated project.
  */
 import { execFileSync } from 'node:child_process';
 import {
@@ -74,12 +75,14 @@ run(
 
 step('Copying the gallery sources');
 rmSync(path.join(scratch, 'src'), { recursive: true, force: true });
-cpSync(path.join(here, 'src'), path.join(scratch, 'src'), { recursive: true });
-// The CLI expects the app as `src/app.tsx`; the repo's file is `app-entry.tsx`
-// so it does not collide with `App.tsx` on a case-insensitive filesystem.
+cpSync(path.join(here, 'src'), path.join(scratch, 'src/gallery'), {
+  recursive: true,
+});
+// Keep the generated CLI entry separate from the gallery's App.tsx on
+// case-insensitive file systems, including the macOS simulator runner.
 writeFileSync(
   path.join(scratch, 'src/app.tsx'),
-  "import { App } from './app-entry';\nexport default App;\n",
+  "import { App } from './gallery/app-entry';\nexport default App;\n",
 );
 const projectConfig = JSON.parse(
   readFileSync(path.join(here, 'solid-platform.config.json'), 'utf8'),
