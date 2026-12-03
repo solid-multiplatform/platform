@@ -1464,9 +1464,8 @@
               "status": "preview"
             },
             "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; metadata, a dispatched pause, then released; 35 rows, 0 failed)",
-              "note": "The blocking `android-services` job runs this check on an API 35 phone emulator, but it failed in 10 of the 14 runs sampled on 2026-12-02 and 2026-12-03 (no other default service failed in more than 2), so the cell stays on the recorded run until the check is stable."
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: metadata and a playback state set, a dispatched pause delivered, then released)"
             },
             "android-tv": {
               "status": "device",

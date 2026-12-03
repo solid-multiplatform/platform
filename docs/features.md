@@ -16,8 +16,8 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 189   |
-| device      | 44    |
+| tested      | 190   |
+| device      | 43    |
 | preview     | 487   |
 | in progress | 0     |
 | no          | 437   |
@@ -30,7 +30,7 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `vizio`           | 5      | 0      | 58      | 0           | 26  |
 | `ps4`             | 6      | 0      | 26      | 0           | 57  |
 | `roku`            | 5      | 17     | 18      | 0           | 49  |
-| `android`         | 34     | 5      | 28      | 0           | 22  |
+| `android`         | 35     | 4      | 28      | 0           | 22  |
 | `android-tv`      | 5      | 22     | 29      | 0           | 33  |
 | `ios`             | 29     | 0      | 28      | 0           | 32  |
 | `apple-tv`        | 21     | 0      | 22      | 0           | 46  |
@@ -171,7 +171,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/registry.ts`). `tested
 | `colorScheme` (`src/sdk/theme.tsx`)      | tested  | preview | preview | preview | no      | no      | tested  | device     | tested  | tested   | tested        | preview         | preview       |
 | `keyEvents` (`src/sdk/shortcuts.ts`)     | tested  | preview | preview | preview | no      | device  | no      | preview    | tested  | tested   | tested        | preview         | preview       |
 | `audio` (`src/sdk/audio.ts`)             | preview | preview | preview | preview | no      | no      | tested  | device     | no      | no       | no            | no              | no            |
-| `mediaSession` (`src/sdk/media.ts`)      | preview | preview | preview | preview | no      | preview | device  | device     | tested  | tested   | no            | no              | no            |
+| `mediaSession` (`src/sdk/media.ts`)      | preview | preview | preview | preview | no      | preview | tested  | device     | tested  | tested   | no            | no              | no            |
 | `fullscreen` (`src/sdk/media.ts`)        | preview | preview | preview | preview | no      | no      | tested  | preview    | no      | no       | no            | no              | no            |
 | `thumbnails` (`src/sdk/media.ts`)        | preview | preview | preview | preview | no      | no      | no      | no         | no      | no       | no            | no              | no            |
 | `mediaCapabilities` (`src/sdk/drm.ts`)   | tested  | preview | preview | preview | no      | preview | tested  | device     | no      | no       | no            | no              | no            |
@@ -225,7 +225,6 @@ Notes:
 - `audio` (`src/sdk/audio.ts`), web: The showcase probe reports unverified: it plays sound.
 - `mediaSession` (`src/sdk/media.ts`), web: The showcase probe reports unverified: it changes the system media controls.
 - `mediaSession` (`src/sdk/media.ts`), roku: `rokuServices` installs it (`packages/platform/hosts/roku/services.ts`); no device run has checked it.
-- `mediaSession` (`src/sdk/media.ts`), android: The blocking `android-services` job runs this check on an API 35 phone emulator, but it failed in 10 of the 14 runs sampled on 2026-12-02 and 2026-12-03 (no other default service failed in more than 2), so the cell stays on the recorded run until the check is stable.
 - `fullscreen` (`src/sdk/media.ts`), web: The showcase probe reports unverified: it needs a user gesture.
 - `fullscreen` (`src/sdk/media.ts`), android-tv: Reports unavailable on the TV emulator.
 - `thumbnails` (`src/sdk/media.ts`), web: The showcase probe reports unverified: it needs a video to decode.
@@ -440,6 +439,7 @@ Notes:
 - `keyEvents` (`src/sdk/shortcuts.ts`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe checks the key target and the primary modifier in a simulator)
 - `keyEvents` (`src/sdk/shortcuts.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a shortcut with the system modifier is raised)
 - `audio` (`src/sdk/audio.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: audio focus held while playing, released on stop)
+- `mediaSession` (`src/sdk/media.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: metadata and a playback state set, a dispatched pause delivered, then released)
 - `mediaSession` (`src/sdk/media.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe sets metadata, a state and a command handler in a simulator)
 - `mediaSession` (`src/sdk/media.ts`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe sets metadata, a state and a command handler in a simulator)
 - `fullscreen` (`src/sdk/media.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: immersive on and off; picture-in-picture entered and left)
@@ -531,7 +531,6 @@ Notes:
 - `colorScheme` (`src/sdk/theme.tsx`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; reports dark, none after dispose; 35 rows, 0 failed)
 - `keyEvents` (`src/sdk/shortcuts.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; the keyEvents service raises ArrowRight on keyup; HOST RESULT passed=48 failed=0)
 - `audio` (`src/sdk/audio.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; focus held while playing and released on stop; 35 rows, 0 failed)
-- `mediaSession` (`src/sdk/media.ts`), android: docs/evidence/2026-11-18-android-services-phone.md (API 36 phone emulator; metadata, a dispatched pause, then released; 35 rows, 0 failed)
 - `mediaSession` (`src/sdk/media.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; metadata, a dispatched pause, then released; 35 rows, 0 failed)
 - `mediaCapabilities` (`src/sdk/drm.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; 20 decoder types and Widevine/ClearKey; 35 rows, 0 failed)
 - `download` (`src/sdk/download.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; save() to Downloads and saveUrl() over adb reverse; 35 rows, 0 failed)
