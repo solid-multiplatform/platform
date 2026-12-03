@@ -1,3 +1,4 @@
+import { hexColor } from './hexColor.js';
 import { renderer } from './lightningInit.js';
 import {
   type BorderRadius,
@@ -390,7 +391,13 @@ const parseAndAssignShaderProps = (
       name = actualPrefix + '-' + transformedKey;
       names[key] = name;
     }
-    props[name] = obj[key];
+    const value = obj[key];
+    props[name] =
+      typeof value === 'string' &&
+      (key === 'color' || key === 'fill') &&
+      value.startsWith('#')
+        ? hexColor(value)
+        : value;
   }
 };
 
@@ -2318,8 +2325,12 @@ LightningRendererNumberProps.forEach((key) => {
     get(): number {
       return this.lng[key];
     },
-    set(this: ElementNode, v: number) {
-      this._sendToLightningAnimatable(key, v);
+    set(this: ElementNode, v: number | string) {
+      const value =
+        typeof v === 'string' && key.startsWith('color') && v.startsWith('#')
+          ? hexColor(v)
+          : v;
+      this._sendToLightningAnimatable(key, value as number);
     },
   });
 });

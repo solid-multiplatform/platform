@@ -23,6 +23,7 @@ const known = new Set([
   'splash',
   'deepLinks',
   'services',
+  'video',
   'signing',
   'app',
 ]);
@@ -64,13 +65,15 @@ export function validateConfig(raw, source = 'config', allowed = available) {
 
   if (!Array.isArray(config.targets) || !config.targets.length)
     fail('targets', 'required non-empty array of target names');
-  config.targets.forEach((/** @type {unknown} */ target, /** @type {number} */ i) => {
-    if (typeof target !== 'string' || !allowed.includes(target))
-      fail(
-        `targets[${i}]`,
-        `unknown target ${JSON.stringify(target)} (available: ${allowed.join(', ')})`,
-      );
-  });
+  config.targets.forEach(
+    (/** @type {unknown} */ target, /** @type {number} */ i) => {
+      if (typeof target !== 'string' || !allowed.includes(target))
+        fail(
+          `targets[${i}]`,
+          `unknown target ${JSON.stringify(target)} (available: ${allowed.join(', ')})`,
+        );
+    },
+  );
   if (new Set(config.targets).size !== config.targets.length)
     fail('targets', 'lists a target twice');
 
@@ -79,7 +82,10 @@ export function validateConfig(raw, source = 'config', allowed = available) {
       typeof config.id !== 'string' ||
       !/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_-]*)+$/i.test(config.id)
     )
-      fail('id', 'expected a reverse-DNS application id such as com.example.app');
+      fail(
+        'id',
+        'expected a reverse-DNS application id such as com.example.app',
+      );
   }
   if (config.version !== undefined) {
     if (
@@ -92,7 +98,8 @@ export function validateConfig(raw, source = 'config', allowed = available) {
   /** @type {(key: string, value: unknown) => void} */
   const pathOrMap = (key, value) => {
     if (value === undefined || typeof value === 'string') return;
-    if (!isObject(value)) fail(key, 'expected a file path or an object of file paths');
+    if (!isObject(value))
+      fail(key, 'expected a file path or an object of file paths');
     for (const [name, file] of Object.entries(/** @type {object} */ (value)))
       if (typeof file !== 'string') fail(`${key}.${name}`, 'expected a string');
   };
@@ -121,13 +128,24 @@ export function validateConfig(raw, source = 'config', allowed = available) {
   });
   const hosts = strings('deepLinks.hosts', config.deepLinks?.hosts);
   const services = strings('services', config.services);
+  // What the video package may do beyond playing: each needs an entry in
+  // the app's manifest, which the build writes.
+  const video = config.video ?? {};
+  if (!isObject(video)) fail('video', 'expected { pictureInPicture }');
+  for (const key of Object.keys(video))
+    if (key !== 'pictureInPicture')
+      fail('video.' + key, 'unknown key (known: pictureInPicture)');
+  if (
+    video.pictureInPicture !== undefined &&
+    typeof video.pictureInPicture !== 'boolean'
+  )
+    fail('video.pictureInPicture', 'expected true or false');
 
   // The desktop window's chrome is chosen at startup: the runtime builds the
   // window before the app runs, so it cannot be an option of `desktopHost`.
   const titleBars = ['native', 'custom', 'hidden'];
   const desktop = config.desktop ?? {};
-  if (!isObject(desktop))
-    fail('desktop', 'expected { titleBar }');
+  if (!isObject(desktop)) fail('desktop', 'expected { titleBar }');
   for (const key of Object.keys(desktop))
     if (key !== 'titleBar')
       fail('desktop.' + key, 'unknown key (known: titleBar)');
@@ -143,7 +161,9 @@ export function validateConfig(raw, source = 'config', allowed = available) {
         `unknown target (available: ${allowed.join(', ')})`,
       );
     if (!isObject(settings)) fail('signing.' + target, 'expected an object');
-    for (const [key, value] of Object.entries(/** @type {object} */ (settings))) {
+    for (const [key, value] of Object.entries(
+      /** @type {object} */ (settings),
+    )) {
       if (inlineSecret.test(key))
         fail(
           `signing.${target}.${key}`,
@@ -161,24 +181,29 @@ export function validateConfig(raw, source = 'config', allowed = available) {
       fail('app.' + key, 'unknown key (known: ' + appKeys.join(', ') + ')');
   if (app.fonts !== undefined) {
     if (!Array.isArray(app.fonts)) fail('app.fonts', 'expected an array');
-    app.fonts.forEach((/** @type {unknown} */ font, /** @type {number} */ i) => {
-      const key = `app.fonts[${i}]`;
-      if (!isObject(font)) fail(key, 'expected { family, atlas, file }');
-      const entry = /** @type {Record<string, unknown>} */ (font);
-      for (const name of Object.keys(entry))
-        if (!['family', 'atlas', 'file'].includes(name))
-          fail(`${key}.${name}`, 'unknown key (known: family, atlas, file)');
-      if (typeof entry.family !== 'string' || !entry.family)
-        fail(key + '.family', 'required string');
-      for (const name of ['atlas', 'file']) {
-        const value = entry[name];
-        if (value === undefined) continue;
-        if (typeof value !== 'string' || !value || /[\\/]/.test(value))
-          fail(`${key}.${name}`, 'expected a file name without a directory');
-      }
-      if (entry.atlas === undefined && entry.file === undefined)
-        fail(key, 'needs an atlas (assets/fonts) or a file (targets/roku/fonts)');
-    });
+    app.fonts.forEach(
+      (/** @type {unknown} */ font, /** @type {number} */ i) => {
+        const key = `app.fonts[${i}]`;
+        if (!isObject(font)) fail(key, 'expected { family, atlas, file }');
+        const entry = /** @type {Record<string, unknown>} */ (font);
+        for (const name of Object.keys(entry))
+          if (!['family', 'atlas', 'file'].includes(name))
+            fail(`${key}.${name}`, 'unknown key (known: family, atlas, file)');
+        if (typeof entry.family !== 'string' || !entry.family)
+          fail(key + '.family', 'required string');
+        for (const name of ['atlas', 'file']) {
+          const value = entry[name];
+          if (value === undefined) continue;
+          if (typeof value !== 'string' || !value || /[\\/]/.test(value))
+            fail(`${key}.${name}`, 'expected a file name without a directory');
+        }
+        if (entry.atlas === undefined && entry.file === undefined)
+          fail(
+            key,
+            'needs an atlas (assets/fonts) or a file (targets/roku/fonts)',
+          );
+      },
+    );
   }
   if (app.designSize !== undefined) {
     const size = app.designSize;
@@ -187,7 +212,10 @@ export function validateConfig(raw, source = 'config', allowed = available) {
       Object.keys(size).sort().join() !== 'height,width' ||
       ![size.width, size.height].every((n) => Number.isFinite(n) && n > 0)
     )
-      fail('app.designSize', 'expected { width, height } with positive numbers');
+      fail(
+        'app.designSize',
+        'expected { width, height } with positive numbers',
+      );
   }
   if (app.theme !== undefined && !themes.includes(app.theme))
     fail('app.theme', 'expected one of ' + themes.join(', '));
@@ -203,6 +231,7 @@ export function validateConfig(raw, source = 'config', allowed = available) {
     splash: config.splash,
     deepLinks: { schemes, hosts },
     services,
+    video: { pictureInPicture: video.pictureInPicture === true },
     signing: config.signing ?? {},
     source,
   };
