@@ -217,3 +217,7 @@ jobs:
       - name: Invoke Swift command in simulator
         timeout-minutes: 12
         run: bash tests/cli/apple-smoke.sh ${{ matrix.target }} launch
+      - if: matrix.target == 'ios'
+        name: Reload an edited phone app in the simulator
+        timeout-minutes: 10
+        run: bash tests/cli/ios-dev.sh
