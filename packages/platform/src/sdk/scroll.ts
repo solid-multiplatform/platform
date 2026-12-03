@@ -1,7 +1,11 @@
 import { createSignal, type Accessor } from 'solid-js';
 import type { Point } from './input.js';
 import { viewport } from './viewport.js';
-/** One logical offset for layout, focus reveal and virtualization. No idle frame timer. */
+/**
+ * A logical scroll model for layout, focus reveal and virtualization. It owns
+ * no scene node. Timed moves step the logical offset for its subscribers.
+ * Use a driven `createScrollEngine` to animate a scene node in the renderer.
+ */
 export function scrollAxis(initial = 0) {
   const [offset, setOffset] = createSignal(Math.max(0, initial));
   let max = Infinity,
@@ -274,9 +278,8 @@ export function lockDragAxis(
 
 /**
  * How a scroll engine moves its content when something can animate it: the
- * renderer, for a node. With a driver a fling or a glide is one animation
- * there, and the engine runs no frame of its own for it; without one the
- * engine steps the offset itself, a frame at a time.
+ * renderer, for a node. With a driver the renderer animates a fling, glide
+ * or bounce. Without one the engine steps the offset a frame at a time.
  */
 export interface ScrollDriver {
   /**
@@ -449,32 +452,23 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     }
   }
 
-  /**
-   * One animation in the renderer for an exponential decay: from the offset
-   * now to `target` in `duration` ms, slowing at `rate` per ms. The decay
-   * `1 - rate^t` is scaled to end on `target`, which the stepped form reaches
-   * by its last write. `then` runs when it ends, not when it is cancelled.
-   */
-  function fly(
+  function drive(
     target: number,
     duration: number,
-    rate: number,
+    easing: (progress: number) => number,
     startVelocity: number,
+    velocityLn: number,
     then: () => void,
   ) {
     if (!(duration > 0)) {
       then();
       return;
     }
-    const ln = Math.log(rate);
-    const span = 1 - Math.exp(duration * ln);
-    const easing = (progress: number) =>
-      (1 - Math.exp(progress * duration * ln)) / span;
     const run = ++flightRun;
     flightTo = target;
     flightStart = now();
     flightVelocity = startVelocity;
-    flightLn = ln;
+    flightLn = velocityLn;
     const controller = driver!.animate(target, duration, easing);
     flight = controller;
     void controller.waitUntilStopped().then(() => {
@@ -484,9 +478,29 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     });
   }
 
+  /** One renderer animation for an exponential deceleration or approach. */
+  function fly(
+    target: number,
+    duration: number,
+    rate: number,
+    startVelocity: number,
+    then: () => void,
+  ) {
+    const ln = Math.log(rate);
+    const span = Math.expm1(duration * ln);
+    drive(
+      target,
+      duration,
+      (p) => Math.expm1(p * duration * ln) / span,
+      startVelocity,
+      ln,
+      then,
+    );
+  }
+
   /**
    * Starts the deceleration `release()` set up (`velocity`, `flightRate`,
-   * `flightTarget`). With a driver, and from inside the bounds, its path is
+   * `flightTarget`). With a driver its path is
    * known ahead: `x(t) = x0 + v * rate / (1 - rate) * (1 - rate^t)`, the sum
    * of the steps `decelStep` takes, until the velocity is under its floor or
    * the content meets an edge. Either is one animation.
@@ -496,7 +510,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     mode = 'decel';
     const from = offset();
     const maxV = max();
-    if (driver === undefined || from < 0 || from > maxV) {
+    if (driver === undefined) {
       startFrames();
       return;
     }
@@ -505,7 +519,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     const reach = (velocity * rate) / (1 - rate);
     const duration = Math.log(VELOCITY_FLOOR / Math.abs(velocity)) / ln;
     const landing = from + reach * (1 - Math.exp(duration * ln));
-    if (landing < 0 || landing > maxV) {
+    if (velocity < 0 ? landing < 0 : landing > maxV) {
       // The edge comes first: fly to it, then the bounce takes the speed
       // the content has there.
       const edge = landing < 0 ? 0 : maxV;
@@ -514,9 +528,18 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
       fly(edge, untilEdge, rate, velocity, () => {
         velocity = speed;
         apply(edge);
-        bounceEdge = edge;
-        mode = 'bounce';
-        startFrames();
+        startBounce(edge);
+      });
+      return;
+    }
+    if (landing < 0 || landing > maxV) {
+      // An inward release from overscroll can run out of speed outside the
+      // edge. Decelerate there before starting the return.
+      const speed = Math.sign(velocity) * VELOCITY_FLOOR;
+      fly(landing, duration, rate, velocity, () => {
+        velocity = speed;
+        apply(landing);
+        startBounce(landing < 0 ? 0 : maxV);
       });
       return;
     }
@@ -529,6 +552,80 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
       apply(target);
       settleDone();
     });
+  }
+
+  function startBounce(edge: number) {
+    bounceEdge = edge;
+    setSettled(false);
+    mode = 'bounce';
+    if (driver === undefined) {
+      startFrames();
+      return;
+    }
+
+    const over = offset() - edge;
+    const speed = velocity;
+    const decayLn = LN_RATE + LN_BOUNCE;
+    const carry =
+      (speed * TOUCH_DECELERATION_RATE) / (1 - TOUCH_DECELERATION_RATE);
+    // Successive bounceStep updates compose into this distance at time t.
+    const at = (t: number) =>
+      Math.exp(t * LN_BOUNCE) * (over - carry * Math.expm1(t * LN_RATE));
+    const turning = ((over + carry) * LN_BOUNCE) / (carry * decayLn);
+    const peakTime =
+      turning > 0 && turning < 1 ? Math.log(turning) / LN_RATE : 0;
+    const peak = at(peakTime);
+    const goesOut =
+      peakTime > 0 && Math.sign(peak) === Math.sign(over || speed);
+    const finish = () => {
+      apply(edge);
+      settleDone();
+    };
+
+    function returnToEdge(t: number, from: number) {
+      // After the peak, find the same position and velocity tolerances as
+      // bounceStep. The exponential envelope gives the search's upper bound.
+      let low = Math.max(
+        t,
+        goesOut ? peakTime : 0,
+        Math.log(0.05 / Math.abs(speed)) / decayLn,
+      );
+      let high = Math.max(
+        low,
+        Math.log(SETTLE_EPSILON / (Math.abs(over) + Math.abs(carry))) /
+          LN_BOUNCE,
+      );
+      if (Math.abs(at(low)) <= SETTLE_EPSILON) high = low;
+      while (high - low > 0.01) {
+        const mid = (high + low) / 2;
+        if (Math.abs(at(mid)) <= SETTLE_EPSILON) high = mid;
+        else low = mid;
+      }
+      const duration = high - t;
+      if (from === 0) finish();
+      else
+        drive(
+          edge,
+          duration,
+          (p) => (p === 1 ? 1 : 1 - at(t + p * duration) / from),
+          speed * Math.exp(t * decayLn),
+          decayLn,
+          finish,
+        );
+    }
+
+    // A tween needs distinct endpoints. A bounce starting at the edge
+    // therefore reaches its peak in one run and returns in the next.
+    if (over !== 0 || !goesOut) returnToEdge(0, over);
+    else
+      drive(
+        edge + peak,
+        peakTime,
+        (p) => (at(p * peakTime) - over) / (peak - over),
+        speed,
+        decayLn,
+        () => returnToEdge(peakTime, peak),
+      );
   }
 
   function settleDone() {
@@ -763,11 +860,8 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     // Released past an edge: the bounce owns it, before any snap.
     if (out && !(Math.abs(v) >= FLING_MIN_VELOCITY && inward)) {
       flightTarget = null;
-      bounceEdge = offset() < 0 ? 0 : maxV;
       velocity = inward ? 0 : v;
-      setSettled(false);
-      mode = 'bounce';
-      startFrames();
+      startBounce(offset() < 0 ? 0 : maxV);
       return;
     }
 
@@ -800,16 +894,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
       startDecel();
       return;
     }
-    // A drag that stops before release has no fling; it stays where the
-    // finger left it (in bounds) or springs back (out of bounds).
-    if (out) {
-      bounceEdge = offset() < 0 ? 0 : maxV;
-      velocity = 0;
-      setSettled(false);
-      mode = 'bounce';
-      startFrames();
-      return;
-    }
+    // A drag that stops in bounds before release stays where the finger left it.
     apply(Math.round(offset()));
     settleDone();
   }
@@ -876,12 +961,12 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     if (phase === 'cancel') {
       // The platform took the gesture away: iOS animates back in bounds.
       const maxV = max();
-      bounceEdge = offset() < 0 ? 0 : maxV;
       velocity = 0;
-      if (offset() < -SETTLE_EPSILON || offset() > maxV + SETTLE_EPSILON) {
-        setSettled(false);
-        mode = 'bounce';
-        startFrames();
+      if (
+        !viewport().reducedMotion &&
+        (offset() < -SETTLE_EPSILON || offset() > maxV + SETTLE_EPSILON)
+      ) {
+        startBounce(offset() < 0 ? 0 : maxV);
       } else {
         apply(clamp(offset()));
         settleDone();
@@ -902,9 +987,10 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     layout(content, visibleSize, inset = 0) {
       visible = Math.max(1, visibleSize);
       const next = Math.max(0, Math.max(0, content) + inset - visible);
+      const previous = max();
       setMax(next);
       if (mode === 'idle' && offset() > next) apply(next);
-      else if (flight !== null && flightTo > next) {
+      else if (flight !== null && next < previous && flightTo > next) {
         // The content shrank under a flight to past its new end.
         stopFrames();
         apply(clamp(offset()));
