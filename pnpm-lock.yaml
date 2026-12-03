@@ -38,6 +38,9 @@ importers:
       '@solid-multiplatform/renderer':
         specifier: workspace:*
         version: link:../../packages/renderer
+      '@solid-multiplatform/video':
+        specifier: workspace:*
+        version: link:../../packages/video
       solid-js:
         specifier: 1.9.17
         version: 1.9.17
@@ -220,6 +223,12 @@ importers:
         specifier: 1.56.2
         version: 1.56.2
     devDependencies:
+      '@solid-multiplatform/platform':
+        specifier: workspace:*
+        version: link:../platform
+      solid-js:
+        specifier: 1.9.17
+        version: 1.9.17
       typescript:
         specifier: 5.9.3
         version: 5.9.3

@@ -181,9 +181,6 @@ A `chain` call without settings reuses the settings of the one before it.
 `Config.animationsEnabled = false` turns every transition off. Values change at
 once. It does not stop direct `animate` calls.
 
-`Config.animationsEnabled` also reads as `false` while the user's
-reduced-motion preference is on.
-
 To skip transitions while a page first renders:
 
 ```ts
@@ -203,6 +200,22 @@ tile.lng.alpha = 0.5;
 ```
 
 `lng` is a legacy name and will be renamed before 1.0.
+
+## Reduced motion
+
+When the user has asked their device for less motion, nothing animates:
+
+- A `transition` writes its value at once. `Config.animationsEnabled` reads as
+  `false` while the preference is on.
+- `animate()`, and so `chain()`, puts the props on their targets at `start()`.
+  The controller is already stopped, so `waitUntilStopped()` resolves and a
+  chain goes on.
+- An animation that ends where it began does not move: a `loop`, or
+  `stopMethod: 'reverse'`. `Marquee` does not scroll.
+- `FadeInOut` shows and hides without a fade.
+
+You do not check the preference yourself. `viewport().reducedMotion` tells you
+what it is, for a design that should change, not only stop.
 
 ## `onAnimation`
 
