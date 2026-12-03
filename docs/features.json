@@ -307,6 +307,27 @@
           }
         },
         {
+          "id": "viewport-insets",
+          "feature": "Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "web": {
+              "status": "preview",
+              "note": "`src/sdk/browser-viewport.ts` reads `env(safe-area-inset-*)` and `visualViewport`. No test reads an inset in a browser that has one."
+            },
+            "android": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; the viewport row compares per-edge bar, cutout and keyboard insets with the window manager and checks SafeArea in screenshots across rotations and navigation modes). Additional runs: docs/evidence/2026-12-03-android-viewport-phone.md (API 36) and docs/evidence/2026-12-03-android-viewport-phone-api29.md (API 29)."
+            },
+            "ios": {
+              "status": "preview",
+              "note": "The safe area and the keyboard through UIKit (`hosts/nativescript/viewport.mjs`); `systemBars` and `displayCutout` are zero. No test reads them on a simulator."
+            }
+          }
+        },
+        {
           "id": "touch-scrolling",
           "feature": "Touch scrolling (`scroll=\"touch\"` on Row and Column)",
           "default": {
