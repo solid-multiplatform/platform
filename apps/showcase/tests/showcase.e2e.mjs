@@ -76,6 +76,8 @@ const WEB_SERVICES = [
   'sensors',
   // webAppServices
   'settings',
+  // web.ts itself: it needs the host's root and renderer
+  'videoSurface',
 ].sort();
 
 // Browser policy, not the service: Chromium is granted the clipboard through

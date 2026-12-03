@@ -309,6 +309,26 @@ export const serviceTable: Record<ServiceName, ServiceSpec> = {
     judge: 'an image URL for the frame',
     manual: needsPerson('needs a video to decode, which the app does not ship'),
   },
+  videoSurface: {
+    call: "loadService('videoSurface'): create, place, release",
+    judge: 'a surface under the scene, placed and taken away again',
+    probe: async () => {
+      const surface = (await loadService('videoSurface')).create();
+      surface.place({ x: 16, y: 16, width: 64, height: 36 });
+      const container = surface.container as { isConnected?: boolean } | null;
+      // A web surface is an element: in the page while placed, out after.
+      const placed = container?.isConnected;
+      surface.release();
+      return expect(
+        container !== null &&
+          container !== undefined &&
+          placed !== false &&
+          container.isConnected !== true,
+        'created, placed, released',
+        'the surface was not placed, or outlived its release',
+      );
+    },
+  },
   mediaCapabilities: {
     call: 'mediaCapabilities()',
     judge: 'lists of DRM systems and codecs, and an HDR flag',

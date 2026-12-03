@@ -168,6 +168,27 @@ export function androidManifestRequirements(services, form, options = {}) {
   };
 }
 
+/**
+ * What the video package's features need of the manifest, in the shape of
+ * {@link androidManifestRequirements}. `pictureInPicture`: the launcher
+ * activity may be shown in a small window. A TV has no such window.
+ */
+export function androidVideoRequirements(video, form) {
+  return {
+    permissions: [],
+    features: [],
+    queries: [],
+    providers: [],
+    resources: {},
+    services: [],
+    activity:
+      video?.pictureInPicture && form === 'phone'
+        ? { 'android:supportsPictureInPicture': 'true' }
+        : {},
+    unavailable: [],
+  };
+}
+
 const escape = (value) =>
   String(value)
     .replaceAll('&', '&amp;')
