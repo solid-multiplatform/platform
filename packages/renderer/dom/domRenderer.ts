@@ -2423,7 +2423,11 @@ export class DOMRendererMain implements IRendererMain {
   //   >;
   // }
 
-  /** Every effect kind is drawn with CSS; animations run in this backend's frame loop. */
+  /**
+   * Every effect kind is drawn with CSS, but for `cutout`, which is accepted
+   * and draws nothing: a tree of elements has no painted scene to erase.
+   * Animations run in this backend's frame loop.
+   */
   readonly capabilities: SceneCapabilities = {
     effects: EFFECT_KINDS,
     compositorProps: NO_COMPOSITOR_PROPS,

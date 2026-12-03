@@ -14,6 +14,8 @@ Which service is tested on which target is in the [feature matrix](/features.md)
 
 ## Call a service
 
+`error instanceof CapabilityError` is true for every capability error, whichever package made it: the [video package](/video.md) has a class of the same name for its players, and each class recognises the other's errors by their shape (the name `CapabilityError` and a string `capability`).
+
 Most services have SDK functions. Call the function; it finds the port.
 
 ```ts

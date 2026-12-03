@@ -12,6 +12,7 @@ import {
   ANDROID_SERVICES,
   androidServiceSupported,
 } from '../../hosts/nativescript/providers/android/requirements.mjs';
+import { mediaSessionRecords } from './android-media-session.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -132,7 +133,6 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
   const boot = await app.restart();
   const installed = new Set(boot.services);
   const preview = new Set(boot.preview);
-  const has = boot.features;
 
   const checks = {
     async clipboard() {
@@ -662,28 +662,7 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
     },
     async mediaSession() {
       const sessions = () => tryShell('dumpsys media_session');
-      // The probe's own session records: a line `<tag> <package>/<tag>/<n>
-      // (userId=<n>)` and the lines indented under it. Not every block that
-      // mentions the package: the dump ends with "Audio playback", which
-      // names the probe once it has played audio (the audio check), and it
-      // follows the last record, which may be another app's active session.
-      const own = () => {
-        const lines = sessions().split(/\r?\n/);
-        const records = [];
-        lines.forEach((line, at) => {
-          const header = /^(\s*)\S.* (\S+?)\/\S+ \(userId=\d+\)$/.exec(line);
-          if (header?.[2] !== id) return;
-          let end = at + 1;
-          while (
-            end < lines.length &&
-            lines[end].trim() &&
-            /^\s*/.exec(lines[end])[0].length > header[1].length
-          )
-            end++;
-          records.push(lines.slice(at, end).join('\n'));
-        });
-        return records.join('\n');
-      };
+      const own = () => mediaSessionRecords(sessions(), id);
       const name = await record('media-session');
       await until('active session with metadata', () => {
         const dump = own();
@@ -851,54 +830,20 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       return `${shared ? 'readings' : `x ${reading.x.toFixed(1)} y ${reading.y.toFixed(1)}`}; connection only while watched`;
     },
     async fullscreen() {
-      const parts = [];
-      if (form === 'phone') {
-        const statusBar = () =>
-          /type=statusBars[^\n]*visible=(true|false)/.exec(
-            tryShell('dumpsys window displays'),
-          )?.[1] ??
-          /type=statusBars[^\n]*visible=(true|false)/.exec(
-            tryShell('dumpsys window'),
-          )?.[1];
-        await app.step('fullscreen', { on: '0' });
-        await until('status bar visible first', () => statusBar() === 'true');
-        await app.step('fullscreen', { on: '1' });
-        await until('status bar hidden', () => statusBar() === 'false');
-        await app.step('fullscreen', { on: '0' });
-        await until('status bar back', () => statusBar() === 'true');
-        parts.push('immersive on and off');
-      }
-      if (has.pictureInPicture && has.sdk >= 26) {
-        const pinned = () => {
-          const dump = tryShell('dumpsys activity activities');
-          return dump
-            .split(/\n(?=\s*\* Task\{)/)
-            .some(
-              (task) =>
-                task.includes(id) &&
-                /mode=pinned|WINDOWING_MODE_PINNED/i.test(task),
-            );
-        };
-        await app.step('pip');
-        await until('activity pinned', pinned);
-        // Not `am start -W`, which the probe's steps use: it can wait for
-        // ever on an activity that is still entering picture-in-picture.
-        await until(
-          'activity out of picture-in-picture and on top',
-          () => {
-            if (!pinned() && onTop()) return true;
-            shell(
-              `am start -a android.intent.action.VIEW -d 'solidprobe://run/available?id=expand&names=links' ${id} >/dev/null`,
-            );
-            return false;
-          },
-          20000,
-          1000,
-        );
-        parts.push('picture-in-picture entered and left');
-      }
-      expect(parts.length > 0, 'nothing to check on this device');
-      return parts.join('; ');
+      const statusBar = () =>
+        /type=statusBars[^\n]*visible=(true|false)/.exec(
+          tryShell('dumpsys window displays'),
+        )?.[1] ??
+        /type=statusBars[^\n]*visible=(true|false)/.exec(
+          tryShell('dumpsys window'),
+        )?.[1];
+      await app.step('fullscreen', { on: '0' });
+      await until('status bar visible first', () => statusBar() === 'true');
+      await app.step('fullscreen', { on: '1' });
+      await until('status bar hidden', () => statusBar() === 'false');
+      await app.step('fullscreen', { on: '0' });
+      await until('status bar back', () => statusBar() === 'true');
+      return 'immersive on and off';
     },
     async mediaCapabilities() {
       const value = await app.step('mediaCapabilities');

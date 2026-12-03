@@ -24,9 +24,23 @@ export function installMedia3({
   failures = [],
   pip = false,
   declared = pip,
+  background = false,
   sdk = 36,
 } = {}) {
   const players = [];
+  const playback = {
+    current: undefined,
+    isDeclared: () => background,
+    attach(_context, player) {
+      playback.current = player;
+    },
+    detach(player) {
+      if (playback.current === player) playback.current = undefined;
+    },
+  };
+  globalThis.dev = {
+    solidmultiplatform: { video: { PlaybackService: playback } },
+  };
 
   // The activity, as far as picture-in-picture goes.
   const activity = {
@@ -73,6 +87,7 @@ export function installMedia3({
   Application.android.foregroundActivity = activity;
   globalThis.android = {
     os: { Build: { VERSION: { SDK_INT: sdk } } },
+    net: { Uri: { parse: (value) => value } },
     app: {
       PictureInPictureParams: {
         Builder: class {
@@ -134,6 +149,7 @@ export function installMedia3({
     }
     setMediaItem(item) {
       this.uri = item.uri;
+      this.metadata = item.metadata;
     }
     prepare() {
       queueMicrotask(() => {
@@ -283,7 +299,46 @@ export function installMedia3({
             return callbacks;
           },
         },
-        MediaItem: { fromUri: (uri) => ({ uri }) },
+        MediaItem: {
+          fromUri: (uri) => ({ uri }),
+          Builder: class {
+            setUri(uri) {
+              this.uri = uri;
+              return this;
+            }
+            setMediaMetadata(metadata) {
+              this.metadata = metadata;
+              return this;
+            }
+            build() {
+              return { uri: this.uri, metadata: this.metadata };
+            }
+          },
+        },
+        MediaMetadata: {
+          Builder: class {
+            metadata = {};
+            setTitle(value) {
+              this.metadata.title = value;
+              return this;
+            }
+            setArtist(value) {
+              this.metadata.artist = value;
+              return this;
+            }
+            setAlbumTitle(value) {
+              this.metadata.album = value;
+              return this;
+            }
+            setArtworkUri(value) {
+              this.metadata.artwork = value;
+              return this;
+            }
+            build() {
+              return this.metadata;
+            }
+          },
+        },
         TrackSelectionOverride: class {
           constructor(group, index) {
             this.group = group;
@@ -305,6 +360,10 @@ export function installMedia3({
   return {
     players,
     activity,
+    playback,
+    lifecycle(eventName) {
+      Application.android.notify({ eventName, activity });
+    },
     /** The engine of the source loaded last. */
     get current() {
       return players.findLast((player) => !player.released);
