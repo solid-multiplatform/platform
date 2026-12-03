@@ -400,7 +400,11 @@
               "status": "preview",
               "note": "Back goes through the dispatcher and the host's exitApp; no device run of keyed restore yet."
             },
-            "android,android-tv": {
+            "android": {
+              "status": "preview",
+              "note": "Hardware and gesture Back reach the dispatcher through an androidx `OnBackPressedCallback` with predictive back, enabled only while `back.wants()` is true; at the root the system handles the press (docs/evidence/2026-12-02-android-back-phone-36.md, docs/evidence/2026-12-02-android-back-phone-30.md). No test asserts keyed restore on a device."
+            },
+            "android-tv": {
               "status": "preview",
               "note": "Hardware Back goes through the dispatcher; no test asserts keyed restore on a device."
             },
