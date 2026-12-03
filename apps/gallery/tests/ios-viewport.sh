@@ -31,6 +31,7 @@ ui.build_configurations.each do |config|
   config.build_settings.merge!(
     'GENERATE_INFOPLIST_FILE' => 'YES',
     'PRODUCT_BUNDLE_IDENTIFIER' => 'dev.solidapp.sona.GalleryViewportTests',
+    'PRODUCT_NAME' => '$(TARGET_NAME)',
     'SWIFT_VERSION' => '5.0',
     'TEST_TARGET_NAME' => app.name,
   )
