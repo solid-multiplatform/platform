@@ -382,6 +382,13 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
         { shown: true },
         { shown: false },
       );
+      // One style replacing another: both hidden, straight after a style
+      // that hid one of them. The restore gives back the bars, not that style.
+      await set(
+        { statusHidden: '1', navigationHidden: '1' },
+        { shown: false },
+        { shown: false },
+      );
       await set({ restore: '1' }, {}, {});
       return `status / navigation were ${text(before)}: glyphs and visibility of each set, ${shared ? '' : 'glyphs kept across a system theme change, '}then restored`;
     },
