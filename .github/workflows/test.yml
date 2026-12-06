@@ -134,6 +134,8 @@ jobs:
       - uses: pnpm/action-setup@v4
       - run: pnpm install --frozen-lockfile
       - run: pnpm -w run build
+      - if: matrix.engine == 'chromium'
+        run: pnpm --dir apps/showcase run check
       - run: |
           set -euo pipefail
           install() {
@@ -184,12 +186,15 @@ jobs:
           }
           install || { sleep 20; install; }
       - run: bash tests/cli/projects-smoke.sh
-      # The reference app (Sona): its types, and its web and TV builds.
+      # The reference app (Sona): its types, its web and TV builds, and its
+      # Watch screen driven in Chromium from the web build (plays with sound,
+      # is seen through the scene, enters and leaves picture-in-picture).
       - name: Gallery
         working-directory: apps/gallery
         run: |
           pnpm run check
           pnpm run build
+          pnpm run test:video
           pnpm run build:tizen
   apple:
     strategy:

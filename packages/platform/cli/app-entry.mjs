@@ -164,6 +164,30 @@ export function mountComponent(settings, hasOptions, pointer = 'host.input') {
     );`;
 }
 
+// The module and export of the video package that is each target's engine.
+// A target is here once its host has a video surface and the engine has run
+// behind `<Video>` there.
+const VIDEO_ENGINES = {
+  web: ['web', 'webVideo'],
+  android: ['android', 'androidVideo'],
+  'android-tv': ['android', 'androidVideo'],
+};
+
+/**
+ * The entry lines that install a target's playback engine as the
+ * `videoPlayer` service, for an app that depends on the video package: its
+ * `<Video>` then works with no code of its own. The engine is a function, so
+ * its module loads when the first video mounts. Empty for a target whose
+ * engine cannot draw under the scene yet.
+ */
+export function videoEngine(target) {
+  const engine = VIDEO_ENGINES[target];
+  if (!engine) return '';
+  return `import { installServices as installVideoPlayer } from '@solid-multiplatform/platform/services';
+installVideoPlayer({ videoPlayer: () => import('@solid-multiplatform/video/${engine[0]}').then((m) => m.${engine[1]}) });
+`;
+}
+
 /** The NativeScript form each native target starts its host with. */
 export const NATIVE_FORMS = {
   android: 'phone',
