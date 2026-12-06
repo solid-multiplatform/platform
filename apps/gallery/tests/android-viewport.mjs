@@ -141,7 +141,7 @@ try {
       height,
       insets: { safeArea },
     } = display;
-    const tile = (width - safeArea.left - safeArea.right) / 4;
+    const tile = (width - safeArea.left - safeArea.right) / 5;
     const tabBottom = height - safeArea.bottom;
     const fill = (image, index) =>
       count(
@@ -166,13 +166,13 @@ try {
       shell(
         `input tap ${Math.round(safeArea.left + tile * (index + 0.5))} ${tabBottom - px(42)}`,
       );
-    await wait(`${name} edge-to-edge Library`, () => active(0, 3));
+    await wait(`${name} edge-to-edge Library`, () => active(0, 4));
     save(`${name}-library`);
-    tap(3);
-    await wait(`${name} Settings tap`, () => active(3, 0));
+    tap(4);
+    await wait(`${name} Settings tap`, () => active(4, 0));
     save(`${name}-settings`);
     tap(0);
-    await wait(`${name} Library tap`, () => active(0, 3));
+    await wait(`${name} Library tap`, () => active(0, 4));
     console.log(
       `PASS ${name}: ${width}x${height}, background behind all edges and Library/Settings taps`,
     );
