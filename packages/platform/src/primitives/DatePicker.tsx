@@ -164,12 +164,30 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
 
   const panelWidth = 420;
   const panelHeight = () => (props.withTime ? 560 : 490);
-  const panelX = () => (viewport().width - panelWidth) / 2;
-  const panelY = () =>
+  // Modal already offsets its content to the safe area. Fit every row,
+  // including the time controls and footer, inside that content box.
+  const available = () => {
+    const {
+      width,
+      height,
+      insets: { safeArea },
+    } = viewport();
+    return {
+      width: width - safeArea.left - safeArea.right,
+      height: height - safeArea.top - safeArea.bottom,
+    };
+  };
+  const scale = () =>
     Math.max(
-      viewport().insets.safeArea.top + 24,
-      (viewport().height - panelHeight()) / 2,
+      0,
+      Math.min(
+        1,
+        (available().width - 32) / panelWidth,
+        (available().height - 32) / panelHeight(),
+      ),
     );
+  const panelX = () => (available().width - panelWidth * scale()) / 2;
+  const panelY = () => (available().height - panelHeight() * scale()) / 2;
   const footerY = () => (props.withTime ? 500 : 430);
 
   const daysInMonth = () =>
@@ -320,6 +338,8 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
         y={panelY()}
         width={panelWidth}
         height={panelHeight()}
+        pivot={0}
+        scale={scale()}
         color={theme().colors.surface}
         borderRadius={theme().radius.medium}
         role="none"

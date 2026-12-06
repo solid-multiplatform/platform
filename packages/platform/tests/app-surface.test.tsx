@@ -28,6 +28,7 @@ import {
 } from '@solid-multiplatform/platform/app';
 import { appEntry, type AppSettings } from '@solid-multiplatform/platform/app/entry';
 import { useFocusManager } from '@solid-multiplatform/platform/focusManager';
+import { applySystemBarStyle, systemBarStyle } from '../src/sdk/device.js';
 import { HostScope } from '../src/app/context.js';
 import { createScenePointer } from '../src/sdk/input.js';
 import { installServices } from '../src/sdk/registry.js';
@@ -52,6 +53,7 @@ async function mount(
   app: () => lng.JSX.Element,
   plugins: Record<string, unknown> = {},
   settings: AppSettings = {},
+  target: 'android-tv' | 'android' | 'ios' = 'android-tv',
 ) {
   keys = new KeyTarget();
   const entry = appEntry(app, plugins, settings);
@@ -59,7 +61,7 @@ async function mount(
   const stop = renderer.render(() => {
     useFocusManager(undefined, keys);
     return createComponent(HostScope.Provider, {
-      value: { target: 'android-tv', native: 'view' },
+      value: { target, native: 'view' },
       get children() {
         return entry.root();
       },
@@ -84,6 +86,23 @@ v.afterEach(() => {
   dispose?.();
   dispose = undefined;
   resize(1920, 1080);
+});
+
+v.test('a phone theme sets bar glyphs below the active screen preference', async () => {
+  const remove = installServices({ systemBars: { apply: () => () => {} } });
+  try {
+    await mount(() => <view />, {}, { theme: 'dark' }, 'android');
+    v.expect(systemBarStyle()).toEqual({ statusBar: { content: 'light' }, navigationBar: { content: 'light' } });
+    const withdraw = applySystemBarStyle({ statusBar: { content: 'dark' } });
+    v.expect(systemBarStyle().statusBar?.content).toBe('dark');
+    withdraw();
+    v.expect(systemBarStyle().statusBar?.content).toBe('light');
+    dispose!();
+    dispose = undefined;
+    v.expect(systemBarStyle()).toEqual({});
+  } finally {
+    remove();
+  }
 });
 
 v.describe('Screen', () => {

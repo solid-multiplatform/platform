@@ -86,6 +86,12 @@ Without it, or on a device without the feature (a TV), `capabilities.pip` is `fa
 - Android shrinks the whole app, not the video. While the mode lasts the video takes the app's window over and the scene is not shown; the host has paused it, so the scene draws nothing there. When the mode ends the scene is back with the video in its place.
 - `setAutoPip(true)` (Android 12 and later; `capabilities.autoPip`) lets the system enter by itself when the person leaves the app **while the video plays**. A paused video stays behind.
 
+### Background playback on the web
+
+Web background playback is a preview. The browser decides whether playback keeps going in a hidden tab. The engine reports `capabilities.backgroundAudio: false`, and `setBackgroundAudio()` rejects with a `CapabilityError`.
+
+To check browser behavior, run `corepack pnpm build` from the repository root, then `corepack pnpm --dir apps/gallery exec vite`. Open the URL it prints in a regular browser window with a second tab ready. Open **Watch**, press **Play**, and wait for the clock to reach one second. Switch tabs for two seconds while the clip is audible, then return. Check whether the audio continued and whether the clock advanced. Record the browser, OS, and what happened. Repeat with a minimized window or with the screen locked if those cases matter for your app.
+
 ### Set-up, once per target
 
 `<Video>` needs two services. The host provides `videoSurface`. The target's engine is the `videoPlayer` service.

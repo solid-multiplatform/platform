@@ -95,7 +95,6 @@ export const ANDROID_PREVIEW_SERVICES: readonly ServiceName[] = [
  */
 export const ANDROID_TV_PREVIEW_SERVICES: readonly ServiceName[] = [
   'battery',
-  'fullscreen',
   'geolocation',
   'sensors',
 ];
@@ -179,16 +178,10 @@ function everyService(options: AndroidServicesOptions): Providers {
   )
     map.geolocation = () => geolocation(app);
   if (has.sensors) map.sensors = () => sensors(app);
-  // A TV window is always full screen; it gets the port only for
-  // picture-in-picture.
-  if (phone || has.pictureInPicture)
-    map.fullscreen = () =>
-      import('./fullscreen.js').then((m) =>
-        m.fullscreen(app, has.pictureInPicture && has.sdk >= 26),
-      );
-
   if (!phone) return map;
 
+  map.fullscreen = () =>
+    import('./fullscreen.js').then((m) => m.fullscreen(app));
   map.systemBars = () => systemBars(app);
   map.orientation = () =>
     import('./orientation.js').then((m) => m.orientation(app));

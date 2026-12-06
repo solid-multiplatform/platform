@@ -4,7 +4,6 @@ import {
   configureMediaSession,
   createBookmarks,
   enterFullscreen,
-  enterPictureInPicture,
   exitFullscreen,
 } from '../src/sdk/media.js';
 import { CapabilityError } from '../src/sdk/registry.js';
@@ -222,7 +221,7 @@ v.describe('media session', () => {
 v.describe('fullscreen and thumbnails', () => {
   useWebServices();
 
-  v.it('uses the host fullscreen port for fullscreen and PiP', async () => {
+  v.it('uses the host fullscreen port', async () => {
     const calls: string[] = [];
     provide({
       fullscreen: {
@@ -232,64 +231,40 @@ v.describe('fullscreen and thumbnails', () => {
         async exit() {
           calls.push('exit');
         },
-        async pictureInPicture(element) {
-          calls.push(`pip:${String(element)}`);
-        },
       },
     });
     await enterFullscreen('player');
     await exitFullscreen();
-    await enterPictureInPicture('video');
-    v.expect(calls).toEqual(['enter:player', 'exit', 'pip:video']);
+    v.expect(calls).toEqual(['enter:player', 'exit']);
   });
 
-  v.it(
-    'a host port without picture-in-picture reports it unavailable',
-    async () => {
-      provide({ fullscreen: { async enter() {}, async exit() {} } });
-      await v.expect(enterPictureInPicture('video')).rejects.toMatchObject({
-        name: 'CapabilityError',
-        capability: 'pictureInPicture',
+  v.it('the web provider uses the Fullscreen API', async () => {
+    const calls: string[] = [];
+    const root = document.documentElement as {
+      requestFullscreen?: () => Promise<void>;
+    };
+    const page = document as { exitFullscreen?: () => Promise<void> };
+    try {
+      root.requestFullscreen = undefined;
+      page.exitFullscreen = undefined;
+      await v
+        .expect(enterFullscreen())
+        .rejects.toMatchObject({ capability: 'fullscreen' });
+      await v.expect(exitFullscreen()).rejects.toThrowError(CapabilityError);
+
+      root.requestFullscreen = async () => void calls.push('enter:page');
+      page.exitFullscreen = async () => void calls.push('exit');
+      await enterFullscreen();
+      await enterFullscreen({
+        requestFullscreen: async () => void calls.push('enter:element'),
       });
-    },
-  );
-
-  v.it(
-    'the web provider uses the Fullscreen and Picture-in-Picture APIs',
-    async () => {
-      const calls: string[] = [];
-      const root = document.documentElement as {
-        requestFullscreen?: () => Promise<void>;
-      };
-      const page = document as { exitFullscreen?: () => Promise<void> };
-      try {
-        root.requestFullscreen = undefined;
-        page.exitFullscreen = undefined;
-        await v
-          .expect(enterFullscreen())
-          .rejects.toMatchObject({ capability: 'fullscreen' });
-        await v.expect(exitFullscreen()).rejects.toThrowError(CapabilityError);
-        await v
-          .expect(enterPictureInPicture({}))
-          .rejects.toMatchObject({ capability: 'pictureInPicture' });
-
-        root.requestFullscreen = async () => void calls.push('enter:page');
-        page.exitFullscreen = async () => void calls.push('exit');
-        await enterFullscreen();
-        await enterFullscreen({
-          requestFullscreen: async () => void calls.push('enter:element'),
-        });
-        await exitFullscreen();
-        await enterPictureInPicture({
-          requestPictureInPicture: async () => void calls.push('pip'),
-        });
-        v.expect(calls).toEqual(['enter:page', 'enter:element', 'exit', 'pip']);
-      } finally {
-        delete root.requestFullscreen;
-        delete page.exitFullscreen;
-      }
-    },
-  );
+      await exitFullscreen();
+      v.expect(calls).toEqual(['enter:page', 'enter:element', 'exit']);
+    } finally {
+      delete root.requestFullscreen;
+      delete page.exitFullscreen;
+    }
+  });
 
   v.it('captures a thumbnail through the host port', async () => {
     const calls: string[] = [];
@@ -360,15 +335,6 @@ v.describe('fullscreen and thumbnails', () => {
         await v
           .expect(exitFullscreen())
           .rejects.toMatchObject({ capability: 'fullscreen' });
-        await v
-          .expect(
-            enterPictureInPicture({
-              requestPictureInPicture: () => {
-                throw new Error('the element must not be asked');
-              },
-            }),
-          )
-          .rejects.toMatchObject({ capability: 'pictureInPicture' });
         await v.expect(captureThumbnail('x', 0)).rejects.toMatchObject({
           name: 'CapabilityError',
           capability: 'thumbnails',
@@ -381,34 +347,27 @@ v.describe('fullscreen and thumbnails', () => {
     }
   });
 
-  v.it(
-    'fullscreen and picture-in-picture are requested in the same turn as the call',
-    async () => {
-      const root = document.documentElement as {
-        requestFullscreen?: () => Promise<void>;
-      };
-      const page = document as { exitFullscreen?: () => Promise<void> };
-      const enterPage = v.vi.fn(async () => {});
-      const enterElement = v.vi.fn(async () => {});
-      const exit = v.vi.fn(async () => {});
-      const pip = v.vi.fn(async () => {});
-      root.requestFullscreen = enterPage;
-      page.exitFullscreen = exit;
-      try {
-        await expectSameTurn(enterPage, () => enterFullscreen());
-        await expectSameTurn(enterElement, () =>
-          enterFullscreen({ requestFullscreen: enterElement }),
-        );
-        await expectSameTurn(exit, () => exitFullscreen());
-        await expectSameTurn(pip, () =>
-          enterPictureInPicture({ requestPictureInPicture: pip }),
-        );
-      } finally {
-        delete root.requestFullscreen;
-        delete page.exitFullscreen;
-      }
-    },
-  );
+  v.it('fullscreen is requested in the same turn as the call', async () => {
+    const root = document.documentElement as {
+      requestFullscreen?: () => Promise<void>;
+    };
+    const page = document as { exitFullscreen?: () => Promise<void> };
+    const enterPage = v.vi.fn(async () => {});
+    const enterElement = v.vi.fn(async () => {});
+    const exit = v.vi.fn(async () => {});
+    root.requestFullscreen = enterPage;
+    page.exitFullscreen = exit;
+    try {
+      await expectSameTurn(enterPage, () => enterFullscreen());
+      await expectSameTurn(enterElement, () =>
+        enterFullscreen({ requestFullscreen: enterElement }),
+      );
+      await expectSameTurn(exit, () => exitFullscreen());
+    } finally {
+      delete root.requestFullscreen;
+      delete page.exitFullscreen;
+    }
+  });
 
   v.it('the web providers are installed without doing any work', () => {
     expectIdleWebProviders({ lazy: ['thumbnails'], eager: ['fullscreen'] });

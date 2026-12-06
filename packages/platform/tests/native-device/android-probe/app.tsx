@@ -38,7 +38,6 @@ import { openDirections, openMap } from '@solid-multiplatform/platform/maps';
 import {
   configureMediaSession,
   enterFullscreen,
-  enterPictureInPicture,
   exitFullscreen,
 } from '@solid-multiplatform/platform/media';
 import { createPermissions } from '@solid-multiplatform/platform/permissions';
@@ -665,10 +664,6 @@ export function mount(
       if (args.on === '1') await enterFullscreen();
       else await exitFullscreen();
       return args.on;
-    },
-    pip: async () => {
-      await enterPictureInPicture();
-      return 'entered';
     },
     mediaCapabilities: () => mediaCapabilities(),
     // A handler on the host's Back dispatcher, as a screen registers one:
