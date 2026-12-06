@@ -265,7 +265,7 @@ export default function App() {
           onError={(error) => errors.push(String(error))}
         >
           <view
-            x={BOX.width / 2 - 16}
+            x={box().width / 2 - 16}
             y={12}
             width={32}
             height={32}
