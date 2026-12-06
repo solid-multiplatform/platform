@@ -279,7 +279,8 @@ Notes:
 - Playback adapter (`packages/video`), android: Rate, volume, audio and text tracks, picture-in-picture, and opt-in background audio. Quality selection and DRM configuration are pending.
 - Playback adapter (`packages/video`), android-tv: CI checks that the APK contains the Media3 player; nothing plays in CI. The phone run above uses the same engine code.
 - Playback adapter (`packages/video`), desktop-linux, desktop-windows, desktop-macos: `packages/video/desktop.mjs` drives mpv through `node:net` and `node:child_process` and needs `host.window.nativeVideoId`; the Rust + Hermes desktop runtime has none of them, and the package README says it does not run there.
-- `<Video>` scene component (`@solid-multiplatform/video/scene`), tizen, webos, vizio, ps4: The same host and `<video>` engine as web. Not run on a TV; Tizen's AVPlay engine has no surface yet.
+- `<Video>` scene component (`@solid-multiplatform/video/scene`), tizen, webos: The generated TV projects play the clip in Chromium, including legacy Canvas 2D on Tizen. TV hardware playback awaits a device run.
+- `<Video>` scene component (`@solid-multiplatform/video/scene`), vizio, ps4: The generated entry installs the same browser video engine as web. Device playback awaits a run.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), android-tv: The same surface and engine as the phone. Not run on a TV emulator.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), ios, apple-tv: The host places an AVPlayerLayer under the scene.
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), web: Chromium. Firefox has no picture-in-picture a page can ask for, and the engine reports the capability as absent there, which the same test checks.

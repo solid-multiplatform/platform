@@ -132,13 +132,15 @@ installServices({
 
 Written as a function, the engine (on the web: hls.js and the browser decoders) is loaded when the first `<Video>` mounts, not at start-up.
 
-| Target                    | `videoSurface`               | `videoPlayer`                                                                                              |
-| ------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Web (WebGL and Canvas 2D) | `webHost`, `canvasHost`      | `webVideo` from `@solid-multiplatform/video/web`                                                           |
-| Android, Android TV       | `runAndroid`, `runAndroidTV` | `androidVideo` from `@solid-multiplatform/video/android` (Media3)                                          |
-| Tizen, webOS, Vizio, PS4  | the same host as web         | `webVideo`, where the TV plays through a `<video>` element. Not run on a TV, and not installed by the CLI. |
-| iOS, tvOS                 | `runIOS`, `runAppleTV`       | `appleVideo` or `appleTVVideo` from `@solid-multiplatform/video/apple` (AVPlayer, preview)                 |
-| Roku, desktop             | not yet                      | not yet. Use the engine directly, [as below](#get-a-player).                                               |
+| Target                    | `videoSurface`               | `videoPlayer`                                                                              |
+| ------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------ |
+| Web (WebGL and Canvas 2D) | `webHost`, `canvasHost`      | `webVideo` from `@solid-multiplatform/video/web`                                           |
+| Android, Android TV       | `runAndroid`, `runAndroidTV` | `androidVideo` from `@solid-multiplatform/video/android` (Media3)                          |
+| Tizen, webOS, Vizio, PS4  | the same host as web         | `webVideo` through the TV browser's `<video>` element (TV hardware preview)                |
+| iOS, tvOS                 | `runIOS`, `runAppleTV`       | `appleVideo` or `appleTVVideo` from `@solid-multiplatform/video/apple` (AVPlayer, preview) |
+| Roku, desktop             | not yet                      | not yet. Use the engine directly, [as below](#get-a-player).                               |
+
+Apps that choose a stream on a server can import `deliveryCapabilitiesFor` from `@solid-multiplatform/video/delivery`. The `webos` profile declares a conservative 1080p H.264/AAC envelope for MP4 and HLS. It leaves HEVC and WebCodecs out of the profile. [LG media codecs](https://webostv.developer.lge.com/develop/specifications/video-audio-260), [LG HLS specifications](https://webostv.developer.lge.com/develop/specifications/streaming-protocol-drm).
 
 ### Limits
 

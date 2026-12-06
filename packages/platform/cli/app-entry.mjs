@@ -164,15 +164,17 @@ export function mountComponent(settings, hasOptions, pointer = 'host.input') {
     );`;
 }
 
-// The module and export of the video package that is each target's engine.
-// A target is here once its host has a video surface and the engine has run
-// behind `<Video>` there.
+// The playback package's service for each host with a video surface.
 const VIDEO_ENGINES = {
   web: ['web', 'webVideo'],
   android: ['android', 'androidVideo'],
   'android-tv': ['android', 'androidVideo'],
   ios: ['apple', 'appleVideo'],
   'apple-tv': ['apple', 'appleTVVideo'],
+  tizen: ['web', 'webVideo'],
+  webos: ['web', 'webVideo'],
+  vizio: ['web', 'webVideo'],
+  ps4: ['web', 'webVideo'],
 };
 
 /**

@@ -1993,9 +1993,13 @@
               "status": "preview",
               "note": "The host places an AVPlayerLayer under the scene."
             },
-            "tizen,webos,vizio,ps4": {
+            "tizen,webos": {
               "status": "preview",
-              "note": "The same host and `<video>` engine as web. Not run on a TV; Tizen's AVPlay engine has no surface yet."
+              "note": "The generated TV projects play the clip in Chromium, including legacy Canvas 2D on Tizen. TV hardware playback awaits a device run."
+            },
+            "vizio,ps4": {
+              "status": "preview",
+              "note": "The generated entry installs the same browser video engine as web. Device playback awaits a run."
             }
           }
         },
