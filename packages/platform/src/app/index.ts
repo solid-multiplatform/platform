@@ -23,6 +23,10 @@ export {
 export { Screen, type ScreenProps } from '../primitives/Screen.jsx';
 export { Text, type TextProps } from '../primitives/Text.jsx';
 export {
+  AnimatedNumber,
+  type AnimatedNumberProps,
+} from '../primitives/AnimatedNumber.jsx';
+export {
   SelectableText,
   type SelectableTextProps,
 } from '../primitives/SelectableText.jsx';
