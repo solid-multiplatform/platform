@@ -1,4 +1,4 @@
-import type { DrmSystem, Player } from './contract.mjs';
+import type { DrmSystem, Player, PlayerError } from './contract.mjs';
 import type {
   Player as UpstreamPlayer,
   PlayerCapabilities as UpstreamCapabilities,
@@ -41,6 +41,10 @@ export interface EngineFeatures {
   systemControls?: boolean;
   /** Key systems accepted by the engine's source request, in preference order. */
   drm?: readonly DrmSystem[];
+  /** Reports a source error that arrives after the load has resolved. */
+  sourceErrors?: {
+    subscribe(listener: (error: PlayerError) => void): () => void;
+  };
 }
 
 /**

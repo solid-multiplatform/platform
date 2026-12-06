@@ -179,22 +179,23 @@ test('each NativeScript target starts its own host form through startApp', () =>
 
 test("the entry installs the target's playback engine, where it has one", () => {
   for (const [target, module, name] of [
-    ['web', 'web', 'webVideo'],
+    ['web', 'web', 'loadWebVideo'],
     ['android', 'android', 'androidVideo'],
     ['android-tv', 'android', 'androidVideo'],
     ['ios', 'apple', 'appleVideo'],
     ['apple-tv', 'apple', 'appleTVVideo'],
-    ['tizen', 'web', 'webVideo'],
-    ['webos', 'web', 'webVideo'],
-    ['vizio', 'web', 'webVideo'],
-    ['ps4', 'web', 'webVideo'],
+    ['tizen', 'web', 'loadWebVideo'],
+    ['webos', 'web', 'loadWebVideo'],
+    ['vizio', 'web', 'loadWebVideo'],
+    ['ps4', 'web', 'loadWebVideo'],
   ]) {
     const lines = videoEngine(target);
+    const call = module === 'web' ? '\\(\\)' : '';
     // As a function: the engine's module loads with the first video.
     assert.match(
       lines,
       new RegExp(
-        `videoPlayer: \\(\\) => import\\('@solid-multiplatform/video/${module}'\\)\\.then\\(\\(m\\) => m\\.${name}\\)`,
+        `videoPlayer: \\(\\) => import\\('@solid-multiplatform/video/${module}'\\)\\.then\\(\\(m\\) => m\\.${name}${call}\\)`,
       ),
       target,
     );

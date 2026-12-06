@@ -1914,6 +1914,27 @@
       "title": "Video",
       "rows": [
         {
+          "id": "video-drm",
+          "feature": "Encrypted playback through the player (`Source.drm`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "web": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/video-drm.test.tsx (test.yml: browser; Chromium requests a Clear Key license, plays the encrypted clip, releases the media keys on stop and reports a refused license)"
+            },
+            "android": {
+              "status": "preview",
+              "note": "Media3 selects an available key system and forwards the license URL and headers. A real license exchange on Android awaits a device run."
+            },
+            "ios,apple-tv": {
+              "status": "preview",
+              "note": "The native AVPlayer bridge accepts FairPlay certificate and license URLs on supported devices. The Apple simulator exercises clear media."
+            }
+          }
+        },
+        {
           "id": "video-background",
           "feature": "Background audio through the player (`setBackgroundAudio`)",
           "default": {
@@ -1953,7 +1974,7 @@
             "android": {
               "status": "tested",
               "evidence": "packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; runs player conformance on Media3 in a generated app, including the idle timer check)",
-              "note": "Rate, volume, audio and text tracks, picture-in-picture, and opt-in background audio. Quality selection and DRM configuration are pending."
+              "note": "Rate, volume, audio and text tracks, video quality selection, picture-in-picture, and opt-in background audio."
             },
             "ios,apple-tv": {
               "status": "tested",

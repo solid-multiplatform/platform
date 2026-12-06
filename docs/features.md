@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1222 cells: 94 features on 13 targets.
+1235 cells: 95 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 200   |
+| tested      | 201   |
 | device      | 45    |
-| preview     | 502   |
+| preview     | 505   |
 | in progress | 0     |
-| no          | 475   |
+| no          | 484   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 42     | 0      | 33      | 0           | 19  |
-| `tizen`           | 5      | 0      | 58      | 0           | 31  |
-| `webos`           | 6      | 0      | 57      | 0           | 31  |
-| `vizio`           | 5      | 0      | 57      | 0           | 32  |
-| `ps4`             | 6      | 0      | 28      | 0           | 60  |
-| `roku`            | 5      | 17     | 19      | 0           | 53  |
-| `android`         | 40     | 5      | 28      | 0           | 21  |
-| `android-tv`      | 5      | 23     | 32      | 0           | 34  |
-| `ios`             | 30     | 0      | 33      | 0           | 31  |
-| `apple-tv`        | 22     | 0      | 24      | 0           | 48  |
-| `desktop-linux`   | 34     | 0      | 25      | 0           | 35  |
-| `desktop-windows` | 0      | 0      | 54      | 0           | 40  |
-| `desktop-macos`   | 0      | 0      | 54      | 0           | 40  |
+| `web`             | 43     | 0      | 33      | 0           | 19  |
+| `tizen`           | 5      | 0      | 58      | 0           | 32  |
+| `webos`           | 6      | 0      | 57      | 0           | 32  |
+| `vizio`           | 5      | 0      | 57      | 0           | 33  |
+| `ps4`             | 6      | 0      | 28      | 0           | 61  |
+| `roku`            | 5      | 17     | 19      | 0           | 54  |
+| `android`         | 40     | 5      | 29      | 0           | 21  |
+| `android-tv`      | 5      | 23     | 32      | 0           | 35  |
+| `ios`             | 30     | 0      | 34      | 0           | 31  |
+| `apple-tv`        | 22     | 0      | 25      | 0           | 48  |
+| `desktop-linux`   | 34     | 0      | 25      | 0           | 36  |
+| `desktop-windows` | 0      | 0      | 54      | 0           | 41  |
+| `desktop-macos`   | 0      | 0      | 54      | 0           | 41  |
 
 ## Rendering backends
 
@@ -265,6 +265,7 @@ Notes:
 
 | Feature                                                            | web     | tizen   | webos   | vizio   | ps4     | roku   | android | android-tv | ios     | apple-tv | desktop-linux | desktop-windows | desktop-macos |
 | ------------------------------------------------------------------ | ------- | ------- | ------- | ------- | ------- | ------ | ------- | ---------- | ------- | -------- | ------------- | --------------- | ------------- |
+| Encrypted playback through the player (`Source.drm`)               | tested  | no      | no      | no      | no      | no     | preview | no         | preview | preview  | no            | no              | no            |
 | Background audio through the player (`setBackgroundAudio`)         | preview | no      | no      | no      | no      | no     | device  | preview    | preview | no       | no            | no              | no            |
 | Playback adapter (`packages/video`)                                | tested  | preview | preview | preview | preview | device | tested  | preview    | tested  | tested   | no            | no              | no            |
 | `<Video>` scene component (`@solid-multiplatform/video/scene`)     | tested  | preview | preview | preview | preview | no     | tested  | preview    | preview | preview  | no            | no              | no            |
@@ -272,12 +273,14 @@ Notes:
 
 Notes:
 
+- Encrypted playback through the player (`Source.drm`), android: Media3 selects an available key system and forwards the license URL and headers. A real license exchange on Android awaits a device run.
+- Encrypted playback through the player (`Source.drm`), ios, apple-tv: The native AVPlayer bridge accepts FairPlay certificate and license URLs on supported devices. The Apple simulator exercises clear media.
 - Background audio through the player (`setBackgroundAudio`), web: The browser controls playback in a hidden tab. The engine reports background audio as unavailable through the contract. See the manual procedure in docs/video.md.
 - Background audio through the player (`setBackgroundAudio`), android-tv: Shares the Media3 playback service with the phone.
 - Background audio through the player (`setBackgroundAudio`), ios: Opt-in AVPlayer background audio with the playback session category.
 - Playback adapter (`packages/video`), web: Chromium and Firefox. Playwright's WebKit is not asked to decode the clip.
 - Playback adapter (`packages/video`), roku: The adapter owns a SceneGraph Video node beneath the app surface; the player is never stacked above the UI. DRM was not exercised (no licence server); per-player volume is not available (mute only).
-- Playback adapter (`packages/video`), android: Rate, volume, audio and text tracks, picture-in-picture, and opt-in background audio. Quality selection and DRM configuration are pending.
+- Playback adapter (`packages/video`), android: Rate, volume, audio and text tracks, video quality selection, picture-in-picture, and opt-in background audio.
 - Playback adapter (`packages/video`), android-tv: CI checks that the APK contains the Media3 player; nothing plays in CI. The phone run above uses the same engine code.
 - Playback adapter (`packages/video`), desktop-linux, desktop-windows, desktop-macos: `packages/video/desktop.mjs` drives mpv through `node:net` and `node:child_process` and needs `host.window.nativeVideoId`; the Rust + Hermes desktop runtime has none of them, and the package README says it does not run there.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), tizen, webos: The generated TV projects play the clip in Chromium, including legacy Canvas 2D on Tizen. TV hardware playback awaits a device run.
@@ -491,6 +494,7 @@ Notes:
 - `contacts` (`src/sdk/contacts.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: 2,000 contacts read in pages without a long frame; search finds one)
 - `calendar` (`src/sdk/calendar.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: inserted events read in order within limit and range, then removed)
 - `biometrics` (`src/sdk/biometrics.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe gets the expected not-enrolled refusal in a simulator)
+- Encrypted playback through the player (`Source.drm`), web: packages/platform/tests/webgl/video-drm.test.tsx (test.yml: browser; Chromium requests a Clear Key license, plays the encrypted clip, releases the media keys on stop and reports a refused license)
 - Playback adapter (`packages/video`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium and Firefox the browser engine plays a generated VP9 clip and passes the player conformance suite, the idle-timer case included)
 - Playback adapter (`packages/video`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; runs player conformance on Media3 in a generated app, including the idle timer check)
 - Playback adapter (`packages/video`), ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; AVPlayer opens a clip, plays until time advances, pauses and seeks in a simulator, not on a physical device)

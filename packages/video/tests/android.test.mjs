@@ -136,6 +136,56 @@ test('the rate reaches the engine of each source', async () => {
   await player.dispose();
 });
 
+test('Media3 can select an exact video track and restore automatic selection', async () => {
+  const h = harness();
+  const player = h.create();
+  try {
+    await player.load(source);
+    assert.equal(player.capabilities.quality, true);
+    assert.deepEqual(
+      player.snapshot.qualities.map((choice) => choice.height),
+      [180, 360],
+    );
+    assert.equal(player.snapshot.quality, null);
+    const second = player.snapshot.qualities[1].id;
+    await player.selectQuality(second);
+    assert.equal(player.snapshot.quality, second);
+    assert.equal(h.media3.current.selected[2], 1);
+    await player.selectQuality(null);
+    assert.equal(player.snapshot.quality, null);
+    assert.equal(h.media3.current.selected[2], 0);
+  } finally {
+    await player.dispose();
+  }
+});
+
+test('Media3 advertises device DRM and hands the supplied license to the MediaItem', async () => {
+  const h = harness({ drm: ['widevine'] });
+  const player = h.create();
+  try {
+    assert.deepEqual(player.capabilities.drm, ['widevine']);
+    await player.load({
+      ...source,
+      type: 'application/dash+xml',
+      drm: {
+        widevine: {
+          licenseUrl: 'https://media.test/license',
+          headers: { authorization: 'Bearer fixture' },
+        },
+      },
+    });
+    assert.equal(h.media3.current.mediaItem.type, 'application/dash+xml');
+    assert.deepEqual(h.media3.current.mediaItem.drm, {
+      scheme: 'widevine',
+      licenseUri: 'https://media.test/license',
+      forceDefaultLicenseUri: true,
+      headers: { authorization: 'Bearer fixture' },
+    });
+  } finally {
+    await player.dispose();
+  }
+});
+
 test("the player's view fills the host's surface, under what is there", async () => {
   const h = harness();
   const container = layout();

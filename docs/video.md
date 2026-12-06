@@ -126,7 +126,7 @@ import { installServices } from '@solid-multiplatform/platform/services';
 
 installServices({
   videoPlayer: () =>
-    import('@solid-multiplatform/video/web').then((m) => m.webVideo),
+    import('@solid-multiplatform/video/web').then((m) => m.loadWebVideo()),
 });
 ```
 
@@ -200,6 +200,13 @@ On supported Apple devices, a FairPlay source uses `drm.fairplay` with HTTPS
 binary SPC in a POST with the supplied license headers and returns a binary CKC.
 The simulator exercises clear playback. FairPlay hardware playback needs the
 app's certificate and license service.
+
+Media3 can select the video tracks the device reports and use the license server
+you give it for Widevine, PlayReady, or Clear Key when the system is available.
+Browser apps installed through `loadWebVideo()` probe EME for the available key
+systems and play protected direct MP4 or WebM files through the browser. Browser
+DRM passes the key system's license message to the supplied server and uses its
+response to update the key session.
 
 ## The snapshot
 
