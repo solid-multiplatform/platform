@@ -16,6 +16,7 @@ const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 5));
 function fakeEditorHost() {
   const calls: EditorOptions[] = [];
   const focus = v.vi.fn();
+  const setBounds = v.vi.fn();
   const dispose = v.vi.fn();
   const host: EditorHost = {
     createEditor(options) {
@@ -28,12 +29,12 @@ function fakeEditorHost() {
         setValue(next) {
           value = next;
         },
-        setBounds: v.vi.fn(),
+        setBounds,
         dispose,
       } satisfies Editor;
     },
   };
-  return { host, calls, focus, dispose };
+  return { host, calls, focus, dispose, setBounds };
 }
 
 let stop: (() => void) | undefined;
@@ -137,6 +138,31 @@ v.test(
     }
   },
 );
+
+v.test('an editing overlay follows a moved parent and stops following on blur', async () => {
+  const { host, calls, setBounds } = fakeEditorHost();
+  host.overlaysScene = true;
+  let parent!: lng.ElementNode;
+  await mount(() => (
+    <view ref={parent} x={20} width={240} height={100}>
+      <TextField label="Name" width={200} height={60} autofocus />
+    </view>
+  ), host);
+  const scene = lng.getRenderer() as lng.DOMRendererMain;
+  const frame = () => scene.emit('frameTick', {});
+  frame();
+  const first = setBounds.mock.lastCall![0];
+  parent.x += 35;
+  frame();
+  v.expect(setBounds.mock.lastCall![0].x).toBe(first.x + 35);
+  const moves = setBounds.mock.calls.length;
+  frame();
+  v.expect(setBounds).toHaveBeenCalledTimes(moves);
+  calls[0]!.onBlur!();
+  parent.x += 10;
+  frame();
+  v.expect(setBounds).toHaveBeenCalledTimes(moves);
+});
 
 v.test('the field is inert on a host without an editor', async () => {
   await mount(

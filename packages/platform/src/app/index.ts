@@ -47,6 +47,7 @@ export { Visible } from '../primitives/Visible.jsx';
 
 // Overlays and feedback.
 export { Modal } from '../primitives/Modal.jsx';
+export { Presence, type PresenceProps } from '../primitives/Presence.jsx';
 export { Toast } from '../primitives/Toast.jsx';
 export { Alert } from '../primitives/Alert.jsx';
 export { Sheet } from '../primitives/Sheet.jsx';
@@ -55,6 +56,10 @@ export { AppErrorBoundary } from '../primitives/AppErrorBoundary.jsx';
 // Routing. `Route`, `useNavigate` and the rest come from `@solidjs/router`.
 export { HashRouter } from '../primitives/router.js';
 export { KeepAliveRoute } from '../primitives/KeepAlive.jsx';
+export {
+  ScreenTransition,
+  type ScreenTransitionProps,
+} from '../primitives/ScreenTransition.jsx';
 // Screen history with keyed focus restore.
 export {
   createScreenHistory,
