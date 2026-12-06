@@ -5,7 +5,9 @@
  * same.
  */
 import {
+  batch,
   createEffect,
+  createMemo,
   createSignal,
   For,
   onCleanup,
@@ -13,13 +15,20 @@ import {
   useContext,
   type JSX,
 } from 'solid-js';
+import type { ElementNode } from '@solid-multiplatform/platform';
 import {
   defineTheme,
+  HostScope,
+  ScreenTransition,
+  SharedElementFlight,
   ThemeProvider,
   useViewport,
+  type SharedElementBounds,
 } from '@solid-multiplatform/platform/app';
-import { HostScope } from '@solid-multiplatform/platform/app';
+import { motionDefaults } from '@solid-multiplatform/platform/motion';
 import { Column, Row } from '@solid-multiplatform/platform/primitives';
+import { zeroInsets } from '@solid-multiplatform/platform/viewport';
+import { Cover } from './components/Cover';
 import { Glyph, type GlyphName } from './components/Glyph';
 import { C, R, S, T } from './theme';
 import { uiFamily } from './family';
@@ -64,6 +73,26 @@ export type Route =
   | 'settings'
   | 'album';
 
+interface AlbumFlight {
+  album: Album;
+  from: SharedElementBounds;
+  to?: SharedElementBounds;
+  returning: boolean;
+}
+
+function coverBounds(
+  node: ElementNode | undefined,
+): SharedElementBounds | undefined {
+  if (!node?.rendered || node.destroyed || !(node.width > 0 && node.height > 0))
+    return;
+  return {
+    x: node.absX ?? 0,
+    y: node.absY ?? 0,
+    width: node.width,
+    height: node.height,
+  };
+}
+
 const NAV: { route: Route; label: string; glyph: GlyphName }[] = [
   { route: 'library', label: 'Library', glyph: 'library' },
   { route: 'watch', label: 'Watch', glyph: 'play' },
@@ -80,17 +109,87 @@ export function App(): JSX.Element {
   const family = () => uiFamily();
   const [route, setRoute] = createSignal<Route>('library');
   const [album, setAlbum] = createSignal<Album>();
-  const openAlbum = (next: Album) => {
-    setAlbum(next);
-    setRoute('album');
-  };
+  const [flight, setFlight] = createSignal<AlbumFlight>();
+  const pending = createMemo(() =>
+    flight()?.to === undefined ? flight() : undefined,
+  );
+  const moving = createMemo(() => {
+    const current = flight();
+    return current?.to === undefined
+      ? undefined
+      : { ...current, to: current.to };
+  });
+  let origin: ElementNode | undefined;
+  let detailCover: ElementNode | undefined;
+
+  function openAlbum(next: Album, source: ElementNode | undefined) {
+    const from = viewport().reducedMotion ? undefined : coverBounds(source);
+    origin = source;
+    detailCover = undefined;
+    batch(() => {
+      setFlight(
+        from === undefined
+          ? undefined
+          : { album: next, from, returning: false },
+      );
+      setAlbum(next);
+      setRoute('album');
+    });
+  }
+
+  function landCover(node: ElementNode) {
+    detailCover = node;
+    const waiting = pending();
+    if (waiting === undefined) return;
+    queueMicrotask(() => {
+      if (pending() !== waiting || detailCover !== node) return;
+      const to = coverBounds(node);
+      setFlight(to === undefined ? undefined : { ...waiting, to });
+    });
+  }
+
+  function leaveAlbum() {
+    const previous = album();
+    const source = origin;
+    const from =
+      flight() === undefined && !viewport().reducedMotion
+        ? coverBounds(detailCover)
+        : undefined;
+    const to = coverBounds(source);
+    batch(() => {
+      setFlight(
+        previous && from && to
+          ? { album: previous, from, to, returning: true }
+          : undefined,
+      );
+      setRoute('library');
+      setAlbum(undefined);
+    });
+    queueMicrotask(() => {
+      if (route() === 'library' && origin === source)
+        source?.parent?.setFocus();
+    });
+  }
+
+  function navigate(next: Route) {
+    if (next === route()) return;
+    if (next === 'library' && route() === 'album') {
+      leaveAlbum();
+      return;
+    }
+    origin = detailCover = undefined;
+    batch(() => {
+      setFlight(undefined);
+      setAlbum(undefined);
+      setRoute(next);
+    });
+  }
   // Back leaves a detail screen first; on the shell's root the host owns it.
   createEffect(() => {
     if (route() === 'library' || back === undefined) return;
     onCleanup(
       back.push(() => {
-        setRoute('library');
-        setAlbum(undefined);
+        navigate('library');
         return true;
       }),
     );
@@ -101,31 +200,43 @@ export function App(): JSX.Element {
   const sidebar = () => 248;
   const hasSidebar = () => family() === 'desktop';
   const tv = () => family() === 'tv';
-  const contentX = () => (hasSidebar() ? sidebar() : 0);
-  const tabHeight = () => 76 + viewport().safeArea.bottom;
+  const insets = () =>
+    family() === 'mobile' ? viewport().insets.safeArea : zeroInsets;
+  const footerX = () => (hasSidebar() ? sidebar() : 0);
+  const contentX = () => footerX() + insets().left;
+  const contentWidth = () => viewport().width - contentX() - insets().right;
+  const tabHeight = () => 76 + insets().bottom;
   const playerBottom = () => (family() === 'mobile' ? tabHeight() : 0);
   const bottomReserved = () => playerBottom() + (family() === 'tv' ? 0 : 62);
+  const contentHeight = () =>
+    viewport().height - insets().top - bottomReserved();
 
-  const navRow = (item: (typeof NAV)[number], side: boolean) => {
+  const tabWidth = () => contentWidth() / NAV.length;
+  const navRow = (item: (typeof NAV)[number], tabIndex?: () => number) => {
+    const side = tabIndex === undefined;
     const active = () => route() === item.route;
     const height = side ? (tv() ? 64 : 44) : 56;
     return (
       <view
-        width={side ? sidebar() - S(4) : viewport().width / NAV.length}
+        x={tabIndex === undefined ? 0 : tabIndex() * tabWidth()}
+        width={side ? sidebar() - S(4) : tabWidth()}
         height={height}
         borderRadius={side ? R.small : R.medium}
         color={active() && side ? C.raised : 0x00000000}
         display="flex"
         flexDirection={side ? 'row' : 'column'}
+        flexBoundary="fixed"
         alignItems="center"
+        justifyContent={side ? 'flexStart' : 'center'}
+        updateLayoutOn={side ? undefined : tabWidth()}
         gap={side ? S(3) : S(1)}
         role="button"
         ariaLabel={item.label}
         onEnter={() => {
-          setRoute(item.route);
+          navigate(item.route);
         }}
         onMouseClick={() => {
-          setRoute(item.route);
+          navigate(item.route);
         }}
         cursorStyle="pointer"
         style={{ $focus: { color: C.accentSoft } }}
@@ -163,10 +274,10 @@ export function App(): JSX.Element {
             ariaLabel={item.label}
             autofocus={item.route === 'library' && tv()}
             onEnter={() => {
-              setRoute(item.route);
+              navigate(item.route);
             }}
             onMouseClick={() => {
-              setRoute(item.route);
+              navigate(item.route);
             }}
             cursorStyle="pointer"
             style={{ $focus: { color: C.accentSoft } }}
@@ -226,7 +337,7 @@ export function App(): JSX.Element {
               scroll="none"
               gap={S(1)}
             >
-              <For each={NAV}>{(item) => navRow(item, true)}</For>
+              <For each={NAV}>{(item) => navRow(item)}</For>
             </Column>
             <text
               x={S(6)}
@@ -241,88 +352,143 @@ export function App(): JSX.Element {
 
         <view
           x={contentX()}
-          y={0}
-          width={viewport().width - contentX()}
-          height={viewport().height - bottomReserved()}
-          display="flex"
-          flexDirection="column"
+          y={insets().top}
+          width={contentWidth()}
+          height={contentHeight()}
         >
-          <Show when={route() === 'library'}>
-            <Library
-              family={family()}
-              width={viewport().width - contentX()}
-              height={viewport().height - bottomReserved()}
-              onOpenCreate={() => setRoute('create')}
-              onOpenAlbum={openAlbum}
-              topNav={tv() ? topNav() : undefined}
-            />
+          <Show when={route() === 'library' || route() === 'album'}>
+            <view
+              width={contentWidth()}
+              height={contentHeight()}
+              hidden={route() === 'album'}
+              skipFocus={route() === 'album'}
+            >
+              <Library
+                family={family()}
+                width={contentWidth()}
+                height={contentHeight()}
+                onOpenCreate={() => navigate('create')}
+                onOpenAlbum={openAlbum}
+                hiddenCover={flight()?.returning ? origin : undefined}
+                topNav={tv() ? topNav() : undefined}
+              />
+            </view>
           </Show>
           <Show when={route() === 'watch'}>
             <Watch
               family={family()}
               topNav={tv() ? topNav() : undefined}
-              width={viewport().width - contentX()}
-              height={viewport().height - bottomReserved()}
+              width={contentWidth()}
+              height={contentHeight()}
             />
           </Show>
           <Show when={route() === 'create'}>
-            <Create
-              family={family()}
-              width={viewport().width - contentX()}
-              height={viewport().height - bottomReserved()}
-              onDone={() => setRoute('library')}
-            />
+            <ScreenTransition motion={motionDefaults()}>
+              <Create
+                family={family()}
+                width={contentWidth()}
+                height={contentHeight()}
+                onDone={() => navigate('library')}
+              />
+            </ScreenTransition>
           </Show>
-          <Show when={route() === 'album' && album() !== undefined}>
-            <AlbumScreen
-              album={album()!}
-              family={family()}
-              x={contentX()}
-              width={viewport().width - contentX()}
-              height={viewport().height - bottomReserved()}
-              onBack={() => {
-                setRoute('library');
-                setAlbum(undefined);
-              }}
-            />
+          <Show when={album()} keyed>
+            {(selected) => (
+              <ScreenTransition
+                motion={
+                  flight()?.returning === false
+                    ? { type: 'fade' }
+                    : motionDefaults()
+                }
+              >
+                <AlbumScreen
+                  album={selected}
+                  family={family()}
+                  x={contentX()}
+                  width={contentWidth()}
+                  height={contentHeight()}
+                  hideCover={flight()?.returning === false}
+                  onCoverLayout={landCover}
+                  onBack={leaveAlbum}
+                />
+              </ScreenTransition>
+            )}
           </Show>
           <Show when={route() === 'settings'}>
-            <SettingsScreen
-              family={family()}
-              topNav={tv() ? topNav() : undefined}
-              x={contentX()}
-              width={viewport().width - contentX()}
-              height={viewport().height - bottomReserved()}
-            />
+            <ScreenTransition motion={motionDefaults()}>
+              <SettingsScreen
+                family={family()}
+                topNav={tv() ? topNav() : undefined}
+                x={contentX()}
+                width={contentWidth()}
+                height={contentHeight()}
+              />
+            </ScreenTransition>
           </Show>
           <Show when={route() === 'performance'}>
-            <Performance
-              family={family()}
-              topNav={tv() ? topNav() : undefined}
-              width={viewport().width - contentX()}
-              height={viewport().height - bottomReserved()}
-            />
+            <ScreenTransition motion={motionDefaults()}>
+              <Performance
+                family={family()}
+                topNav={tv() ? topNav() : undefined}
+                width={contentWidth()}
+                height={contentHeight()}
+              />
+            </ScreenTransition>
           </Show>
         </view>
+
+        <Show when={pending()} keyed>
+          {(current) => (
+            <Cover
+              album={current.album}
+              size={current.from.width}
+              x={current.from.x}
+              y={current.from.y}
+              zIndex={600}
+            />
+          )}
+        </Show>
+        <Show when={moving()} keyed>
+          {(current) => (
+            <SharedElementFlight
+              from={current.from}
+              to={current.to}
+              zIndex={600}
+              onDone={() => {
+                if (flight()?.to === current.to) setFlight(undefined);
+              }}
+            >
+              <Cover
+                album={current.album}
+                size={current.from.width}
+                radius={
+                  ((current.returning || !tv() ? R.medium : R.large) *
+                    current.from.width) /
+                  current.to.width
+                }
+              />
+            </SharedElementFlight>
+          )}
+        </Show>
 
         <Show when={family() !== 'tv'}>
           {/* The player stays with the shell: the same track whatever screen. */}
           <view
-            x={contentX()}
+            x={footerX()}
             y={viewport().height - playerBottom() - 62}
-            width={viewport().width - contentX()}
+            width={viewport().width - footerX()}
             height={62}
             color={C.surface}
           >
             <view
               x={0}
               y={0}
-              width={viewport().width - contentX()}
+              width={viewport().width - footerX()}
               height={1}
               color={C.lineSoft}
             />
             <view
-              x={16}
+              x={insets().left + 16}
               y={10}
               width={40}
               height={40}
@@ -339,14 +505,19 @@ export function App(): JSX.Element {
                 }}
               />
             </view>
-            <text x={68} y={14} fontSize={T.caption} color={C.text}>
+            <text
+              x={insets().left + 68}
+              y={14}
+              fontSize={T.caption}
+              color={C.text}
+            >
               Carriage Return
             </text>
-            <text x={68} y={32} fontSize={10} color={C.muted}>
+            <text x={insets().left + 68} y={32} fontSize={10} color={C.muted}>
               Mira Vale
             </text>
             <view
-              x={viewport().width - contentX() - 52}
+              x={insets().left + contentWidth() - 52}
               y={14}
               width={34}
               height={34}
@@ -362,17 +533,17 @@ export function App(): JSX.Element {
               <Glyph name="play" size={12} color={C.text} />
             </view>
             <view
-              x={16}
+              x={insets().left + 16}
               y={56}
-              width={viewport().width - contentX() - 32}
+              width={contentWidth() - 32}
               height={2}
               borderRadius={1}
               color={C.lineSoft}
             />
             <view
-              x={16}
+              x={insets().left + 16}
               y={56}
-              width={(viewport().width - contentX() - 32) * 0.32}
+              width={(contentWidth() - 32) * 0.32}
               height={2}
               borderRadius={1}
               color={C.accent}
@@ -395,15 +566,8 @@ export function App(): JSX.Element {
               height={1}
               color={C.lineSoft}
             />
-            <view
-              x={0}
-              y={6}
-              width={viewport().width}
-              display="flex"
-              flexDirection="row"
-              alignItems="center"
-            >
-              <For each={NAV}>{(item) => navRow(item, false)}</For>
+            <view x={insets().left} y={6} width={contentWidth()} height={56}>
+              <For each={NAV}>{(item, index) => navRow(item, index)}</For>
             </view>
           </view>
         </Show>

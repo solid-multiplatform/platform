@@ -6,6 +6,7 @@ import {
   bindLifecycle,
   installShims,
   KeyBridge,
+  releaseRenderer,
 } from '@solid-multiplatform/platform/nativescript';
 import { createMemoryHistory } from './history.mjs';
 import { nativeEditorHost } from './editors.mjs';
@@ -20,133 +21,181 @@ function reportStartupFailure(message, error) {
   const log = globalThis.android?.util?.Log;
   if (typeof log?.e === 'function')
     log.e('SolidMultiplatform', message + ': ' + detail);
+  else if (typeof globalThis.NSLog === 'function')
+    globalThis.NSLog('%@', 'SolidMultiplatform ' + message + ': ' + detail);
   else console.error(message, error);
+}
+
+// Android may restore the GridLayout object after destroying its native view.
+// The canvas plugin releases the GL context at that point and cannot attach
+// the same Canvas to the replacement activity.
+class AndroidSceneCanvas extends Canvas {
+  disposeNativeView() {
+    try {
+      this.stopScene();
+    } catch (error) {
+      reportStartupFailure('Native scene cleanup failed', error);
+    } finally {
+      super.disposeNativeView();
+    }
+  }
+}
+
+class AndroidSceneRoot extends GridLayout {
+  constructor(makeScene) {
+    super();
+    this.makeScene = makeScene;
+  }
+
+  initNativeView() {
+    super.initNativeView();
+    this.scene = this.makeScene(this, AndroidSceneCanvas);
+    this.addChild(this.scene);
+  }
+
+  disposeNativeView() {
+    this.removeChild(this.scene);
+    this.scene = undefined;
+    super.disposeNativeView();
+  }
 }
 
 export function runNativeApp(
   target,
   loadApp,
   bindDevice,
-  createCanvas = () => new Canvas(),
+  createCanvas = (CanvasView) => new CanvasView(),
+  createRoot = () => new GridLayout(),
 ) {
   installShims();
+  const android = target === 'android' || target === 'android-tv';
+
+  const makeScene = (root, CanvasView) => {
+    const canvas = createCanvas(CanvasView);
+    canvas.width = '100%';
+    canvas.height = '100%';
+    canvas.iosOverflowSafeArea = true;
+    let active = true;
+    let binding;
+    let lifecycle;
+    let dispose;
+    let renderer;
+    let disposeRenderer;
+    let surfaceLost = false;
+    const lost = () => {
+      surfaceLost = true;
+    };
+    const restored = () => {
+      // NativeScript sends surfaceResize after reattaching EGL to the holder.
+      // An idle renderer still owes a frame for the replacement buffer.
+      if (surfaceLost) {
+        surfaceLost = false;
+        renderer?.requestRender?.();
+      }
+    };
+    const stop = () => {
+      if (!active) return;
+      active = false;
+      Application.off('exit', stop);
+      canvas.off('ready', ready);
+      lifecycle?.unbind();
+      if (android) {
+        canvas.off('surfaceDestroyed', lost);
+        canvas.off('surfaceResize', restored);
+      }
+      try {
+        dispose?.();
+      } finally {
+        try {
+          // Component apps destroy their renderer in startApp. Legacy apps
+          // can return a Solid disposer that releases the scene owner only.
+          disposeRenderer?.();
+        } finally {
+          if (typeof binding === 'function') binding();
+          else binding?.dispose();
+        }
+      }
+    };
+    const start = async () => {
+      const platform = await import('@solid-multiplatform/platform');
+      if (!active) return;
+      bindCanvas(canvas);
+      platform.Config.preventDefaultOnHandledKeys = true;
+      platform.setCapabilities(target);
+      const bridge = new KeyBridge();
+      const history = createMemoryHistory();
+      const exit = android
+        ? () => {
+            try {
+              Application.android.foregroundActivity?.finish?.();
+            } catch {
+              // The activity is already gone.
+            }
+          }
+        : undefined;
+      const back = platform.createBackDispatcher(
+        exit === undefined ? {} : { onExit: exit },
+      );
+      binding = bindDevice(canvas, bridge, platform, root, history, back);
+      lifecycle = bindLifecycle(() => renderer, bridge, Application);
+      if (android) {
+        canvas.on('surfaceDestroyed', lost);
+        canvas.on('surfaceResize', restored);
+      }
+      const app = await loadApp({
+        target,
+        root,
+        canvas,
+        keys: bridge,
+        history,
+        back,
+        exit,
+        text: nativeEditorHost(root, target),
+        input: binding.input,
+      });
+      if (!active) return;
+      const previous = platform.getRenderer();
+      try {
+        dispose = app.mount();
+      } finally {
+        const mounted = platform.getRenderer();
+        if (mounted !== previous) {
+          renderer = mounted;
+          if (android) {
+            disposeRenderer = () => {
+              if (platform.getRenderer() !== mounted) return;
+              const { rootNode } = platform;
+              for (const child of rootNode.children.slice())
+                rootNode.removeChild(child);
+              releaseRenderer(mounted);
+            };
+          }
+        }
+      }
+    };
+    const ready = () => {
+      start().catch((error) => {
+        try {
+          stop();
+        } finally {
+          reportStartupFailure('Native app startup failed', error);
+        }
+      });
+    };
+    Application.on('exit', stop);
+    canvas.once('ready', ready);
+    if (android) canvas.stopScene = stop;
+    return canvas;
+  };
+
   Application.run({
     create() {
-      const root = new GridLayout();
+      const root = android ? new AndroidSceneRoot(makeScene) : createRoot();
       // iOS screen bounds already include the viewport's UIKit safe insets.
       // Keep GridLayout from adding the same offset to its native children.
       if (target === 'ios') root.iosIgnoreSafeArea = true;
       root.backgroundColor = new Color('#000000');
-      const canvas = createCanvas();
-      canvas.width = '100%';
-      canvas.height = '100%';
-      canvas.iosOverflowSafeArea = true;
-      const start = async () => {
-        bindCanvas(canvas);
-        const platform = await import('@solid-multiplatform/platform');
-        platform.Config.preventDefaultOnHandledKeys = true;
-        platform.setCapabilities(target);
-        // The bridge is the app's key source: no target, so nothing is
-        // dispatched to a fake `document`. The focus manager listens on it.
-        const bridge = new KeyBridge();
-        // The router's stack, owned by the host: the target's Back handling
-        // drives it, and no `window.history` shim exists to read.
-        const history = createMemoryHistory();
-        // Before `exit` reads it: a `const` used above its declaration is a
-        // start-up ReferenceError, not a warning, and the app stays black.
-        const android = target === 'android' || target === 'android-tv';
-        // One dispatcher for hardware Back beside the one history. The exit
-        // action finishes the activity; iOS has no hardware Back.
-        const exit = android
-          ? () => {
-              try {
-                Application.android.foregroundActivity?.finish?.();
-              } catch {
-                // The activity is already gone.
-              }
-            }
-          : undefined;
-        const back = platform.createBackDispatcher(
-          exit === undefined ? {} : { onExit: exit },
-        );
-        const binding = bindDevice(
-          canvas,
-          bridge,
-          platform,
-          root,
-          history,
-          back,
-        );
-        const lifecycle = bindLifecycle(
-          () => platform.renderer,
-          bridge,
-          Application,
-        );
-        let surfaceLost = false;
-        const redraw = () => platform.getRenderer()?.requestRender?.();
-        const lost = () => {
-          surfaceLost = true;
-        };
-        const restored = () => {
-          // NativeScript sends surfaceResize after reattaching EGL to the holder.
-          // The logical scene can be idle while the new buffer is still empty.
-          if (surfaceLost) {
-            surfaceLost = false;
-            redraw();
-          }
-        };
-        if (android) {
-          canvas.on('surfaceDestroyed', lost);
-          canvas.on('surfaceResize', restored);
-          // The renderer resume is deliberately deferred by bindLifecycle so
-          // it does not draw in the window-visibility vsync. Only a lost
-          // surface needs an immediate redraw here; that arrives via
-          // surfaceResize -> restored().
-        }
-        let dispose;
-        let active = true;
-        const cleanup = () => {
-          active = false;
-          try {
-            dispose?.();
-          } finally {
-            if (typeof binding === 'function') binding();
-            else binding.dispose();
-            lifecycle.unbind();
-            if (android) {
-              canvas.off('surfaceDestroyed', lost);
-              canvas.off('surfaceResize', restored);
-            }
-            Application.off('exit', cleanup);
-          }
-        };
-        Application.on('exit', cleanup);
-        try {
-          const app = await loadApp({
-            target,
-            root,
-            canvas,
-            keys: bridge,
-            history,
-            back,
-            exit,
-            text: nativeEditorHost(root, target),
-            input: binding.input,
-          });
-          if (active) dispose = app.mount();
-        } catch (error) {
-          cleanup();
-          reportStartupFailure('Native app startup failed', error);
-        }
-      };
-      // A failure before the app loader runs (host module evaluation, input
-      // binding) would otherwise disappear with the rejected handler promise.
-      canvas.once('ready', () => {
-        start().catch((error) =>
-          reportStartupFailure('Native host startup failed', error),
-        );
-      });
-      root.addChild(canvas);
+      if (!android) root.addChild(makeScene(root, Canvas));
       return root;
     },
   });

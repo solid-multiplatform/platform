@@ -17,7 +17,7 @@ Things the contract asks of you that are easy to miss:
 - The platform holds your node object and writes its properties directly, many per frame. Keep property writes cheap.
 - `mount`, `pivot` and `scale` are shorthands: writing one sets both axes.
 - `insertBefore(child, before)` appends when `before` is null and moves a child that is already attached, also from another parent.
-- `createShader(kind, props)` returns `null` when you have no shader of that kind. The kinds the platform asks for are in `SceneEffectKind`: `rounded`, `roundedWithBorder`, `roundedWithShadow`, `roundedWithBorderWithShadow`, `linearGradient`, `radialGradient`, and `cutout`, which erases the scene inside the node's box for a video surface under it. A backend that cannot erase leaves `cutout` out and returns `null` for it, as SceneGraph does.
+- `createShader(kind, props)` returns `null` when you have no shader of that kind. The kinds the platform asks for are in `SceneEffectKind`: `rounded`, `roundedWithBorder`, `roundedWithShadow`, `roundedWithBorderWithShadow`, `linearGradient`, `radialGradient`, and `cutout`, which erases the scene inside the node's box for a video surface under it. A backend that cannot erase leaves `cutout` out and returns `null` for it, as the DOM and SceneGraph backends do.
 - `capabilities` declares what you can do, so that the platform does not have to probe: `effects` lists the kinds of `SceneEffectKind` your `createShader` makes (`EFFECT_KINDS` in `packages/renderer/common/effects.ts` is all of them), and `compositorProps` the props your animations move off the JavaScript thread. A backend that animates in its own frame loop gives `NO_COMPOSITOR_PROPS`.
 - `animate` and `animateProp` follow `SceneAnimationSettings` and `SceneAnimationController` as their comments in `contracts.ts` say: `repeat` counts plays, `restore()` writes the starting values, a controller is `'stopped'` until `start()`, and it reports `progress` and `velocity`.
 - `on('idle', ...)` must fire when a frame ends with nothing left to draw. The platform runs its task queue from it.
@@ -90,7 +90,8 @@ The cases check that:
 - `animateProp` on a moving prop goes on from where the prop is, and the animation it replaces is stopped;
 - `pause` holds the value and `start` resumes from it; `stop` leaves the props where they are; `restore` puts them back;
 - `waitUntilStopped` resolves once per run, also for a prop animated a second time with the same settings object;
-- `loop` runs until stopped, `repeat` is the number of plays, `stopMethod: 'reverse'` plays back to the start, and `delay` and `repeatDelay` hold the animation back;
+- `loop` runs until stopped, `repeat` is the number of plays, `stopMethod: 'reverse'` plays back to the start, and `delay` and `repeatDelay` hold the animation back; `delay` comes before every lap of a loop and before the way back, and during `repeatDelay` the prop rests at the end value;
+- `start()` on a run that is over plays it again from where it began;
 - a spring follows the spring equation on each sampled frame, in position and in `velocity`, with and without a starting velocity, ignores `duration` and `easing`, and lands on its target;
 - `progress` and `velocity` follow a run and are 0 when it is stopped;
 - a spring that replaces a moving animation of its prop starts at that animation's speed, and at its own `velocity` when the prop is at rest;

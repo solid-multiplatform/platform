@@ -20,8 +20,12 @@ export function mount(plugins, _fonts, _input, host) {
   let player: Player | undefined;
   let failure: unknown;
 
-  async function waitFor(condition: () => boolean, message: string) {
-    for (let tries = 0; tries < 60; tries++) {
+  async function waitFor(
+    condition: () => boolean,
+    message: string,
+    triesLimit = 60,
+  ) {
+    for (let tries = 0; tries < triesLimit; tries++) {
       if (failure) throw failure;
       if (condition()) return;
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -47,10 +51,13 @@ export function mount(plugins, _fonts, _input, host) {
     progress.writeTextSync('advanced');
 
     if (phone) {
+      await playing.seek(0);
+      await playing.play();
       progress.writeTextSync('awaiting background');
       await waitFor(
         () => UIApplication.sharedApplication.applicationState === 2,
-        'The simulator did not leave the video app',
+        `The simulator did not leave the video app (state=${UIApplication.sharedApplication.applicationState})`,
+        200,
       );
       const before = playing.snapshot.position;
       await waitFor(
@@ -67,26 +74,31 @@ export function mount(plugins, _fonts, _input, host) {
     output.writeTextSync(result);
   }
 
-  return startApp(nativeHost({ form: phone ? 'ios' : 'tvOS', host }), () => {
-    onMount(() => {
-      void check().catch((error) => output.writeTextSync(String(error)));
+  try {
+    return startApp(nativeHost({ form: phone ? 'ios' : 'tvOS', host }), () => {
+      onMount(() => {
+        void check().catch((error) => output.writeTextSync(String(error)));
+      });
+      return (
+        <view
+          width={useViewport().width}
+          height={useViewport().height}
+          color={0xff0000ff}
+        >
+          <Video
+            src={{ src: source, type: 'video/mp4' }}
+            x={12}
+            y={12}
+            width={220}
+            height={124}
+            onPlayer={(current) => (player = current)}
+            onError={(error) => (failure = error)}
+          />
+        </view>
+      );
     });
-    return (
-      <view
-        width={useViewport().width}
-        height={useViewport().height}
-        color={0xff0000ff}
-      >
-        <Video
-          src={{ src: source, type: 'video/mp4' }}
-          x={12}
-          y={12}
-          width={220}
-          height={124}
-          onPlayer={(current) => (player = current)}
-          onError={(error) => (failure = error)}
-        />
-      </view>
-    );
-  });
+  } catch (error) {
+    output.writeTextSync(String((error as Error)?.stack ?? error));
+    throw error;
+  }
 }

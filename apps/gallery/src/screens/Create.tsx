@@ -1,5 +1,5 @@
 import { createSignal, For, Show, type JSX } from 'solid-js';
-import { TextField } from '@solid-multiplatform/platform/app';
+import { AnimatedNumber, TextField } from '@solid-multiplatform/platform/app';
 import {
   Alert,
   Column,
@@ -356,9 +356,14 @@ export function Create(props: {
               alignItems="center"
               justifyContent="spaceBetween"
             >
-              <text fontSize={tv() ? T.headline : T.label} color={C.text}>
-                {`Tracks · ${chosen().size} chosen`}
-              </text>
+              <AnimatedNumber
+                value={chosen().size}
+                format={(count) => `Tracks · ${count} chosen`}
+                width={Math.max(1, listWidth() - (tv() ? 240 : 168))}
+                height={tv() ? 40 : 26}
+                fontSize={tv() ? T.headline : T.label}
+                color={C.text}
+              />
               <Select
                 value={sort()}
                 options={[

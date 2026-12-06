@@ -13,6 +13,7 @@ import {
   type AndroidApp,
   type AndroidFeatures,
 } from '../hosts/nativescript/providers/android/manifest.js';
+import { haptics } from '../hosts/nativescript/providers/android/haptics.js';
 import { confinePath } from '../hosts/nativescript/providers/android/paths.js';
 import { androidPermission } from '../hosts/nativescript/providers/android/permission.js';
 import {
@@ -420,6 +421,57 @@ describe('androidServices', () => {
     expect(peekService('keyEvents')?.target()).toBe(keyTarget);
     // An asynchronous provider is not there yet: it is loading.
     expect(peekService('clipboard')).toBeUndefined();
+  });
+});
+
+describe('haptics', () => {
+  // HapticFeedbackConstants values.
+  const constants = {
+    LONG_PRESS: 0,
+    VIRTUAL_KEY: 1,
+    KEYBOARD_TAP: 3,
+    CLOCK_TICK: 4,
+    CONFIRM: 16,
+    REJECT: 17,
+  };
+
+  function device(sdk: number) {
+    const performed: number[] = [];
+    vi.stubGlobal('android', {
+      view: { HapticFeedbackConstants: constants },
+      os: { Build: { VERSION: { SDK_INT: sdk } } },
+    });
+    const view = { performHapticFeedback: (id: number) => performed.push(id) };
+    const app = {
+      foregroundActivity: { getWindow: () => ({ getDecorView: () => view }) },
+    } as unknown as AndroidApp;
+    return { port: haptics(app), performed };
+  }
+
+  test('a selection ticks and an outcome confirms or rejects', async () => {
+    const { port, performed } = device(36);
+    await port.selection!();
+    await port.notification!('success');
+    await port.notification!('warning');
+    await port.notification!('error');
+    expect(performed).toEqual([
+      constants.CLOCK_TICK,
+      constants.CONFIRM,
+      constants.LONG_PRESS,
+      constants.REJECT,
+    ]);
+  });
+
+  test('before API 30 an outcome is a medium or heavy impact', async () => {
+    const { port, performed } = device(29);
+    await port.notification!('success');
+    await port.notification!('warning');
+    await port.notification!('error');
+    expect(performed).toEqual([
+      constants.VIRTUAL_KEY,
+      constants.LONG_PRESS,
+      constants.LONG_PRESS,
+    ]);
   });
 });
 
