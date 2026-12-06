@@ -108,14 +108,6 @@ export const fullscreen: FullscreenPort = {
     if (!document.exitFullscreen) throw new CapabilityError('fullscreen');
     await document.exitFullscreen();
   },
-  async pictureInPicture(element) {
-    const video = element as
-      | (HTMLVideoElement & { requestPictureInPicture?(): Promise<unknown> })
-      | undefined;
-    if (!video?.requestPictureInPicture)
-      throw new CapabilityError('pictureInPicture');
-    await video.requestPictureInPicture();
-  },
 };
 
 // Absent on insecure origins.

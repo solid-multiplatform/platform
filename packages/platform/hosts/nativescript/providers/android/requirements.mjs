@@ -102,9 +102,7 @@ const SERVICES = {
   calendar: { phone: true, permissions: [permission('READ_CALENDAR')] },
   audio: { permissions: [permission('INTERNET')] },
   mediaSession: {},
-  fullscreen: {
-    activity: { 'android:supportsPictureInPicture': 'true' },
-  },
+  fullscreen: { phone: true },
   mediaCapabilities: {},
 };
 
