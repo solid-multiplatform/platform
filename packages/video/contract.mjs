@@ -16,6 +16,7 @@
  */
 export class CapabilityError extends Error {
   static [Symbol.hasInstance](value) {
+    if (this !== CapabilityError) return super[Symbol.hasInstance](value);
     return (
       typeof value === 'object' &&
       value !== null &&

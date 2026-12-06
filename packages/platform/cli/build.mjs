@@ -400,6 +400,10 @@ export function mount(host = { target: '${target}' }) {
       console.log(
         `Added to ${path.relative(root, manifest.file)}, for solid-platform.config.json: ${manifest.added.join(', ')}`,
       );
+    if (manifest.removed.length)
+      console.log(
+        `Removed from ${path.relative(root, manifest.file)}, for solid-platform.config.json: ${manifest.removed.join(', ')}`,
+      );
     if (manifest.unavailable.length)
       console.warn(
         `solid-platform.config.json: ${target} has no provider for ${manifest.unavailable.join(', ')}`,

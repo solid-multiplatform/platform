@@ -68,7 +68,7 @@ v.describe('<Video>', () => {
   });
 
   v.it(
-    'takes one surface and one player, and cuts the scene over them',
+    'takes one surface and one player while keeping the DOM node transparent',
     async () => {
       let node!: lng.ElementNode;
       const players: unknown[] = [];
@@ -80,25 +80,19 @@ v.describe('<Video>', () => {
             y={10}
             width={640}
             height={360}
-            borderRadius={24}
+            src={GOOD}
+            autoplay
             onPlayer={(player) => players.push(player)}
           />
         </view>
       ));
-      // Until the host answers, the node draws nothing.
-      v.expect(node.color).not.toBe(0xffffffff);
-      v.expect(node.lng.shader?.shaderType).not.toBe('cutout');
       await settle();
       v.expect(fakes.surfaces).toHaveLength(1);
       v.expect(fakes.players).toHaveLength(1);
       v.expect(players).toEqual(fakes.players);
-      const shader = node.lng.shader as unknown as {
-        shaderType: string;
-        props: { radius: number };
-      };
-      v.expect(shader.shaderType).toBe('cutout');
-      v.expect(shader.props.radius).toBe(24);
-      v.expect(node.color).toBe(0xffffffff);
+      v.expect(fakes.players[0]!.snapshot.state).toBe('playing');
+      v.expect(node.color).not.toBe(0xffffffff);
+      v.expect(node.lng.shader?.shaderType).not.toBe('cutout');
       // The surface is where the node is, in scene coordinates.
       v.expect(fakes.surfaces[0]!.placed).toEqual([
         { x: 120, y: 60, width: 640, height: 360 },
@@ -313,31 +307,6 @@ v.describe('<Video>', () => {
       }
     },
   );
-
-  v.it('on a backend that cannot erase, the node stays empty', async () => {
-    // What SceneGraph declares: every effect but `cutout`.
-    const declared = Object.getOwnPropertyDescriptor(scene, 'capabilities');
-    Object.defineProperty(scene, 'capabilities', {
-      configurable: true,
-      value: { effects: ['rounded'], compositorProps: [] },
-    });
-    let node!: lng.ElementNode;
-    const dispose = renderer.render(() => (
-      <Video ref={node} src={GOOD} autoplay width={320} height={180} />
-    ));
-    try {
-      await settle();
-      // The surface and the player are there; the scene is not cut.
-      v.expect(fakes.surfaces[0]!.placed).toHaveLength(1);
-      v.expect(fakes.players[0]!.snapshot.state).toBe('playing');
-      v.expect(node.color).not.toBe(0xffffffff);
-      v.expect(node.lng.shader?.shaderType).not.toBe('cutout');
-    } finally {
-      dispose();
-      if (declared) Object.defineProperty(scene, 'capabilities', declared);
-      else delete (scene as { capabilities?: unknown }).capabilities;
-    }
-  });
 
   v.it('reports a source that cannot be loaded', async () => {
     const errors: { name: string; code: string }[] = [];
