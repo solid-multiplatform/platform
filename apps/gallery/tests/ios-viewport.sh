@@ -64,7 +64,14 @@ if test -d "${workspaces[0]}"; then
 else
   project=(-project "${projects[0]}")
 fi
+status=0
 xcodebuild "${project[@]}" -scheme GalleryViewport -configuration Debug \
   -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO \
   -derivedDataPath "$scratch/derived" -resultBundlePath "$results/viewport.xcresult" \
-  CODE_SIGNING_ALLOWED=NO test
+  CODE_SIGNING_ALLOWED=NO test || status=$?
+if ((status)); then
+  xcrun simctl spawn "$simulator" log show --last 3m --predicate 'process == "SolidMultiplatform" OR process == "sona"' > "$results/app.log" || true
+  grep -iE 'startup failed|error|exception|CONSOLE|JS:' "$results/app.log" | tail -n 80 || true
+  tail -n 60 "$results/app.log" || true
+  exit "$status"
+fi
