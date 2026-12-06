@@ -275,6 +275,14 @@ come from the mobile demo's researched scroller
 
 ## Enter and exit transitions
 
+`AnimatedNumber` from `@solid-multiplatform/platform/app` slides the old and
+new text inside a fixed box when `value` changes. Use `format` for a label or
+formatted number.
+
+```tsx
+<AnimatedNumber value={count()} width={160} height={36} fontSize={24} />
+```
+
 `Presence` from `@solid-multiplatform/platform/app` is a scene view that keeps
 its children mounted while it exits. Pass regular view props for layout.
 
@@ -308,6 +316,21 @@ during an exit keeps the subtree mounted and animates from its current pose.
 Route components can set `motion` on `Screen` or render a `ScreenTransition`
 root view from `@solid-multiplatform/platform/app`. A `ScreenTransition` fades
 by default. Use the same `type`, `distance` and `duration` options as `Presence`.
+
+`SharedElementFlight` moves a visual copy between two boxes in its parent's
+coordinate space. Mount one instance per flight in an overlay, and use
+`onDone` to remove it and reveal the destination. The copy keeps its source
+layout size during the flight.
+
+```tsx
+<Show when={flight()} keyed>
+  {(f) => (
+    <SharedElementFlight from={f.source} to={f.destination} onDone={finish}>
+      <Cover width={f.source.width} height={f.source.height} />
+    </SharedElementFlight>
+  )}
+</Show>
+```
 
 ## Hooks
 

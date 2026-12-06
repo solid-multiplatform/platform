@@ -16,6 +16,8 @@ export * from './Grid.jsx';
 export * from './FPSCounter.jsx';
 export * from './FadeInOut.jsx';
 export * from './Presence.jsx';
+export * from './AnimatedNumber.jsx';
+export * from './SharedElementFlight.jsx';
 export * from './Preserve.jsx';
 export * from './Suspense.jsx';
 export * from './Marquee.jsx';

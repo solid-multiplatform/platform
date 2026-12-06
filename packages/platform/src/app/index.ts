@@ -23,6 +23,10 @@ export {
 export { Screen, type ScreenProps } from '../primitives/Screen.jsx';
 export { Text, type TextProps } from '../primitives/Text.jsx';
 export {
+  AnimatedNumber,
+  type AnimatedNumberProps,
+} from '../primitives/AnimatedNumber.jsx';
+export {
   SelectableText,
   type SelectableTextProps,
 } from '../primitives/SelectableText.jsx';
@@ -48,6 +52,11 @@ export { Visible } from '../primitives/Visible.jsx';
 // Overlays and feedback.
 export { Modal } from '../primitives/Modal.jsx';
 export { Presence, type PresenceProps } from '../primitives/Presence.jsx';
+export {
+  SharedElementFlight,
+  type SharedElementBounds,
+  type SharedElementFlightProps,
+} from '../primitives/SharedElementFlight.jsx';
 export { Toast } from '../primitives/Toast.jsx';
 export { Alert } from '../primitives/Alert.jsx';
 export { Sheet } from '../primitives/Sheet.jsx';
