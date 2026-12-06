@@ -139,7 +139,7 @@
             "android": {
               "status": "device",
               "evidence": "docs/evidence/2026-11-18-android-starter-phone.md (API 36 phone emulator; a generated starter whose entry calls `startApp(nativeHost({ form: 'phone' }), ...)` ran and rendered)",
-              "note": "`nativeHost` supplies `keys` and `text`; accessibility semantics are absent, not stubbed."
+              "note": "The Android phone host supplies keys, text editing and virtual accessibility nodes."
             },
             "android-tv": {
               "status": "device",
@@ -490,6 +490,10 @@
             "desktop-windows,desktop-macos": {
               "status": "unavailable",
               "note": "No accessibility adapter is implemented for these systems: the runtime builds and runs its headless tests, but `__solid.a11y` is absent."
+            },
+            "android": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-03-android-accessibility-phone.md (API 35 phone emulator; OS accessibility tree and ACTION_CLICK on a generated starter button)"
             }
           }
         },
