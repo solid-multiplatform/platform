@@ -166,15 +166,15 @@ export function mountComponent(settings, hasOptions, pointer = 'host.input') {
 
 // The playback package's service for each host with a video surface.
 const VIDEO_ENGINES = {
-  web: ['web', 'webVideo'],
+  web: ['web', 'loadWebVideo'],
   android: ['android', 'androidVideo'],
   'android-tv': ['android', 'androidVideo'],
   ios: ['apple', 'appleVideo'],
   'apple-tv': ['apple', 'appleTVVideo'],
-  tizen: ['web', 'webVideo'],
-  webos: ['web', 'webVideo'],
-  vizio: ['web', 'webVideo'],
-  ps4: ['web', 'webVideo'],
+  tizen: ['web', 'loadWebVideo'],
+  webos: ['web', 'loadWebVideo'],
+  vizio: ['web', 'loadWebVideo'],
+  ps4: ['web', 'loadWebVideo'],
 };
 
 /**
@@ -187,8 +187,10 @@ const VIDEO_ENGINES = {
 export function videoEngine(target) {
   const engine = VIDEO_ENGINES[target];
   if (!engine) return '';
+  const [module, name] = engine;
+  const provider = module === 'web' ? `${name}()` : name;
   return `import { installServices as installVideoPlayer } from '@solid-multiplatform/platform/services';
-installVideoPlayer({ videoPlayer: () => import('@solid-multiplatform/video/${engine[0]}').then((m) => m.${engine[1]}) });
+installVideoPlayer({ videoPlayer: () => import('@solid-multiplatform/video/${module}').then((m) => m.${provider}) });
 `;
 }
 

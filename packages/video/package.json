@@ -83,6 +83,7 @@
     "fake.mjs",
     "scene.mjs",
     "web.mjs",
+    "browser-drm.mjs",
     "delivery.mjs",
     "native.mjs",
     "android.mjs",
