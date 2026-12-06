@@ -106,7 +106,12 @@ function launchEstablished(form, options, run) {
     createRenderer: (settings) => {
       // Rounded corners, borders, shadows and gradients are shaders of the
       // WebGL backend; an app on this host draws them without asking.
-      const renderer = new RendererMain(settings);
+      // Pass the host's pre-mounted Canvas so the renderer never treats it as
+      // a newly created canvas requiring a DOM target.
+      const renderer = new RendererMain({
+        ...settings,
+        canvas: settings?.canvas ?? surface,
+      });
       registerDefaultShaders(renderer);
       return renderer;
     },
