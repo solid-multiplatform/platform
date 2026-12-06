@@ -20,8 +20,12 @@ export function mount(plugins, _fonts, _input, host) {
   let player: Player | undefined;
   let failure: unknown;
 
-  async function waitFor(condition: () => boolean, message: string) {
-    for (let tries = 0; tries < 60; tries++) {
+  async function waitFor(
+    condition: () => boolean,
+    message: string,
+    triesLimit = 60,
+  ) {
+    for (let tries = 0; tries < triesLimit; tries++) {
       if (failure) throw failure;
       if (condition()) return;
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -51,6 +55,7 @@ export function mount(plugins, _fonts, _input, host) {
       await waitFor(
         () => UIApplication.sharedApplication.applicationState === 2,
         'The simulator did not leave the video app',
+        200,
       );
       const before = playing.snapshot.position;
       await waitFor(
