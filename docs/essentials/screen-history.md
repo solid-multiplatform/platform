@@ -123,3 +123,20 @@ The generated entry forwards `history`, `back` and `exit` into `HostScope`;
 `createScreenHistory` reads them, so app code keeps no target-specific Back
 policy. An app that never calls `createScreenHistory` keeps the previous
 behaviour of the host and the router.
+
+## Screen transitions
+
+Set `motion` on the `Screen` returned by a route component. For a route with
+its own layout, use `ScreenTransition` as its root view. These work with
+`HashRouter` and with a keyed view driven by `createScreenHistory.current()`.
+
+```tsx
+import { Screen } from '@solid-multiplatform/platform/app';
+
+function Details() {
+  return <Screen motion={{ type: 'slide-up', duration: 220 }}>Details</Screen>;
+}
+```
+
+Navigation and focus move to the new screen while the renderer finishes the
+outgoing animation. Reduced motion applies the final pose immediately.

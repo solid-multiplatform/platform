@@ -305,6 +305,10 @@ Content that starts visible uses its visible properties immediately. Reopening
 during an exit keeps the subtree mounted and animates from its current pose.
 `onExited` runs after the completed exit unmounts the subtree.
 
+Route components can set `motion` on `Screen` or render a `ScreenTransition`
+root view from `@solid-multiplatform/platform/app`. A `ScreenTransition` fades
+by default. Use the same `type`, `distance` and `duration` options as `Presence`.
+
 ## Hooks
 
 - `useHost()`: `{ target, capabilities, native }`, the target's name, what the host can do, and its native root.
