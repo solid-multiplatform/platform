@@ -1,8 +1,33 @@
 import { Application, View } from '@nativescript/core';
+import { adaptPlayer } from './adapt.mjs';
+import { PlayerError } from './contract.mjs';
 import { NativePlayer, PlayerOperationError } from './native.mjs';
 import { pendingAndroidDriver } from './android-driver.mjs';
 
-function bindEngine(root, bounds, context, player, emit, preparedView) {
+function mediaItem(url, metadata) {
+  const { MediaItem, MediaMetadata } = androidx.media3.common;
+  if (!metadata) return MediaItem.fromUri(url);
+  const details = new MediaMetadata.Builder().setTitle(metadata.title);
+  if (metadata.artist !== undefined) details.setArtist(metadata.artist);
+  if (metadata.album !== undefined) details.setAlbumTitle(metadata.album);
+  const artwork = metadata.artwork?.[0]?.src;
+  if (artwork) details.setArtworkUri(android.net.Uri.parse(artwork));
+  return new MediaItem.Builder()
+    .setUri(url)
+    .setMediaMetadata(details.build())
+    .build();
+}
+
+function bindEngine(
+  root,
+  bounds,
+  context,
+  player,
+  emit,
+  preparedView,
+  playback,
+  metadata,
+) {
   class Surface extends View {
     createNativeView() {
       if (preparedView) {
@@ -115,18 +140,34 @@ function bindEngine(root, bounds, context, player, emit, preparedView) {
     }
     player.setTrackSelectionParameters(builder.build());
   };
+  // Media3 has no position event: the position is read once a second, and
+  // only while it moves. A paused or ended player holds no timer.
+  const poll = (on) => {
+    clearInterval(timer);
+    timer = on ? setInterval(time, 1000) : undefined;
+  };
   const listener = new androidx.media3.common.Player.Listener({
     onTracksChanged: tracks,
+    // A seek: the one way the position changes without playing.
+    onPositionDiscontinuity: time,
     onPlaybackStateChanged(state) {
       if (state === 3) {
         time();
         ready?.();
       } else if (state === 4) emit({ state: 'ended' });
-      else if (state === 2) emit({ state: 'buffering' });
+      // Media3 buffers after every seek, paused or not. Only a player that
+      // is meant to be playing is `buffering`; a paused one stays paused.
+      else if (state === 2 && player.getPlayWhenReady())
+        emit({ state: 'buffering' });
     },
     onIsPlayingChanged(playing) {
+      poll(playing);
       if (playing) emit({ state: 'playing' });
-      else if (player.getPlaybackState() === 3) emit({ state: 'paused' });
+      else {
+        // Where it stopped, which the last tick may not have seen.
+        time();
+        if (player.getPlaybackState() === 3) emit({ state: 'paused' });
+      }
     },
     onPlayerError() {
       const e = new PlayerOperationError(
@@ -147,16 +188,26 @@ function bindEngine(root, bounds, context, player, emit, preparedView) {
         if (view.android) loaded();
         else view.once('loaded', loaded);
         player.addListener(listener);
-        timer = setInterval(time, 1000);
-        player.setMediaItem(androidx.media3.common.MediaItem.fromUri(url));
+        player.setMediaItem(mediaItem(url, metadata));
+        playback?.attach(player);
         if (!disposed) player.prepare();
       });
     },
     selectAudioTrack: (id) => select(1, id),
     selectTextTrack: (id) => select(3, id),
-    play: () => player.play(),
+    play() {
+      if (playback && !playback.canPlay())
+        throw new PlayerError('not-allowed', 'Background playback is disabled');
+      player.play();
+    },
     pause: () => player.pause(),
-    seek: (s) => player.seekTo(Math.round(s * 1000)),
+    seek(s) {
+      player.seekTo(Math.round(s * 1000));
+      // Media3 answers with the target at once, but reports the seek in a
+      // callback that can come after the caller has moved on.
+      time();
+    },
+    setRate: (rate) => player.setPlaybackSpeed(rate),
     setPictureMode(mode) {
       view.android.setResizeMode(mode === 'fill' ? 4 : 0);
     },
@@ -195,6 +246,7 @@ function bindEngine(root, bounds, context, player, emit, preparedView) {
         new PlayerOperationError('invalid-state', 'Playback interrupted'),
       );
       failed = ready = undefined;
+      playback?.detach(player);
       player.removeListener(listener);
       view.off('loaded', loaded);
       // Detach and stop pulling frames first. Media3's release() blocks on its
@@ -215,14 +267,33 @@ function bindEngine(root, bounds, context, player, emit, preparedView) {
   };
 }
 
-export function createAndroidPlayer(root, { target = 'android', bounds } = {}) {
-  return new NativePlayer(
+export function createAndroidPlayer(
+  root,
+  { target = 'android', bounds, playback } = {},
+) {
+  // Kept across sources: each source has an ExoPlayer of its own.
+  let rate = 1;
+  // The ExoPlayer of the source that is loaded.
+  let media3;
+  const player = new NativePlayer(
     target,
     'media3',
-    (_request, emit) => {
+    (request, emit) => {
       const context = Application.android.context;
-      const bind = (engine, view) =>
-        bindEngine(root, bounds, context, engine, emit, view);
+      const bind = (engine, view) => {
+        if (rate !== 1) engine.setPlaybackSpeed(rate);
+        media3 = engine;
+        return bindEngine(
+          root,
+          bounds,
+          context,
+          engine,
+          emit,
+          view,
+          playback,
+          request.metadata,
+        );
+      };
       const factory =
         globalThis.dev?.solidmultiplatform?.video?.AndroidPlayerFactory;
       if (factory) {
@@ -249,4 +320,230 @@ export function createAndroidPlayer(root, { target = 'android', bounds } = {}) {
       canSelectAudioTrack: true,
     },
   );
+  /** Playback speed, for the loaded source and every later one. */
+  player.setRate = async (value) => {
+    rate = value;
+    try {
+      await player.perform('setRate', value);
+    } catch (error) {
+      // No source is loaded: the next one starts at this rate.
+      if (!['invalid-state', 'unsupported-operation'].includes(error.code))
+        throw error;
+    }
+  };
+  /** The loaded video's size in pixels; undefined before it is known. */
+  player.videoSize = () => {
+    const size = media3?.getVideoSize();
+    return size && size.width > 0 && size.height > 0
+      ? { width: size.width, height: size.height }
+      : undefined;
+  };
+  return player;
 }
+
+function backgroundPlayback(app) {
+  const service = globalThis.dev?.solidmultiplatform?.video?.PlaybackService;
+  const available = !!service?.isDeclared(app.context);
+  let enabled = false;
+  let stopped = false;
+  let current;
+  const mainActivity = () => app.startActivity ?? app.foregroundActivity;
+  const onStarted = ({ activity }) => {
+    if (activity === mainActivity()) stopped = false;
+  };
+  const onStopped = ({ activity }) => {
+    if (activity !== mainActivity() || activity.isInPictureInPictureMode?.())
+      return;
+    stopped = true;
+    if (!enabled) current?.pause();
+  };
+  app.on('activityStarted', onStarted);
+  app.on('activityStopped', onStopped);
+  const share = (engine) => {
+    try {
+      service.attach(app.context, engine);
+    } catch (cause) {
+      throw new PlayerError(
+        'not-allowed',
+        'Could not start background playback',
+        cause,
+      );
+    }
+  };
+  return {
+    available,
+    attach(engine) {
+      current = engine;
+      if (enabled) share(engine);
+    },
+    detach(engine) {
+      if (current !== engine) return;
+      if (enabled) service.detach(engine);
+      current = undefined;
+    },
+    canPlay: () => enabled || !stopped,
+    set(value) {
+      if (enabled === value) return;
+      if (current) {
+        if (value) share(current);
+        else {
+          if (stopped) current.pause();
+          service.detach(current);
+        }
+      }
+      enabled = value;
+    },
+    dispose() {
+      app.off('activityStarted', onStarted);
+      app.off('activityStopped', onStopped);
+    },
+  };
+}
+
+// ActivityInfo.FLAG_SUPPORTS_PICTURE_IN_PICTURE, which is hidden.
+const SUPPORTS_PICTURE_IN_PICTURE = 0x400000;
+// Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | FLAG_ACTIVITY_SINGLE_TOP
+const TO_FRONT = 0x00020000 | 0x20000000;
+// The narrowest and the widest window the system accepts.
+const WIDEST = 2.39;
+
+/**
+ * Picture-in-picture for one player, when the device has it and the app's
+ * activity declares it (`android:supportsPictureInPicture`, which the CLI
+ * writes for `video.pictureInPicture` in the app's config). Otherwise
+ * nothing: the player reports the capability as absent.
+ *
+ * The system shrinks the whole activity. So that the small window shows the
+ * video and nothing else, the host's surface takes the window over while
+ * the mode lasts (`surface.fullWindow`). The host pauses the scene by itself:
+ * the activity is paused in picture-in-picture.
+ */
+function pictureInPicture(engine, surface) {
+  const app = Application.android;
+  const activity = () => app.foregroundActivity ?? app.startActivity;
+  const sdk = android.os.Build.VERSION.SDK_INT;
+  const start = activity();
+  if (
+    sdk < 26 ||
+    !start ||
+    !app.context
+      .getPackageManager()
+      .hasSystemFeature('android.software.picture_in_picture') ||
+    !(
+      start.getPackageManager().getActivityInfo(start.getComponentName(), 0)
+        .flags & SUPPORTS_PICTURE_IN_PICTURE
+    )
+  )
+    return {};
+
+  let auto = false;
+  let playing = false;
+  const params = () => {
+    const builder = new android.app.PictureInPictureParams.Builder();
+    const size = engine.videoSize();
+    if (size) {
+      const ratio = Math.max(
+        1 / WIDEST,
+        Math.min(WIDEST, size.width / size.height),
+      );
+      builder.setAspectRatio(
+        new android.util.Rational(Math.round(ratio * 1000), 1000),
+      );
+    }
+    // Where the video is now: the system animates the window from there.
+    const view = surface.container.android;
+    const rect = new android.graphics.Rect();
+    if (view?.getGlobalVisibleRect(rect)) builder.setSourceRectHint(rect);
+    // Entering by itself is for a video that is playing: a paused one stays
+    // behind when the app is left.
+    if (sdk >= 31) builder.setAutoEnterEnabled(auto && playing);
+    return builder.build();
+  };
+  const refresh = () => activity().setPictureInPictureParams(params());
+
+  const features = {
+    pip: {
+      enter() {
+        let entered = false;
+        try {
+          entered = activity().enterPictureInPictureMode(params());
+        } catch {
+          // The activity is not in a state to enter (not resumed).
+        }
+        if (!entered)
+          throw new PlayerError(
+            'not-allowed',
+            'The system did not enter picture-in-picture',
+          );
+      },
+      // There is no call that leaves the mode: the task is brought back to
+      // the front, which is what the window's own expand button does.
+      exit() {
+        const current = activity();
+        if (!current.isInPictureInPictureMode()) return;
+        const intent = new android.content.Intent(current, current.getClass());
+        intent.addFlags(TO_FRONT);
+        current.startActivity(intent);
+      },
+      subscribe(listener) {
+        const current = activity();
+        const consumer = new androidx.core.util.Consumer({
+          accept(info) {
+            const active = info.isInPictureInPictureMode();
+            surface.fullWindow?.(active);
+            listener(active);
+          },
+        });
+        current.addOnPictureInPictureModeChangedListener(consumer);
+        // While auto-enter is wanted, the params follow play and pause.
+        const unsubscribe = engine.subscribe((snapshot) => {
+          const now = snapshot.state === 'playing';
+          if (now === playing) return;
+          playing = now;
+          if (auto) refresh();
+        });
+        return () => {
+          unsubscribe();
+          current.removeOnPictureInPictureModeChangedListener(consumer);
+          if (auto && sdk >= 31) {
+            auto = false;
+            refresh();
+          }
+        };
+      },
+    },
+  };
+  // Before Android 12 an app enters from `onUserLeaveHint` itself; not done.
+  if (sdk >= 31)
+    features.autoPip = {
+      set(enabled) {
+        auto = enabled;
+        refresh();
+      },
+    };
+  return features;
+}
+
+/**
+ * The Media3 engine as the `videoPlayer` service: its PlayerView fills the
+ * host's surface, under the scene.
+ */
+export const androidVideo = {
+  create(surface) {
+    const playback = backgroundPlayback(Application.android);
+    const engine = createAndroidPlayer(surface.container, { playback });
+    const dispose = engine.dispose.bind(engine);
+    engine.dispose = () => {
+      playback.dispose();
+      return dispose();
+    };
+    return adaptPlayer(engine, {
+      rate: { set: (rate) => engine.setRate(rate) },
+      ...(playback.available && {
+        backgroundAudio: { set: playback.set },
+        systemControls: true,
+      }),
+      ...pictureInPicture(engine, surface),
+    });
+  },
+};
