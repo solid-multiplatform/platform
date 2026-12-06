@@ -319,10 +319,15 @@ export interface SceneTexture {
 }
 
 /**
- * The effect kinds every backend understands. Props are the flat bag the
+ * The effect kinds the platform asks for. Props are the flat bag the
  * platform builds from `border`, `borderRadius`, `shadow` and the gradient
  * props (`radius`, `border-w`, `border-color`, `shadow-x`, `colors`, ...).
  * A backend may accept further kinds of its own.
+ *
+ * `cutout` erases the scene inside the node's box (`radius`), so that a
+ * surface under the scene shows through. A backend that cannot erase
+ * (SceneGraph) leaves it out of `capabilities.effects`, and one that
+ * registers it on first use (WebGL, Canvas 2D) lists it from then on.
  */
 export type SceneEffectKind =
   | 'rounded'
@@ -330,7 +335,8 @@ export type SceneEffectKind =
   | 'roundedWithShadow'
   | 'roundedWithBorderWithShadow'
   | 'linearGradient'
-  | 'radialGradient';
+  | 'radialGradient'
+  | 'cutout';
 
 export type SceneTextureKind = 'ImageTexture' | 'SubTexture';
 

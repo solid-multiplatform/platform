@@ -138,6 +138,8 @@ jobs:
       - uses: pnpm/action-setup@v4
       - run: pnpm install --frozen-lockfile
       - run: pnpm -w run build
+      - if: matrix.engine == 'chromium'
+        run: pnpm --dir apps/showcase run check
       - run: |
           set -euo pipefail
           install() {
@@ -188,12 +190,15 @@ jobs:
           }
           install || { sleep 20; install; }
       - run: bash tests/cli/projects-smoke.sh
-      # The reference app (Sona): its types, and its web and TV builds.
+      # The reference app (Sona): its types, its web and TV builds, and its
+      # Watch screen driven in Chromium from the web build (plays with sound,
+      # is seen through the scene, enters and leaves picture-in-picture).
       - name: Gallery
         working-directory: apps/gallery
         run: |
           pnpm run check
           pnpm run build
+          pnpm run test:video
           pnpm run build:tizen
   apple:
     strategy:
@@ -221,3 +226,14 @@ jobs:
       - name: Invoke Swift command in simulator
         timeout-minutes: 12
         run: bash tests/cli/apple-smoke.sh ${{ matrix.target }} launch
+      - name: Check the gallery in portrait and both landscapes
+        if: matrix.target == 'ios'
+        working-directory: apps/gallery
+        timeout-minutes: 25
+        run: bash tests/ios-viewport.sh "$RUNNER_TEMP/gallery-ios"
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.target == 'ios'
+        with:
+          name: gallery-ios-viewport
+          path: ${{ runner.temp }}/gallery-ios
+          if-no-files-found: ignore

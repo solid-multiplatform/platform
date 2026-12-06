@@ -22,6 +22,9 @@ pnpm --dir apps/gallery build:tizen
 pnpm --dir apps/gallery build:android
 pnpm --dir apps/gallery build:android:arm64
 
+# iPhone simulator (macOS)
+node apps/gallery/build.mjs --ios
+
 # native desktop (Rust runtime)
 pnpm --dir apps/gallery build:desktop
 packages/host-desktop/native/target/release/solid-desktop \
@@ -39,6 +42,15 @@ name (`src/family.ts`).
   the album grid as columns of generated covers. `Column`, `Row`, `Cover`
   (gradient + shapes), `Marquee`-safe single-line titles, `GhostButton`,
   `GradientButton`, `IconButton`.
+- **Watch** — a studio session on video: one `<Video>` from
+  `@solid-multiplatform/video`, with the scene's own controls (play and pause,
+  picture-in-picture where the engine has it, a clock and a progress line) and
+  the player in the system's media controls. The clip is generated
+  (`public/media`). The web build serves it and the Android build bundles it.
+  `pnpm run test:video` drives the built web bundle in Chromium. After building
+  the Android APK, run `node tests/video-android.e2e.mjs emulator-<port>` from
+  this directory with a portrait phone emulator running. The test drives Watch
+  playback and picture-in-picture, then checks the media service after Home.
 - **Create playlist** — the form in context: `TextField` (single and
   multiline), radio group, palette choice, `DatePicker`, `Select`, a track
   list with selection, `Alert` for discard, `Toast` on create, and every
@@ -82,3 +94,19 @@ desktop, mobile and TV shells. Next: Search (`TextField`, `Select`, empty
 states), Settings (modals, drawers, popovers, window chrome), the Components
 index that links each primitive to where it is used for real, and the native
 Android/TV builds.
+
+## Phone viewport checks
+
+The phone shell fills the display with its background and keeps screen content,
+mini-player controls and tabs inside the safe area. The checks rotate the
+simulator through portrait and both landscapes and tap between Library and
+Settings in each orientation. They inspect the resulting screenshots for
+background at each edge and the active tab’s accent.
+
+- Android phone emulator. Build the x86 APK, then run
+  `node apps/gallery/tests/android-viewport.mjs <emulator-serial>`. The script
+  uses gesture navigation during the check and restores the emulator settings.
+- iPhone simulator. With an iPhone booted, run
+  `bash apps/gallery/tests/ios-viewport.sh <absolute-result-directory>`. The
+  iOS job in `test.yml` runs the XCTest and uploads its screenshots in the
+  `gallery-ios-viewport` artifact.

@@ -68,6 +68,7 @@ async function draw(backend: Backend, scene: () => unknown) {
         (
           renderer as unknown as { stage: { shManager: Types } }
         ).stage.shManager.registerShaderType('cutout', CanvasCutout);
+      expect(renderer.capabilities.effects).toContain('cutout');
       return scene();
     }) as never,
     {

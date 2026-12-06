@@ -13,6 +13,7 @@ import {
   type AndroidApp,
   type AndroidFeatures,
 } from '../hosts/nativescript/providers/android/manifest.js';
+import { haptics } from '../hosts/nativescript/providers/android/haptics.js';
 import { confinePath } from '../hosts/nativescript/providers/android/paths.js';
 import { androidPermission } from '../hosts/nativescript/providers/android/permission.js';
 import {
@@ -52,7 +53,6 @@ const everything: AndroidFeatures = {
   camera: true,
   location: true,
   biometrics: true,
-  pictureInPicture: true,
   sensors: true,
   share: true,
   browser: true,
@@ -70,7 +70,6 @@ const nothing: AndroidFeatures = {
   camera: false,
   location: false,
   biometrics: false,
-  pictureInPicture: false,
   sensors: false,
   share: false,
   browser: false,
@@ -184,10 +183,10 @@ describe('androidManifestRequirements', () => {
     ).toEqual([]);
   });
 
-  test('picture-in-picture is an attribute of the activity', () => {
-    expect(androidManifestRequirements(['fullscreen'], 'tv').activity).toEqual({
-      'android:supportsPictureInPicture': 'true',
-    });
+  test('fullscreen needs no manifest entries on a phone', () => {
+    expect(
+      androidManifestRequirements(['fullscreen'], 'phone').activity,
+    ).toEqual({});
   });
 
   test('an unknown form is refused', () => {
@@ -229,9 +228,6 @@ describe('applyAndroidManifestRequirements', () => {
     expect(at('androidx.core.content.FileProvider')).toBeLessThan(close);
     expect(applied).toContain(
       '<service android:name="app.SyncJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />',
-    );
-    expect(applied).toContain(
-      '<activity android:supportsPictureInPicture="true" android:name="com.tns.NativeScriptActivity"',
     );
     expect(applied).toContain(
       '<uses-feature android:name="android.hardware.location.gps" android:required="false" />',
@@ -311,6 +307,7 @@ describe('androidServices', () => {
       'biometrics',
       'calendar',
       'contacts',
+      'fullscreen',
       'haptics',
       'maps',
       'notifications',
@@ -424,6 +421,57 @@ describe('androidServices', () => {
     expect(peekService('keyEvents')?.target()).toBe(keyTarget);
     // An asynchronous provider is not there yet: it is loading.
     expect(peekService('clipboard')).toBeUndefined();
+  });
+});
+
+describe('haptics', () => {
+  // HapticFeedbackConstants values.
+  const constants = {
+    LONG_PRESS: 0,
+    VIRTUAL_KEY: 1,
+    KEYBOARD_TAP: 3,
+    CLOCK_TICK: 4,
+    CONFIRM: 16,
+    REJECT: 17,
+  };
+
+  function device(sdk: number) {
+    const performed: number[] = [];
+    vi.stubGlobal('android', {
+      view: { HapticFeedbackConstants: constants },
+      os: { Build: { VERSION: { SDK_INT: sdk } } },
+    });
+    const view = { performHapticFeedback: (id: number) => performed.push(id) };
+    const app = {
+      foregroundActivity: { getWindow: () => ({ getDecorView: () => view }) },
+    } as unknown as AndroidApp;
+    return { port: haptics(app), performed };
+  }
+
+  test('a selection ticks and an outcome confirms or rejects', async () => {
+    const { port, performed } = device(36);
+    await port.selection!();
+    await port.notification!('success');
+    await port.notification!('warning');
+    await port.notification!('error');
+    expect(performed).toEqual([
+      constants.CLOCK_TICK,
+      constants.CONFIRM,
+      constants.LONG_PRESS,
+      constants.REJECT,
+    ]);
+  });
+
+  test('before API 30 an outcome is a medium or heavy impact', async () => {
+    const { port, performed } = device(29);
+    await port.notification!('success');
+    await port.notification!('warning');
+    await port.notification!('error');
+    expect(performed).toEqual([
+      constants.VIRTUAL_KEY,
+      constants.LONG_PRESS,
+      constants.LONG_PRESS,
+    ]);
   });
 });
 

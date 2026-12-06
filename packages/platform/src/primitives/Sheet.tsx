@@ -63,14 +63,19 @@ export function Sheet(props: SheetProps): JSX.Element {
 
 function SheetPanel(props: SheetProps): JSX.Element {
   const theme = () => useTheme();
-  const height = () => props.height ?? Math.min(640, viewport().height * 0.6);
-  const top = createMemo(
-    () =>
-      viewport().height -
-      height() -
-      viewport().insets.safeArea.bottom -
-      (props.avoidKeyboard === false ? 0 : viewport().insets.ime.bottom),
-  );
+  const safe = () => viewport().insets.safeArea;
+  const keyboard = () =>
+    props.avoidKeyboard === false ? 0 : viewport().insets.ime.bottom;
+  const bottom = () => Math.max(safe().bottom, keyboard());
+  const height = () =>
+    Math.max(
+      0,
+      Math.min(
+        props.height ?? Math.min(640, viewport().height * 0.6),
+        viewport().height - safe().top - bottom(),
+      ),
+    );
+  const top = createMemo(() => viewport().height - height() - bottom());
   const enabled =
     props.swipeToDismiss === true && props.onRequestClose !== undefined;
   let panel!: ElementNode;
@@ -175,8 +180,8 @@ function SheetPanel(props: SheetProps): JSX.Element {
       x={0}
       y={top()}
       width={viewport().width}
-      height={height()}
-      color={0x1d2937ff}
+      height={height() + bottom() - keyboard()}
+      color={theme().colors.surfaceRaised}
       borderRadius={[theme().radius.medium, theme().radius.medium, 0, 0]}
       forwardFocus={1}
       onMouseClick={() => true}
@@ -186,7 +191,13 @@ function SheetPanel(props: SheetProps): JSX.Element {
         height={72}
         onPointerDrag={enabled ? onDrag : undefined}
       >
-        <text skipFocus x={28} y={24} fontSize={30} color={0xf2f6faff}>
+        <text
+          skipFocus
+          x={28 + safe().left}
+          y={24}
+          fontSize={30}
+          color={theme().colors.text}
+        >
           {props.title ?? props.label}
         </text>
         {enabled && (
@@ -201,10 +212,13 @@ function SheetPanel(props: SheetProps): JSX.Element {
         )}
       </view>
       <view
-        x={24}
+        x={24 + safe().left}
         y={82}
-        width={viewport().width - 48}
-        height={height() - 106}
+        width={Math.max(
+          0,
+          viewport().width - safe().left - safe().right - 48,
+        )}
+        height={Math.max(0, height() - 106)}
         forwardFocus={focusContent}
       >
         {props.children}
