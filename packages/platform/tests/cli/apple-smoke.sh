@@ -66,7 +66,10 @@ raise SystemExit("Simulator unavailable")
 xcrun simctl boot "$udid" || xcrun simctl bootstatus "$udid" -b
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" "$app"
-xcrun simctl launch "$udid" "$bundle"
+stdout="$scratch/app-stdout.log"
+stderr="$scratch/app-stderr.log"
+trap 'code=$?; if ((code)); then tail -100 "$stdout" "$stderr" 2>/dev/null || true; fi' EXIT
+xcrun simctl launch --stdout="$stdout" --stderr="$stderr" "$udid" "$bundle"
 container=$(xcrun simctl get_app_container "$udid" "$bundle" data)
 backgrounded=
 for attempt in {1..90}; do
@@ -87,7 +90,7 @@ for attempt in {1..90}; do
       xcrun simctl privacy "$udid" grant location "$bundle"
       xcrun simctl location "$udid" set 48.8584,2.2945
     fi
-    SIMCTL_CHILD_SOLID_SERVICES_PROBE=1 xcrun simctl launch "$udid" "$bundle"
+    SIMCTL_CHILD_SOLID_SERVICES_PROBE=1 xcrun simctl launch --stdout="$stdout" --stderr="$stderr" "$udid" "$bundle"
     linked=
     themed=
     for tick in {1..180}; do

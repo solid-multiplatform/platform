@@ -28,7 +28,7 @@ import * as appEntryModule from '@solid-multiplatform/platform/app/entry';
 const names = (mod: object) => Object.keys(mod).sort();
 
 v.describe('Exports: runtime export names of every entry point', () => {
-  v.test('@solid-multiplatform/platform (src/index.ts): 293 names', () => {
+  v.test('@solid-multiplatform/platform (src/index.ts): 295 names', () => {
     v.expect(names(main)).toEqual([
       'Config',
       'DOMNode',
@@ -216,6 +216,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'mod',
       'moveItem',
       'normalizeWindowBounds',
+      'notificationFeedback',
       'onDisplayChange',
       'openDirections',
       'openExternal',
@@ -263,6 +264,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'scaled',
       'scheduleTask',
       'sectionListHeight',
+      'selectionFeedback',
       'sensorAvailable',
       'sensorsAvailable',
       'setActiveElement',
@@ -326,7 +328,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
   });
 
   v.test(
-    '@solid-multiplatform/platform/primitives (src/primitives/index.ts): 109 names',
+    '@solid-multiplatform/platform/primitives (src/primitives/index.ts): 111 names',
     () => {
       v.expect(names(primitives)).toEqual([
         'ALPHA_FULL',
@@ -363,6 +365,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
         'Modal',
         'Popover',
         'Portal',
+        'Presence',
         'Radio',
         'RadioGroup',
         'RichText',
@@ -370,6 +373,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
         'SafeArea',
         'Select',
         'SelectableText',
+        'SharedElementFlight',
         'Sheet',
         'Suspense',
         'Svg',
@@ -445,13 +449,14 @@ v.describe('Exports: runtime export names of every entry point', () => {
   );
 
   v.test(
-    '@solid-multiplatform/platform/primitives/router (src/primitives/routerIndex.ts): 16 names',
+    '@solid-multiplatform/platform/primitives/router (src/primitives/routerIndex.ts): 17 names',
     () => {
       v.expect(names(router)).toEqual([
         'HashRouter',
         'KeepAlive',
         'KeepAliveRoute',
         'SUPPORTS_PROXY',
+        'ScreenTransition',
         'bindEvent',
         'clearKeepAlive',
         'clearKeepAliveRoute',
@@ -561,7 +566,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
   // The authoring surface: what an app imports. A name here is a promise to
   // every app; add one only with an example in docs/app-api.md.
   // src/app/index.ts and src/app/entry.ts.
-  v.test('@solid-multiplatform/platform/app: 60 names', () => {
+  v.test('@solid-multiplatform/platform/app: 63 names', () => {
     v.expect(names(app)).toEqual([
       'Alert',
       'AppErrorBoundary',
@@ -578,10 +583,13 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'List',
       'Match',
       'Modal',
+      'Presence',
       'Row',
       'Screen',
+      'ScreenTransition',
       'SearchField',
       'SelectableText',
+      'SharedElementFlight',
       'Sheet',
       'Show',
       'Spacer',

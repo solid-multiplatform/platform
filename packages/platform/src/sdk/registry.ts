@@ -29,6 +29,7 @@ export type Availability = 'available' | 'unavailable';
  */
 export class CapabilityError extends Error {
   static override [Symbol.hasInstance](value: unknown): boolean {
+    if (this !== CapabilityError) return super[Symbol.hasInstance](value);
     const error = value as { name?: unknown; capability?: unknown } | null;
     return (
       typeof error === 'object' &&

@@ -72,10 +72,12 @@ export class CoreShaderManager {
   ): CoreShaderNode | null {
     const shType = this.shTypes[name as string] as ShaderMap[Name];
     if (shType === undefined) {
-      console.warn(
-        `ShaderType not found falling back on renderer default shader`,
-      );
-      return this.stage.defShaderNode;
+      // The scene contract's answer for a kind this backend has not, said
+      // outright: it used to be the stage's default shader node, which is
+      // null on Canvas 2D and a shader on this package's WebGL engine. A
+      // node given null draws with the default (CoreNode's shader setter).
+      console.warn(`Shader type ${String(name)} is not registered`);
+      return null;
     }
     let shaderKey = name as string;
     if (shType.props !== undefined) {

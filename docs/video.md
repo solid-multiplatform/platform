@@ -27,10 +27,10 @@ import { Video } from '@solid-multiplatform/video/scene';
 </Video>;
 ```
 
-The video is not drawn by the scene. The host puts a surface **under** the scene, the target's engine fills it, and the `<Video>` node cuts the scene open at its own rectangle, so the video is seen through it. That is the same on every target, and it has three consequences:
+The host puts a surface **under** the scene and the target's engine fills it. A renderer with `cutout` erases the scene inside the `<Video>` rectangle so the video shows through.
 
 - The node's children, and anything painted after it, draw **over** the video. Controls, captions and a scrim are ordinary scene nodes.
-- The cut erases everything painted before the node, so a `<Video>` works on a screen with an opaque background.
+- Where the renderer supports `cutout`, it erases everything painted before the node. This lets a `<Video>` work over an opaque background.
 - The scene does not redraw while the video plays. A playing video costs the scene no frames.
 
 | Prop           | Meaning                                                                                                              |
@@ -96,6 +96,8 @@ To let an Android player continue after the user leaves the app, enable it in th
 
 The CLI adds the Media3 playback service and foreground-service permissions. Enable the setting on a player with `await player.setBackgroundAudio(true)` when `player.capabilities.backgroundAudio` is true. With the setting off, Android pauses playback when the activity stops. A video in picture-in-picture can keep playing.
 
+On the next build, turning the config flags off removes the playback service and picture-in-picture attribute the CLI marked as its own. The foreground-service permissions stay available for other app components. App-authored and older unmarked manifest declarations stay under the app's control.
+
 Media3 owns the system media session while background playback is enabled. Set the title, artist, album, and artwork on `Source.metadata`. For a `<Video>`, its `mediaSession` prop supplies the initial metadata when the source has none. Stopping or disposing the player releases the session.
 
 ### Background playback on the web
@@ -143,7 +145,7 @@ Written as a function, the engine (on the web: hls.js and the browser decoders) 
 - The surface follows the node from the renderer's frame events. While the node moves (a scroll, an animation) the surface is one frame behind it.
 - A scaled or rotated `<Video>` is not followed: the surface takes the node's position and its unscaled size.
 - A `<Video>` that is hidden but still mounted keeps its surface. Unmount it.
-- On Roku the scene cannot be cut (`cutout` is an effect gap there).
+- The DOM and Roku renderers omit `cutout`. `<Video>` leaves its node transparent on those backends.
 
 ## Get a player
 

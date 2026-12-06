@@ -66,11 +66,11 @@ The settings mean the same on every target. Times are in ms.
 | Setting       | Meaning                                                                                                     |
 | ------------- | ----------------------------------------------------------------------------------------------------------- |
 | `duration`    | The length of one play.                                                                                     |
-| `delay`       | The wait before the first play.                                                                             |
+| `delay`       | The wait before the first play, before every lap of a `loop`, and before the way back of `stopMethod`.      |
 | `easing`      | A name, a `cubic-bezier(x1, y1, x2, y2)` string, or a function from progress to eased progress.             |
 | `loop`        | Play again and again until `stop()`.                                                                        |
 | `repeat`      | How many times to play. `0` and `1` play once.                                                              |
-| `repeatDelay` | The wait between two plays of a `repeat`.                                                                   |
+| `repeatDelay` | The wait between two plays of a `repeat`, at the value the play ended on. A `loop` does not use it.         |
 | `stopMethod`  | `'reverse'`: having reached the target, play back to the start and stop there. With `loop`, back and forth. |
 | `spring`      | Move as a spring does; see [Springs](#springs).                                                             |
 
@@ -147,7 +147,8 @@ onMount(() => {
 
 The controller has:
 
-- `start()`: starts the run, or resumes it after `pause()`.
+- `start()`: starts the run, or resumes it after `pause()`. On an animation
+  that has ended or was stopped, it plays again from where it began.
 - `pause()`: holds the props where they are. A paused animation schedules
   nothing.
 - `stop()`: ends the run. The props stay where they are.
@@ -180,9 +181,6 @@ A `chain` call without settings reuses the settings of the one before it.
 `Config.animationsEnabled = false` turns every transition off. Values change at
 once. It does not stop direct `animate` calls.
 
-`Config.animationsEnabled` also reads as `false` while the user's
-reduced-motion preference is on.
-
 To skip transitions while a page first renders:
 
 ```ts
@@ -195,13 +193,28 @@ onMount(() => {
 });
 ```
 
-To set one value without its transition, write to the backend node:
+Use `setImmediate` to write a numeric prop through its usual setter and skip
+its transition. An animation already running on that property continues.
 
 ```ts
-tile.lng.alpha = 0.5;
+tile.setImmediate('alpha', 0.5);
 ```
 
-`lng` is a legacy name and will be renamed before 1.0.
+## Reduced motion
+
+When the user has asked their device for less motion, nothing animates:
+
+- A `transition` writes its value at once. `Config.animationsEnabled` reads as
+  `false` while the preference is on.
+- `animate()`, and so `chain()`, puts the props on their targets at `start()`.
+  The controller is already stopped, so `waitUntilStopped()` resolves and a
+  chain goes on.
+- An animation that ends where it began does not move: a `loop`, or
+  `stopMethod: 'reverse'`. `Marquee` does not scroll.
+- `FadeInOut` shows and hides without a fade.
+
+You do not check the preference yourself. `viewport().reducedMotion` tells you
+what it is, for a design that should change, not only stop.
 
 ## `onAnimation`
 
