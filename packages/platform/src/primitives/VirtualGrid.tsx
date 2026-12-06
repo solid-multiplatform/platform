@@ -184,7 +184,7 @@ export function VirtualGrid<T>(props: VirtualGridProps<T>): s.JSX.Element {
     // One flex pass per window shift: lay out here only if the post-mutation
     // layout has not already run since the window changed.
     if (layoutPending) view.updateLayout();
-    view.lng.y = prevRowY - active.y;
+    view.setImmediate('y', prevRowY - active.y);
     columnScroll(shiftIdx, view, active, shiftLastIdx);
   }
 

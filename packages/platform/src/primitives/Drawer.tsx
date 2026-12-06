@@ -45,6 +45,9 @@ export function Drawer(props: DrawerProps): JSX.Element {
   const width = () => Math.min(props.width ?? 360, viewport().width);
   const x = () => (props.side === 'end' ? viewport().width - width() : 0);
   const safe = () => viewport().insets.safeArea;
+  const left = () => Math.max(0, safe().left - x());
+  const right = () =>
+    Math.max(0, x() + width() - (viewport().width - safe().right));
   let content: ElementNode | undefined;
   let close: ElementNode | undefined;
 
@@ -75,9 +78,9 @@ export function Drawer(props: DrawerProps): JSX.Element {
     >
       <view
         x={x()}
-        y={safe().top}
+        y={0}
         width={width()}
-        height={viewport().height - safe().top - safe().bottom}
+        height={viewport().height}
         color={theme().colors.surface}
         // Rounded on the side that faces the content, like the other dialogs.
         borderRadius={
@@ -96,9 +99,9 @@ export function Drawer(props: DrawerProps): JSX.Element {
       >
         <text
           skipFocus
-          x={24}
-          y={24}
-          width={width() - 96}
+          x={24 + left()}
+          y={24 + safe().top}
+          width={Math.max(0, width() - left() - right() - 96)}
           contain="width"
           fontSize={theme().typography.title}
           color={theme().colors.text}
@@ -109,10 +112,16 @@ export function Drawer(props: DrawerProps): JSX.Element {
           ref={(node) => {
             content = node as ElementNode;
           }}
-          x={24}
-          y={88}
-          width={width() - 48}
-          height={viewport().height - safe().top - safe().bottom - 112}
+          x={24 + left()}
+          y={88 + safe().top}
+          width={Math.max(0, width() - left() - right() - 48)}
+          height={Math.max(
+            0,
+            viewport().height -
+              safe().top -
+              Math.max(safe().bottom, viewport().insets.ime.bottom) -
+              112,
+          )}
           forwardFocus={focusContent}
         >
           {props.children}
@@ -121,8 +130,8 @@ export function Drawer(props: DrawerProps): JSX.Element {
           ref={(node) => {
             close = node as ElementNode;
           }}
-          x={width() - 64}
-          y={20}
+          x={width() - right() - 64}
+          y={20 + safe().top}
           width={44}
           height={44}
           style={{
