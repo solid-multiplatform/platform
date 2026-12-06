@@ -225,7 +225,9 @@ export function App(): JSX.Element {
         color={active() && side ? C.raised : 0x00000000}
         display="flex"
         flexDirection={side ? 'row' : 'column'}
+        flexBoundary="fixed"
         alignItems="center"
+        justifyContent={side ? 'flexStart' : 'center'}
         updateLayoutOn={side ? undefined : tabWidth()}
         gap={side ? S(3) : S(1)}
         role="button"
