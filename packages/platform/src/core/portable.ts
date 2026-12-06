@@ -1,5 +1,14 @@
 export * from './elementNode.js';
-export * from './lightningInit.js';
+export {
+  getRenderer,
+  getRendererFactory,
+  loadFonts,
+  renderer,
+  setRendererFactory,
+  startLightningRenderer,
+  type RendererFactory,
+  type SdfFontType,
+} from './lightningInit.js';
 export * from './nodeTypes.js';
 export * from './utils.js';
 export type * from '@solid-multiplatform/renderer/dom';
