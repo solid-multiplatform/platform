@@ -22,7 +22,7 @@ export function mount(plugins, _fonts, _input, host) {
 
   async function waitFor(
     condition: () => boolean,
-    message: string,
+    message: string | (() => string),
     triesLimit = 60,
   ) {
     for (let tries = 0; tries < triesLimit; tries++) {
@@ -30,7 +30,7 @@ export function mount(plugins, _fonts, _input, host) {
       if (condition()) return;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
-    throw new Error(message);
+    throw new Error(typeof message === 'function' ? message() : message);
   }
 
   async function check() {
@@ -56,13 +56,15 @@ export function mount(plugins, _fonts, _input, host) {
       progress.writeTextSync('awaiting background');
       await waitFor(
         () => UIApplication.sharedApplication.applicationState === 2,
-        `The simulator did not leave the video app (state=${UIApplication.sharedApplication.applicationState})`,
+        () =>
+          `The simulator did not leave the video app (state=${UIApplication.sharedApplication.applicationState})`,
         200,
       );
       const before = playing.snapshot.position;
       await waitFor(
         () => playing.snapshot.position > before + 0.25,
-        'AVPlayer stopped advancing in the background',
+        () =>
+          `AVPlayer stopped advancing in the background (before=${before.toFixed(2)}, pos=${playing.snapshot.position.toFixed(2)}, state=${playing.snapshot.state}, dur=${playing.snapshot.duration})`,
       );
       progress.writeTextSync('background advanced');
     }
