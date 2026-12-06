@@ -9,35 +9,13 @@
  * result; a selection change is a user gesture, never a frame.
  */
 
-/** A laid-out line of selectable text. */
-export interface SelectionLine {
-  /** The text of the line, without its line separator. */
-  text: string;
-  /** The index of `text[0]` in `SelectionLayout.text`. */
-  start: number;
-  /** The line box's left edge, local to the text block. */
-  x: number;
-  /** The line box's top, local to the text block. */
-  y: number;
-  /** The line's advance width, in pixels. */
-  width: number;
-  /** The line box's height, in pixels. */
-  height: number;
-  /** The line's baseline, local to the text block. */
-  baseline: number;
-  /**
-   * The x of each character boundary, relative to `x`: `charX[0]` is 0 and
-   * `charX[text.length]` is the line's advance. Length `text.length + 1`.
-   */
-  charX: number[];
-}
+import type {
+  SceneTextGeometry,
+  SceneTextGeometryLine,
+} from '@solid-multiplatform/renderer/contracts';
 
-/** What a text backend reports for selection. */
-export interface SelectionLayout {
-  /** The lines joined by `\n`, the string a selection copies. */
-  text: string;
-  lines: SelectionLine[];
-}
+export type SelectionLine = SceneTextGeometryLine;
+export type SelectionLayout = SceneTextGeometry;
 
 /** A highlight rectangle, local to the text block. */
 export interface SelectionSegment {

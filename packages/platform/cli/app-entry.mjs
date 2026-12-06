@@ -164,6 +164,36 @@ export function mountComponent(settings, hasOptions, pointer = 'host.input') {
     );`;
 }
 
+// The playback package's service for each host with a video surface.
+const VIDEO_ENGINES = {
+  web: ['web', 'loadWebVideo'],
+  android: ['android', 'androidVideo'],
+  'android-tv': ['android', 'androidVideo'],
+  ios: ['apple', 'appleVideo'],
+  'apple-tv': ['apple', 'appleTVVideo'],
+  tizen: ['web', 'loadWebVideo'],
+  webos: ['web', 'loadWebVideo'],
+  vizio: ['web', 'loadWebVideo'],
+  ps4: ['web', 'loadWebVideo'],
+};
+
+/**
+ * The entry lines that install a target's playback engine as the
+ * `videoPlayer` service, for an app that depends on the video package: its
+ * `<Video>` then works with no code of its own. The engine is a function, so
+ * its module loads when the first video mounts. Empty for a target whose
+ * engine cannot draw under the scene yet.
+ */
+export function videoEngine(target) {
+  const engine = VIDEO_ENGINES[target];
+  if (!engine) return '';
+  const [module, name] = engine;
+  const provider = module === 'web' ? `${name}()` : name;
+  return `import { installServices as installVideoPlayer } from '@solid-multiplatform/platform/services';
+installVideoPlayer({ videoPlayer: () => import('@solid-multiplatform/video/${module}').then((m) => m.${provider}) });
+`;
+}
+
 /** The NativeScript form each native target starts its host with. */
 export const NATIVE_FORMS = {
   android: 'phone',

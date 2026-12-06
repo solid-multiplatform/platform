@@ -122,6 +122,51 @@ v.describe('Modal', () => {
     v.expect(lng.activeElement()).toBe(trigger);
     dispose();
   });
+
+  v.it(
+    'an open dialog wants Back, so Android delivers it at the root',
+    async () => {
+      const [open, setOpen] = createSignal(false);
+      const closed = v.vi.fn(() => setOpen(false));
+      const back = lng.createBackDispatcher();
+      let trigger!: lng.ElementNode;
+
+      const dispose = renderer.render(() => {
+        useFocusManager();
+        return (
+          <>
+            <view
+              ref={(node) => (trigger = node as lng.ElementNode)}
+              width={100}
+              height={40}
+              autofocus
+            />
+            <Modal visible={open} label="Confirm" onRequestClose={closed}>
+              <view width={320} height={200} />
+            </Modal>
+          </>
+        );
+      });
+
+      await waitForUpdate();
+      trigger.setFocus();
+      await flush();
+      v.expect(back.wants()).toBe(false);
+
+      setOpen(true);
+      await waitForUpdate();
+      await flush();
+      v.expect(back.wants()).toBe(true);
+      // The press itself still closes the dialog once.
+      v.expect(back.handle()).toBe(true);
+      v.expect(closed).toHaveBeenCalledTimes(1);
+
+      await waitForUpdate();
+      await flush();
+      v.expect(back.wants()).toBe(false);
+      dispose();
+    },
+  );
 });
 
 v.describe('Toast', () => {
@@ -194,7 +239,7 @@ v.it(
     ));
     try {
       await waitForUpdate();
-      const sheet = textNode('Actions').parent!;
+      const sheet = textNode('Actions').parent!.parent!;
       const toast = textNode('Message').parent!;
       v.expect(sheet.y).toBe(300);
       v.expect(sheet.height).toBe(200);
@@ -350,41 +395,44 @@ v.describe('dialog surfaces', () => {
         </Modal>
       </lng.ThemeProvider>
     ));
-    await waitForUpdate();
-    const find = (predicate: (node: lng.ElementNode) => boolean) =>
-      findAll(renderer.rootNode, predicate)[0]!;
+    try {
+      await waitForUpdate();
+      const find = (predicate: (node: lng.ElementNode) => boolean) =>
+        findAll(renderer.rootNode, predicate)[0]!;
 
-    // The alert's panel is found by what it holds, not by its colour, so
-    // the colour can be asserted: the raised surface, which this theme
-    // keeps apart from `surface`.
-    const alert = textNode('Title').parent!;
-    v.expect(alert.width).toBe(360);
-    v.expect(theme.colors.surface).not.toBe(theme.colors.surfaceRaised);
-    v.expect(alert.color).toBe(theme.colors.surfaceRaised);
-    const sheet = textNode('Sheet').parent!;
-    v.expect(sheet.color).toBe(theme.colors.surfaceRaised);
-    const popover = find(
-      (node) => node.color === theme.colors.surfaceRaised && node.width === 280,
-    );
-    const drawer = find((node) => node.width === 360 && node.height === 1080);
+      // The alert's panel is found by what it holds, not by its colour, so
+      // the colour can be asserted: the raised surface, which this theme
+      // keeps apart from `surface`.
+      const alert = textNode('Title').parent!;
+      v.expect(alert.width).toBe(360);
+      v.expect(theme.colors.surface).not.toBe(theme.colors.surfaceRaised);
+      v.expect(alert.color).toBe(theme.colors.surfaceRaised);
+      const sheet = textNode('Sheet').parent!.parent!;
+      v.expect(sheet.color).toBe(theme.colors.surfaceRaised);
+      const popover = find(
+        (node) => node.color === theme.colors.surfaceRaised && node.width === 280,
+      );
+      const drawer = find((node) => node.width === 360 && node.height === 1080);
 
-    const modal = find((node) => node.color === 0x142235ff);
-    v.expect(modal.borderRadius).toBe(theme.radius.medium);
-    v.expect(alert.borderRadius).toBe(theme.radius.medium);
-    v.expect(popover.borderRadius).toBe(theme.radius.medium);
-    v.expect(sheet.borderRadius).toEqual([
-      theme.radius.medium,
-      theme.radius.medium,
-      0,
-      0,
-    ]);
-    v.expect(drawer.borderRadius).toEqual([
-      0,
-      theme.radius.medium,
-      theme.radius.medium,
-      0,
-    ]);
-    dispose();
+      const modal = find((node) => node.color === 0x142235ff);
+      v.expect(modal.borderRadius).toBe(theme.radius.medium);
+      v.expect(alert.borderRadius).toBe(theme.radius.medium);
+      v.expect(popover.borderRadius).toBe(theme.radius.medium);
+      v.expect(sheet.borderRadius).toEqual([
+        theme.radius.medium,
+        theme.radius.medium,
+        0,
+        0,
+      ]);
+      v.expect(drawer.borderRadius).toEqual([
+        0,
+        theme.radius.medium,
+        theme.radius.medium,
+        0,
+      ]);
+    } finally {
+      dispose();
+    }
   });
 });
 

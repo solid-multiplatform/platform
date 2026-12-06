@@ -24,6 +24,7 @@ export interface TouchScrollOptions {
    * width + gap). Omitted scrolls continuously.
    */
   snap?: number | (() => number);
+  onPullToRefresh?: () => void;
 }
 
 export interface TouchScrollBinding {
@@ -123,21 +124,22 @@ export function bindTouchScroll(
   // each write with a 180 ms ease, lagging the finger and the settle; bypass
   // it for the engine's own writes and put it back for everything else.
   function writeAxis(value: number) {
-    const transition = node.transition;
-    if (transition === undefined) {
-      node[axis] = value;
-      return;
-    }
-    node.transition = undefined;
-    node[axis] = value;
-    node.transition = transition;
+    node.setImmediate(axis, value);
   }
 
   const engine = createScrollEngine({
     axis,
     snap: options.snap,
+    onPullToRefresh: options.onPullToRefresh,
     onOffset(value) {
       if (ready) writeAxis(base - value);
+    },
+    // The renderer moves the node during a fling, glide or bounce. Direct
+    // manipulation and changes to the logical offset use onOffset.
+    driver: {
+      animate: (offset, duration, easing) =>
+        node.animate({ [axis]: base - offset }, { duration, easing }).start(),
+      read: () => base - (node[axis] || 0),
     },
   });
 
@@ -165,7 +167,9 @@ export function bindTouchScroll(
     inset = parentStart - clipStart + base;
     viewportSize = visible;
     engine.layout(content, visible, inset);
-    sync();
+    // Layout may run again with the same bounds during a flight. The
+    // engine already handles a flight whose destination no longer fits.
+    if (engine.settled()) sync();
   }
 
   function reveal(child: ElementNode | undefined, duration = 180) {

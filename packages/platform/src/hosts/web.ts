@@ -28,6 +28,18 @@ import { installServices } from '../sdk/registry.js';
 import { browserSemantics } from './web-services/semantics.js';
 import { webAppServices, webServices } from './web-services/index.js';
 
+/**
+ * The browser services a TV's browser (Tizen, webOS, Vizio, PS4) installs:
+ * all but the phone's. A TV has no vibration motor, does not rotate and has
+ * no system bars, so those report `unavailable` there.
+ */
+const {
+  haptics: _haptics,
+  orientation: _orientation,
+  systemBars: _systemBars,
+  ...tvWebServices
+} = webServices;
+
 export interface WebHostOptions {
   /** The element to draw in, or its id. Defaults to `app`. */
   root?: string | HTMLElement;
@@ -136,7 +148,7 @@ export function createWebHost(
       const surface = webSurface(options.root);
       // First: binding the viewport reads the colour scheme service.
       const removeServices = installServices({
-        ...webServices,
+        ...(target === 'web' ? webServices : tvWebServices),
         ...webAppServices(options.namespace ?? 'app'),
         ...(registerCutout && {
           videoSurface: () =>

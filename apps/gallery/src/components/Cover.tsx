@@ -1,4 +1,5 @@
 import type { JSX } from 'solid-js';
+import type { NodeProps } from '@solid-multiplatform/platform';
 import type { Album } from '../data';
 import { initials, R } from '../theme';
 
@@ -14,6 +15,9 @@ export function Cover(props: {
   radius?: number;
   x?: number;
   y?: number;
+  zIndex?: number;
+  ref?: NodeProps['ref'];
+  hidden?: boolean;
   /** Hide the lettering on very small covers. */
   label?: boolean;
 }): JSX.Element {
@@ -22,10 +26,13 @@ export function Cover(props: {
   const [a, b] = props.album.palette;
   return (
     <view
+      ref={props.ref}
       x={props.x}
       y={props.y}
       width={size()}
       height={size()}
+      zIndex={props.zIndex}
+      hidden={props.hidden}
       borderRadius={radius()}
       clipping
       linearGradient={{

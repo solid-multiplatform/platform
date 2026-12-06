@@ -104,6 +104,96 @@ test('NativePlayer behind adaptPlayer passes the conformance suite', async (t) =
   for (const c of playerConformance(harness)) await t.test(c.name, c.run);
 });
 
+test("NativePlayer with a target's features passes the conformance suite", async (t) => {
+  let sim;
+  const harness = {
+    create() {
+      sim = nativeSim({ failures: { [missing.src]: 'connection-failed' } });
+      const watchers = new Set();
+      const mode = (active) => {
+        for (const watcher of watchers) watcher(active);
+      };
+      return adaptPlayer(sim.player, {
+        rate: { set() {} },
+        pip: {
+          enter: async () => mode(true),
+          exit: async () => mode(false),
+          subscribe(watcher) {
+            watchers.add(watcher);
+            return () => watchers.delete(watcher);
+          },
+        },
+        autoPip: { set() {} },
+        backgroundAudio: { set() {} },
+      });
+    },
+    source,
+    missing,
+    elapse: (seconds) => sim.elapse(seconds),
+    tolerance: 0,
+    scheduled: () => pending.size,
+  };
+  for (const c of playerConformance(harness)) await t.test(c.name, c.run);
+});
+
+test('a feature is asked first, and its refusal changes nothing', async () => {
+  const calls = [];
+  const player = adaptPlayer(nativeSim().player, {
+    rate: {
+      set(rate) {
+        calls.push(rate);
+        if (rate > 4) throw new PlayerError('not-allowed', 'Too fast');
+      },
+    },
+    pip: {
+      enter() {
+        throw new PlayerError('not-allowed', 'Needs a gesture');
+      },
+      exit() {},
+      subscribe: () => () => {},
+    },
+  });
+  // A setting is taken with no source loaded, and kept.
+  await player.setRate(2);
+  assert.equal(player.snapshot.rate, 2);
+  await assert.rejects(player.setRate(8), { code: 'not-allowed' });
+  assert.equal(player.snapshot.rate, 2);
+  assert.deepEqual(calls, [2, 8]);
+  await player.load(source);
+  assert.equal(player.snapshot.rate, 2);
+  await assert.rejects(player.enterPip(), { code: 'not-allowed' });
+  assert.equal(player.snapshot.pip, false);
+  // Absent features stay capability errors.
+  await assert.rejects(player.setAutoPip(true), { capability: 'autoPip' });
+  await player.dispose();
+});
+
+test('the system ending picture-in-picture reaches the snapshot', async () => {
+  let report;
+  let watching = 0;
+  const player = adaptPlayer(nativeSim().player, {
+    pip: {
+      enter() {},
+      exit() {},
+      subscribe(watcher) {
+        report = watcher;
+        watching++;
+        return () => watching--;
+      },
+    },
+  });
+  await player.load(source);
+  const seen = [];
+  player.subscribe((snapshot) => seen.push(snapshot.pip));
+  report(true);
+  report(false);
+  assert.deepEqual(seen, [true, false]);
+  await player.dispose();
+  assert.equal(watching, 0, 'the feature is not watched after dispose');
+  report(true);
+  assert.equal(player.snapshot.pip, false);
+});
+
 test('capabilities come from what the engine declares', () => {
   const plain = adaptPlayer(nativeSim().player).capabilities;
   assert.deepEqual(plain, {
@@ -172,6 +262,37 @@ test('load hands the engine the media itself', async () => {
   });
   assert.equal(player.snapshot.live, true);
   await player.dispose();
+});
+
+test('load gives the engine the first supported DRM license with its certificate and headers', async () => {
+  const sim = nativeSim();
+  const player = adaptPlayer(sim.player, { drm: ['fairplay'] });
+  const license = {
+    licenseUrl: 'https://media.test/license',
+    certificateUrl: 'https://media.test/certificate',
+    headers: { authorization: 'Bearer fixture' },
+  };
+  try {
+    await player.load({
+      ...source,
+      drm: {
+        widevine: { licenseUrl: 'https://media.test/other' },
+        fairplay: license,
+      },
+    });
+    assert.deepEqual(player.capabilities.drm, ['fairplay']);
+    assert.deepEqual(sim.opened[0].drm, { system: 'fairplay', license });
+    await assert.rejects(
+      player.load({
+        ...source,
+        drm: { widevine: { licenseUrl: 'https://media.test/other' } },
+      }),
+      { name: 'CapabilityError', capability: 'drm' },
+    );
+    assert.equal(sim.opened.length, 1);
+  } finally {
+    await player.dispose();
+  }
 });
 
 test('an engine error becomes a PlayerError with the engine error as its cause', async () => {
@@ -313,6 +434,30 @@ test('an overtaken load rejects even when the engine resolves it', async () => {
   const second = player.load(source);
   await assert.rejects(first, { name: 'PlayerError', code: 'aborted' });
   await second;
+});
+
+test("a capability error is one thing to an app, whichever package's it is", () => {
+  // What the platform's class makes (src/sdk/registry.ts), which this
+  // package cannot import: an Error with that name and a string capability.
+  const fromPlatform = Object.assign(
+    new Error('Unavailable capability: videoSurface'),
+    { name: 'CapabilityError', capability: 'videoSurface' },
+  );
+  assert.ok(fromPlatform instanceof CapabilityError);
+  assert.ok(new CapabilityError('pip') instanceof CapabilityError);
+  // The shape is what counts, and only the shape.
+  assert.equal(
+    new PlayerError('aborted', 'x') instanceof CapabilityError,
+    false,
+  );
+  assert.equal(new Error('CapabilityError') instanceof CapabilityError, false);
+  assert.equal(
+    Object.assign(new Error('x'), { name: 'CapabilityError' }) instanceof
+      CapabilityError,
+    false,
+  );
+  assert.equal(null instanceof CapabilityError, false);
+  assert.equal('CapabilityError' instanceof CapabilityError, false);
 });
 
 test('a capability error names the capability', () => {

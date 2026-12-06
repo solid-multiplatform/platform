@@ -11,6 +11,7 @@ import {
   type Component,
   type JSXElement,
 } from 'solid-js';
+import { applySystemBarStyle } from '../sdk/device.js';
 import { Config } from '../core/config.js';
 import type { AppOptions } from '../host.js';
 import {
@@ -58,7 +59,23 @@ export function appEntry(
     if (theme === 'system') onCleanup(bindColorScheme());
     // `/app` fields take the host's editor from here, so an app never has to
     // wrap them in `Controls`.
-    const text = useContext(HostScope)?.text;
+    const host = useContext(HostScope);
+    const text = host?.text;
+    // Apply the app preference before mounting screens so a screen can
+    // override either bar. A system-themed app already follows the OS.
+    if (
+      theme !== 'system' &&
+      (host?.target === 'android' || host?.target === 'ios')
+    ) {
+      const scheme = typeof theme === 'string' ? theme : theme.colorScheme;
+      const content = scheme === 'dark' ? 'light' : 'dark';
+      onCleanup(
+        applySystemBarStyle({
+          statusBar: { content },
+          navigationBar: { content },
+        }),
+      );
+    }
     return createComponent(AppScope.Provider, {
       value: { plugins, designSize, text, icons },
       get children() {
