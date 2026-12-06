@@ -1,5 +1,5 @@
 // The DOM test backend against the shared scene conformance cases.
-import { test } from 'vitest';
+import { expect, test } from 'vitest';
 import { sceneConformance } from '@solid-multiplatform/renderer/conformance';
 import {
   DOMRendererMain,
@@ -44,3 +44,16 @@ for (const c of sceneConformance({
   scheduled: () => scheduledCallbacks,
 }))
   test('DOM backend: ' + c.name, c.run);
+
+test('DOM has no effect that erases the scene', () => {
+  const renderer = new DOMRendererMain(
+    { appWidth: 1920, appHeight: 1080 },
+    document.createElement('div'),
+  );
+  try {
+    expect(renderer.capabilities.effects).not.toContain('cutout');
+    expect(renderer.createShader('cutout', {})).toBeNull();
+  } finally {
+    renderer.destroy();
+  }
+});

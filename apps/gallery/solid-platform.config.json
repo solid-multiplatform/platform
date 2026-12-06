@@ -20,5 +20,6 @@
   },
   "deepLinks": { "schemes": [], "hosts": [] },
   "services": [],
+  "video": { "pictureInPicture": true, "backgroundPlayback": true },
   "signing": {}
 }

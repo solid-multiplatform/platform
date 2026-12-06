@@ -1,4 +1,4 @@
-import { onCleanup, type Component } from 'solid-js';
+import { onCleanup, splitProps, type Component } from 'solid-js';
 import {
   ElementNode,
   combineStyles,
@@ -35,6 +35,7 @@ const onPage = pageNavigation('y');
 const onWheel = wheelNavigation('y');
 
 export const Column: Component<ColumnProps> = (props) => {
+  const [refresh, view] = splitProps(props, ['onPullToRefresh']);
   let columnNode: ElementNode | undefined;
   let touchBinding: TouchScrollBinding | undefined;
   // Opt-in and host-gated: a TV remote has no pointer, so its focus
@@ -89,7 +90,7 @@ export const Column: Component<ColumnProps> = (props) => {
       role="list"
       transitionUp={defaultTransitionUp}
       transitionDown={defaultTransitionDown}
-      {...props}
+      {...view}
       ref={
         /* @once */ chainRefs((node) => {
           columnNode = node;
@@ -97,6 +98,7 @@ export const Column: Component<ColumnProps> = (props) => {
           if (touch)
             touchBinding = bindTouchScroll(node, {
               axis: 'y',
+              onPullToRefresh: () => refresh.onPullToRefresh?.(),
             });
         }, props.ref)
       }

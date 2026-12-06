@@ -1,4 +1,4 @@
-import type { NodeProps } from '@solid-multiplatform/platform';
+import type { MediaMetadata, NodeProps } from '@solid-multiplatform/platform';
 import type { VideoSurface } from '@solid-multiplatform/platform/video';
 import type { JSX } from 'solid-js';
 import type { Player, PlayerSnapshot, Source } from './contract.mjs';
@@ -28,6 +28,14 @@ export interface VideoProps extends Omit<
   autoplay?: boolean;
   /** Corner radius of the video: a number, or four for the corners. */
   borderRadius?: number | [number, number, number, number];
+  /**
+   * Puts the player in the system's media controls, with this title and
+   * artwork: play, pause, stop and seek from a lock screen, a notification,
+   * a headset or a remote reach the player, and its state and position are
+   * shown there. Nothing is wired without it, or on a host with no
+   * `mediaSession` service.
+   */
+  mediaSession?: MediaMetadata;
   /** The player, once the host's surface and the engine exist. */
   onPlayer?(player: Player): void;
   onSnapshot?(snapshot: PlayerSnapshot): void;

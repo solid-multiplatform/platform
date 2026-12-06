@@ -6,6 +6,7 @@ import {
   type JSX,
 } from 'solid-js';
 import type { ElementNode } from '@solid-multiplatform/platform';
+import { getRenderer } from '../core/lightningInit.js';
 import { AppScope } from '../app/context.js';
 import type { Editor, EditorHost, EditorOptions } from '../sdk/editor.js';
 import type { Rect } from '../sdk/input.js';
@@ -80,6 +81,8 @@ export function TextField(props: TextFieldProps): JSX.Element {
   const [inner, setInner] = createSignal(props.value ?? '');
   let node: ElementNode | undefined;
   let editor: Editor | undefined;
+  const [editing, setEditing] = createSignal(false);
+  let placed: Rect | undefined;
 
   const value = () => props.value ?? inner();
   const masked = (text: string) =>
@@ -101,6 +104,29 @@ export function TextField(props: TextFieldProps): JSX.Element {
     };
   };
 
+  const place = () => {
+    if (!editor) return;
+    const next = bounds();
+    if (placed && placed.x === next.x && placed.y === next.y &&
+        placed.width === next.width && placed.height === next.height) return;
+    editor.setBounds(next);
+    placed = next;
+  };
+
+  // Layout and renderer motion can move a parent without moving the field
+  // locally. Follow the frames already being drawn while an editor is open.
+  createEffect(() => {
+    if (!editing()) return;
+    const renderer = getRenderer();
+    if (!('off' in renderer)) return;
+    renderer.on('frameTick', place);
+    renderer.on('idle', place);
+    onCleanup(() => {
+      renderer.off('frameTick', place);
+      renderer.off('idle', place);
+    });
+  });
+
   const open = () => {
     if (props.disabled || host === undefined) return;
     if (editor === undefined) {
@@ -110,6 +136,10 @@ export function TextField(props: TextFieldProps): JSX.Element {
         purpose: purposeOf(props),
         multiline: props.multiline,
         blurOnSubmit: props.blurOnSubmit,
+        overlay: host.overlaysScene,
+        fontSize: theme.typography.body,
+        color: theme.colors.text,
+        onBlur: () => setEditing(false),
         onChange(next) {
           setInner(next);
           props.onChange?.(next);
@@ -117,7 +147,8 @@ export function TextField(props: TextFieldProps): JSX.Element {
         onSubmit: props.onSubmit,
       });
     }
-    editor.setBounds(bounds());
+    place();
+    setEditing(host.overlaysScene === true);
     editor.focus();
   };
 
@@ -152,14 +183,16 @@ export function TextField(props: TextFieldProps): JSX.Element {
         $focus: { color: theme.colors.focus },
         $hover: { color: theme.colors.border },
       }}
+      onLayout={() => { if (editing()) place(); }}
       onFocus={open}
       onEnter={open}
       onMouseClick={open}
     >
-      <text fontSize={theme.typography.label} color={theme.colors.textMuted}>
+      <text alpha={editing() ? 0 : 1} fontSize={theme.typography.label} color={theme.colors.textMuted}>
         {props.label}
       </text>
       <text
+        alpha={editing() ? 0 : 1}
         fontSize={theme.typography.body}
         color={value() === '' ? theme.colors.textMuted : theme.colors.text}
       >
