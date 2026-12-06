@@ -3,7 +3,7 @@ import AVKit
 import UIKit
 
 /// AVFoundation owns decode, composition and timing. JavaScript receives state transitions
-/// and one progress update per second. All bridge calls originate on the main thread.
+/// and observes progress at half-second intervals. All bridge calls originate on the main thread.
 @objc(SolidPlayback)
 public final class SolidPlayback: UIView {
     public override class var layerClass: AnyClass { AVPlayerLayer.self }

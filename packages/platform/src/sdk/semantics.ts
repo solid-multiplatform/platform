@@ -13,6 +13,7 @@ import {
   setSemanticsHook,
   type SemanticsRole,
 } from '../core/accessibility.js';
+import type { SceneNode } from '@solid-multiplatform/renderer/contracts';
 import { activeElement } from '../core/activeElement.js';
 import type { ElementNode } from '../core/elementNode.js';
 import { isElementNode, isElementText, isFunction } from '../core/utils.js';
@@ -124,12 +125,13 @@ interface Actions {
 }
 
 const actionsOf = (node: ElementNode): Actions => ({
-  bounds: () => ({
-    x: node.absX || 0,
-    y: node.absY || 0,
-    width: node.width || 0,
-    height: node.height || 0,
-  }),
+  bounds: () =>
+    (node.lng as SceneNode).getWorldBounds?.() ?? {
+      x: node.absX || 0,
+      y: node.absY || 0,
+      width: node.width || 0,
+      height: node.height || 0,
+    },
   focus: () => node.setFocus(),
   activate: () => activateNode(node),
 });
