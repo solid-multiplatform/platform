@@ -68,7 +68,7 @@ v.describe('<Video>', () => {
   });
 
   v.it(
-    'takes one surface and one player, and cuts the scene over them',
+    'takes one surface and one player while keeping the DOM node transparent',
     async () => {
       let node!: lng.ElementNode;
       const players: unknown[] = [];
@@ -80,25 +80,19 @@ v.describe('<Video>', () => {
             y={10}
             width={640}
             height={360}
-            borderRadius={24}
+            src={GOOD}
+            autoplay
             onPlayer={(player) => players.push(player)}
           />
         </view>
       ));
-      // Until the host answers, the node draws nothing.
-      v.expect(node.color).not.toBe(0xffffffff);
-      v.expect(node.lng.shader?.shaderType).not.toBe('cutout');
       await settle();
       v.expect(fakes.surfaces).toHaveLength(1);
       v.expect(fakes.players).toHaveLength(1);
       v.expect(players).toEqual(fakes.players);
-      const shader = node.lng.shader as unknown as {
-        shaderType: string;
-        props: { radius: number };
-      };
-      v.expect(shader.shaderType).toBe('cutout');
-      v.expect(shader.props.radius).toBe(24);
-      v.expect(node.color).toBe(0xffffffff);
+      v.expect(fakes.players[0]!.snapshot.state).toBe('playing');
+      v.expect(node.color).not.toBe(0xffffffff);
+      v.expect(node.lng.shader?.shaderType).not.toBe('cutout');
       // The surface is where the node is, in scene coordinates.
       v.expect(fakes.surfaces[0]!.placed).toEqual([
         { x: 120, y: 60, width: 640, height: 360 },
@@ -188,6 +182,131 @@ v.describe('<Video>', () => {
     v.expect(fakes.surfaces).toHaveLength(0);
     v.expect(fakes.players).toHaveLength(0);
   });
+
+  v.it(
+    'with mediaSession, the system controls show and drive the player',
+    async () => {
+      const calls: unknown[][] = [];
+      const handlers = new Map<
+        string,
+        (details?: { seekTime: number }) => void
+      >();
+      const removeSession = installServices({
+        mediaSession: {
+          setMetadata: (metadata) => calls.push(['metadata', metadata.title]),
+          setPlaybackState: (state) => calls.push(['state', state]),
+          setPositionState: (state) =>
+            calls.push(['position', state.position, state.duration]),
+          setActionHandler(action, handler) {
+            if (handler) handlers.set(action, handler as never);
+            else handlers.delete(action);
+          },
+        },
+      });
+      const dispose = renderer.render(() => (
+        <Video
+          src={GOOD}
+          autoplay
+          width={320}
+          height={180}
+          mediaSession={{ title: 'A film' }}
+        />
+      ));
+      await settle();
+      const player = fakes.players[0]!;
+      v.expect(calls[0]).toEqual(['metadata', 'A film']);
+      v.expect(calls.filter((call) => call[0] === 'state').at(-1)).toEqual([
+        'state',
+        'playing',
+      ]);
+      v.expect(calls.at(-1)).toEqual(['position', 0, 10]);
+      // Ticks are not reported: the system moves the position itself.
+      calls.length = 0;
+      player.advance(1);
+      player.advance(1);
+      v.expect(calls).toEqual([]);
+      // A jump is.
+      await player.seek(8);
+      v.expect(calls).toEqual([['position', 8, 10]]);
+
+      handlers.get('pause')!();
+      await settle();
+      v.expect(player.snapshot.state).toBe('paused');
+      handlers.get('seekto')!({ seekTime: 3 });
+      handlers.get('seekforward')!();
+      await settle();
+      v.expect(player.snapshot.position).toBe(10);
+      handlers.get('seekbackward')!();
+      handlers.get('play')!();
+      await settle();
+      v.expect(player.snapshot).toMatchObject({
+        state: 'playing',
+        position: 0,
+      });
+
+      calls.length = 0;
+      dispose();
+      v.expect(handlers.size).toBe(0);
+      v.expect(calls).toEqual([['state', 'none']]);
+      removeSession();
+    },
+  );
+
+  v.it(
+    'without mediaSession, the system controls are not touched',
+    async () => {
+      const touched: string[] = [];
+      const removeSession = installServices({
+        mediaSession: {
+          setMetadata: () => void touched.push('metadata'),
+          setPlaybackState: () => void touched.push('state'),
+          setActionHandler: () => void touched.push('handler'),
+        },
+      });
+      const dispose = renderer.render(() => <Video src={GOOD} autoplay />);
+      await settle();
+      dispose();
+      v.expect(touched).toEqual([]);
+      removeSession();
+    },
+  );
+
+  v.it(
+    'uses one media session while the engine handles background audio',
+    async () => {
+      const player = createFakePlayer({
+        capabilities: { systemControls: true },
+      });
+      const states: string[] = [];
+      const remove = installServices({
+        videoPlayer: { create: () => player },
+        mediaSession: {
+          setMetadata: () => {},
+          setPlaybackState: (state) => void states.push(state),
+          setActionHandler: () => {},
+        },
+      });
+      const dispose = renderer.render(() => (
+        <Video src={GOOD} mediaSession={{ title: 'Film' }} />
+      ));
+      try {
+        await settle();
+        v.expect(states.at(-1)).toBe('paused');
+        await player.setBackgroundAudio(true);
+        await settle();
+        v.expect(states.at(-1)).toBe('none');
+        const unbound = states.length;
+        await player.play();
+        v.expect(states).toHaveLength(unbound);
+        await player.setBackgroundAudio(false);
+        await settle();
+        v.expect(states.at(-1)).toBe('playing');
+      } finally {
+        dispose();
+        remove();
+      }
+    },
+  );
 
   v.it('reports a source that cannot be loaded', async () => {
     const errors: { name: string; code: string }[] = [];

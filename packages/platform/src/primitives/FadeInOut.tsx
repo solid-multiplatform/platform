@@ -18,19 +18,19 @@ export const ALPHA_NONE = { alpha: 0 };
 export const ALPHA_FULL = { alpha: 1 };
 
 export function fadeIn(el: ElementNode): void {
-  if (!el?.lng?.animate) return;
-  el.alpha = 0;
+  if (!el?.rendered) return;
+  el.setImmediate('alpha', 0);
   el.animate(ALPHA_FULL).start();
 }
 export function fadeOut(el: ElementNode): Promise<void> {
-  if (!el?.lng?.animate) return Promise.resolve();
+  if (!el?.rendered) return Promise.resolve();
   return el.animate(ALPHA_NONE).start().waitUntilStopped();
 }
 
 export function FadeInOut(props: Props & NodeProps) {
   const config = Object.assign({}, DEFAULT_PROPS, props.transition);
   function onCreate(elm: ElementNode) {
-    elm.alpha = 0;
+    elm.setImmediate('alpha', 0);
     elm
       .animate(
         { alpha: 1 },

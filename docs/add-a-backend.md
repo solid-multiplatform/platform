@@ -11,13 +11,16 @@ Backends live in `packages/renderer`, one directory each: `webgl/`, `canvas/`, `
 - `SceneRenderer`: `root`, `capabilities`, `createNode`, `createTextNode`, `createShader`, `createTexture`, `loadFont`, `on`, `requestRender`, `destroy`. Optional: `reprocessUpdates`, `resize`, `pause`, `resume`, `memoryInfo`.
 - `SceneNode`: the writable props of `SceneNodeProps`, read-only `absX`, `absY` and `renderState`, and `insertBefore`, `animate`, `animateProp`, `on`, `once`, `off`, `destroy`.
 - `SceneTextNode`: a `SceneNode` with the props of `SceneTextLayoutProps`.
+  `getTextGeometry()` returns displayed lines and measured character positions
+  in local scene units. Return `null` before layout or when measurements are
+  unavailable. Selection can ask for geometry without scheduling a frame.
 
 Things the contract asks of you that are easy to miss:
 
 - The platform holds your node object and writes its properties directly, many per frame. Keep property writes cheap.
 - `mount`, `pivot` and `scale` are shorthands: writing one sets both axes.
 - `insertBefore(child, before)` appends when `before` is null and moves a child that is already attached, also from another parent.
-- `createShader(kind, props)` returns `null` when you have no shader of that kind. The kinds every backend should understand are in `SceneEffectKind`: `rounded`, `roundedWithBorder`, `roundedWithShadow`, `roundedWithBorderWithShadow`, `linearGradient`, `radialGradient`.
+- `createShader(kind, props)` returns `null` when you have no shader of that kind. The kinds the platform asks for are in `SceneEffectKind`: `rounded`, `roundedWithBorder`, `roundedWithShadow`, `roundedWithBorderWithShadow`, `linearGradient`, `radialGradient`, and `cutout`, which erases the scene inside the node's box for a video surface under it. A backend that cannot erase leaves `cutout` out and returns `null` for it, as the DOM and SceneGraph backends do.
 - `capabilities` declares what you can do, so that the platform does not have to probe: `effects` lists the kinds of `SceneEffectKind` your `createShader` makes (`EFFECT_KINDS` in `packages/renderer/common/effects.ts` is all of them), and `compositorProps` the props your animations move off the JavaScript thread. A backend that animates in its own frame loop gives `NO_COMPOSITOR_PROPS`.
 - `animate` and `animateProp` follow `SceneAnimationSettings` and `SceneAnimationController` as their comments in `contracts.ts` say: `repeat` counts plays, `restore()` writes the starting values, a controller is `'stopped'` until `start()`, and it reports `progress` and `velocity`.
 - `on('idle', ...)` must fire when a frame ends with nothing left to draw. The platform runs its task queue from it.
