@@ -137,6 +137,7 @@ final class GalleryViewportTests: XCTestCase {
             if condition() { return }
             Thread.sleep(forTimeInterval: 0.25)
         } while Date() < deadline
+        attach("\(name) timeout")
         XCTFail("Timed out waiting for \(name)")
     }
 }

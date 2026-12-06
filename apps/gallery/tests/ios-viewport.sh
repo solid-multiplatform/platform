@@ -53,6 +53,11 @@ for devices in json.load(sys.stdin)["devices"].values():
             sys.exit(0)
 raise SystemExit("Boot an iPhone simulator before testing the gallery")
 ')
+# Reboot the simulator so prompts left by earlier runs (such as the services
+# probe's StoreKit review sheet) cannot cover the gallery.
+xcrun simctl shutdown "$simulator"
+xcrun simctl boot "$simulator"
+xcrun simctl bootstatus "$simulator" -b
 workspaces=("$platform"/*.xcworkspace)
 if test -d "${workspaces[0]}"; then
   project=(-workspace "${workspaces[0]}")
