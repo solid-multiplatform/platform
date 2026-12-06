@@ -328,7 +328,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
   });
 
   v.test(
-    '@solid-multiplatform/platform/primitives (src/primitives/index.ts): 112 names',
+    '@solid-multiplatform/platform/primitives (src/primitives/index.ts): 113 names',
     () => {
       v.expect(names(primitives)).toEqual([
         'ALPHA_FULL',
@@ -356,6 +356,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
         'IconImage',
         'Image',
         'KeyboardAvoidingView',
+        'LayoutTransition',
         'LazyColumn',
         'LazyRow',
         'ListState',
@@ -567,7 +568,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
   // The authoring surface: what an app imports. A name here is a promise to
   // every app; add one only with an example in docs/app-api.md.
   // src/app/index.ts and src/app/entry.ts.
-  v.test('@solid-multiplatform/platform/app: 64 names', () => {
+  v.test('@solid-multiplatform/platform/app: 65 names', () => {
     v.expect(names(app)).toEqual([
       'Alert',
       'AnimatedNumber',
@@ -582,6 +583,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'Image',
       'Index',
       'KeepAliveRoute',
+      'LayoutTransition',
       'List',
       'Match',
       'Modal',
