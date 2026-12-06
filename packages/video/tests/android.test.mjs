@@ -216,3 +216,73 @@ test('entering by itself is on only while the video plays', async () => {
   await player.dispose();
   assert.equal(activity.params.autoEnter, false, 'a disposed player');
 });
+
+test('stopping the activity pauses playback without a background service', async () => {
+  const h = harness({ pip: true });
+  const player = h.create();
+  try {
+    assert.equal(player.capabilities.backgroundAudio, false);
+    await player.load(source);
+    await player.play();
+    await player.enterPip();
+    h.media3.lifecycle('activityStopped');
+    assert.equal(player.snapshot.state, 'playing');
+    await player.exitPip();
+    h.media3.lifecycle('activityStopped');
+    assert.equal(player.snapshot.state, 'paused');
+    await assert.rejects(player.play(), { code: 'not-allowed' });
+    h.media3.lifecycle('activityStarted');
+    await player.play();
+    assert.equal(player.snapshot.state, 'playing');
+  } finally {
+    await player.dispose();
+  }
+});
+
+test('background playback attaches each source with its metadata and releases it', async () => {
+  const h = harness({ background: true });
+  const player = h.create();
+  const { playback } = h.media3;
+  const artwork = 'https://example.test/cover.jpg';
+  try {
+    assert.equal(player.capabilities.backgroundAudio, true);
+    assert.equal(player.capabilities.systemControls, true);
+    await player.setBackgroundAudio(true);
+    assert.equal(playback.current, undefined);
+    await player.load({
+      ...source,
+      metadata: {
+        title: 'Title',
+        artist: 'Artist',
+        album: 'Album',
+        artwork: [{ src: artwork }],
+      },
+    });
+    assert.equal(playback.current, h.media3.current);
+    assert.deepEqual(playback.current.metadata, {
+      title: 'Title',
+      artist: 'Artist',
+      album: 'Album',
+      artwork,
+    });
+    await player.play();
+    h.media3.lifecycle('activityStopped');
+    assert.equal(player.snapshot.state, 'playing');
+    await player.setBackgroundAudio(false);
+    assert.equal(player.snapshot.state, 'paused');
+    assert.equal(playback.current, undefined);
+    h.media3.lifecycle('activityStarted');
+    await player.setBackgroundAudio(true);
+    const first = playback.current;
+    await player.load(source);
+    assert.notEqual(playback.current, first);
+    assert.equal(playback.current, h.media3.current);
+    await player.stop();
+    assert.equal(playback.current, undefined);
+    await player.load(source);
+    assert.equal(playback.current, h.media3.current);
+  } finally {
+    await player.dispose();
+  }
+  assert.equal(playback.current, undefined);
+});
