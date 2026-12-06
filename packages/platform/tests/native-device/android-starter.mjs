@@ -193,9 +193,10 @@ function inspect(shot, top = 0) {
   const background = find(shot, THEME.background, { top }).count / total;
   if (background < 0.5)
     return { error: `background covers ${(background * 100).toFixed(1)}%` };
-  // The button is focused where the target has focus; raised otherwise.
-  let button = find(shot, THEME.focus, { top });
-  if (button.count < 500) button = find(shot, THEME.surfaceRaised, { top });
+  // Match the solid fill exactly so anti-aliased title pixels stay outside
+  // the button bounds. The focused and unfocused fills are both opaque.
+  let button = find(shot, THEME.focus, { top }, 0);
+  if (button.count < 500) button = find(shot, THEME.surfaceRaised, { top }, 0);
   const area = (button.right - button.left) * (button.bottom - button.top);
   if (button.count < 500 || button.count / area < 0.5)
     return { error: `no button (${button.count} pixels in ${area})` };
