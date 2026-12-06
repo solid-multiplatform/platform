@@ -1,4 +1,4 @@
-import { GridLayout } from '@nativescript/core';
+import { GridLayout, Utils } from '@nativescript/core';
 import { IOSHelper } from '@nativescript/core/ui/core/view';
 
 // Keep NativeScript's layout controller intact. A native UIKit container
@@ -8,6 +8,43 @@ class PhoneGrid extends GridLayout {
   initNativeView() {
     super.initNativeView();
     this.contentController.view.addSubview(this.ios);
+  }
+
+  // UILayoutViewController measures and lays out its owner inside the safe
+  // area; with iosIgnoreSafeArea set (so native overlays are not double-inset),
+  // expand the root itself to the controller's full bounds so the scene draws
+  // edge-to-edge under the status bar and home indicator in every orientation.
+  measure(widthMeasureSpec, heightMeasureSpec) {
+    const bounds = this.contentController?.view?.bounds;
+    if (bounds && bounds.size.width > 0 && bounds.size.height > 0) {
+      const width = Utils.layout.round(
+        Utils.layout.toDevicePixels(bounds.size.width),
+      );
+      const height = Utils.layout.round(
+        Utils.layout.toDevicePixels(bounds.size.height),
+      );
+      super.measure(
+        Utils.layout.makeMeasureSpec(width, Utils.layout.EXACTLY),
+        Utils.layout.makeMeasureSpec(height, Utils.layout.EXACTLY),
+      );
+      return;
+    }
+    super.measure(widthMeasureSpec, heightMeasureSpec);
+  }
+
+  layout(left, top, right, bottom, setNative = true) {
+    const bounds = this.contentController?.view?.bounds;
+    if (bounds && bounds.size.width > 0 && bounds.size.height > 0) {
+      super.layout(
+        0,
+        0,
+        Utils.layout.round(Utils.layout.toDevicePixels(bounds.size.width)),
+        Utils.layout.round(Utils.layout.toDevicePixels(bounds.size.height)),
+        setNative,
+      );
+      return;
+    }
+    super.layout(left, top, right, bottom, setNative);
   }
 }
 export function createPhoneRoot() {
