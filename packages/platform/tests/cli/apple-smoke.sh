@@ -72,7 +72,7 @@ stderr="$scratch/app-stderr.log"
 trap 'code=$?; if ((code)); then tail -100 "$stdout" "$stderr" 2>/dev/null || true; fi' EXIT
 if [[ "$target" == ios ]]; then
   # Pre-warm Settings so switching away from the video app during the
-  # background-playback check happens before the 8 s clip ends.
+  # background-playback check happens well before the 32 s clip ends.
   xcrun simctl launch "$udid" com.apple.Preferences || true
 fi
 xcrun simctl launch --stdout="$stdout" --stderr="$stderr" "$udid" "$bundle"
