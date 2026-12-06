@@ -109,6 +109,10 @@ jobs:
           pnpm test:webgl:webkit
       - name: Compare actual Canvas and WebGL pixels
         run: node tests/visual/run.mjs "$RUNNER_TEMP/visual"
+      - name: Check the Chromium scene-motion frame budget
+        run: |
+          node bench/run.mjs --arms C --scenarios scene-motion --modes time --runs 1 --throttle 1 --quick --gpu swiftshader --out "$RUNNER_TEMP/motion"
+          node bench/check-motion.mjs "$RUNNER_TEMP/motion/scene-motion.C.time.1.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
