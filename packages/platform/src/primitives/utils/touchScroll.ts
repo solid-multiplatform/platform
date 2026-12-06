@@ -165,7 +165,9 @@ export function bindTouchScroll(
     inset = parentStart - clipStart + base;
     viewportSize = visible;
     engine.layout(content, visible, inset);
-    sync();
+    // Layout may run again with the same bounds during a flight. The
+    // engine already handles a flight whose destination no longer fits.
+    if (engine.settled()) sync();
   }
 
   function reveal(child: ElementNode | undefined, duration = 180) {

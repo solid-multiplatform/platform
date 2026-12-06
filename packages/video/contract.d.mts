@@ -114,6 +114,8 @@ export type PlayerErrorCode =
   | 'unsupported-format'
   /** The browser allows playback only from a user gesture. */
   | 'autoplay-blocked'
+  /** The system allows this only from a user gesture, or not now. */
+  | 'not-allowed'
   /** The engine is not part of this build. */
   | 'engine-unavailable'
   /** The engine could not open or play the source and said no more. */
@@ -221,10 +223,21 @@ export interface Player {
   setBackgroundAudio(enabled: boolean): Promise<void>;
 }
 
+/**
+ * The engine does not have this feature on this device.
+ *
+ * `error instanceof CapabilityError` is true for every capability error,
+ * the platform's included (a host without a service), and the platform's
+ * class answers the same for a player's: an app catches both with either.
+ */
 export class CapabilityError extends Error {
   constructor(capability: keyof PlayerCapabilities);
   readonly name: 'CapabilityError';
-  readonly capability: keyof PlayerCapabilities;
+  /**
+   * A key of `PlayerCapabilities` when a player threw it; a service's name
+   * when the platform did.
+   */
+  readonly capability: keyof PlayerCapabilities | (string & {});
 }
 
 export class PlayerError extends Error {

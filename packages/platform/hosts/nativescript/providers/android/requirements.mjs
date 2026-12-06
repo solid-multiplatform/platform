@@ -102,9 +102,7 @@ const SERVICES = {
   calendar: { phone: true, permissions: [permission('READ_CALENDAR')] },
   audio: { permissions: [permission('INTERNET')] },
   mediaSession: {},
-  fullscreen: {
-    activity: { 'android:supportsPictureInPicture': 'true' },
-  },
+  fullscreen: { phone: true },
   mediaCapabilities: {},
 };
 
@@ -165,6 +163,27 @@ export function androidManifestRequirements(services, form, options = {}) {
     })),
     activity,
     unavailable,
+  };
+}
+
+/**
+ * What the video package's features need of the manifest, in the shape of
+ * {@link androidManifestRequirements}. `pictureInPicture`: the launcher
+ * activity may be shown in a small window. A TV has no such window.
+ */
+export function androidVideoRequirements(video, form) {
+  return {
+    permissions: [],
+    features: [],
+    queries: [],
+    providers: [],
+    resources: {},
+    services: [],
+    activity:
+      video?.pictureInPicture && form === 'phone'
+        ? { 'android:supportsPictureInPicture': 'true' }
+        : {},
+    unavailable: [],
   };
 }
 

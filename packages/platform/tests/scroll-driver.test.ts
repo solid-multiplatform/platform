@@ -355,6 +355,32 @@ describe('scroll engine with a driver', () => {
     expect(p.settles()).toBe(1);
   });
 
+  test('focus reveal during a fling uses the current renderer offset', async () => {
+    const p = pair(10_000, 1_000);
+    p.fling(120);
+    const fling = p.state.runs[0]!;
+    p.advance(200);
+    const current = fling.at(200);
+    p.state.position = current;
+    expect(current).toBeGreaterThan(300);
+    expect(p.driven.offset()).toBe(fling.from);
+
+    p.driven.reveal(current + 900, current + 950, 1_000, 180);
+    expect(p.state.runs).toHaveLength(1);
+    expect(fling.stopped).toBe(false);
+    expect(p.driven.offset()).toBe(fling.from);
+
+    p.driven.reveal(200, 250, 1_000, 180);
+    expect(fling.stopped).toBe(true);
+    expect(p.state.runs).toHaveLength(2);
+    const reveal = p.state.runs[1]!;
+    expect(reveal.from).toBeCloseTo(current, 6);
+    expect(reveal.to).toBe(200);
+    await reveal.finish();
+    expect(p.driven.offset()).toBe(200);
+    expect(p.clock.requested()).toBe(0);
+  });
+
   test('content that shrinks under a flight stops it inside the new bounds', () => {
     const p = pair(10_000, 1_000);
     p.fling(120);

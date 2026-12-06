@@ -4,7 +4,7 @@
  * so the platform's `tsc` script fails when a declaration stops holding.
  */
 import { adaptPlayer } from '../adapt.mjs';
-import { createAndroidPlayer } from '../android.mjs';
+import { androidVideo, createAndroidPlayer } from '../android.mjs';
 import { createApplePlayer } from '../apple.mjs';
 import { playerConformance } from '../conformance.mjs';
 import {
@@ -17,6 +17,9 @@ import {
 import { createFakePlayer } from '../fake.mjs';
 import { createPlayer } from '../index.mjs';
 import { createRokuPlayer } from '../roku.mjs';
+import { Video, type VideoPlayerPort } from '../scene.mjs';
+import { webVideo } from '../web.mjs';
+import { loadService } from '@solid-multiplatform/platform/services';
 
 // Every engine of this package is accepted, and comes back as a Player.
 export const players: Player[] = [
@@ -26,6 +29,14 @@ export const players: Player[] = [
   adaptPlayer(createRokuPlayer({})),
   createFakePlayer({ capabilities: { pip: false } }),
 ];
+
+// A target passes what the vendored shape has no word for.
+export const withFeatures: Player = adaptPlayer(createAndroidPlayer({}), {
+  rate: { set: (rate) => void rate.toFixed() },
+  pip: { enter() {}, exit: async () => {}, subscribe: () => () => {} },
+});
+// @ts-expect-error -- picture-in-picture has to say when the mode changes
+adaptPlayer(createAndroidPlayer({}), { pip: { enter() {}, exit() {} } });
 
 // The fake is a Player with a clock, and fits the conformance harness.
 const fake = createFakePlayer();
@@ -38,7 +49,7 @@ export const cases = playerConformance({
 });
 
 export const idle: PlayerSnapshot = IDLE_SNAPSHOT;
-export const errors: [keyof Player['capabilities'], string] = [
+export const errors: [string, string] = [
   new CapabilityError('pip').capability,
   new PlayerError('aborted', 'Overtaken').code,
 ];
@@ -49,3 +60,22 @@ new CapabilityError('picture');
 idle.position = 1;
 // @ts-expect-error -- one key system, one licence: no bare URL
 void fake.load({ src: 'a', drm: { widevine: 'https://licence.test/' } });
+
+// `videoPlayer` is a service of the platform's registry once `/scene` is
+// imported, and `webVideo` is one.
+export const engine: Promise<VideoPlayerPort> = loadService('videoPlayer');
+export const web: VideoPlayerPort = webVideo;
+export const android: VideoPlayerPort = androidVideo;
+void createAndroidPlayer({}).setRate(2);
+export const video = Video({
+  src: { src: 'https://media.test/a.mp4', startAt: 2 },
+  autoplay: true,
+  x: 10,
+  width: 640,
+  height: 360,
+  borderRadius: 12,
+  onPlayer: (player) => void player.setMuted(true),
+  onSnapshot: (snapshot) => snapshot.position,
+});
+// @ts-expect-error -- no such service
+void loadService('videoPlayers');
