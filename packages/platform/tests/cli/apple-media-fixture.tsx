@@ -51,10 +51,12 @@ export function mount(plugins, _fonts, _input, host) {
     progress.writeTextSync('advanced');
 
     if (phone) {
+      await playing.seek(0);
+      await playing.play();
       progress.writeTextSync('awaiting background');
       await waitFor(
         () => UIApplication.sharedApplication.applicationState === 2,
-        'The simulator did not leave the video app',
+        `The simulator did not leave the video app (state=${UIApplication.sharedApplication.applicationState})`,
         200,
       );
       const before = playing.snapshot.position;

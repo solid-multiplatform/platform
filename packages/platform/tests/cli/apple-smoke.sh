@@ -69,6 +69,11 @@ xcrun simctl install "$udid" "$app"
 stdout="$scratch/app-stdout.log"
 stderr="$scratch/app-stderr.log"
 trap 'code=$?; if ((code)); then tail -100 "$stdout" "$stderr" 2>/dev/null || true; fi' EXIT
+if [[ "$target" == ios ]]; then
+  # Pre-warm Settings so switching away from the video app during the
+  # background-playback check happens before the 8 s clip ends.
+  xcrun simctl launch "$udid" com.apple.Preferences || true
+fi
 xcrun simctl launch --stdout="$stdout" --stderr="$stderr" "$udid" "$bundle"
 container=$(xcrun simctl get_app_container "$udid" "$bundle" data)
 backgrounded=
@@ -90,7 +95,12 @@ for attempt in {1..90}; do
       xcrun simctl privacy "$udid" grant location "$bundle"
       xcrun simctl location "$udid" set 48.8584,2.2945
     fi
-    SIMCTL_CHILD_SOLID_SERVICES_PROBE=1 xcrun simctl launch --stdout="$stdout" --stderr="$stderr" "$udid" "$bundle"
+    SIMCTL_CHILD_SOLID_SERVICES_PROBE=1 if [[ "$target" == ios ]]; then
+  # Pre-warm Settings so switching away from the video app during the
+  # background-playback check happens before the 8 s clip ends.
+  xcrun simctl launch "$udid" com.apple.Preferences || true
+fi
+xcrun simctl launch --stdout="$stdout" --stderr="$stderr" "$udid" "$bundle"
     linked=
     themed=
     for tick in {1..180}; do
