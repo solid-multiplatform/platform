@@ -12,6 +12,7 @@ import { Spring } from '../common/spring.js';
 import { EFFECT_KINDS, NO_COMPOSITOR_PROPS } from '../common/effects.js';
 import type { SceneCapabilities } from '../contracts.js';
 import { Config } from './config.js';
+import { domTextGeometry } from './textGeometry.js';
 import type {
   DomFontLoadOptions as FontLoadOptions,
   DomRendererMainSettings,
@@ -36,6 +37,8 @@ import {
   isRenderStateInBounds,
   nodeHasTextureSource,
 } from './domRendererUtils.js';
+
+const DOM_EFFECTS = EFFECT_KINDS.filter((kind) => kind !== 'cutout');
 
 // Feature detection for legacy brousers
 const _styleRef: any =
@@ -216,8 +219,10 @@ class AnimationController implements lng.IAnimationController {
       this.backward = !this.backward;
       this.wait = delay;
     } else if (loop) {
+      // A lap waits `delay` at the start, as the first one does.
       this.backward = false;
       this.wait = delay;
+      this.write(0);
     } else if (this.playsLeft > 0) {
       this.playsLeft--;
       this.backward = false;
@@ -2019,6 +2024,18 @@ export class DOMNode extends EventEmitter implements IRendererNode {
 export class DOMText extends DOMNode {
   public loaded = false;
 
+  getTextGeometry() {
+    return this.destroyed
+      ? null
+      : domTextGeometry(
+          this.div,
+          this.text,
+          this.maxWidth || this.w,
+          this.maxHeight || this.h,
+          this.offsetY ?? 0,
+        );
+  }
+
   constructor(
     stage: IRendererStage,
     public override props: IRendererTextNodeProps,
@@ -2421,13 +2438,9 @@ export class DOMRendererMain implements IRendererMain {
   //   >;
   // }
 
-  /**
-   * Every effect kind is drawn with CSS, but for `cutout`, which is accepted
-   * and draws nothing: a tree of elements has no painted scene to erase.
-   * Animations run in this backend's frame loop.
-   */
+  /** CSS draws the effects this backend can make. */
   readonly capabilities: SceneCapabilities = {
-    effects: EFFECT_KINDS,
+    effects: DOM_EFFECTS,
     compositorProps: NO_COMPOSITOR_PROPS,
   };
 
@@ -2435,6 +2448,7 @@ export class DOMRendererMain implements IRendererMain {
     ...args: Parameters<typeof lng.RendererMain.prototype.createShader>
   ): ReturnType<typeof lng.RendererMain.prototype.createShader> {
     const [shaderType, props] = args;
+    if (shaderType === 'cutout') return null;
     return {
       shaderType,
       props,

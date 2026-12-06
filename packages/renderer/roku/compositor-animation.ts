@@ -9,7 +9,8 @@ export type MotionAction = 'start' | 'pause' | 'resume' | 'stop';
 export type MotionFeedback = { serial: number; state: string; value: number };
 export interface MotionSink {
   prepare?(): void;
-  send(action: MotionAction, serial: number, target: number, duration: number, easing: string, reply: (feedback: MotionFeedback) => void): void;
+  /** `from`, when given, is where a `start` begins; otherwise it begins from what is on screen. */
+  send(action: MotionAction, serial: number, target: number, duration: number, easing: string, reply: (feedback: MotionFeedback) => void, from?: number): void;
   dispose(): void;
 }
 /** This backend's own names. A contract name is matched by its curve. */
@@ -165,7 +166,13 @@ export class CompositorAnimation extends Events {
     if (this.state === 'running') return this;
     return this.begin(this.target, this.duration);
   }
-  private begin(target: number, duration: number): this {
+  /** Plays the run again from the value it first began at, as a JavaScript-clock run does. */
+  replay(): this {
+    if (this.removed) return this;
+    this.value = this.initial;this.publish(this.initial);
+    return this.begin(this.target, this.duration, this.initial);
+  }
+  private begin(target: number, duration: number, from?: number): this {
     this.target = target;this.state = 'running';this.sink.prepare?.();
     if (duration <= 0) {
       // An immediate run is over before the render thread can report it; write
@@ -180,10 +187,10 @@ export class CompositorAnimation extends Events {
     // animates; the component reports the final value when it stops. Publishing
     // the target here would make layout and hit-testing jump to the end.
     this.began = Date.now();this.runDuration = duration;
-    this.send('start', duration);this.emit('start');
+    this.send('start', duration, from);this.emit('start');
     return this;
   }
-  private send(action: MotionAction, duration = this.duration) {
+  private send(action: MotionAction, duration = this.duration, from?: number) {
     const serial = ++nextMotionSerial;this.serial = serial;
     this.sink.send(action, serial, this.target, duration, this.easing, feedback => {
       if (this.removed || feedback.serial !== this.serial || serial !== this.serial) return;
@@ -193,7 +200,7 @@ export class CompositorAnimation extends Events {
       if (feedback.state === 'stopped' && this.state !== 'stopped') {
         this.state = 'stopped';this.emit('finish');
       }
-    });
+    }, from);
   }
   pause(): this { if (this.running) { this.state = 'paused';this.send('pause'); } return this; }
   resume(): this { if (!this.removed && this.state === 'paused') { this.state = 'running';this.send('resume'); } return this; }

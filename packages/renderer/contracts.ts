@@ -154,7 +154,11 @@ export interface SceneSpring {
 export interface SceneAnimationSettings {
   /** The length of one play. */
   duration: number;
-  /** The wait before the first play. */
+  /**
+   * The wait before the first play, before every lap of a `loop`, and
+   * before the way back of `stopMethod: 'reverse'`. Not the wait between the
+   * plays of a `repeat`: that is `repeatDelay`.
+   */
   delay: number;
   /**
    * A name, a CSS `cubic-bezier(x1, y1, x2, y2)` string, or a function from
@@ -164,11 +168,14 @@ export interface SceneAnimationSettings {
    * `sine`, `cubic`, `circ` or `back`. An unknown name eases linearly.
    */
   easing: string | ((progress: number) => number);
-  /** Play again and again until `stop()`. */
+  /** Play again and again until `stop()`, waiting `delay` before each lap. */
   loop: boolean;
   /** How many times to play. 0 and 1 play once. */
   repeat: number;
-  /** The wait between two plays of a `repeat`. */
+  /**
+   * The wait between two plays of a `repeat`, with the props at the value
+   * the play ended on. A `loop` does not use it.
+   */
   repeatDelay: number;
   /**
    * `'reverse'`: having reached the target, play back to the start and stop
@@ -188,7 +195,11 @@ export interface SceneAnimationSettings {
  * `state` is `'stopped'` and nothing moves until `start()`.
  */
 export interface SceneAnimationController {
-  /** Starts the run, or resumes it after `pause()`. */
+  /**
+   * Starts the run, or resumes it after `pause()`. On a controller whose
+   * run has ended or was stopped, plays it again from the values it began
+   * at.
+   */
   start(): SceneAnimationController;
   /** Ends the run. The props stay where they are. */
   stop(): SceneAnimationController;
@@ -242,6 +253,8 @@ export interface SceneNode extends SceneNodeProps {
   /** Position in root coordinates after every ancestor's translation. */
   readonly absX: number;
   readonly absY: number;
+  /** The axis-aligned box in the last composed frame, including ancestor transforms. */
+  getWorldBounds?(): { x: number; y: number; width: number; height: number };
   readonly renderState: number;
   /**
    * Inserts `child` before `before` in paint order, or appends it when
@@ -270,7 +283,30 @@ export interface SceneNode extends SceneNodeProps {
   destroy(): void;
 }
 
-export interface SceneTextNode extends SceneNode, SceneTextLayoutProps {}
+/** A displayed line's unscaled box in the text node's own coordinates. */
+export interface SceneTextGeometryLine {
+  text: string;
+  /** UTF-16 index into the geometry's displayed text. */
+  start: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  baseline: number;
+  /** Monotonic x offsets from `x` for every UTF-16 boundary in `text`. */
+  charX: number[];
+}
+
+export interface SceneTextGeometry {
+  /** The displayed lines joined with a newline, including suffixes provided by layout. */
+  text: string;
+  lines: SceneTextGeometryLine[];
+}
+
+export interface SceneTextNode extends SceneNode, SceneTextLayoutProps {
+  /** A snapshot for selection, or null when the rendered geometry is unavailable. */
+  getTextGeometry(): SceneTextGeometry | null;
+}
 
 /** A shader instance. `props` is live: writing a prop redraws the node. */
 export interface SceneShader {

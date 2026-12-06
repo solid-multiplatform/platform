@@ -113,6 +113,9 @@ export interface NavigableStyleProperties {
 }
 
 export interface ColumnProps extends NavigableProps, NavigableStyleProperties {
+  /** A touch scroll was pulled past the leading edge and released. */
+  onPullToRefresh?: () => void;
+
   /** function to be called on down click */
   onDown?: KeyHandler;
 

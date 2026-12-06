@@ -25,39 +25,29 @@ const SOURCE = {
   src: CLIP,
   metadata: { title: 'Solid Video Probe', artist: 'Media3' },
 };
-/** Where the video is, in scene units. */
-const BOX = { x: 40, y: 120, width: 320, height: 180 };
+/** Fit a 16:9 video within the viewport, with red space on both sides. */
+function videoBox(viewportWidth: number) {
+  const x = 40;
+  const width = Math.min(320, Math.floor((viewportWidth - 2 * x) / 16) * 16);
+  return { x, y: 120, width, height: (width * 9) / 16 };
+}
 const RED = 0xff0000ff;
 
-// Timers that last: every interval, and a timeout with a delay. Counted for
-// the suite's idle case. A zero-delay timeout is a deferred call, gone at
-// once (the adapter releases an engine that way).
-const lasting = new Set<unknown>();
-for (const kind of ['Timeout', 'Interval'] as const) {
-  const scope = globalThis as unknown as Record<string, Function>;
-  const set = scope['set' + kind]!;
-  const clear = scope['clear' + kind]!;
-  scope['set' + kind] = (
-    callback: (...args: unknown[]) => void,
-    delay?: number,
-    ...rest: unknown[]
-  ) => {
-    const handle: unknown = set(
-      (...args: unknown[]) => {
-        if (kind === 'Timeout') lasting.delete(handle);
-        callback(...args);
-      },
-      delay,
-      ...rest,
-    );
-    if (kind === 'Interval' || (delay ?? 0) > 0) lasting.add(handle);
-    return handle;
-  };
-  scope['clear' + kind] = (handle: unknown) => {
-    lasting.delete(handle);
-    clear(handle);
-  };
-}
+// Media3 polls the position with an interval. NativeScript and the renderer
+// also schedule one-shot callbacks in this app. The isolated Android engine
+// suite checks both intervals and timeouts.
+const intervals = new Set<unknown>();
+const setIntervalBeforeProbe = globalThis.setInterval;
+const clearIntervalBeforeProbe = globalThis.clearInterval;
+globalThis.setInterval = ((...args: Parameters<typeof setInterval>) => {
+  const handle = setIntervalBeforeProbe(...args);
+  intervals.add(handle);
+  return handle;
+}) as typeof setInterval;
+globalThis.clearInterval = (handle) => {
+  if (handle !== undefined) intervals.delete(handle);
+  clearIntervalBeforeProbe(handle);
+};
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -65,7 +55,7 @@ interface Result {
   capabilities?: unknown;
   conformance: { name: string; error?: string }[];
   scene?: {
-    box: typeof BOX;
+    box: ReturnType<typeof videoBox>;
     viewport: { width: number; height: number };
     state: string;
     position: number;
@@ -82,6 +72,7 @@ interface Result {
 
 export default function App() {
   const viewport = useViewport;
+  const box = () => videoBox(viewport().width);
   const [scene, setScene] = createSignal(false);
   const result: Result = { conformance: [] };
   const file = File.fromPath(knownFolders.documents().path + '/video.json');
@@ -157,7 +148,7 @@ export default function App() {
       source: { src: CLIP },
       missing: { src: 'asset:///app/no-such-clip.webm' },
       elapse: (seconds: number) => wait(seconds * 1000),
-      scheduled: () => lasting.size,
+      scheduled: () => intervals.size,
     };
     for (const c of playerConformance(harness)) {
       const entry: Result['conformance'][number] = { name: c.name };
@@ -189,7 +180,7 @@ export default function App() {
       await wait(100);
     }
     result.scene = {
-      box: BOX,
+      box: box(),
       viewport: { width: viewport().width, height: viewport().height },
       state: snapshot?.state ?? 'none',
       position: snapshot?.position ?? 0,
@@ -266,7 +257,7 @@ export default function App() {
     <view width={viewport().width} height={viewport().height} color={RED}>
       <Show when={scene()}>
         <Video
-          {...BOX}
+          {...box()}
           src={SOURCE}
           autoplay
           onPlayer={(created) => (player = created)}

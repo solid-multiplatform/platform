@@ -281,6 +281,37 @@ async function drive({ serial, app, out, form }) {
             line.includes(id) &&
             line.includes('mode=pinned'),
         );
+    // Android may report leaving PiP before the shrinking window has been
+    // replaced by a full scene frame. Wait for the background at both edges.
+    const fullScene = async (name) => {
+      const start = Date.now();
+      try {
+        const frame = await until(
+          () => {
+            const shot = capture(emulator);
+            const y = Math.floor(shot.height / 2);
+            return (
+              near(shot.at(4, y), RED, 30) &&
+              near(shot.at(shot.width - 5, y), RED, 30) &&
+              shot
+            );
+          },
+          10000,
+          'the full-screen scene frame',
+        );
+        console.log(`     ${name}: full scene after ${Date.now() - start} ms`);
+        return frame;
+      } catch (cause) {
+        const mode = pinned()
+          ? 'the task is still pinned'
+          : 'the task has left pinned mode';
+        throw new Error(`${name}: the full scene never appeared (${mode})`, {
+          cause,
+        });
+      } finally {
+        save(name);
+      }
+    };
     /**
      * The clip in the scene: the node's size, at the node's left edge, and
      * filling the hole the scene cut for it.
@@ -330,8 +361,7 @@ async function drive({ serial, app, out, form }) {
       240000,
       'the conformance suite and the scene',
     );
-    const first = capture(emulator);
-    save('scene');
+    const first = await fullScene('scene');
     for (const entry of playing.conformance)
       console.log(
         (entry.error ? 'FAIL ' : 'ok   ') +
@@ -444,9 +474,7 @@ async function drive({ serial, app, out, form }) {
     await step('left');
     await until(() => !pinned(), 10000, 'the task to leave the pinned mode');
     assert(true, 'exitPip: the task is not pinned, and snapshot.pip is false');
-    await sleep(1500);
-    inScene(capture(emulator), scene, 'back in the scene');
-    save('back');
+    inScene(await fullScene('back'), scene, 'back in the scene');
     go('left');
 
     // Entering by itself: the driver leaves the app while the clip plays.
@@ -459,6 +487,7 @@ async function drive({ serial, app, out, form }) {
     await step('auto-left');
     await until(() => !pinned(), 10000, 'the task to leave the pinned mode');
     assert(true, 'exitPip brings the app back from there too');
+    inScene(await fullScene('auto-back'), scene, 'back after automatic entry');
 
     const backgroundStep = (phase) =>
       until(

@@ -10,10 +10,9 @@
 // application, the root layout and the Canvas itself.
 //
 // There is no `document` here: keys come from the host's `KeyBridge`, touch
-// from the host's input scope. Accessibility semantics are not supplied:
-// Android's `AccessibilityNodeProvider` and UIKit's `UIAccessibility` would
-// each need a real implementation, and a host that cannot do them right
-// omits the sink rather than stubbing it.
+// from the host's input scope. On Android phones the canvas exposes the
+// scene's virtual accessibility nodes alongside the host's native controls.
+import { androidSemantics } from './android-semantics.mjs';
 import { RendererMain } from '@solid-multiplatform/renderer';
 import { registerDefaultShaders } from '@solid-multiplatform/platform/shaders';
 import { createBackDispatcher } from '@solid-multiplatform/platform';
@@ -106,7 +105,12 @@ function launchEstablished(form, options, run) {
     createRenderer: (settings) => {
       // Rounded corners, borders, shadows and gradients are shaders of the
       // WebGL backend; an app on this host draws them without asking.
-      const renderer = new RendererMain(settings);
+      // Pass the host's pre-mounted Canvas so the renderer never treats it as
+      // a newly created canvas requiring a DOM target.
+      const renderer = new RendererMain({
+        ...settings,
+        canvas: settings?.canvas ?? surface,
+      });
       registerDefaultShaders(renderer);
       return renderer;
     },
@@ -120,7 +124,8 @@ function launchEstablished(form, options, run) {
     history: options.history ?? host.history ?? createMemoryHistory(),
     back,
     exit,
-    // No `semantics`: see the file comment.
+    ...(form.target === 'android' &&
+      surface.android && { semantics: androidSemantics(surface.android) }),
   });
   return () => {
     stop?.();

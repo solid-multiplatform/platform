@@ -1,4 +1,4 @@
-import { isInteger, type Styles } from './core/portable.js';
+import type { Styles } from './core/portable.js';
 import { Accessor, createMemo } from 'solid-js';
 
 const WEBGL_CONTEXT_IDS = [
@@ -16,32 +16,7 @@ const WEBGL_CONTEXT_IDS = [
 // context — the live render context — which then fails every createTexture.
 const supportedWebglVersions = new Map<string, string[]>();
 
-/**
- * Converts a color string to a color number value.
- */
-export function hexColor(color: string | number = ''): number {
-  if (isInteger(color)) {
-    return color;
-  }
-
-  if (typeof color === 'string') {
-    // Renderer expects RGBA values
-    let hex: string;
-    if (color.charCodeAt(0) === 35 /* '#' */) {
-      hex = color.length === 7 ? color.slice(1) + 'ff' : color.slice(1);
-    } else if (
-      color.charCodeAt(0) === 48 &&
-      color.charCodeAt(1) === 120 /* '0x' */
-    ) {
-      hex = color.slice(2);
-    } else {
-      hex = color.length === 6 ? color + 'ff' : color;
-    }
-    return parseInt(hex, 16);
-  }
-
-  return 0x00000000;
-}
+export { hexColor } from './core/hexColor.js';
 
 export function combineStyles<T extends Styles>(
   style1: T | undefined,
