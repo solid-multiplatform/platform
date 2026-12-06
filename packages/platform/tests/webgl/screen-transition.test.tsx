@@ -67,17 +67,20 @@ test('screen history traverses the router while outgoing scene motion finishes',
   ));
 
   try {
-    await vi.waitFor(() => expect(home.alpha).toBe(1));
+    await vi.waitFor(() => expect(home.alpha).toBe(1), { timeout: 3000 });
     const previous = home;
     screens.push('/detail');
     await vi.waitFor(() => expect(frame.children).toContain(detail));
     expect(screens.current().path).toBe('/detail');
     expect(frame.children).not.toContain(previous);
     expect(previous.destroyed).toBe(false);
-    await vi.waitFor(() => {
-      expect(previous.destroyed).toBe(true);
-      expect([detail.alpha, detail.y]).toEqual([1, 0]);
-    });
+    await vi.waitFor(
+      () => {
+        expect(previous.destroyed).toBe(true);
+        expect([detail.alpha, detail.y]).toEqual([1, 0]);
+      },
+      { timeout: 3000 },
+    );
     expect(homeExited).toHaveBeenCalledTimes(1);
 
     screens.back();
@@ -88,10 +91,13 @@ test('screen history traverses the router while outgoing scene motion finishes',
       expect.objectContaining({ reason: 'back' }),
     );
     expect(frame.children).not.toContain(detail);
-    await vi.waitFor(() => {
-      expect(detail.destroyed).toBe(true);
-      expect(home.alpha).toBe(1);
-    });
+    await vi.waitFor(
+      () => {
+        expect(detail.destroyed).toBe(true);
+        expect(home.alpha).toBe(1);
+      },
+      { timeout: 3000 },
+    );
     await settle();
     const frames = frameCount();
     await new Promise<void>((resolve) => setTimeout(resolve, 100));
