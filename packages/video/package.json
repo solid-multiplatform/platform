@@ -26,6 +26,14 @@
       "types": "./fake.d.mts",
       "default": "./fake.mjs"
     },
+    "./scene": {
+      "types": "./scene.d.mts",
+      "default": "./scene.mjs"
+    },
+    "./web": {
+      "types": "./web.d.mts",
+      "default": "./web.mjs"
+    },
     "./native": {
       "types": "./native.d.mts",
       "default": "./native.mjs"
@@ -69,6 +77,8 @@
     "adapt.mjs",
     "conformance.mjs",
     "fake.mjs",
+    "scene.mjs",
+    "web.mjs",
     "native.mjs",
     "android.mjs",
     "apple.mjs",
@@ -85,13 +95,23 @@
     "test": "tsc -p tests/tsconfig.json && node --test tests/*.test.mjs"
   },
   "devDependencies": {
+    "@solid-multiplatform/platform": "workspace:*",
+    "solid-js": "1.9.17",
     "typescript": "5.9.3"
   },
   "peerDependencies": {
     "@roku-sdk/solid": "2.19.0",
-    "@nativescript/core": ">=9.1.0"
+    "@nativescript/core": ">=9.1.0",
+    "@solid-multiplatform/platform": "*",
+    "solid-js": "*"
   },
   "peerDependenciesMeta": {
+    "@solid-multiplatform/platform": {
+      "optional": true
+    },
+    "solid-js": {
+      "optional": true
+    },
     "@roku-sdk/solid": {
       "optional": true
     },

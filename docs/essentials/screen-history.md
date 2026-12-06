@@ -59,6 +59,17 @@ press makes the router compensate with `go(-delta)`; otherwise the moved
 location is accepted. Exit exists on Roku, Android and Tizen/webOS; plain web
 and PS4 report it unavailable instead of pretending `window.close` worked.
 
+Android phones with predictive back decide before the press whether the app
+takes it. `dispatcher.wants()` answers, as a signal the host follows: true
+while a handler is registered, while an element on the focus path has an
+`onBack` (or `onCaptureBack`) handler (an open `Modal` and the dialogs built on
+it do), or while screen history is below its root or has a root policy other
+than `'exit'`. When it is false the system handles Back itself: at the root it
+leaves the app with its own preview animation, and the scene does not see the
+press. A raw `onKeyPress` that consumes Back is not counted; give that element
+an `onBack` handler, or `push` one on the dispatcher, for it to receive Back at
+the root on Android.
+
 ## Keyed focus
 
 Containers take `focusKey`; data lists take `itemKey`. Focus is captured as a
