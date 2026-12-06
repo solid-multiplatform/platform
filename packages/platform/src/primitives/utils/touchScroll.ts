@@ -24,6 +24,7 @@ export interface TouchScrollOptions {
    * width + gap). Omitted scrolls continuously.
    */
   snap?: number | (() => number);
+  onPullToRefresh?: () => void;
 }
 
 export interface TouchScrollBinding {
@@ -129,6 +130,7 @@ export function bindTouchScroll(
   const engine = createScrollEngine({
     axis,
     snap: options.snap,
+    onPullToRefresh: options.onPullToRefresh,
     onOffset(value) {
       if (ready) writeAxis(base - value);
     },
