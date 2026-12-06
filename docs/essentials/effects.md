@@ -148,8 +148,8 @@ A `cutout` node erases the scene inside its box. Everything painted before it, b
 
 - The node needs a `color` with alpha; nothing of the colour is drawn. The cut is as strong as the node is opaque, so fading the node's `alpha` opens it gradually.
 - `radius` is a number, or four for the corners.
-- The WebGL and Canvas 2D backends have it. It is not one of the types a host registers at start-up, so an app that never cuts compiles nothing for it. Register it once before the first node that uses it: `Cutout` from `@solid-multiplatform/renderer/shaders` (WebGL) or `@solid-multiplatform/renderer/canvas/shaders` (Canvas 2D), with `renderer.registerShaderType('cutout', Cutout)`.
-- Roku has no equivalent: SceneGraph cannot erase what is under a node. The backend reports `cutout` as an effect gap, and whatever is behind such a node has to be transparent there.
+- WebGL and Canvas 2D include `cutout` in `renderer.capabilities.effects` once it is registered. The video surface registers it on demand. To use it on your own nodes, import `Cutout` from `@solid-multiplatform/renderer/shaders` (WebGL) or `@solid-multiplatform/renderer/canvas/shaders` (Canvas 2D) and register it with `renderer.registerShaderType('cutout', Cutout)` on WebGL or `renderer.stage.shManager.registerShaderType('cutout', Cutout)` on Canvas 2D.
+- The DOM and Roku renderers omit `cutout` from their declared effects. Keep the scene transparent over a video surface on these backends.
 
 ## Turning shaders off
 

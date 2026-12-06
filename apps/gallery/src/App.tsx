@@ -37,6 +37,7 @@ import type { Album } from './data';
 import { Create } from './screens/Create';
 import { Performance } from './screens/Performance';
 import { Settings as SettingsScreen } from './screens/Settings';
+import { Watch } from './screens/Watch';
 
 export const galleryTheme = defineTheme({
   colors: {
@@ -63,7 +64,13 @@ export const galleryTheme = defineTheme({
   radius: { small: R.small, medium: R.medium, large: R.large },
 });
 
-export type Route = 'library' | 'create' | 'performance' | 'settings' | 'album';
+export type Route =
+  | 'library'
+  | 'watch'
+  | 'create'
+  | 'performance'
+  | 'settings'
+  | 'album';
 
 interface AlbumFlight {
   album: Album;
@@ -87,6 +94,7 @@ function coverBounds(
 
 const NAV: { route: Route; label: string; glyph: GlyphName }[] = [
   { route: 'library', label: 'Library', glyph: 'library' },
+  { route: 'watch', label: 'Watch', glyph: 'play' },
   { route: 'create', label: 'Create', glyph: 'plus' },
   { route: 'performance', label: 'Performance', glyph: 'activity' },
   { route: 'settings', label: 'Settings', glyph: 'filter' },
@@ -349,6 +357,14 @@ export function App(): JSX.Element {
                 topNav={tv() ? topNav() : undefined}
               />
             </view>
+          </Show>
+          <Show when={route() === 'watch'}>
+            <Watch
+              family={family()}
+              topNav={tv() ? topNav() : undefined}
+              width={viewport().width - contentX()}
+              height={viewport().height - bottomReserved()}
+            />
           </Show>
           <Show when={route() === 'create'}>
             <ScreenTransition motion={motionDefaults()}>
