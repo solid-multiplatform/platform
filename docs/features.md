@@ -18,9 +18,9 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | ----------- | ----- |
 | tested      | 200   |
 | device      | 44    |
-| preview     | 498   |
+| preview     | 502   |
 | in progress | 0     |
-| no          | 480   |
+| no          | 476   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
@@ -32,8 +32,8 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `roku`            | 5      | 17     | 19      | 0           | 53  |
 | `android`         | 40     | 4      | 28      | 0           | 22  |
 | `android-tv`      | 5      | 23     | 32      | 0           | 34  |
-| `ios`             | 30     | 0      | 30      | 0           | 34  |
-| `apple-tv`        | 22     | 0      | 23      | 0           | 49  |
+| `ios`             | 30     | 0      | 33      | 0           | 31  |
+| `apple-tv`        | 22     | 0      | 24      | 0           | 48  |
 | `desktop-linux`   | 34     | 0      | 25      | 0           | 35  |
 | `desktop-windows` | 0      | 0      | 54      | 0           | 40  |
 | `desktop-macos`   | 0      | 0      | 54      | 0           | 40  |
@@ -262,17 +262,18 @@ Notes:
 
 ## Video
 
-| Feature                                                            | web     | tizen   | webos   | vizio   | ps4     | roku   | android | android-tv | ios    | apple-tv | desktop-linux | desktop-windows | desktop-macos |
-| ------------------------------------------------------------------ | ------- | ------- | ------- | ------- | ------- | ------ | ------- | ---------- | ------ | -------- | ------------- | --------------- | ------------- |
-| Background audio through the player (`setBackgroundAudio`)         | preview | no      | no      | no      | no      | no     | device  | preview    | no     | no       | no            | no              | no            |
-| Playback adapter (`packages/video`)                                | tested  | preview | preview | preview | preview | device | tested  | preview    | tested | tested   | no            | no              | no            |
-| `<Video>` scene component (`@solid-multiplatform/video/scene`)     | tested  | preview | preview | preview | preview | no     | tested  | preview    | no     | no       | no            | no              | no            |
-| Picture-in-picture through the player (`enterPip`, `snapshot.pip`) | tested  | no      | no      | no      | no      | no     | tested  | no         | no     | no       | no            | no              | no            |
+| Feature                                                            | web     | tizen   | webos   | vizio   | ps4     | roku   | android | android-tv | ios     | apple-tv | desktop-linux | desktop-windows | desktop-macos |
+| ------------------------------------------------------------------ | ------- | ------- | ------- | ------- | ------- | ------ | ------- | ---------- | ------- | -------- | ------------- | --------------- | ------------- |
+| Background audio through the player (`setBackgroundAudio`)         | preview | no      | no      | no      | no      | no     | device  | preview    | preview | no       | no            | no              | no            |
+| Playback adapter (`packages/video`)                                | tested  | preview | preview | preview | preview | device | tested  | preview    | tested  | tested   | no            | no              | no            |
+| `<Video>` scene component (`@solid-multiplatform/video/scene`)     | tested  | preview | preview | preview | preview | no     | tested  | preview    | preview | preview  | no            | no              | no            |
+| Picture-in-picture through the player (`enterPip`, `snapshot.pip`) | tested  | no      | no      | no      | no      | no     | tested  | no         | preview | no       | no            | no              | no            |
 
 Notes:
 
 - Background audio through the player (`setBackgroundAudio`), web: The browser controls playback in a hidden tab. The engine reports background audio as unavailable through the contract. See the manual procedure in docs/video.md.
 - Background audio through the player (`setBackgroundAudio`), android-tv: Shares the Media3 playback service with the phone.
+- Background audio through the player (`setBackgroundAudio`), ios: Opt-in AVPlayer background audio with the playback session category.
 - Playback adapter (`packages/video`), web: Chromium and Firefox. Playwright's WebKit is not asked to decode the clip.
 - Playback adapter (`packages/video`), roku: The adapter owns a SceneGraph Video node beneath the app surface; the player is never stacked above the UI. DRM was not exercised (no licence server); per-player volume is not available (mute only).
 - Playback adapter (`packages/video`), android: Rate, volume, audio and text tracks, picture-in-picture, and opt-in background audio. Quality selection and DRM configuration are pending.
@@ -280,8 +281,10 @@ Notes:
 - Playback adapter (`packages/video`), desktop-linux, desktop-windows, desktop-macos: `packages/video/desktop.mjs` drives mpv through `node:net` and `node:child_process` and needs `host.window.nativeVideoId`; the Rust + Hermes desktop runtime has none of them, and the package README says it does not run there.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), tizen, webos, vizio, ps4: The same host and `<video>` engine as web. Not run on a TV; Tizen's AVPlay engine has no surface yet.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), android-tv: The same surface and engine as the phone. Not run on a TV emulator.
+- `<Video>` scene component (`@solid-multiplatform/video/scene`), ios, apple-tv: The host places an AVPlayerLayer under the scene.
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), web: Chromium. Firefox has no picture-in-picture a page can ask for, and the engine reports the capability as absent there, which the same test checks.
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), android: Needs `"video": { "pictureInPicture": true }` in the app's config, which the build writes into the manifest. Entering by itself needs Android 12.
+- Picture-in-picture through the player (`enterPip`, `snapshot.pip`), ios: Uses AVPictureInPictureController on supported devices.
 
 ## CLI commands
 

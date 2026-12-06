@@ -241,11 +241,24 @@ export async function runServicesProbe(form: 'phone' | 'tv'): Promise<void> {
     const session = peekService('mediaSession');
     expect(session !== undefined, 'not synchronous');
     const center = MPNowPlayingInfoCenter.defaultCenter();
-    session!.setMetadata({ title: 'Probe', artist: 'Solid' });
+    const artwork = NSBundle.mainBundle.pathForResourceOfTypeInDirectory(
+      'check',
+      'png',
+      'app/icons',
+    );
+    if (!artwork) throw new Error('Packaged artwork is missing');
+    const artworkURL = NSURL.fileURLWithPath(artwork).absoluteString;
+    if (!artworkURL) throw new Error('Unable to open the packaged artwork URL');
+    session!.setMetadata({
+      title: 'Probe',
+      artist: 'Solid',
+      artwork: [{ src: artworkURL }],
+    });
     session!.setPlaybackState('playing');
     session!.setPositionState?.({ duration: 60, position: 5 });
     const info = center.nowPlayingInfo;
     expect(info?.objectForKey(MPMediaItemPropertyTitle) === 'Probe', 'title');
+    expect(!!info?.objectForKey(MPMediaItemPropertyArtwork), 'artwork');
     expect(
       info?.objectForKey(MPMediaItemPropertyPlaybackDuration) === 60,
       'duration',

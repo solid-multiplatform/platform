@@ -10,7 +10,7 @@ const MPRemoteCommandHandlerStatusSuccess = 0;
 /**
  * Now Playing metadata and the remote's transport commands (the Siri Remote,
  * Control Center, the lock screen, headphones). A command is enabled only
- * while the app has a handler for it. Artwork is not published.
+ * while the app has a handler for it.
  */
 export function mediaSession(): MediaSessionPort {
   const command = (action: MediaAction): MPRemoteCommand => {
@@ -35,7 +35,16 @@ export function mediaSession(): MediaSessionPort {
     }
   };
   const targets = new Map<MediaAction, unknown>();
-  const publish = (values: Record<string, string | number | undefined>) => {
+  let artworkRequest: NSURLSessionDataTask | undefined;
+  let artworkRevision = 0;
+  const cancelArtwork = () => {
+    artworkRequest?.cancel();
+    artworkRequest = undefined;
+    return ++artworkRevision;
+  };
+  const publish = (
+    values: Record<string, string | number | MPMediaItemArtwork | undefined>,
+  ) => {
     const center = MPNowPlayingInfoCenter.defaultCenter();
     const info = NSMutableDictionary.alloc<string, unknown>().init();
     if (center.nowPlayingInfo)
@@ -49,17 +58,49 @@ export function mediaSession(): MediaSessionPort {
   };
   return {
     setMetadata(metadata) {
+      const revision = cancelArtwork();
       publish({
         [MPMediaItemPropertyTitle]: metadata.title,
         [MPMediaItemPropertyArtist]: metadata.artist,
         [MPMediaItemPropertyAlbumTitle]: metadata.album,
+        [MPMediaItemPropertyArtwork]: undefined,
       });
+      const source = metadata.artwork?.[0]?.src;
+      if (!source) return;
+      const url = NSURL.URLWithString(source);
+      if (!url) return;
+      const apply = (image: UIImage | null) => {
+        if (!image || revision !== artworkRevision) return;
+        const artwork =
+          MPMediaItemArtwork.alloc().initWithBoundsSizeRequestHandler(
+            image.size,
+            () => image,
+          );
+        publish({ [MPMediaItemPropertyArtwork]: artwork });
+      };
+      if (url.scheme === 'file' && url.path) {
+        apply(UIImage.imageWithContentsOfFile(url.path));
+      } else if (url.scheme === 'https' || url.scheme === 'http') {
+        artworkRequest =
+          NSURLSession.sharedSession.dataTaskWithURLCompletionHandler(
+            url,
+            (data) => {
+              if (data === null) return;
+              NSOperationQueue.mainQueue.addOperationWithBlock(() =>
+                apply(UIImage.imageWithData(data)),
+              );
+            },
+          );
+        artworkRequest.resume();
+      }
     },
     setPlaybackState(state) {
       const center = MPNowPlayingInfoCenter.defaultCenter();
       center.playbackState = states[state];
-      if (state === 'none') center.nowPlayingInfo = null;
-      else
+      if (state === 'none') {
+        cancelArtwork();
+        center.nowPlayingInfo = null;
+      } else
         publish({
           [MPNowPlayingInfoPropertyPlaybackRate]: state === 'playing' ? 1 : 0,
         });

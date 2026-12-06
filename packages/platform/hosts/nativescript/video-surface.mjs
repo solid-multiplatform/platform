@@ -17,6 +17,10 @@ export function nativeVideoSurface(root, canvas) {
       // for the shader. The native hosts draw with the WebGL backend.
       if (!prepared) {
         prepared = true;
+        if (canvas.ios) {
+          canvas.ios.opaque = false;
+          canvas.ios.layer.opaque = false;
+        }
         getRenderer().registerShaderType('cutout', Cutout);
       }
       const container = new GridLayout();

@@ -264,6 +264,37 @@ test('load hands the engine the media itself', async () => {
   await player.dispose();
 });
 
+test('load gives the engine the first supported DRM license with its certificate and headers', async () => {
+  const sim = nativeSim();
+  const player = adaptPlayer(sim.player, { drm: ['fairplay'] });
+  const license = {
+    licenseUrl: 'https://media.test/license',
+    certificateUrl: 'https://media.test/certificate',
+    headers: { authorization: 'Bearer fixture' },
+  };
+  try {
+    await player.load({
+      ...source,
+      drm: {
+        widevine: { licenseUrl: 'https://media.test/other' },
+        fairplay: license,
+      },
+    });
+    assert.deepEqual(player.capabilities.drm, ['fairplay']);
+    assert.deepEqual(sim.opened[0].drm, { system: 'fairplay', license });
+    await assert.rejects(
+      player.load({
+        ...source,
+        drm: { widevine: { licenseUrl: 'https://media.test/other' } },
+      }),
+      { name: 'CapabilityError', capability: 'drm' },
+    );
+    assert.equal(sim.opened.length, 1);
+  } finally {
+    await player.dispose();
+  }
+});
+
 test('an engine error becomes a PlayerError with the engine error as its cause', async () => {
   const codes = {
     'connection-failed': 'network',

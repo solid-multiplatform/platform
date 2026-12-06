@@ -14,6 +14,8 @@ export type DrmSystem = 'widevine' | 'playready' | 'fairplay' | 'clearkey';
 export interface DrmLicense {
   /** The licence server. */
   readonly licenseUrl: string;
+  /** The application certificate URL required by FairPlay. */
+  readonly certificateUrl?: string;
   /** Request headers for the licence request. */
   readonly headers?: Readonly<Record<string, string>>;
 }

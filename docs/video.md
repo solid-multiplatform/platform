@@ -4,7 +4,7 @@
 
 Which target plays what, and how that was checked, is in the [feature matrix](/features.md). The contract does not change that: a capability an engine does not have is reported as absent, not hidden.
 
-`<Video>` puts a player in the scene on the web and Android. Both support picture-in-picture where the device and browser allow it. Android also supports opt-in background audio.
+`<Video>` puts a player in the scene on the web and Android, with an AVPlayer implementation in preview on Apple targets. Web and Android support picture-in-picture where the device and browser allow it. Android also supports opt-in background audio.
 
 ## `<Video>`
 
@@ -106,6 +106,12 @@ Web background playback is a preview. The browser decides whether playback keeps
 
 To check browser behavior, run `corepack pnpm build` from the repository root, then `corepack pnpm --dir apps/gallery exec vite`. Open the URL it prints in a regular browser window with a second tab ready. Open **Watch**, press **Play**, and wait for the clock to reach one second. Switch tabs for two seconds while the clip is audible, then return. Check whether the audio continued and whether the clock advanced. Record the browser, OS, and what happened. Repeat with a minimized window or with the screen locked if those cases matter for your app.
 
+### Picture-in-picture and background playback on iOS
+
+The iOS implementation is in preview. Set `video.pictureInPicture` or `video.backgroundPlayback` in the app config to let the CLI add the corresponding Info.plist settings. The player uses the playback audio category when those features need it. Read `capabilities.pip` and `capabilities.backgroundAudio`, then use the same player methods as on Android.
+
+With the `mediaSession` prop, the host publishes the title, artist, album, and artwork in Now Playing.
+
 ### Set-up, once per target
 
 `<Video>` needs two services. The host provides `videoSurface`. The target's engine is the `videoPlayer` service.
@@ -131,7 +137,8 @@ Written as a function, the engine (on the web: hls.js and the browser decoders) 
 | Web (WebGL and Canvas 2D) | `webHost`, `canvasHost`      | `webVideo` from `@solid-multiplatform/video/web`                                                           |
 | Android, Android TV       | `runAndroid`, `runAndroidTV` | `androidVideo` from `@solid-multiplatform/video/android` (Media3)                                          |
 | Tizen, webOS, Vizio, PS4  | the same host as web         | `webVideo`, where the TV plays through a `<video>` element. Not run on a TV, and not installed by the CLI. |
-| iOS, tvOS, Roku, desktop  | not yet                      | not yet. Use the engine directly, [as below](#get-a-player).                                               |
+| iOS, tvOS                 | `runIOS`, `runAppleTV`       | `appleVideo` or `appleTVVideo` from `@solid-multiplatform/video/apple` (AVPlayer, preview)                 |
+| Roku, desktop             | not yet                      | not yet. Use the engine directly, [as below](#get-a-player).                                               |
 
 ### Limits
 
@@ -185,6 +192,12 @@ A source is the media itself:
 | `startAt`  | Where to start, in seconds.                                                                         |
 | `live`     | A live stream.                                                                                      |
 | `metadata` | Title, artist, album, and artwork for the engine's system media session.                            |
+
+On supported Apple devices, a FairPlay source uses `drm.fairplay` with HTTPS
+`certificateUrl` and `licenseUrl` values. The license server receives the
+binary SPC in a POST with the supplied license headers and returns a binary CKC.
+The simulator exercises clear playback. FairPlay hardware playback needs the
+app's certificate and license service.
 
 ## The snapshot
 

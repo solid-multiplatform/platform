@@ -29,6 +29,10 @@ export function runIOS(loadApp) {
           ),
         }),
         systemBars: phoneSystemBars(root),
+        videoSurface: () =>
+          import('../nativescript/video-surface.mjs').then((m) =>
+            m.nativeVideoSurface(root, canvas),
+          ),
       });
       // The native controls overlay the host's black render surface.
       root.ios.overrideUserInterfaceStyle = 2; // UIUserInterfaceStyleDark
