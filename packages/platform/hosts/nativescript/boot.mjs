@@ -21,6 +21,8 @@ function reportStartupFailure(message, error) {
   const log = globalThis.android?.util?.Log;
   if (typeof log?.e === 'function')
     log.e('SolidMultiplatform', message + ': ' + detail);
+  else if (typeof globalThis.NSLog === 'function')
+    globalThis.NSLog('%@', 'SolidMultiplatform ' + message + ': ' + detail);
   else console.error(message, error);
 }
 

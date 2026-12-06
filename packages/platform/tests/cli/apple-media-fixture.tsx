@@ -67,26 +67,31 @@ export function mount(plugins, _fonts, _input, host) {
     output.writeTextSync(result);
   }
 
-  return startApp(nativeHost({ form: phone ? 'ios' : 'tvOS', host }), () => {
-    onMount(() => {
-      void check().catch((error) => output.writeTextSync(String(error)));
+  try {
+    return startApp(nativeHost({ form: phone ? 'ios' : 'tvOS', host }), () => {
+      onMount(() => {
+        void check().catch((error) => output.writeTextSync(String(error)));
+      });
+      return (
+        <view
+          width={useViewport().width}
+          height={useViewport().height}
+          color={0xff0000ff}
+        >
+          <Video
+            src={{ src: source, type: 'video/mp4' }}
+            x={12}
+            y={12}
+            width={220}
+            height={124}
+            onPlayer={(current) => (player = current)}
+            onError={(error) => (failure = error)}
+          />
+        </view>
+      );
     });
-    return (
-      <view
-        width={useViewport().width}
-        height={useViewport().height}
-        color={0xff0000ff}
-      >
-        <Video
-          src={{ src: source, type: 'video/mp4' }}
-          x={12}
-          y={12}
-          width={220}
-          height={124}
-          onPlayer={(current) => (player = current)}
-          onError={(error) => (failure = error)}
-        />
-      </view>
-    );
-  });
+  } catch (error) {
+    output.writeTextSync(String((error as Error)?.stack ?? error));
+    throw error;
+  }
 }
