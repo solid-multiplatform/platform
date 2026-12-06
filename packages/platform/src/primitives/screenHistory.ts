@@ -619,7 +619,13 @@ export function createScreenHistory<T>(
     return true;
   };
 
-  const removeNav = dispatcher?.onBack?.(backInternal);
+  // Back is wanted below the root, and at the root unless it only exits:
+  // a host that leaves the app itself (Android) then lets the system do it.
+  const exitsAtRoot = (options.onBackEmpty ?? 'exit') === 'exit';
+  const removeNav = dispatcher?.onBack?.(
+    backInternal,
+    () => (current(), position > 0 || !exitsAtRoot),
+  );
 
   const back = (): void => {
     backInternal();

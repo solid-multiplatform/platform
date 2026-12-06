@@ -58,6 +58,7 @@ These still carry the old project's name on `main`. Use them as they are. They w
 - The Node.js desktop host (`packages/platform/hosts/desktop`) is gone. An app's desktop build now runs in the Rust runtime that embeds Hermes, and no Node process starts the app. Install the host package into the app with `solid-platform add desktop`, then `corepack pnpm install`; the CLI builds bytecode through it. See [Desktop](/targets/desktop.md).
 - The exports `@solid-multiplatform/platform/services/desktop` and `@solid-multiplatform/platform/editor/desktop` were removed with that host. They were host internals; apps use the SDK (`menus`, `update`, text fields through `TextField`) which the desktop host now provides.
 - Picture-in-picture moved from `FullscreenPort.pictureInPicture` and `enterPictureInPicture` to the video player. Call `player.enterPip()` when `player.capabilities.pip` is true. On Android, set `video.pictureInPicture: true` in the app config so the CLI declares support in the manifest. See [Video](/video.md#picture-in-picture).
+- `PlatformCapabilities` (`useCapabilities()` and a host's `capabilities`) no longer has `insets` or `haptics`. They were fixed per target and disagreed with the hosts. `insets` was `true` on Android TV and tvOS, whose hosts report no insets. `haptics` said nothing about whether a haptics service was installed, and nothing read either flag. Use `serviceAvailable('haptics') === 'available'` (`@solid-multiplatform/platform/services`) instead of `haptics`. Read `viewport().insets` (`@solid-multiplatform/platform/viewport`) instead of `insets`; the insets are zero where the host reports none. A host that set either flag in its `capabilities` should remove it.
 
 ## Flex: padding offsets children on the cross axis
 
@@ -125,6 +126,15 @@ Also changed:
 
 See [System bars](/essentials/system-bars.md).
 
+## Android phone: a status bar, and insets on every version
+
+Two changes to what an Android phone app looks like.
+
+- **A new phone target has a status bar.** `solid-platform init` copied the television theme, with `android:windowFullscreen`, into the phone target, so a phone app had no status bar at all. It no longer does. The scene still covers the whole window: it draws behind the bar, and `useViewport().insets.safeArea.top` is the bar's height. An existing project keeps its theme; to get the status bar, delete the `android:windowFullscreen` item from `targets/android/App_Resources/Android/src/main/res/values/styles.xml`. Content that started at `y` 0 is then under the bar: put it in `<Screen>` or `<SafeArea>`, or offset it by the inset.
+- **Android 10 and older report their insets.** The host read the insets only from Android 11, so on older phones every inset was zero, the keyboard included, although the window was already edge to edge and content sat under the bars. They are now reported on every version. An app that added its own margins for old Android should remove them.
+
+See [System bars and insets](/essentials/system-bars.md).
+
 ## What is new
 
 - Targets beyond browser TVs, a CLI and a project layout: [Getting started](/getting-started.md) and [Targets](/targets/README.md).
@@ -138,6 +148,28 @@ The WebGL backend already behaved as below. The others changed to match it, and 
 - **Roku: `repeat` is the number of plays.** It was the number of plays after the first, so `repeat: 2` played three times. Subtract one from a `repeat` written for Roku.
 - **Roku: `stopMethod: 'reverse'`** plays to the target, then back to the start, and stops. It used to do nothing until `stop()` was called, which then animated back. Call `animate()` towards the starting value where you relied on that.
 - **Roku: `ease`, `ease-in`, `ease-out` and `ease-in-out` are the CSS curves.** They were quadratic curves; `ease` was the same curve as `ease-in-out`, and is now the CSS one, which starts fast. For the old `ease`, use `ease-in-out`. The names `easeIn`, `quadOut`, `cubicInOut` and the like are unchanged.
+
+## `useTransition` attaches to an element
+
+Keep rendering the subtree with `mounted()`. Replace the `alpha()`, `y()` and
+`scale()` bindings with `ref={transition.ref}` on the scene element to animate.
+
+```tsx
+const transition = useTransition({ when: open, type: 'slide-up' });
+
+<Show when={transition.mounted()}>
+  <view ref={transition.ref} y={120} width={400} height={240} />
+</Show>;
+```
+
+Set the visible `alpha`, `y` and `scale` on the element as ordinary props. Use
+`onExited` for exit completion. Code that previously subscribed to `progress()`
+can read the controller's `progress` when driving a custom animation with
+`ElementNode.animate()`.
+
 - **Roku: `restore()` stops the animation.** It used to keep the controller running. A controller's `state` is `'stopped'` before `start()`, not `'scheduled'`.
 - **Canvas: `repeat` and `repeatDelay` work.** They were ignored, so an animation with `repeat: 3` played once. `ease-out-sine` was the `ease-in-sine` curve and is now its own.
 - **Canvas: `waitUntilStopped()` belongs to one run.** A prop animated a second time with the same settings object resolved at once, so `onAnimation.stopped` fired when the second transition started, not when it ended.
+- **Roku: between two plays of a `repeat` the prop rests at the end value.** It used to jump back to the start value at once and wait there.
+- **Roku: a `loop` waits `delay` before every lap**, not `repeatDelay`, and `stopMethod: 'reverse'` waits `delay` before the way back. For a pause between the laps of a loop, set `delay`.
+- **Roku: `start()` on an animation that has ended plays it again.** It used to do nothing.

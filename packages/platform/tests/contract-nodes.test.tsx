@@ -733,6 +733,37 @@ v.describe('Nodes: onEvent={{ loaded }}', () => {
 
 v.describe('Nodes: onAnimation={{ animating, stopped }}', () => {
   v.test(
+    'setImmediate skips transitions and still runs dimension setters',
+    async () => {
+      let el!: lng.ElementNode;
+      const animating = v.vi.fn();
+      const transition = { width: { duration: 30 }, height: { duration: 30 } };
+      const dispose = renderer.render(() => (
+        <view
+          ref={el}
+          aspectRatio={2}
+          height={0}
+          transition={transition}
+          onAnimation={{ animating }}
+        />
+      ));
+
+      try {
+        el.setImmediate('width', 120);
+        v.expect([el.width, el.height]).toEqual([120, 60]);
+        v.expect(el.transition).toBe(transition);
+        v.expect(animating).not.toHaveBeenCalled();
+
+        el.width = 180;
+        v.expect(animating).toHaveBeenCalledWith('w', 180);
+        await v.vi.waitFor(() => v.expect(el.width).toBe(180), ANIMATION_WAIT);
+      } finally {
+        dispose();
+      }
+    },
+  );
+
+  v.test(
     'a transition calls animating at once and stopped after its duration',
     async () => {
       const [x, setX] = s.createSignal(0);
