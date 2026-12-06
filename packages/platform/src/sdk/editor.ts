@@ -15,6 +15,11 @@ export interface EditorOptions {
   multiline?: boolean;
   /** End editing when Return submits (single-line fields). */
   blurOnSubmit?: boolean;
+  /** The scene type the editor replaces: size in logical units, 0xRRGGBBAA. */
+  fontSize?: number;
+  color?: number;
+  /** A scene field draws its own value while the host editor is blurred. */
+  overlay?: boolean;
   onChange(value: string): void;
   onSubmit?(value: string): void;
   onBlur?(): void;
@@ -28,12 +33,15 @@ export interface Editor {
   dispose(): void;
 }
 export interface EditorHost {
+  /** True when an editing control is placed over the scene in its bounds. */
+  overlaysScene?: boolean;
   createEditor(options: EditorOptions): Editor;
 }
 
 /** Pass a positioned overlay or a form. The browser owns selection, IME and autofill. */
 export function browserEditorHost(parent: HTMLElement): EditorHost {
   return {
+    overlaysScene: true,
     createEditor(options) {
       const input = options.multiline
         ? document.createElement('textarea')
@@ -63,7 +71,10 @@ export function browserEditorHost(parent: HTMLElement): EditorHost {
       input.style.cssText =
         'position:absolute;box-sizing:border-box;margin:0;pointer-events:auto';
       input.addEventListener('input', () => options.onChange(input.value));
-      input.addEventListener('blur', () => options.onBlur?.());
+      input.addEventListener('blur', () => {
+        if (options.overlay) input.hidden = true;
+        options.onBlur?.();
+      });
       input.addEventListener('keydown', (e) => {
         const key = e as KeyboardEvent;
         key.stopPropagation();
@@ -81,7 +92,10 @@ export function browserEditorHost(parent: HTMLElement): EditorHost {
       input.addEventListener('keyup', (e) => e.stopPropagation());
       parent.appendChild(input);
       return {
-        focus: () => input.focus(),
+        focus: () => {
+          input.hidden = false;
+          input.focus();
+        },
         blur: () => input.blur(),
         value: () => input.value,
         setValue(text) {

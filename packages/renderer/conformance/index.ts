@@ -177,6 +177,7 @@ const EFFECT_KINDS: SceneEffectKind[] = [
   'roundedWithBorderWithShadow',
   'linearGradient',
   'radialGradient',
+  'cutout',
 ];
 /** The props `animate` takes. */
 const ANIMATABLE = [

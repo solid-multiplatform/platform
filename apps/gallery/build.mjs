@@ -31,9 +31,12 @@ const roku = process.argv.includes('--roku');
 const targetName = roku ? 'roku' : tv ? 'android-tv' : 'android';
 const arch = arm64 ? 'arm64' : 'x86_64';
 const abi = arm64 ? 'arm64-v8a' : 'x86_64';
-const scratch = roku
-  ? '/var/tmp/smp-gallery-roku'
-  : `/var/tmp/smp-gallery-${tv ? 'tv-' : ''}${arch === 'x86_64' ? 'x86' : arch}`;
+// GALLERY_SCRATCH: another directory, for two builds at once on one machine.
+const scratch =
+  process.env.GALLERY_SCRATCH ??
+  (roku
+    ? '/var/tmp/smp-gallery-roku'
+    : `/var/tmp/smp-gallery-${tv ? 'tv-' : ''}${arch === 'x86_64' ? 'x86' : arch}`);
 const javaHome = process.env.JAVA_HOME ?? '/usr/lib/jvm/java-21-openjdk';
 const env = {
   ...process.env,
@@ -65,6 +68,28 @@ run(
     targetName,
   ],
   repo,
+);
+
+// The Watch screen imports `<Video>`. The scratch app gets the video package
+// as an app does: a packed archive through `solid-platform add video`.
+step('Adding the video package');
+const videoArchive = execFileSync(
+  'npm',
+  ['pack', '--ignore-scripts', '--pack-destination', scratch],
+  { cwd: path.join(repo, 'packages/video'), env, encoding: 'utf8' },
+)
+  .trim()
+  .split('\n')
+  .pop();
+run(
+  process.execPath,
+  [
+    path.join(repo, 'packages/platform/cli/main.mjs'),
+    'add',
+    'video',
+    path.join(scratch, videoArchive),
+  ],
+  scratch,
 );
 
 step('Copying the gallery sources');
@@ -134,11 +159,33 @@ if (roku) {
 }
 
 if (!roku) {
-  step(`Restricting the APK to ${abi}`);
-  const gradleFile = path.join(
-    scratch,
-    `targets/${targetName}/App_Resources/Android/app.gradle`,
+  const target = path.join(scratch, 'targets', targetName);
+  step('Adding the Watch clip to the APK');
+  const media = path.join(target, 'media');
+  mkdirSync(media, { recursive: true });
+  cpSync(
+    path.join(here, 'public/media/session.webm'),
+    path.join(media, 'session.webm'),
   );
+  const webpack = path.join(target, 'webpack.config.js');
+  const config = readFileSync(webpack, 'utf8');
+  const anchor = 'chainSolidTV(config);';
+  if (config.split(anchor).length !== 2)
+    throw new Error('Expected the generated webpack.config.js');
+  writeFileSync(
+    webpack,
+    config.replace(
+      anchor,
+      anchor +
+        "\n    config.plugin('CopyWebpackPlugin').tap((args) => {\n" +
+        "      args[0].patterns.push({ from: path.resolve(__dirname, 'media'), to: 'media' });\n" +
+        '      return args;\n' +
+        '    });',
+    ),
+  );
+
+  step(`Restricting the APK to ${abi}`);
+  const gradleFile = path.join(target, 'App_Resources/Android/app.gradle');
   let gradle = readFileSync(gradleFile, 'utf8');
   gradle = gradle.replace(
     /ndk\s*\{[\s\S]*?\n\s*\}/,

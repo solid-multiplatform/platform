@@ -2,7 +2,7 @@
 
 Target names: `tizen` (Samsung), `webos` (LG), `vizio`.
 
-These TVs run a browser engine, so they use the web backends and the web service providers with a TV-specific viewport and remote input.
+These TVs run a browser engine, so they use the web backends and the web service providers with a TV-specific viewport and remote input. The phone's services (`haptics`, `orientation`, `systemBars`) are not installed and report `unavailable`.
 
 ## What it is built from
 
