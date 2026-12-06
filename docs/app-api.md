@@ -314,7 +314,7 @@ by default. Use the same `type`, `distance` and `duration` options as `Presence`
 - `useHost()`: `{ target, capabilities, native }`, the target's name, what the host can do, and its native root.
 - `usePlugins<T>()`: the project's plugins built for this target, by name.
 - `usePlugin<T>(name)`: one plugin, or `undefined` when it is not built for this target.
-- `useViewport()`: the viewport's `width`, `height`, `scale`, `safeArea` and `keyboardInset`. Reactive.
+- `useViewport()`: the viewport's `width`, `height`, `scale` and `insets` (`safeArea`, `systemBars`, `displayCutout`, `ime`; see [System bars and insets](/essentials/system-bars.md)), with `safeArea` and `keyboardInset` as shorthands. Reactive.
 - `useBreakpoint()`: `compact`, `medium` or `expanded`, from the viewport's width. Reactive.
 - `useTheme()`: the current theme's tokens.
 - `useColorScheme()`: an accessor of `light` or `dark`, following the device while the caller is mounted. Import `deviceColorScheme` for the raw reactive accessor, without binding the host service.

@@ -1,3 +1,4 @@
+import { createPhoneRoot, phoneSystemBars } from './system-bars.mjs';
 import { installServices } from '@solid-multiplatform/platform/services';
 import { appleServices } from '../nativescript/providers/apple/manifest.ts';
 import { liveDelegateHook } from '../apple/delegate.mjs';
@@ -13,29 +14,36 @@ export function runIOS(loadApp) {
   const orientation = captureAppleOrientation();
   // The host's history is created by `runNativeApp` and passed to the app;
   // iOS has no hardware Back to drive it (the system swipe is out of scope).
-  runNativeApp('ios', loadApp, (canvas, _bridge, platform, root) => {
-    // Lazy providers: nothing is constructed until the app uses a service.
-    const removeServices = installServices(
-      appleServices({
-        form: 'phone',
-        links: liveDelegateHook(links, 'application:openURL:options:'),
-        orientation: liveDelegateHook(
-          orientation,
-          'application:supportedInterfaceOrientationsForWindow:',
-        ),
-      }),
-    );
-    // The native controls overlay the host's black render surface.
-    root.ios.overrideUserInterfaceStyle = 2; // UIUserInterfaceStyleDark
-    const stopViewport = bindMobileViewport(root, 'ios');
-    const touch = bindSceneTouch(canvas, 'ios');
-    return {
-      input: touch.input,
-      dispose() {
-        touch.dispose();
-        stopViewport();
-        removeServices();
-      },
-    };
-  });
+  runNativeApp(
+    'ios',
+    loadApp,
+    (canvas, _bridge, platform, root) => {
+      // Lazy providers: nothing is constructed until the app uses a service.
+      const removeServices = installServices({
+        ...appleServices({
+          form: 'phone',
+          links: liveDelegateHook(links, 'application:openURL:options:'),
+          orientation: liveDelegateHook(
+            orientation,
+            'application:supportedInterfaceOrientationsForWindow:',
+          ),
+        }),
+        systemBars: phoneSystemBars(root),
+      });
+      // The native controls overlay the host's black render surface.
+      root.ios.overrideUserInterfaceStyle = 2; // UIUserInterfaceStyleDark
+      const stopViewport = bindMobileViewport(root, 'ios');
+      const touch = bindSceneTouch(canvas, 'ios');
+      return {
+        input: touch.input,
+        dispose() {
+          touch.dispose();
+          stopViewport();
+          removeServices();
+        },
+      };
+    },
+    undefined,
+    createPhoneRoot,
+  );
 }
