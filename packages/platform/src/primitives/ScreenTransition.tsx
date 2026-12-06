@@ -29,7 +29,7 @@ export function ScreenTransition(props: ScreenTransitionProps): JSX.Element {
     if (motion === false) return;
     poses = captureTransitionPoses(node, motion ?? {});
     writeTransitionPose(node, poses.hidden);
-    enter = playTransitionPose(node, poses.shown, motion?.duration);
+    enter = playTransitionPose(node, poses.shown, motion);
   }
 
   function onDestroy(node: ElementNode): void | Promise<void> {
@@ -37,7 +37,7 @@ export function ScreenTransition(props: ScreenTransitionProps): JSX.Element {
     const cleanup = local.onDestroy?.call(node, node);
     const motion = local.motion;
     if (poses === undefined || motion === false) return cleanup;
-    const exit = playTransitionPose(node, poses.hidden, motion?.duration);
+    const exit = playTransitionPose(node, poses.hidden, motion);
     if (exit === undefined) return cleanup;
     const finished = exit.waitUntilStopped();
     return cleanup === undefined

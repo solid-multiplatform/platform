@@ -1,11 +1,12 @@
 import type { ElementNode } from './elementNode.js';
+import type { AnimationSettings } from './intrinsicTypes.js';
 
 export type TransitionType = 'fade' | 'slide-up' | 'slide-down' | 'scale';
 
-export interface SceneTransitionOptions {
+type Timing = Pick<AnimationSettings, 'duration' | 'easing' | 'spring'>;
+
+export interface SceneTransitionOptions extends Timing {
   type?: TransitionType;
-  /** Milliseconds. Defaults to 220. */
-  duration?: number;
   /** Slide distance in logical units. Defaults to 24. */
   distance?: number;
 }
@@ -42,12 +43,12 @@ export function writeTransitionPose(node: ElementNode, pose: Pose): void {
 export function playTransitionPose(
   node: ElementNode,
   pose: Pose,
-  duration = 220,
+  { duration = 220, easing = easeOutCubic, spring }: Timing = {},
 ) {
   if (!(duration > 0) || !Number.isFinite(duration)) {
     writeTransitionPose(node, pose);
     return;
   }
-  const run = node.animate(pose, { duration, easing: easeOutCubic }).start();
+  const run = node.animate(pose, { duration, easing, spring }).start();
   return run.state === 'stopped' ? undefined : run;
 }
