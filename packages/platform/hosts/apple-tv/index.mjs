@@ -9,7 +9,7 @@ import { bindTVViewport } from '../nativescript/tv-viewport.mjs';
 import { observeSafeArea } from '../nativescript/viewport.mjs';
 
 export function runAppleTV(loadApp, options = {}) {
-  const links = captureAppleLinks();
+  const links = captureAppleLinks(Application.ios);
   return runNativeApp(
     'apple-tv',
     loadApp,

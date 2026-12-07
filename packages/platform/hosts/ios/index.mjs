@@ -1,3 +1,4 @@
+import { Application } from '@nativescript/core';
 import { createPhoneRoot, phoneSystemBars } from './system-bars.mjs';
 import { installServices } from '@solid-multiplatform/platform/services';
 import { appleServices } from '../nativescript/providers/apple/manifest.ts';
@@ -11,7 +12,7 @@ import { bindIOSEdgeBack } from './back.mjs';
 
 /** Forward a UIKit tap in scene coordinates, taking the view's measured size into account. */
 export function runIOS(loadApp, options = {}) {
-  const links = captureAppleLinks();
+  const links = captureAppleLinks(Application.ios);
   const orientation = captureAppleOrientation();
   return runNativeApp(
     'ios',

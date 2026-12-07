@@ -7,6 +7,8 @@
 // `shared` is for an emulator someone else is using: the checks that would
 // change a device-wide setting (battery override, wifi and data, night mode,
 // the virtual sensors) only read, and say so in their row.
+import { APP_LINK_HOST } from './android-probe.mjs';
+import { checkMobileScene } from './mobile-scene/check.mjs';
 import { createServer } from 'node:http';
 import {
   phoneSceneFault,
@@ -490,7 +492,23 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
         shell(`pidof ${id}`).trim() === before,
         'warm link restarted the app',
       );
-      return 'cold (initial) and warm (subscription) VIEW intents';
+      if (form !== 'phone' || boot.sdk < 31)
+        return 'cold (initial) and warm (subscription) custom-scheme VIEW intents';
+      // This reserved test domain has no hosted assetlinks.json. Inject an
+      // approval for the test package, then let Android resolve the URL itself.
+      shell(`pm set-app-links --package ${id} 1 ${APP_LINK_HOST}`);
+      const web = { web: true };
+      expect(
+        (await app.restart(web)).form === form,
+        'cold HTTPS link did not boot the app',
+      );
+      const webPid = shell(`pidof ${id}`).trim();
+      await app.step('available', { names: 'links' }, undefined, web);
+      expect(
+        shell(`pidof ${id}`).trim() === webPid,
+        'warm HTTPS link restarted the app',
+      );
+      return 'cold and warm custom-scheme and HTTPS VIEW intents (emulator domain approval)';
     },
     async connectivity() {
       // Live requests are listed one per line; the log of past ones, which
@@ -1272,7 +1290,22 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       rows.push(row);
       console.error(`${row.status.padEnd(14)} ${service}`);
     }
+    const mobileScene = async () => {
+      shell(`am force-stop ${id}`);
+      shell(`run-as ${id} rm -f files/mobile-scene.json`);
+      try {
+        shell(`am start -W -n ${id}/com.tns.NativeScriptActivity --ez solidLayoutProbe true`);
+        const report = await until('mobile scene layout and focus', () => {
+          const raw = tryShell(`run-as ${id} cat files/mobile-scene.json 2>/dev/null`);
+          try { return JSON.parse(raw); } catch { return false; }
+        }, 45000);
+        return checkMobileScene(report, Buffer.from(shell('screencap -p | base64'), 'base64'));
+      } finally {
+        await app.restart();
+      }
+    };
     const hostChecks = {
+      ...(form === 'phone' && { mobileScene }),
       viewport: form === 'tv' ? tvViewport : viewportCheck,
       activityRecreation: recreationCheck,
     };

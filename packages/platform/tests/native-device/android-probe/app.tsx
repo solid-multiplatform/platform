@@ -6,6 +6,7 @@
 // (../android-probe.mjs) reads with `run-as`. Steps go through the SDK
 // functions an app would call, so each one exercises the registry, the lazy
 // manifest and the provider behind it.
+import { mountMobileScene } from './mobile-scene';
 import { Application, File, knownFolders } from '@nativescript/core';
 import {
   Config,
@@ -168,6 +169,8 @@ export function mount(
   _input?: unknown,
   host?: { target?: string; back?: BackDispatcher },
 ) {
+  if (host?.target === 'android' && Application.android.startActivity?.getIntent().getBooleanExtra('solidLayoutProbe', false))
+    return mountMobileScene(fontRoot, host);
   const form = host?.target === 'android-tv' ? 'tv' : 'phone';
   const mount = ++sceneMounts;
   const app = Application.android as any;
@@ -690,7 +693,10 @@ export function mount(
   };
 
   async function run(link: string): Promise<void> {
-    const match = /^solidprobe:\/\/run\/([^?]+)(?:\?(.*))?$/.exec(link);
+    const match =
+      /^(?:solidprobe:\/\/|https:\/\/links\.example\.test\/)run\/([^?]+)(?:\?(.*))?$/.exec(
+        link,
+      );
     if (!match) return;
     const args: Args = {};
     for (const pair of (match[2] ?? '').split('&')) {
