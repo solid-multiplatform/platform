@@ -13,6 +13,7 @@
 
 import { createElement, insertNode, setProp, tmTransaction } from '@roku-sdk/solid';
 import type { SceneAnimatableProps, SceneTextProps } from '../contracts.js';
+import { textGeometry } from '../common/text-geometry.js';
 import type { AnimationController } from './animation.js';
 import type { AnimationSettings } from './animation-types.js';
 import type { SceneGraphRenderer } from './renderer.js';
@@ -729,6 +730,21 @@ export class RokuNode extends Events {
   get forceLoad() { return false; }
   set forceLoad(_v: boolean) { /* text is laid out whether or not it is on screen */ }
   get layout() { return this._isText ? this.textLayout() : null; }
+
+  getTextGeometry() {
+    if (!this._isText || this._destroyed || this._layoutStale || this._fontVersion !== this.renderer.fonts.version) return null;
+    const layout = this._layout;
+    const face = this._face;
+    if (layout === null || face === null || !face.measurable) return null;
+    return textGeometry(layout.lines.map((line, index) => ({
+      text: line.text,
+      x: layout.boxX + line.x,
+      y: layout.boxY + index * layout.lineHeight,
+      width: line.width,
+      height: layout.lineHeight,
+      baseline: layout.boxY + line.baseline,
+    })), (text, end) => face.font.measure(text.slice(0, end), this._letterSpacing));
+  }
 
   /** A prop the layout reads changed: it is made again when next read, at the latest in the coming flush. */
   private staleLayout() {

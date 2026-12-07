@@ -1,4 +1,5 @@
 // Stands in for @nativescript/core in Node: what android.mjs uses of it.
+const listeners = new Map();
 export const Application = {
   android: {
     context: {
@@ -11,6 +12,17 @@ export const Application = {
       }),
     },
     foregroundActivity: undefined,
+    on(name, listener) {
+      if (!listeners.has(name)) listeners.set(name, new Set());
+      listeners.get(name).add(listener);
+    },
+    off(name, listener) {
+      listeners.get(name)?.delete(listener);
+    },
+    notify(event) {
+      for (const listener of listeners.get(event.eventName) ?? [])
+        listener(event);
+    },
   },
 };
 

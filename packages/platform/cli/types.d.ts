@@ -46,7 +46,8 @@ export interface TargetContext {
     target: string,
     dev?: boolean | 'plugins',
     legacy?: boolean,
-  ) => void;
+    device?: string,
+  ) => void | Promise<void>;
   /** Test seam for `cli/roku-device.mjs`. */
   rokuDevice?: RokuDeviceModule;
 }
@@ -78,6 +79,8 @@ export interface Check {
 }
 
 export interface BuildOptions {
+  /** Phone device or simulator chosen for a development session. */
+  device?: string;
   /** `true` serves or launches after building; `plugins` runs desktop plugins only. */
   dev?: boolean | 'plugins';
   /** Canvas 2D build for older browser TVs. */

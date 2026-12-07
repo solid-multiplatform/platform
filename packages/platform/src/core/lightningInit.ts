@@ -6,8 +6,10 @@ import {
 } from '#default-backend';
 import type { SceneRenderer } from '@solid-multiplatform/renderer/contracts';
 import { Config, DOM_RENDERING } from './config.js';
-import type { DOMRendererMain } from '@solid-multiplatform/renderer/dom';
-import { DomRendererMainSettings } from '@solid-multiplatform/renderer/dom';
+import type {
+  DOMRendererMain,
+  DomRendererMainSettings,
+} from '@solid-multiplatform/renderer/dom';
 import { FontLoadOptions } from './intrinsicTypes.js';
 
 export type SdfFontType = 'ssdf' | 'msdf';
@@ -15,6 +17,15 @@ export type SdfFontType = 'ssdf' | 'msdf';
 export let renderer: lng.RendererMain | DOMRendererMain | SceneRenderer;
 
 export const getRenderer = () => renderer;
+
+/** Releases the active renderer and lets fonts queue for the next scene. */
+export function releaseRenderer(instance: typeof renderer): void {
+  if (instance === undefined || instance !== renderer) return;
+  // Like before the first mount, there is no renderer between scenes. Keep
+  // the exported binding's existing type for applications using it mounted.
+  renderer = undefined!;
+  instance.destroy();
+}
 
 /**
  * A host-provided renderer implementation (a native platform backend, for

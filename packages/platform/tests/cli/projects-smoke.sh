@@ -21,6 +21,21 @@ node --input-type=module -e '
   for (const file of ["package.json", "targets/web/package.json", "targets/desktop/package.json"])
     assert.equal(manifest(file).packageManager, expected);
 '
+video=$(cd "$framework/../video" && npm pack --silent --ignore-scripts --pack-destination "$scratch")
+node "$scratch/package/cli/main.mjs" add video "$scratch/$video"
+cp src/app.tsx src/starter.tsx
+for tv in tizen webos; do
+  cp "$framework/tests/cli/browser-tv-video-fixture.tsx" "src/tv-video.$tv.tsx"
+  cat > "src/app.$tv.tsx" <<'TS'
+import Starter from './starter';
+import TVVideo from './tv-video';
+export default function App() {
+  return location.search === '?video' ? <TVVideo /> : <Starter />;
+}
+TS
+  mkdir -p "targets/$tv/public"
+  cp "$framework/../video/tests/media/green.webm" "targets/$tv/public/green.webm"
+done
 corepack pnpm install
 # The desktop target's build tool is the host package, installed into the app
 # as an optional release, and its runtime compiles the bytecode. Both are
@@ -69,12 +84,29 @@ node "$framework/tests/cli/browser-smoke.mjs" targets/tizen/dist --tv
 test -f targets/tizen/dist/icons/close.png
 test -f targets/tizen/dist/icons/app-own.png
 corepack pnpm build tizen --legacy
-node "$framework/tests/cli/browser-smoke.mjs" targets/tizen/dist-legacy --tv
+node "$framework/tests/cli/browser-smoke.mjs" targets/tizen/dist-legacy --tv --video
+if [[ "$(uname -s)/$(uname -m)" == Linux/x86_64 ]]; then
+  bash "$framework/tests/cli/chromium38.sh" targets/tizen/dist-legacy
+fi
 for tv in webos vizio; do
   cp plugins/greeting/web/index.mjs "plugins/greeting/$tv/index.mjs"
   corepack pnpm build "$tv"
-  node "$framework/tests/cli/browser-smoke.mjs" "targets/$tv/dist" --tv
+  if [[ $tv == webos ]]; then
+    node "$framework/tests/cli/browser-smoke.mjs" "targets/$tv/dist" --tv --video
+  else
+    node "$framework/tests/cli/browser-smoke.mjs" "targets/$tv/dist" --tv
+  fi
 done
+if [[ "$(uname -s)/$(uname -m)" == Linux/x86_64 ]]; then
+  corepack pnpm build webos --legacy
+  ipk=(targets/webos/dist-legacy-package/*.ipk)
+  package_root="$scratch/webos-legacy-package"
+  mkdir -p "$package_root"
+  ar p "${ipk[0]}" data.tar.gz | tar xz -C "$package_root"
+  manifest=$(find "$package_root" -name appinfo.json -print -quit)
+  test -n "$manifest"
+  bash "$framework/tests/cli/chromium38.sh" "$(dirname "$manifest")"
+fi
 # The PS4's empty-space click is Select, not a no-op.
 cp plugins/greeting/web/index.mjs plugins/greeting/ps4/index.mjs
 corepack pnpm build ps4

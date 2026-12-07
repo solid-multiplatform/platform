@@ -1,0 +1,49 @@
+# Form controls and screen states
+
+The components below are exported by `@solid-multiplatform/platform/primitives`. Use `TextField` and `SearchField` from `@solid-multiplatform/platform/app` when a field should open the host's editor for text entry, autofill or the software keyboard. [Text entry](/app-api.md#textfield-and-searchfield)
+
+## Choices and dates
+
+`Checkbox` reads its value from `checked` and sends the next value to `onChange`. A `Radio` row takes `selected` and `onSelect`. Use `RadioGroup` for mutually exclusive options. The group takes the current `value`, an array of labelled options, and an `onChange` callback. Each row's whole hit area is interactive.
+
+```tsx
+import { createSignal } from 'solid-js';
+import { Checkbox, RadioGroup } from '@solid-multiplatform/platform/primitives';
+
+function PlaybackPreferences() {
+  const [captions, setCaptions] = createSignal(true);
+  const [quality, setQuality] = createSignal('auto');
+  return (
+    <view width={320} height={240}>
+      <Checkbox label="Captions" checked={captions} onChange={setCaptions} />
+      <RadioGroup
+        y={64}
+        width={300}
+        value={quality}
+        options={[
+          { value: 'auto', label: 'Automatic quality' },
+          { value: 'low', label: 'Use less data' },
+        ]}
+        onChange={setQuality}
+      />
+    </view>
+  );
+}
+```
+
+`DatePicker` opens as a modal. Pass `visible`, a starting `value`, and `onChange(date)` to receive the committed selection. Use `onRequestClose` to withdraw it. `min` and `max` bound the selectable days, and `withTime` adds hour and minute controls. Arrow keys move through the calendar. Enter selects a day and Done commits the working value.
+
+## Keep fields reachable
+
+- `FocusGroup` takes element refs in `items`, in Tab order. An accessor can omit hidden or unmounted fields. Traversal wraps by default. Set `wrap={false}` to stop at the ends.
+- `SafeArea` insets all four edges by default. Set `edges` to a subset when an outer layout already accounts for the other edges. In padding mode its background reaches the window edges and an inner box holds the children. In margin mode the whole box sits inside the safe area.
+- `KeyboardAvoidingView` supports `behavior="padding"`, `"height"` and `"position"`. Choose which box should reserve bottom space, shrink or move when the keyboard opens. A screen already using keyboard avoidance can pass `enabled={false}` to an inner view.
+- `GestureAlternatives` draws visible actions for interactions such as a swipe. Each action supplies an `id`, a human-readable `label` and a `run` callback. The same action can be reached with a remote, a keyboard or a tap.
+
+## Loading, empty and error states
+
+`ListState` renders a title and message for `status="loading"`, `"empty"` or `"error"`. Pass `actionLabel` and `onAction` to offer a recovery action, and render the actual list when items are ready. Its loading label can remain on an idle scene without scheduling frames.
+
+`AppErrorBoundary` places a Solid error boundary around a subtree. It reports the error to the installed crash service and shows a retry action that resets the boundary. Its `onError(error, reset)` callback can record additional application context.
+
+`createInfiniteItems(fetchPage)` returns `[items, controls]`. The fetcher receives a page number starting at zero and returns a promise for an array. Read `items()` for the accumulated results. Call `controls.setPage(p => p + 1)` when the user reaches the end of the rendered list and `controls.end()` is false. An empty page sets the end flag. Use `setItems`, `setPage` and `setEnd` when starting a different query.

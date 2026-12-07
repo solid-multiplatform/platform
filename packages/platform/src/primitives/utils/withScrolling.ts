@@ -1,10 +1,6 @@
 import { RenderState } from '@solid-multiplatform/renderer/contracts';
-import type {
-  ElementNode,
-  ElementText,
-  INode,
-  Styles,
-} from '../../core/index.js';
+import type { ElementNode, ElementText, Styles } from '../../core/index.js';
+import { getRenderer } from '../../core/lightningInit.js';
 
 export type Scroller = (
   selected: number | ElementNode,
@@ -33,7 +29,7 @@ export interface ScrollableElement extends ElementNode {
 }
 
 const isNotShown = (node: ElementNode | ElementText): boolean => {
-  return (node.lng.renderState as number) !== RenderState.InViewport;
+  return node.renderState !== RenderState.InViewport;
 };
 
 // The geometry one scroll step needs, read once. `start` is the container
@@ -56,8 +52,7 @@ function scrollBounds(
 ): ScrollBounds {
   const axis = isRow ? 'x' : 'y';
   const dimension = isRow ? 'width' : 'height';
-  const lng = component.lng as unknown as INode;
-  const root = lng.stage.root;
+  const root = getRenderer().root;
   const screenSize = isRow ? root.w : root.h;
   const position = component[axis] ?? 0;
   const initialPosition = component._initialPosition ?? position;
@@ -65,7 +60,9 @@ function scrollBounds(
 
   let screenOffset = component._screenOffset;
   if (screenOffset === undefined) {
-    screenOffset = component.offset ?? (isRow ? lng.absX : lng.absY) - position;
+    screenOffset =
+      component.offset ??
+      ((isRow ? component.absX : component.absY) ?? 0) - position;
     component._screenOffset = screenOffset;
   }
   let endOffset = component.endOffset;
@@ -115,8 +112,7 @@ function keepVisible(
   const scaled = size * scale;
   // A focused item scales about its centre.
   const centreInset = (scaled - size) / 2;
-  const lng = selectedEl.lng as unknown as { absX: number; absY: number };
-  const abs = bounds.axis === 'x' ? lng.absX : lng.absY;
+  const abs = (bounds.axis === 'x' ? selectedEl.absX : selectedEl.absY) ?? 0;
   // The candidate position translates the selection by (candidate - position).
   const start = abs + (candidate - bounds.position) - centreInset;
   let next = candidate;
@@ -244,8 +240,7 @@ export function withScrolling(isRow: boolean): Scroller {
       componentRef._initialPosition = position;
     }
 
-    const lng = componentRef.lng as unknown as INode;
-    const root = lng.stage.root;
+    const root = getRenderer().root;
     const screenSize = isRow ? root.w : root.h;
     // Determine if movement is incremental or decremental
     const isIncrementing =
@@ -263,7 +258,9 @@ export function withScrolling(isRow: boolean): Scroller {
         componentRef.endOffset = endOffset;
       }
 
-      screenOffset = offset ?? (isRow ? lng.absX : lng.absY) - position;
+      screenOffset =
+        offset ??
+        ((isRow ? componentRef.absX : componentRef.absY) ?? 0) - position;
       componentRef._screenOffset = screenOffset;
     }
 

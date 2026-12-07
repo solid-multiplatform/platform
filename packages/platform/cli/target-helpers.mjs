@@ -66,7 +66,22 @@ export function commonChecks(ctx) {
 export function buildTarget(ctx, target, options = {}) {
   /** @type {NonNullable<TargetContext['buildProject']>} */
   const pipeline = ctx.buildProject ?? /** @type {any} */ (build);
-  pipeline(ctx.root, target, options.dev ?? false, options.legacy ?? false);
+  const session =
+    options.device === undefined
+      ? pipeline(
+          ctx.root,
+          target,
+          options.dev ?? false,
+          options.legacy ?? false,
+        )
+      : pipeline(
+          ctx.root,
+          target,
+          options.dev ?? false,
+          options.legacy ?? false,
+          options.device,
+        );
+  if (session instanceof Promise) return session;
 }
 
 /** Loads `cli/roku-device.mjs`, or the module a test supplied. */

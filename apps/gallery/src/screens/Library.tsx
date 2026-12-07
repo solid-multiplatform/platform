@@ -1,4 +1,5 @@
 import { For, Show, type JSX } from 'solid-js';
+import type { ElementNode } from '@solid-multiplatform/platform';
 import { Column, Row } from '@solid-multiplatform/platform/primitives';
 import { Cover } from '../components/Cover';
 import { Glyph, type GlyphName } from '../components/Glyph';
@@ -122,20 +123,33 @@ function AlbumCard(props: {
   size: number;
   width: number;
   family: UiFamily;
-  onOpen?: (album: Album) => void;
+  hiddenCover?: ElementNode;
+  onOpen?: (album: Album, cover: ElementNode | undefined) => void;
 }): JSX.Element {
+  let cover: ElementNode | undefined;
+  const open = () => props.onOpen?.(props.album, cover);
   return (
     <view
       width={props.width}
       display="flex"
       flexDirection="column"
       gap={S(2)}
-      onEnter={() => props.onOpen?.(props.album)}
-      onMouseClick={() => props.onOpen?.(props.album)}
+      role="button"
+      ariaLabel={props.album.title}
+      onEnter={open}
+      onMouseClick={open}
       cursorStyle="pointer"
       style={{ $focus: { color: 0x00000000 } }}
     >
-      <Cover album={props.album} size={props.size} radius={R.medium} />
+      <Cover
+        ref={(node) => {
+          cover = node;
+        }}
+        album={props.album}
+        size={props.size}
+        radius={R.medium}
+        hidden={props.hiddenCover !== undefined && props.hiddenCover === cover}
+      />
       <view display="flex" flexDirection="column" gap={2}>
         <text
           width={props.width}
@@ -166,7 +180,8 @@ function Rail(props: {
   family: UiFamily;
   width: number;
   cardSize: number;
-  onOpenAlbum?: (album: Album) => void;
+  hiddenCover?: ElementNode;
+  onOpenAlbum?: (album: Album, cover: ElementNode | undefined) => void;
 }): JSX.Element {
   return (
     <view
@@ -199,6 +214,7 @@ function Rail(props: {
                 size={props.cardSize}
                 width={props.cardSize}
                 family={props.family}
+                hiddenCover={props.hiddenCover}
                 onOpen={props.onOpenAlbum}
               />
             )}
@@ -215,7 +231,8 @@ export function Library(props: {
   height: number;
   onOpenCreate?(): void;
   topNav?: JSX.Element;
-  onOpenAlbum?(album: Album): void;
+  hiddenCover?: ElementNode;
+  onOpenAlbum?(album: Album, cover: ElementNode | undefined): void;
 }): JSX.Element {
   const tv = () => props.family === 'tv';
   const mobile = () => props.family === 'mobile';
@@ -325,6 +342,7 @@ export function Library(props: {
               family={props.family}
               width={width()}
               cardSize={card()}
+              hiddenCover={props.hiddenCover}
               onOpenAlbum={props.onOpenAlbum}
             />
           )}

@@ -5,8 +5,10 @@ import {
   impact,
   keepAwake,
   lockOrientation,
+  notificationFeedback,
   openExternal,
   readClipboard,
+  selectionFeedback,
   setAppVersion,
   share,
   vibrate,
@@ -167,6 +169,52 @@ v.describe('device services', () => {
     await vibrate(50);
     v.expect(patterns).toEqual([10, 50]);
   });
+
+  v.it(
+    'plays a selection tick and outcome feedback through the port',
+    async () => {
+      const played: string[] = [];
+      provide({
+        haptics: {
+          impact: async (style) => {
+            played.push(style);
+          },
+          vibrate: async () => {},
+          selection: async () => {
+            played.push('selection');
+          },
+          notification: async (type) => {
+            played.push(type);
+          },
+        },
+      });
+      await selectionFeedback();
+      await notificationFeedback('success');
+      await notificationFeedback('warning');
+      await notificationFeedback('error');
+      v.expect(played).toEqual(['selection', 'success', 'warning', 'error']);
+    },
+  );
+
+  v.it(
+    'falls back to an impact for a port with only impact and vibrate',
+    async () => {
+      const impacts: string[] = [];
+      provide({
+        haptics: {
+          impact: async (style) => {
+            impacts.push(style);
+          },
+          vibrate: async () => {},
+        },
+      });
+      await selectionFeedback();
+      await notificationFeedback('success');
+      await notificationFeedback('warning');
+      await notificationFeedback('error');
+      v.expect(impacts).toEqual(['light', 'medium', 'medium', 'heavy']);
+    },
+  );
 
   v.it('reports host device info with the app version', async () => {
     provide({
@@ -338,6 +386,10 @@ v.describe('device services', () => {
           // Documented as silent no-ops and soft results.
           await v.expect(impact('heavy')).resolves.toBeUndefined();
           await v.expect(vibrate(10)).resolves.toBeUndefined();
+          await v.expect(selectionFeedback()).resolves.toBeUndefined();
+          await v
+            .expect(notificationFeedback('error'))
+            .resolves.toBeUndefined();
           await v.expect(batteryState()).resolves.toBeUndefined();
           await v.expect(lockOrientation('any')).resolves.toBeUndefined();
           await v

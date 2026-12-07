@@ -30,7 +30,8 @@ import {
   isFunction,
 } from './utils.js';
 import { isDev, SHADERS_ENABLED } from './env.js';
-import { Config, isDomRendererActive } from './config.js';
+import { Config } from './config.js';
+import { wantsReducedMotion } from './motionPreference.js';
 import type {
   RendererMain,
   INode,
@@ -49,6 +50,7 @@ import type {
   SceneRenderer,
   SceneShader,
   SceneTextNode,
+  SceneTextGeometry,
   SceneTextProps,
   SceneNodeProps,
 } from '@solid-multiplatform/renderer/contracts';
@@ -95,6 +97,61 @@ const stoppedAnimation: SceneAnimationController = {
   restore: () => stoppedAnimation,
   waitUntilStopped: () => Promise.resolve(),
 };
+/**
+ * What `animate()` returns while the user's reduced-motion preference is on:
+ * `start()` puts the props on their targets at once and the run counts as
+ * stopped, so `chain().start()` and any `waitUntilStopped()` caller go on.
+ * An animation that ends where it began (a loop, `stopMethod: 'reverse'`)
+ * moves nothing.
+ */
+function landedAnimation(
+  node: SceneNode,
+  props: Partial<AnimateProps>,
+  settings: AnimationSettings,
+): SceneAnimationController {
+  const lands = !settings.loop && settings.stopMethod !== 'reverse';
+  const target = node as unknown as Record<string, unknown>;
+  let before: Record<string, unknown> | undefined;
+  const write = (values: Record<string, unknown>) => {
+    for (const name in values) {
+      const value = values[name];
+      if (name !== 'shaderProps') target[name] = value;
+      else if (node.shader?.props) Object.assign(node.shader.props, value);
+    }
+  };
+  const controller: SceneAnimationController = {
+    state: 'stopped',
+    progress: 0,
+    velocity: 0,
+    start() {
+      if (lands) {
+        if (before === undefined) {
+          before = {};
+          for (const name in props) {
+            if (name === 'shaderProps') {
+              const original: Record<string, unknown> = {};
+              if (typeof props.shaderProps === 'object') {
+                for (const key in props.shaderProps)
+                  original[key] = node.shader?.props?.[key];
+              }
+              before[name] = original;
+            } else before[name] = target[name];
+          }
+        }
+        write(props);
+      }
+      return controller;
+    },
+    stop: () => controller,
+    pause: () => controller,
+    restore() {
+      if (before !== undefined) write(before);
+      return controller;
+    },
+    waitUntilStopped: () => Promise.resolve(),
+  };
+  return controller;
+}
 const elementDeleteQueue: ElementNode[] = [];
 
 export function enqueueDelete(node: ElementNode, n: number): void {
@@ -467,7 +524,15 @@ const LightningRendererNumberProps = [
   'x',
   'y',
   'zIndex',
-];
+] as const;
+
+type ImmediateProp =
+  | (typeof LightningRendererNumberProps)[number]
+  | 'width'
+  | 'height';
+// Setters run synchronously. Keep the scope local to the element, including
+// any related props written by the same setter, such as an aspect ratio.
+let immediateNode: ElementNode | undefined;
 
 const LightningRendererNonAnimatingProps = [
   'absX',
@@ -516,27 +581,10 @@ declare global {
 
 initClickInspector();
 
-/** One line of a text node's glyph geometry (see {@link ElementNode.getTextGeometry}). */
-export interface TextGeometryLine {
-  text: string;
-  /** Index of `text[0]` in the geometry's `text`. */
-  start: number;
-  /** Line box, local to the text block. */
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  baseline: number;
-  /** x of each character boundary relative to `x`; length `text.length + 1`. */
-  charX: number[];
-}
-
-/** A text node's lines, for selection hit-testing and highlights. */
-export interface TextGeometry {
-  /** The lines joined by `\n`: what a selection copies. */
-  text: string;
-  lines: TextGeometryLine[];
-}
+export type {
+  SceneTextGeometry as TextGeometry,
+  SceneTextGeometryLine as TextGeometryLine,
+} from '@solid-multiplatform/renderer/contracts';
 
 /** `ElementNode.lng` before the node is rendered: the props to create it with. */
 type PendingNodeProps = Partial<ElementNode> & { shader?: any };
@@ -1139,8 +1187,10 @@ export class ElementNode {
     if (this.rendered) {
       if (!this.lng.shader) {
         this.lng.shader = Config.convertToShader(this, target as StyleEffects);
-      } else if (isDomRendererActive()) {
-        // eslint-disable-next-line no-self-assign -- lng.shader is a setter, force style update
+      } else {
+        // Re-assign so backends that compute styles from shader props (such as
+        // DOM) reapply on mutation; WebGL, Canvas and Roku no-op on identity.
+        // eslint-disable-next-line no-self-assign
         this.lng.shader = this.lng.shader;
       }
     } else if (this.lng.shader?.props !== target) {
@@ -1412,10 +1462,27 @@ export class ElementNode {
       : shaderProps;
   }
 
+  /** Renderer's current viewport classification for this element. */
+  get renderState(): RendererNode['renderState'] {
+    return this.lng.renderState as RendererNode['renderState'];
+  }
+
+  /** Write a numeric prop through its setter, without starting a transition. */
+  setImmediate(name: ImmediateProp, value: number): void {
+    const previous = immediateNode;
+    immediateNode = this;
+    try {
+      this[name] = value;
+    } finally {
+      immediateNode = previous;
+    }
+  }
+
   _sendToLightningAnimatable(name: string, value: number) {
     if (
       this.rendered &&
       this.transition &&
+      immediateNode !== this &&
       Config.animationsEnabled &&
       (this.transition === true ||
         this.transition[name] ||
@@ -1470,10 +1537,12 @@ export class ElementNode {
       if (isDev) console.log('NOT RENDERED! CANNOT ANIMATE');
       return stoppedAnimation;
     }
-    return (this.lng as SceneNode).animate(
-      props,
-      animationSettings || this.animationSettings || {},
-    );
+    const settings = animationSettings || this.animationSettings || {};
+    // The one place the reduced-motion preference reaches a direct
+    // animation; the `transition` prop is gated by Config.animationsEnabled.
+    if (wantsReducedMotion())
+      return landedAnimation(this.lng as SceneNode, props, settings);
+    return (this.lng as SceneNode).animate(props, settings);
   }
 
   chain(props: Partial<AnimateProps>, animationSettings?: AnimationSettings) {
@@ -1569,62 +1638,10 @@ export class ElementNode {
     return result;
   }
 
-  /**
-   * The laid-out lines of a text node, for hit-testing and drawing a
-   * selection highlight: each line's text, its box and the x of every
-   * character boundary. Read-only and computed on request (never a frame).
-   *
-   * A backend that knows its glyph geometry exposes it on the node (the
-   * WebGL backend's `renderer.textNodes.selectionGeometry`). The DOM
-   * backend does not: its fallback is one box per `\n` line with the
-   * measured width shared evenly between characters, which is enough for
-   * tests and for the DOM renderer's own non-glyph text.
-   */
-  getTextGeometry(): TextGeometry | null {
-    const lng = this.lng as unknown as {
-      id?: number;
-      renderer?: {
-        textNodes?: {
-          selectionGeometry?(id: number): TextGeometry | null;
-        };
-      };
-    };
-    const backend = lng?.renderer?.textNodes;
-    if (
-      typeof backend?.selectionGeometry === 'function' &&
-      typeof lng.id === 'number'
-    ) {
-      const geometry = backend.selectionGeometry(lng.id);
-      if (geometry !== null) return geometry;
-    }
-    const text = this.text ?? '';
-    const width = this.width || 0;
-    const height = this.height || 0;
-    if (text.length === 0 || !(width > 0)) return null;
-    const parts = text.split('\n');
-    const lineHeight = height > 0 ? height / parts.length : 0;
-    const lines: TextGeometryLine[] = [];
-    let start = 0;
-    for (let i = 0; i < parts.length; i++) {
-      if (i > 0) start += 1;
-      const lineText = parts[i]!;
-      const charX: number[] = new Array(lineText.length + 1);
-      for (let k = 0; k <= lineText.length; k++) {
-        charX[k] = lineText.length > 0 ? (width * k) / lineText.length : 0;
-      }
-      lines.push({
-        text: lineText,
-        start,
-        x: 0,
-        y: i * lineHeight,
-        width,
-        height: lineHeight,
-        baseline: (i + 0.8) * lineHeight,
-        charX,
-      });
-      start += lineText.length;
-    }
-    return { text, lines };
+  /** The rendered text's line and glyph positions in the node's coordinates. */
+  getTextGeometry(): SceneTextGeometry | null {
+    if (!this.rendered || !isElementText(this)) return null;
+    return (this.lng as SceneTextNode).getTextGeometry?.() ?? null;
   }
 
   destroy() {

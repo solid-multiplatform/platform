@@ -1,4 +1,14 @@
-import { viewport } from './viewport.js';
+import { getRenderer } from '../core/lightningInit.js';
+import { chooseMotionDefaults } from '../core/motionDefaults.js';
+import { useCapabilities } from './capabilities.js';
+
+/** Pick a screen transition for the active target and its renderer. */
+export function motionDefaults() {
+  return chooseMotionDefaults(
+    useCapabilities(),
+    getRenderer()?.capabilities?.compositorProps ?? [],
+  );
+}
 
 interface Controller {
   start(): unknown;
@@ -20,7 +30,8 @@ export function transition(
     running.set(node, tracks);
   }
   const owned = new Map<string, Controller>();
-  const immediate = viewport().reducedMotion || options.duration === 0;
+  // Reduced motion is the node's business: its `animate` lands at once.
+  const immediate = options.duration === 0;
   for (const [name, value] of Object.entries(props)) {
     const old = tracks.get(name);
     old?.stop();

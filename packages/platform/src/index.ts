@@ -5,4 +5,4 @@ export {
   isDomRenderer,
   loadFontToDom,
 } from '@solid-multiplatform/renderer/dom';
-export * from './core/shaders.js';
+export * from './hosts/webgl-shaders.js';

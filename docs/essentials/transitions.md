@@ -181,9 +181,6 @@ A `chain` call without settings reuses the settings of the one before it.
 `Config.animationsEnabled = false` turns every transition off. Values change at
 once. It does not stop direct `animate` calls.
 
-`Config.animationsEnabled` also reads as `false` while the user's
-reduced-motion preference is on.
-
 To skip transitions while a page first renders:
 
 ```ts
@@ -196,13 +193,47 @@ onMount(() => {
 });
 ```
 
-To set one value without its transition, write to the backend node:
+Use `setImmediate` to write a numeric prop through its usual setter and skip
+its transition. An animation already running on that property continues.
 
 ```ts
-tile.lng.alpha = 0.5;
+tile.setImmediate('alpha', 0.5);
 ```
 
-`lng` is a legacy name and will be renamed before 1.0.
+## Platform motion defaults
+
+`motionDefaults()` from `@solid-multiplatform/platform/motion` chooses a
+screen transition from the host and renderer capabilities. Pass it to the
+`motion` prop on `Screen`, `ScreenTransition` or `Presence`.
+
+```tsx
+import { motionDefaults } from '@solid-multiplatform/platform/motion';
+
+<Screen motion={motionDefaults()}>{content}</Screen>;
+```
+
+The iOS preset uses a spring and TV uses a short fade. The Android preset
+uses Material's emphasized deceleration curve. [Material motion guidance](https://github.com/material-components/material-components-android/blob/master/docs/theming/Motion.md#curves-easing--duration)
+
+A renderer that advertises compositor alpha gets a fade with a named easing.
+On Roku that easing maps to SceneGraph's `outCubic`.
+An explicit spring on Roku uses the renderer's JavaScript clock.
+
+## Reduced motion
+
+When the user has asked their device for less motion, nothing animates:
+
+- A `transition` writes its value at once. `Config.animationsEnabled` reads as
+  `false` while the preference is on.
+- `animate()`, and so `chain()`, puts the props on their targets at `start()`.
+  The controller is already stopped, so `waitUntilStopped()` resolves and a
+  chain goes on.
+- An animation that ends where it began does not move: a `loop`, or
+  `stopMethod: 'reverse'`. `Marquee` does not scroll.
+- `FadeInOut` shows and hides without a fade.
+
+You do not check the preference yourself. `viewport().reducedMotion` tells you
+what it is, for a design that should change, not only stop.
 
 ## `onAnimation`
 
@@ -231,3 +262,7 @@ tile.lng.alpha = 0.5;
 
 In both, `this` is the `ElementNode`, `name` is the prop and `endValue` its
 target.
+
+## Fade a subtree on insertion and removal
+
+`FadeInOut` from `@solid-multiplatform/platform/primitives` animates its view's opacity as it enters and leaves the scene. Place the component inside the conditional that owns its lifetime. It accepts the same scene-node props as a view. For an existing element, `fadeIn(element)` starts the entrance and `await fadeOut(element)` waits for the exit before the caller removes it.

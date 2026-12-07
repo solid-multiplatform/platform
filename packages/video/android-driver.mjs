@@ -56,6 +56,7 @@ export function pendingAndroidDriver(start, bind) {
     'setMuted',
     'selectAudioTrack',
     'selectTextTrack',
+    'selectQuality',
     'detach',
     'attach',
     'counters',
