@@ -28,6 +28,8 @@
   - [System bars and insets](/essentials/system-bars.md)
   - [Task scheduler](/essentials/taskscheduler.md)
 - Primitives
+  - [Overlays](/primitives/overlays.md)
+  - [Form controls and screen states](/primitives/forms-and-states.md)
   - [Row and Column](/primitives/row_column.md)
   - [Markdown and agent chat](/primitives/markdown.md)
   - [Grid](/primitives/grid.md)
