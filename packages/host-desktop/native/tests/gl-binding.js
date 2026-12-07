@@ -83,9 +83,12 @@ var TEXTURED =
 function draw() {
   var width = gl.drawingBufferWidth;
   var height = gl.drawingBufferHeight;
+  // A display smaller than the requested 1280x720 (such as a hosted macOS VM)
+  // clamps the window to its visible frame; scale pixel probes from the actual
+  // drawing buffer so every check samples the same clip-space point.
   check(
     'drawing buffer size',
-    width === 1280 && height === 720,
+    width >= 640 && height >= 480,
     width + 'x' + height,
   );
   check('context is not lost', gl.isContextLost() === false);
@@ -144,12 +147,32 @@ function draw() {
   gl.uniform4f(rect, -1, -1, 0.5, 1);
   gl.uniform4f(tint, 1, 0.5, 0, 1);
   gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0);
-  expectPixel('quad, uniform4f', 100, 100, [255, 128, 0, 255]);
-  expectPixel('outside the quad', 400, 100, [0, 0, 0, 255]);
+  expectPixel(
+    'quad, uniform4f',
+    Math.floor(width * 0.08),
+    Math.floor(height * 0.14),
+    [255, 128, 0, 255],
+  );
+  expectPixel(
+    'outside the quad',
+    Math.floor(width * 0.32),
+    Math.floor(height * 0.14),
+    [0, 0, 0, 255],
+  );
   gl.uniform4fv(tint, new Float32Array([0, 1, 0, 1]));
   gl.drawElements(gl.TRIANGLES, 3, gl.UNSIGNED_SHORT, 6);
-  expectPixel('second triangle, uniform4fv', 300, 340, [0, 255, 0, 255]);
-  expectPixel('first triangle untouched', 20, 20, [255, 128, 0, 255]);
+  expectPixel(
+    'second triangle, uniform4fv',
+    Math.floor(width * 0.23),
+    Math.floor(height * 0.46),
+    [0, 255, 0, 255],
+  );
+  expectPixel(
+    'first triangle untouched',
+    Math.floor(width * 0.02),
+    Math.floor(height * 0.03),
+    [255, 128, 0, 255],
+  );
   // WebGL ignores a uniform set through a null location.
   gl.uniform4f(null, 1, 1, 1, 1);
   gl.uniform4fv(null, new Float32Array(4));
@@ -213,8 +236,18 @@ function draw() {
     bytes,
   );
   gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0);
-  expectPixel('textured quad, first texel', 700, 400, [255, 0, 0, 255]);
-  expectPixel('textured quad, last texel', 1200, 700, [255, 255, 255, 255]);
+  expectPixel(
+    'textured quad, first texel',
+    Math.floor(width * 0.6),
+    Math.floor(height * 0.6),
+    [255, 0, 0, 255],
+  );
+  expectPixel(
+    'textured quad, last texel',
+    Math.floor(width * 0.9),
+    Math.floor(height * 0.9),
+    [255, 255, 255, 255],
+  );
   expectTexel('bytes upload as written', two, 1, 0, [0, 255, 0, 128]);
 
   // 3. The settings GL does not have.
@@ -324,7 +357,7 @@ function draw() {
   );
   check('compressed upload accepted', gl.getError() === gl.NO_ERROR);
   gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0);
-  var red = pixel(900, 500);
+  var red = pixel(Math.floor(width * 0.75), Math.floor(height * 0.75));
   check(
     'compressed texture draws',
     red[0] > 250 && red[1] < 8 && red[2] < 8,
