@@ -49,3 +49,5 @@ What this does not cover:
 ## Launch links
 
 On Tizen the links service reads the app-control URI, or the Smart Hub preview PAYLOAD, at launch and on an appcontrol event. On webOS it reads launchParams and the details of webOSLaunch and webOSRelaunch. A string URL or an object with a url field passes through. Other parameter objects become a target URI such as `webos://deeplink?episode=12`. The web location remains available when the app starts without vendor parameters. [Samsung Smart Hub preview](https://developer.samsung.com/smarttv/develop/guides/smart-hub-preview/implementing-public-preview.html) and [LG app lifecycle](https://webostv.developer.lge.com/develop/guides/app-lifecycle-management).
+
+The Linux projects check runs the Tizen legacy assets and the extracted webOS legacy IPK in Chromium 38.0.2125.0 under Xvfb. It checks for painted Canvas 2D pixels and activates a rendered plugin button. Vendor launch parameters are covered separately with simulated events.

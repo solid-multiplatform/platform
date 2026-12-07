@@ -550,7 +550,7 @@ Notes:
 - `solid-platform add video <release.tgz>`, android, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; the Media3 player is asserted inside the APK, for the TV and the phone)
 - `solid-platform add video <release.tgz>`, ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; the added adapter plays a clip in a simulator)
 - `solid-platform add desktop [<tarball> | <url> | none]`, desktop-linux: packages/platform/tests/cli/desktop-smoke.sh (desktop-runtime.yml: linux; `add desktop <tgz>` installs the packed host into a generated app, which then builds and runs)
-- Browser TV package (Tizen `.wgt`, webOS `.ipk`), webos: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; the `.ipk` is asserted at `targets/webos/dist-package`)
+- Browser TV package (Tizen `.wgt`, webOS `.ipk`), webos: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; the .ipk is asserted at targets/webos/dist-package, and its legacy counterpart is extracted and run in Chromium 38 to verify Canvas 2D drawing and activation)
 - Roku channel zip, roku: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; opens the zip and asserts its components)
 - Android debug APK, android, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; asserts the APK and its three ABI slices for the TV and the phone; not installed on a device in CI)
 - Apple simulator app, ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; installed and launched in a simulator)

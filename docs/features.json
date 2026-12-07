@@ -2348,7 +2348,7 @@
             },
             "webos": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; the `.ipk` is asserted at `targets/webos/dist-package`)"
+              "evidence": "packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; the .ipk is asserted at targets/webos/dist-package, and its legacy counterpart is extracted and run in Chromium 38 to verify Canvas 2D drawing and activation)"
             },
             "vizio": {
               "status": "unavailable",
