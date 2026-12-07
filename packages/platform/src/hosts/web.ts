@@ -20,6 +20,7 @@ import type {
 import { bindBrowserViewport } from './web-services/viewport.js';
 import type { PlatformTarget } from '../sdk/capabilities.js';
 import { resetCursor, setCursor } from '../sdk/cursor.js';
+import { tvLaunchLinks } from './tv-launch-links.js';
 import { createBrowserHistory } from './web-history.js';
 import { bindBackKey, createBackDispatcher } from '../sdk/shortcuts.js';
 import { browserEditorHost } from './web-services/editor.js';
@@ -147,8 +148,13 @@ export function createWebHost(
     launch(run) {
       const surface = webSurface(options.root);
       // First: binding the viewport reads the colour scheme service.
+      const launchLinks =
+        target === 'webos' || target === 'tizen'
+          ? tvLaunchLinks(target)
+          : undefined;
       const removeServices = installServices({
         ...(target === 'web' ? webServices : tvWebServices),
+        ...(launchLinks && { links: launchLinks.port }),
         ...webAppServices(options.namespace ?? 'app'),
         ...(registerCutout && {
           videoSurface: () =>
@@ -193,6 +199,7 @@ export function createWebHost(
         semantics?.dispose();
         viewport.dispose();
         removeServices();
+        launchLinks?.dispose();
       };
       let stop: () => void;
       try {
