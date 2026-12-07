@@ -9,12 +9,12 @@ import { bindSceneTouch } from '../nativescript/touch.mjs';
 import { runNativeApp } from '../nativescript/boot.mjs';
 
 /** Forward a UIKit tap in scene coordinates, taking the view's measured size into account. */
-export function runIOS(loadApp) {
+export function runIOS(loadApp, options = {}) {
   const links = captureAppleLinks();
   const orientation = captureAppleOrientation();
   // The host's history is created by `runNativeApp` and passed to the app;
   // iOS has no hardware Back to drive it (the system swipe is out of scope).
-  runNativeApp(
+  return runNativeApp(
     'ios',
     loadApp,
     (canvas, _bridge, platform, root) => {
@@ -47,7 +47,6 @@ export function runIOS(loadApp) {
         },
       };
     },
-    undefined,
-    createPhoneRoot,
+    { ...options, createRoot: options.createRoot ?? createPhoneRoot },
   );
 }

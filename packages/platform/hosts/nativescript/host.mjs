@@ -145,11 +145,19 @@ function launchApplication(form, options, run) {
   let stopped = false;
   let stop;
   void import(/* @vite-ignore */ './application.mjs')
-    .then(({ launchApplication: launch }) => {
-      if (!stopped) stop = launch(form, options, run);
+    .then(({ loadNativeLauncher }) => loadNativeLauncher(form.target))
+    .then((launch) => {
+      if (stopped) return;
+      stop = launch(
+        async (host) => ({
+          mount: () => launchEstablished(form, { ...options, host }, run),
+        }),
+        options,
+      );
     })
     .catch((error) => console.error('Native host startup failed', error));
   return () => {
+    if (stopped) return;
     stopped = true;
     stop?.();
   };

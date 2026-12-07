@@ -10,4 +10,4 @@ export function runAndroid(
     /** The settings namespace, the app's background jobs, preview services. */
     services?: Pick<AndroidServicesOptions, 'namespace' | 'jobs' | 'preview'>;
   },
-): void;
+): () => void;

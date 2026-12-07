@@ -32,7 +32,7 @@ function reportStartupFailure(message, error) {
 class AndroidSceneCanvas extends Canvas {
   disposeNativeView() {
     try {
-      this.stopScene();
+      this.stopScene?.();
     } catch (error) {
       reportStartupFailure('Native scene cleanup failed', error);
     } finally {
@@ -54,9 +54,13 @@ class AndroidSceneRoot extends GridLayout {
   }
 
   disposeNativeView() {
-    this.removeChild(this.scene);
-    this.scene = undefined;
-    super.disposeNativeView();
+    try {
+      this.scene.stopScene?.();
+    } finally {
+      this.removeChild(this.scene);
+      this.scene = undefined;
+      super.disposeNativeView();
+    }
   }
 }
 
@@ -64,18 +68,23 @@ export function runNativeApp(
   target,
   loadApp,
   bindDevice,
-  createCanvas = (CanvasView) => new CanvasView(),
-  createRoot = () => new GridLayout(),
+  {
+    createCanvas = (CanvasView) => new CanvasView(),
+    createRoot = () => new GridLayout(),
+    history: suppliedHistory,
+  } = {},
 ) {
   installShims();
   const android = target === 'android' || target === 'android-tv';
 
+  let stopped = false;
+  let disposeCurrent;
   const makeScene = (root, CanvasView) => {
     const canvas = createCanvas(CanvasView);
     canvas.width = '100%';
     canvas.height = '100%';
     canvas.iosOverflowSafeArea = true;
-    let active = true;
+    let active = !stopped;
     let binding;
     let lifecycle;
     let dispose;
@@ -96,6 +105,7 @@ export function runNativeApp(
     const stop = () => {
       if (!active) return;
       active = false;
+      if (disposeCurrent === stop) disposeCurrent = undefined;
       Application.off('exit', stop);
       canvas.off('ready', ready);
       lifecycle?.unbind();
@@ -123,7 +133,7 @@ export function runNativeApp(
       platform.Config.preventDefaultOnHandledKeys = true;
       platform.setCapabilities(target);
       const bridge = new KeyBridge();
-      const history = createMemoryHistory();
+      const history = suppliedHistory ?? createMemoryHistory();
       const exit = android
         ? () => {
             try {
@@ -182,6 +192,8 @@ export function runNativeApp(
         }
       });
     };
+    if (!active) return canvas;
+    disposeCurrent = stop;
     Application.on('exit', stop);
     canvas.once('ready', ready);
     if (android) canvas.stopScene = stop;
@@ -199,4 +211,8 @@ export function runNativeApp(
       return root;
     },
   });
+  return () => {
+    stopped = true;
+    disposeCurrent?.();
+  };
 }
