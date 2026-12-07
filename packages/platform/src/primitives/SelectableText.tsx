@@ -98,12 +98,8 @@ export function SelectableText(props: SelectableTextProps): JSX.Element {
   let lastClick = { time: 0, x: 0, y: 0 };
 
   /** The text backend's line geometry, as the selection model reads it. */
-  const readLayout = (): SelectionLayout | null => {
-    const geometry = textNode?.getTextGeometry();
-    return geometry === null || geometry === undefined
-      ? null
-      : { text: geometry.text, lines: geometry.lines };
-  };
+  const readLayout = (): SelectionLayout | null =>
+    textNode?.getTextGeometry() ?? null;
 
   const localPoint = (point: { x: number; y: number }) => ({
     x: point.x - (wrapper?.absX || 0),

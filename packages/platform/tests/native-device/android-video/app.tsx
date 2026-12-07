@@ -21,39 +21,33 @@ import { Video } from '@solid-multiplatform/video/scene';
 import { createSignal, onMount, Show } from 'solid-js';
 
 const CLIP = 'asset:///app/green.webm';
-/** Where the video is, in scene units. */
-const BOX = { x: 40, y: 120, width: 320, height: 180 };
+const SOURCE = {
+  src: CLIP,
+  metadata: { title: 'Solid Video Probe', artist: 'Media3' },
+};
+/** Fit a 16:9 video within the viewport, with red space on both sides. */
+function videoBox(viewportWidth: number) {
+  const x = 40;
+  const width = Math.min(320, Math.floor((viewportWidth - 2 * x) / 16) * 16);
+  return { x, y: 120, width, height: (width * 9) / 16 };
+}
 const RED = 0xff0000ff;
 
-// Timers that last: every interval, and a timeout with a delay. Counted for
-// the suite's idle case. A zero-delay timeout is a deferred call, gone at
-// once (the adapter releases an engine that way).
-const lasting = new Set<unknown>();
-for (const kind of ['Timeout', 'Interval'] as const) {
-  const scope = globalThis as unknown as Record<string, Function>;
-  const set = scope['set' + kind]!;
-  const clear = scope['clear' + kind]!;
-  scope['set' + kind] = (
-    callback: (...args: unknown[]) => void,
-    delay?: number,
-    ...rest: unknown[]
-  ) => {
-    const handle: unknown = set(
-      (...args: unknown[]) => {
-        if (kind === 'Timeout') lasting.delete(handle);
-        callback(...args);
-      },
-      delay,
-      ...rest,
-    );
-    if (kind === 'Interval' || (delay ?? 0) > 0) lasting.add(handle);
-    return handle;
-  };
-  scope['clear' + kind] = (handle: unknown) => {
-    lasting.delete(handle);
-    clear(handle);
-  };
-}
+// Media3 polls the position with an interval. NativeScript and the renderer
+// also schedule one-shot callbacks in this app. The isolated Android engine
+// suite checks both intervals and timeouts.
+const intervals = new Set<unknown>();
+const setIntervalBeforeProbe = globalThis.setInterval;
+const clearIntervalBeforeProbe = globalThis.clearInterval;
+globalThis.setInterval = ((...args: Parameters<typeof setInterval>) => {
+  const handle = setIntervalBeforeProbe(...args);
+  intervals.add(handle);
+  return handle;
+}) as typeof setInterval;
+globalThis.clearInterval = (handle) => {
+  if (handle !== undefined) intervals.delete(handle);
+  clearIntervalBeforeProbe(handle);
+};
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -61,7 +55,7 @@ interface Result {
   capabilities?: unknown;
   conformance: { name: string; error?: string }[];
   scene?: {
-    box: typeof BOX;
+    box: ReturnType<typeof videoBox>;
     viewport: { width: number; height: number };
     state: string;
     position: number;
@@ -71,12 +65,14 @@ interface Result {
   };
   /** Each step as it is reached; the driver reads them in order. */
   pip?: { available: boolean; auto: boolean; steps: string[] };
+  background?: { phase: string; before?: number; after?: number };
   done?: boolean;
   failure?: string;
 }
 
 export default function App() {
   const viewport = useViewport;
+  const box = () => videoBox(viewport().width);
   const [scene, setScene] = createSignal(false);
   const result: Result = { conformance: [] };
   const file = File.fromPath(knownFolders.documents().path + '/video.json');
@@ -152,19 +148,23 @@ export default function App() {
       source: { src: CLIP },
       missing: { src: 'asset:///app/no-such-clip.webm' },
       elapse: (seconds: number) => wait(seconds * 1000),
-      scheduled: () => lasting.size,
+      scheduled: () => intervals.size,
     };
     for (const c of playerConformance(harness)) {
       const entry: Result['conformance'][number] = { name: c.name };
+      let watchdog: ReturnType<typeof setTimeout> | undefined;
       try {
-        await Promise.race([
-          c.run(),
-          wait(60000).then(() => {
-            throw new Error('timed out after 60 s');
-          }),
-        ]);
+        const deadline = new Promise<never>((_, reject) => {
+          watchdog = setTimeout(
+            () => reject(new Error('timed out after 60 s')),
+            60000,
+          );
+        });
+        await Promise.race([c.run(), deadline]);
       } catch (error) {
         entry.error = String((error as Error).message ?? error);
+      } finally {
+        clearTimeout(watchdog);
       }
       for (const surface of made.splice(0)) surface.release();
       result.conformance.push(entry);
@@ -180,7 +180,7 @@ export default function App() {
       await wait(100);
     }
     result.scene = {
-      box: BOX,
+      box: box(),
       viewport: { width: viewport().width, height: viewport().height },
       state: snapshot?.state ?? 'none',
       position: snapshot?.position ?? 0,
@@ -192,11 +192,58 @@ export default function App() {
     result.scene.later = snapshot?.position ?? 0;
   }
 
+  async function backgroundPlayback() {
+    const current = player!;
+    if (!current.capabilities.backgroundAudio) return;
+    await driver('start-background');
+    await current.setRate(0.5);
+    await current.setBackgroundAudio(true);
+    await current.seek(0);
+    await current.play();
+    await reach(() => snapshot?.state === 'playing', 'background clip playing');
+    const background = (result.background = { phase: 'enabled' });
+    save();
+
+    // Sample after the driver has confirmed that Home is in front.
+    await driver('home-with-background');
+    const before = current.snapshot.position;
+    await reach(
+      () => current.snapshot.position > before + 0.25,
+      'position advancing while the app is in the background',
+    );
+    Object.assign(background, {
+      phase: 'advanced',
+      before,
+      after: current.snapshot.position,
+    });
+    save();
+
+    await driver('return-from-background');
+    await current.stop();
+    background.phase = 'stopped';
+    save();
+    await driver('stopped-checked');
+
+    await current.setBackgroundAudio(false);
+    await current.load(SOURCE);
+    await current.play();
+    await reach(() => snapshot?.state === 'playing', 'foreground clip playing');
+    background.phase = 'disabled';
+    save();
+
+    await reach(() => snapshot?.state === 'paused', 'pause on Home');
+    background.phase = 'paused';
+    save();
+    await driver('pause-checked');
+    await current.stop();
+  }
+
   onMount(() => {
     save();
     conformance()
       .then(watch)
       .then(pictureInPicture)
+      .then(backgroundPlayback)
       .catch((error: Error) => {
         result.failure = String(error.stack ?? error);
       })
@@ -210,13 +257,21 @@ export default function App() {
     <view width={viewport().width} height={viewport().height} color={RED}>
       <Show when={scene()}>
         <Video
-          {...BOX}
-          src={CLIP}
+          {...box()}
+          src={SOURCE}
           autoplay
           onPlayer={(created) => (player = created)}
           onSnapshot={(next) => (snapshot = next)}
           onError={(error) => errors.push(String(error))}
-        />
+        >
+          <view
+            x={box().width / 2 - 16}
+            y={12}
+            width={32}
+            height={32}
+            color={RED}
+          />
+        </Video>
       </Show>
     </view>
   );

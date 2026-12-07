@@ -139,15 +139,18 @@ export function validateConfig(raw, source = 'config', allowed = available) {
   // What the video package may do beyond playing: each needs an entry in
   // the app's manifest, which the build writes.
   const video = config.video ?? {};
-  if (!isObject(video)) fail('video', 'expected { pictureInPicture }');
-  for (const key of Object.keys(video))
-    if (key !== 'pictureInPicture')
-      fail('video.' + key, 'unknown key (known: pictureInPicture)');
-  if (
-    video.pictureInPicture !== undefined &&
-    typeof video.pictureInPicture !== 'boolean'
-  )
-    fail('video.pictureInPicture', 'expected true or false');
+  const videoOptions = ['pictureInPicture', 'backgroundPlayback'];
+  if (!isObject(video))
+    fail('video', 'expected { ' + videoOptions.join(', ') + ' }');
+  for (const [key, value] of Object.entries(video)) {
+    if (!videoOptions.includes(key))
+      fail(
+        'video.' + key,
+        'unknown key (known: ' + videoOptions.join(', ') + ')',
+      );
+    if (value !== undefined && typeof value !== 'boolean')
+      fail('video.' + key, 'expected true or false');
+  }
 
   // The desktop window's chrome is chosen at startup: the runtime builds the
   // window before the app runs, so it cannot be an option of `desktopHost`.
@@ -239,7 +242,10 @@ export function validateConfig(raw, source = 'config', allowed = available) {
     splash: config.splash,
     deepLinks: { schemes, hosts },
     services,
-    video: { pictureInPicture: video.pictureInPicture === true },
+    video: {
+      pictureInPicture: video.pictureInPicture === true,
+      backgroundPlayback: video.backgroundPlayback === true,
+    },
     signing: config.signing ?? {},
     source,
   };

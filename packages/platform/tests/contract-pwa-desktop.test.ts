@@ -5,7 +5,7 @@ import {
   isStandalone,
   registerServiceWorker,
   unregisterServiceWorkers,
-} from '../src/sdk/pwa.js';
+} from '../src/hosts/web-services/pwa.js';
 import {
   downloadBytes,
   downloadFile,

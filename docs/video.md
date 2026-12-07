@@ -4,7 +4,7 @@
 
 Which target plays what, and how that was checked, is in the [feature matrix](/features.md). The contract does not change that: a capability an engine does not have is reported as absent, not hidden.
 
-`<Video>` puts a player in the scene. It is on the web today; the other targets get it as their hosts get a video surface. Picture-in-picture is on the web and on Android. Background audio, and picture-in-picture elsewhere, are not in the package yet; until they are, an engine reports them as `false` in its capabilities.
+`<Video>` puts a player in the scene on the web and Android, with an AVPlayer implementation in preview on Apple targets. Web and Android support picture-in-picture where the device and browser allow it. Android also supports opt-in background audio.
 
 ## `<Video>`
 
@@ -27,10 +27,10 @@ import { Video } from '@solid-multiplatform/video/scene';
 </Video>;
 ```
 
-The video is not drawn by the scene. The host puts a surface **under** the scene, the target's engine fills it, and the `<Video>` node cuts the scene open at its own rectangle, so the video is seen through it. That is the same on every target, and it has three consequences:
+The host puts a surface **under** the scene and the target's engine fills it. A renderer with `cutout` erases the scene inside the `<Video>` rectangle so the video shows through.
 
 - The node's children, and anything painted after it, draw **over** the video. Controls, captions and a scrim are ordinary scene nodes.
-- The cut erases everything painted before the node, so a `<Video>` works on a screen with an opaque background.
+- Where the renderer supports `cutout`, it erases everything painted before the node. This lets a `<Video>` work over an opaque background.
 - The scene does not redraw while the video plays. A playing video costs the scene no frames.
 
 | Prop           | Meaning                                                                                                              |
@@ -86,6 +86,32 @@ Without it, or on a device without the feature (a TV), `capabilities.pip` is `fa
 - Android shrinks the whole app, not the video. While the mode lasts the video takes the app's window over and the scene is not shown; the host has paused it, so the scene draws nothing there. When the mode ends the scene is back with the video in its place.
 - `setAutoPip(true)` (Android 12 and later; `capabilities.autoPip`) lets the system enter by itself when the person leaves the app **while the video plays**. A paused video stays behind.
 
+### Background playback on Android
+
+To let an Android player continue after the user leaves the app, enable it in the app config for the build:
+
+```json
+{ "video": { "backgroundPlayback": true } }
+```
+
+The CLI adds the Media3 playback service and foreground-service permissions. Enable the setting on a player with `await player.setBackgroundAudio(true)` when `player.capabilities.backgroundAudio` is true. With the setting off, Android pauses playback when the activity stops. A video in picture-in-picture can keep playing.
+
+On the next build, turning the config flags off removes the playback service and picture-in-picture attribute the CLI marked as its own. The foreground-service permissions stay available for other app components. App-authored and older unmarked manifest declarations stay under the app's control.
+
+Media3 owns the system media session while background playback is enabled. Set the title, artist, album, and artwork on `Source.metadata`. For a `<Video>`, its `mediaSession` prop supplies the initial metadata when the source has none. Stopping or disposing the player releases the session.
+
+### Background playback on the web
+
+Web background playback is a preview. The browser decides whether playback keeps going in a hidden tab. The engine reports `capabilities.backgroundAudio: false`, and `setBackgroundAudio()` rejects with a `CapabilityError`.
+
+To check browser behavior, run `corepack pnpm build` from the repository root, then `corepack pnpm --dir apps/gallery exec vite`. Open the URL it prints in a regular browser window with a second tab ready. Open **Watch**, press **Play**, and wait for the clock to reach one second. Switch tabs for two seconds while the clip is audible, then return. Check whether the audio continued and whether the clock advanced. Record the browser, OS, and what happened. Repeat with a minimized window or with the screen locked if those cases matter for your app.
+
+### Picture-in-picture and background playback on iOS
+
+The iOS implementation is in preview. Set `video.pictureInPicture` or `video.backgroundPlayback` in the app config to let the CLI add the corresponding Info.plist settings. The player uses the playback audio category when those features need it. Read `capabilities.pip` and `capabilities.backgroundAudio`, then use the same player methods as on Android.
+
+With the `mediaSession` prop, the host publishes the title, artist, album, and artwork in Now Playing.
+
 ### Set-up, once per target
 
 `<Video>` needs two services. The host provides `videoSurface`. The target's engine is the `videoPlayer` service.
@@ -100,25 +126,28 @@ import { installServices } from '@solid-multiplatform/platform/services';
 
 installServices({
   videoPlayer: () =>
-    import('@solid-multiplatform/video/web').then((m) => m.webVideo),
+    import('@solid-multiplatform/video/web').then((m) => m.loadWebVideo()),
 });
 ```
 
 Written as a function, the engine (on the web: hls.js and the browser decoders) is loaded when the first `<Video>` mounts, not at start-up.
 
-| Target                    | `videoSurface`               | `videoPlayer`                                                                                              |
-| ------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Web (WebGL and Canvas 2D) | `webHost`, `canvasHost`      | `webVideo` from `@solid-multiplatform/video/web`                                                           |
-| Android, Android TV       | `runAndroid`, `runAndroidTV` | `androidVideo` from `@solid-multiplatform/video/android` (Media3)                                          |
-| Tizen, webOS, Vizio, PS4  | the same host as web         | `webVideo`, where the TV plays through a `<video>` element. Not run on a TV, and not installed by the CLI. |
-| iOS, tvOS, Roku, desktop  | not yet                      | not yet. Use the engine directly, [as below](#get-a-player).                                               |
+| Target                    | `videoSurface`               | `videoPlayer`                                                                              |
+| ------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------ |
+| Web (WebGL and Canvas 2D) | `webHost`, `canvasHost`      | `webVideo` from `@solid-multiplatform/video/web`                                           |
+| Android, Android TV       | `runAndroid`, `runAndroidTV` | `androidVideo` from `@solid-multiplatform/video/android` (Media3)                          |
+| Tizen, webOS, Vizio, PS4  | the same host as web         | `webVideo` through the TV browser's `<video>` element (TV hardware preview)                |
+| iOS, tvOS                 | `runIOS`, `runAppleTV`       | `appleVideo` or `appleTVVideo` from `@solid-multiplatform/video/apple` (AVPlayer, preview) |
+| Roku, desktop             | not yet                      | not yet. Use the engine directly, [as below](#get-a-player).                               |
+
+Apps that choose a stream on a server can import `deliveryCapabilitiesFor` from `@solid-multiplatform/video/delivery`. The `webos` profile declares a conservative 1080p H.264/AAC envelope for MP4 and HLS. It leaves HEVC and WebCodecs out of the profile. [LG media codecs](https://webostv.developer.lge.com/develop/specifications/video-audio-260), [LG HLS specifications](https://webostv.developer.lge.com/develop/specifications/streaming-protocol-drm).
 
 ### Limits
 
 - The surface follows the node from the renderer's frame events. While the node moves (a scroll, an animation) the surface is one frame behind it.
 - A scaled or rotated `<Video>` is not followed: the surface takes the node's position and its unscaled size.
 - A `<Video>` that is hidden but still mounted keeps its surface. Unmount it.
-- On Roku the scene cannot be cut (`cutout` is an effect gap there).
+- The DOM and Roku renderers omit `cutout`. `<Video>` leaves its node transparent on those backends.
 
 ## Get a player
 
@@ -156,14 +185,28 @@ stop();
 
 A source is the media itself:
 
-| Field     | Meaning                                                                                             |
-| --------- | --------------------------------------------------------------------------------------------------- |
-| `src`     | The URL of a file or a manifest.                                                                    |
-| `type`    | The MIME type, when the URL's extension does not say: `application/vnd.apple.mpegurl`, `video/mp4`. |
-| `headers` | Request headers for the media. Needs the `headers` capability.                                      |
-| `drm`     | A licence per key system: `{ widevine: { licenseUrl } }`. Needs that system in `capabilities.drm`.  |
-| `startAt` | Where to start, in seconds.                                                                         |
-| `live`    | A live stream.                                                                                      |
+| Field      | Meaning                                                                                             |
+| ---------- | --------------------------------------------------------------------------------------------------- |
+| `src`      | The URL of a file or a manifest.                                                                    |
+| `type`     | The MIME type, when the URL's extension does not say: `application/vnd.apple.mpegurl`, `video/mp4`. |
+| `headers`  | Request headers for the media. Needs the `headers` capability.                                      |
+| `drm`      | A licence per key system: `{ widevine: { licenseUrl } }`. Needs that system in `capabilities.drm`.  |
+| `startAt`  | Where to start, in seconds.                                                                         |
+| `live`     | A live stream.                                                                                      |
+| `metadata` | Title, artist, album, and artwork for the engine's system media session.                            |
+
+On supported Apple devices, a FairPlay source uses `drm.fairplay` with HTTPS
+`certificateUrl` and `licenseUrl` values. The license server receives the
+binary SPC in a POST with the supplied license headers and returns a binary CKC.
+The simulator exercises clear playback. FairPlay hardware playback needs the
+app's certificate and license service.
+
+Media3 can select the video tracks the device reports and use the license server
+you give it for Widevine, PlayReady, or Clear Key when the system is available.
+Browser apps installed through `loadWebVideo()` probe EME for the available key
+systems and play protected direct MP4 or WebM files through the browser. Browser
+DRM passes the key system's license message to the supplied server and uses its
+response to update the key session.
 
 ## The snapshot
 
@@ -186,6 +229,22 @@ onCleanup(player.subscribe(setSnapshot));
 | `error`                                  | `{ code, message }` while `state` is `error`.                                                 |
 
 A player that is not playing schedules nothing: no timer and no poll runs while it is loaded and paused, or idle.
+
+### Playback callback cadence
+
+The contract leaves playback cadence to the engine. These measurements count
+callbacks during a three-second window after a local clip started playing.
+
+| Engine                  | Callbacks | Window  | Callbacks per second |
+| ----------------------- | --------- | ------- | -------------------- |
+| Chromium browser player | 11        | 3.001 s | 3.67                 |
+| Firefox browser player  | 10        | 3.014 s | 3.32                 |
+| Media3 phone emulator   | 3         | 3.002 s | 1.00                 |
+
+The browser player follows the media element's time events. Media3 polls once
+per second during playback. The AVPlayer bridge registers a half-second
+observer, and the Roku adapter requests one-second position notifications.
+Apple and Roku still need runtime measurements.
 
 ## Capabilities
 
@@ -252,7 +311,7 @@ try {
 }
 ```
 
-`CapabilityError` here has the name and the `capability` field of the platform's (`@solid-multiplatform/platform/services`), but it is this package's own class: the video package does not depend on the platform package. Import it from `@solid-multiplatform/video/contract` for `instanceof`, or test `error.name === 'CapabilityError'`.
+There is one `CapabilityError` to an app. The video package and the platform (`@solid-multiplatform/platform/services`) each have a class of that name, because the engines run without the platform, and `error instanceof CapabilityError` is true with either class for the other's errors: what counts is the name `CapabilityError` and a `capability` that is a string. So one `catch` covers a host without a service and a player without a capability.
 
 ## Test with the fake player
 

@@ -25,7 +25,7 @@
   - [Destroy animations](/flow/ondestroy.md)
   - [Showing and hiding](/flow/show_hide.md)
   - [Screen resolution](/essentials/screen_resolution.md)
-  - [System bars](/essentials/system-bars.md)
+  - [System bars and insets](/essentials/system-bars.md)
   - [Task scheduler](/essentials/taskscheduler.md)
 - Primitives
   - [Row and Column](/primitives/row_column.md)
