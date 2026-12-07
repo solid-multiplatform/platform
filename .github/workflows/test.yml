@@ -206,7 +206,7 @@ jobs:
       matrix:
         target: [ios, apple-tv]
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 55
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     defaults:
@@ -226,6 +226,10 @@ jobs:
       - name: Invoke Swift command in simulator
         timeout-minutes: 12
         run: bash tests/cli/apple-smoke.sh ${{ matrix.target }} launch
+      - if: matrix.target == 'ios'
+        name: Reload an edited phone app in the simulator
+        timeout-minutes: 10
+        run: bash tests/cli/ios-dev.sh
       - name: Check the gallery in portrait and both landscapes
         if: matrix.target == 'ios'
         working-directory: apps/gallery

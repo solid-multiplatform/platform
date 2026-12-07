@@ -16,11 +16,11 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 201   |
-| device      | 47    |
-| preview     | 504   |
+| tested      | 207   |
+| device      | 48    |
+| preview     | 499   |
 | in progress | 0     |
-| no          | 483   |
+| no          | 481   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
@@ -30,9 +30,9 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `vizio`           | 5      | 0      | 57      | 0           | 33  |
 | `ps4`             | 6      | 0      | 28      | 0           | 61  |
 | `roku`            | 5      | 17     | 19      | 0           | 54  |
-| `android`         | 40     | 5      | 29      | 0           | 21  |
+| `android`         | 43     | 6      | 26      | 0           | 20  |
 | `android-tv`      | 5      | 25     | 31      | 0           | 34  |
-| `ios`             | 30     | 0      | 34      | 0           | 31  |
+| `ios`             | 33     | 0      | 32      | 0           | 30  |
 | `apple-tv`        | 22     | 0      | 25      | 0           | 48  |
 | `desktop-linux`   | 34     | 0      | 25      | 0           | 36  |
 | `desktop-windows` | 0      | 0      | 54      | 0           | 41  |
@@ -62,10 +62,10 @@ Notes:
 | Feature                                                                                       | web     | tizen   | webos   | vizio   | ps4     | roku    | android | android-tv | ios     | apple-tv | desktop-linux | desktop-windows | desktop-macos |
 | --------------------------------------------------------------------------------------------- | ------- | ------- | ------- | ------- | ------- | ------- | ------- | ---------- | ------- | -------- | ------------- | --------------- | ------------- |
 | Host contract (`startApp` / `HostDefinition`)                                                 | tested  | preview | preview | preview | tested  | device  | device  | device     | tested  | tested   | tested        | preview         | preview       |
-| Flex layout (`src/core/flexLayout.ts`)                                                        | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
-| Text rendering                                                                                | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | tested        | preview         | preview       |
+| Flex layout (`src/core/flexLayout.ts`)                                                        | tested  | preview | preview | preview | preview | preview | tested  | preview    | tested  | preview  | preview       | preview         | preview       |
+| Text rendering                                                                                | tested  | preview | preview | preview | preview | device  | tested  | preview    | tested  | preview  | tested        | preview         | preview       |
 | Text selection and copy (`<Text selectable>`)                                                 | tested  | preview | preview | preview | preview | no      | preview | preview    | preview | preview  | preview       | preview         | preview       |
-| Focus and key handling                                                                        | tested  | preview | preview | preview | tested  | device  | preview | preview    | preview | preview  | tested        | preview         | preview       |
+| Focus and key handling                                                                        | tested  | preview | preview | preview | tested  | device  | tested  | preview    | tested  | preview  | tested        | preview         | preview       |
 | Focus visibility policy (`focusVisibility`)                                                   | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Pointer and touch input (`src/sdk/input.ts`)                                                  | tested  | preview | preview | preview | tested  | no      | preview | no         | preview | no       | tested        | preview         | preview       |
 | Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard)             | preview | no      | no      | no      | no      | no      | tested  | device     | preview | tested   | no            | no              | no            |
@@ -297,7 +297,7 @@ A command is `tested` for a target when a CI job runs it for that target and che
 | --------------------------------------------------------- | ------- | ------- | ------- | ------- | ------- | ------- | ------- | ---------- | ------- | -------- | ------------- | --------------- | ------------- |
 | `solid-platform init`                                     | tested  | tested  | tested  | tested  | tested  | tested  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `solid-platform build <target>`                           | tested  | tested  | tested  | tested  | tested  | tested  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
-| `solid-platform dev <web\|desktop>`                       | preview | no      | no      | no      | no      | no      | no      | no         | no      | no       | preview       | preview         | preview       |
+| `solid-platform dev <web\|desktop\|android\|ios>`         | preview | no      | no      | no      | no      | no      | device  | no         | preview | no       | preview       | preview         | preview       |
 | `solid-platform doctor [target]`                          | tested  | tested  | tested  | tested  | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | `solid-platform run <target>`                             | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | `solid-platform devices`                                  | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
@@ -311,8 +311,9 @@ A command is `tested` for a target when a CI job runs it for that target and che
 
 Notes:
 
-- `solid-platform dev <web|desktop>`, web: Implemented for web; no test runs the dev server.
-- `solid-platform dev <web|desktop>`, desktop-linux, desktop-windows, desktop-macos: Builds and starts the app in the Rust + Hermes runtime; no automated test covers the dev window.
+- `solid-platform dev <web|desktop|android|ios>`, web: Implemented for web; no test runs the dev server.
+- `solid-platform dev <web|desktop|android|ios>`, ios: NativeScript run with source watching and target variants; simulator reload check awaits its first CI pass.
+- `solid-platform dev <web|desktop|android|ios>`, desktop-linux, desktop-windows, desktop-macos: Builds and starts the app in the Rust + Hermes runtime; no automated test covers the dev window.
 - `solid-platform run <target>`, web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: Device commands ran against faked tools only; no test installs and launches an app with `run`.
 - `solid-platform devices`, web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: Device commands ran against faked tools only; no test lists a real device with this command.
 - `solid-platform explain <target> <module>`, web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: The resolver has a unit test (tests/cli/variants.test.mjs); the command is not run for a target in CI.
@@ -366,11 +367,17 @@ Notes:
 - Host contract (`startApp` / `HostDefinition`), ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; the generated app starts through `startApp(nativeHost(...))` in a simulator)
 - Host contract (`startApp` / `HostDefinition`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; the generated entry calls `startApp(desktopHost())` and the host suite drives it)
 - Flex layout (`src/core/flexLayout.ts`), web: packages/platform/tests/webgl/flex-text.test.tsx (test.yml: browser; flex rows and columns with measured text in Chromium)
+- Flex layout (`src/core/flexLayout.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; padding, cross-axis centring and text-dependent column positions in a flex row are checked against framebuffer pixels)
+- Flex layout (`src/core/flexLayout.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); padding, cross-axis centring and text-dependent column positions in a flex row are checked against framebuffer pixels)
 - Text rendering, web: packages/platform/tests/webgl/flex-text.test.tsx (test.yml: browser; with text-fit.test.tsx: text is laid out and measured by the WebGL backend in Chromium, and its ink stays inside the box its parent reserved)
+- Text rendering, android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; painted glyphs from the bundled Lato atlas inside the measured label)
+- Text rendering, ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); painted glyphs from the bundled Lato atlas inside the measured label)
 - Text rendering, desktop-linux: packages/host-desktop/tests/scene/run.mjs (desktop-runtime.yml: linux; the fixture's glyph pixels and per-cell text map are compared with Chromium's)
 - Text selection and copy (`<Text selectable>`), web: packages/platform/tests/webgl/text-selection.test.tsx (test.yml: browser; with tests/contract-selection.test.tsx in `unit`: a drag highlights characters 5–15 at their glyph advances in real WebGL, a click clears it, and keyboard copy reaches the clipboard service)
 - Focus and key handling, web: packages/platform/tests/cli/browser-smoke.mjs (test.yml: projects, called by tests/cli/projects-smoke.sh; Enter on the focused row of the generated web app in Chromium)
 - Focus and key handling, ps4: packages/platform/tests/webgl/ps4-host.test.tsx (test.yml: browser; pointer movement focuses and a click selects by pressing Enter on the focused node, in Chromium, Firefox and WebKit)
+- Focus and key handling, android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; Right and Enter through the native host key bridge focused and activated the second button; verified by its painted state)
+- Focus and key handling, ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); Right and Enter through the native host key bridge focused and activated the second button; verified by its painted state)
 - Focus and key handling, desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; keys go through SDL's queue and, with xdotool, are real X events; focus moves with Right and Left)
 - Focus visibility policy (`focusVisibility`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the same keys and pointer drive the built showcase in Chromium and WebKit) with packages/platform/tests/focus-visibility.test.tsx (test.yml: unit; a pointer click focuses without the `$focus` state, a key turns it on, and a focused Button follows the policy)
 - Pointer and touch input (`src/sdk/input.ts`), web: packages/platform/tests/cli/browser-smoke.mjs (test.yml: projects; a real pointer clicks the generated app and the focused control is asserted in Chromium)
@@ -579,3 +586,4 @@ Notes:
 - Playback adapter (`packages/video`), roku: docs/evidence/2026-11-19-roku-video.md (TCL 50S435, Roku OS 16.0.4; VIDEO RESULT passed=16 failed=0 -- opens paused at 3 s, plays, pauses/resumes, Fwd seeks, reaches the end, maps a 404 to prepare-failed with the firmware code and message, teardown pending=0; runner packages/platform/tests/roku-device/run-video.mjs, public HTTPS source)
 - Playback adapter (`packages/video`), android-tv: docs/evidence/2026-12-03-android-video-tv.md (API 36 TV emulator; all 17 player conformance cases pass on Media3)
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), android-tv: docs/evidence/2026-12-03-android-video-tv.md (API 36 TV emulator; the clip fills the cutout, a scene child covers part of it, and the position advances under the SurfaceView scene)
+- `solid-platform dev <web|desktop|android|ios>`, android: docs/evidence/2026-12-03-android-dev-reload.md (API 35 emulator; adding and deleting a target variant each updated the running app during the same dev session)

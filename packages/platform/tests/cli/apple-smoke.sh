@@ -24,6 +24,7 @@ cp "$framework/tests/cli/apple-media-fixture.tsx" src/media-fixture.tsx
 cp "$probe/app.ts" src/app.tsx
 cp "$probe/services-probe.ts" src/services-probe.ts
 cp "$probe/incoming-links.ts" src/incoming-links.ts
+cp "$probe/../mobile-scene/app.tsx" src/mobile-scene.tsx
 cp "$probe/semantics.mjs" src/semantics.mjs
 node --input-type=module - <<'JS'
 import fs from 'node:fs';
@@ -73,6 +74,14 @@ stdout="$scratch/app-stdout.log"
 stderr="$scratch/app-stderr.log"
 trap 'code=$?; if ((code)); then tail -100 "$stdout" "$stderr" 2>/dev/null || true; fi' EXIT
 if [[ "$target" == ios ]]; then
+  data=$(xcrun simctl get_app_container "$udid" "$bundle" data)
+  report="$data/Documents/mobile-scene.json"
+  rm -f "$report"
+  SIMCTL_CHILD_SOLID_LAYOUT_PROBE=1 xcrun simctl launch --stdout="$stdout" --stderr="$stderr" "$udid" "$bundle"
+  for _ in {1..45}; do test -s "$report" && break; sleep 1; done
+  xcrun simctl io "$udid" screenshot "$scratch/mobile-scene.png"
+  node "$probe/../mobile-scene/check.mjs" "$report" "$scratch/mobile-scene.png"
+  xcrun simctl terminate "$udid" "$bundle" || true
   # Pre-warm Settings so switching away from the video app during the
   # background-playback check happens well before the 32 s clip ends.
   xcrun simctl launch "$udid" com.apple.Preferences || true

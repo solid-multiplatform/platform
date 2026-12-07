@@ -1,6 +1,7 @@
 // The app tests/cli/apple-smoke.sh builds: the Swift plugin and playback
 // check by default, the services probe when launched with
 // SOLID_SERVICES_PROBE set.
+import { mountMobileScene } from './mobile-scene';
 import { mount as mountMedia } from './media-fixture';
 import { runServicesProbe } from './services-probe';
 import { incomingLinks } from './incoming-links';
@@ -12,6 +13,8 @@ export function mount(
   host: { target: string },
 ): () => void {
   const env = NSProcessInfo.processInfo.environment;
+  if (env.objectForKey('SOLID_LAYOUT_PROBE'))
+    return mountMobileScene(fonts, host);
   if (
     env.objectForKey('SOLID_CUSTOM_LINKS_PROBE') ||
     env.objectForKey('SOLID_UNIVERSAL_LINKS_PROBE')

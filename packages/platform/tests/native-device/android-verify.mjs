@@ -8,6 +8,7 @@
 // change a device-wide setting (battery override, wifi and data, night mode,
 // the virtual sensors) only read, and say so in their row.
 import { APP_LINK_HOST } from './android-probe.mjs';
+import { checkMobileScene } from './mobile-scene/check.mjs';
 import { createServer } from 'node:http';
 import {
   phoneSceneFault,
@@ -1289,7 +1290,22 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       rows.push(row);
       console.error(`${row.status.padEnd(14)} ${service}`);
     }
+    const mobileScene = async () => {
+      shell(`am force-stop ${id}`);
+      shell(`run-as ${id} rm -f files/mobile-scene.json`);
+      try {
+        shell(`am start -W -n ${id}/com.tns.NativeScriptActivity --ez solidLayoutProbe true`);
+        const report = await until('mobile scene layout and focus', () => {
+          const raw = tryShell(`run-as ${id} cat files/mobile-scene.json 2>/dev/null`);
+          try { return JSON.parse(raw); } catch { return false; }
+        }, 45000);
+        return checkMobileScene(report, Buffer.from(shell('screencap -p | base64'), 'base64'));
+      } finally {
+        await app.restart();
+      }
+    };
     const hostChecks = {
+      ...(form === 'phone' && { mobileScene }),
       viewport: form === 'tv' ? tvViewport : viewportCheck,
       activityRecreation: recreationCheck,
     };

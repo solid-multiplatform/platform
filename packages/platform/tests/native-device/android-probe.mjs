@@ -249,6 +249,7 @@ function build(directory, forms, sync) {
     );
     run('corepack', ['pnpm', 'install'], { cwd: directory, env });
   }
+  cpSync(path.join(here, 'mobile-scene/app.tsx'), path.join(directory, 'src/mobile-scene.tsx'));
   cpSync(path.join(sources, 'app.tsx'), path.join(directory, 'src/app.tsx'));
   const configFile = path.join(directory, 'solid-platform.config.json');
   const config = JSON.parse(readFileSync(configFile, 'utf8'));
