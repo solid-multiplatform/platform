@@ -76,7 +76,7 @@ jobs:
             libwayland-dev wayland-protocols libdecor-0-dev
             libegl1-mesa-dev libgles2-mesa-dev libgl1-mesa-dev libdrm-dev libgbm-dev
             libdbus-1-dev libibus-1.0-dev libudev-dev
-            xvfb xauth xdotool openbox openssl libgl1-mesa-dri libegl1 libgles2
+            xvfb xauth xdotool openbox openssl libgl1-mesa-dri libegl1 libgles2 libmpv2
             at-spi2-core python3-gi gir1.2-glib-2.0"
           # From this runner, downloads from the package mirrors over plain
           # HTTP stop in the middle and apt waits on them for many minutes,
@@ -221,6 +221,8 @@ jobs:
       # so the runtime is named and must exist.
       - name: Build the platform for the generated apps
         run: pnpm build
+      - name: Embedded libmpv renders a Video scene
+        run: SDL_VIDEODRIVER=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a node packages/host-desktop/tests/video/run.mjs
       - name: A generated desktop app presents its first frame
         working-directory: packages/platform
         env:

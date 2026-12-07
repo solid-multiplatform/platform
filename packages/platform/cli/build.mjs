@@ -200,6 +200,19 @@ function buildTarget(root, target, dev, legacy, device) {
     path.join(work, 'src'),
     target,
   );
+  // An app with the video package gets the target's engine installed.
+  const targetManifest = path.join(dir, 'package.json');
+  const manifests =
+    target === 'desktop'
+      ? [targetManifest, path.join(root, 'package.json')]
+      : [targetManifest];
+  const video = manifests.some(
+    (file) =>
+      existsSync(file) &&
+      json(file).dependencies?.['@solid-multiplatform/video'],
+  )
+    ? videoEngine(target)
+    : '';
   if (target === 'desktop') {
     // The host package is the build tool and the runtime's launcher, both
     // from the app's dependencies. Node is never what runs the app.
@@ -241,6 +254,7 @@ function buildTarget(root, target, dev, legacy, device) {
       path.join(work, 'entry.tsx'),
       settings.imports +
         '\n' +
+        video +
         desktopComponent(settings.settings, app.options),
     );
     command(
@@ -308,12 +322,6 @@ function buildTarget(root, target, dev, legacy, device) {
         ? "'./fonts'"
         : "'file:///app/fonts'";
   const app = appModule(work);
-  // An app with the video package gets the target's engine installed.
-  const video = json(path.join(dir, 'package.json')).dependencies?.[
-    '@solid-multiplatform/video'
-  ]
-    ? videoEngine(target)
-    : '';
   // Android, Android TV, iOS and tvOS run a component through `startApp` on
   // their `HostDefinition`; Roku installs its renderer and mounts directly.
   const nativeForm = NATIVE_FORMS[target];

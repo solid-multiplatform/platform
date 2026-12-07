@@ -16,11 +16,11 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 227   |
+| tested      | 229   |
 | device      | 28    |
-| preview     | 499   |
+| preview     | 503   |
 | in progress | 0     |
-| no          | 481   |
+| no          | 475   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
@@ -34,9 +34,9 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `android-tv`      | 25     | 5      | 31      | 0           | 34  |
 | `ios`             | 33     | 0      | 32      | 0           | 30  |
 | `apple-tv`        | 22     | 0      | 25      | 0           | 48  |
-| `desktop-linux`   | 34     | 0      | 25      | 0           | 36  |
-| `desktop-windows` | 0      | 0      | 54      | 0           | 41  |
-| `desktop-macos`   | 0      | 0      | 54      | 0           | 41  |
+| `desktop-linux`   | 36     | 0      | 25      | 0           | 34  |
+| `desktop-windows` | 0      | 0      | 56      | 0           | 39  |
+| `desktop-macos`   | 0      | 0      | 56      | 0           | 39  |
 
 ## Rendering backends
 
@@ -267,8 +267,8 @@ Notes:
 | ------------------------------------------------------------------ | ------- | ------- | ------- | ------- | ------- | ------ | ------- | ---------- | ------- | -------- | ------------- | --------------- | ------------- |
 | Encrypted playback through the player (`Source.drm`)               | tested  | no      | no      | no      | no      | no     | preview | preview    | preview | preview  | no            | no              | no            |
 | Background audio through the player (`setBackgroundAudio`)         | preview | no      | no      | no      | no      | no     | device  | preview    | preview | no       | no            | no              | no            |
-| Playback adapter (`packages/video`)                                | tested  | preview | preview | preview | preview | device | tested  | device     | tested  | tested   | no            | no              | no            |
-| `<Video>` scene component (`@solid-multiplatform/video/scene`)     | tested  | preview | preview | preview | preview | no     | tested  | device     | preview | preview  | no            | no              | no            |
+| Playback adapter (`packages/video`)                                | tested  | preview | preview | preview | preview | device | tested  | device     | tested  | tested   | tested        | preview         | preview       |
+| `<Video>` scene component (`@solid-multiplatform/video/scene`)     | tested  | preview | preview | preview | preview | no     | tested  | device     | preview | preview  | tested        | preview         | preview       |
 | Picture-in-picture through the player (`enterPip`, `snapshot.pip`) | tested  | no      | no      | no      | no      | no     | tested  | no         | preview | no       | no            | no              | no            |
 
 Notes:
@@ -281,10 +281,11 @@ Notes:
 - Playback adapter (`packages/video`), web: Chromium and Firefox. Playwright's WebKit is not asked to decode the clip.
 - Playback adapter (`packages/video`), roku: The adapter owns a SceneGraph Video node beneath the app surface; the player is never stacked above the UI. DRM was not exercised (no licence server); per-player volume is not available (mute only).
 - Playback adapter (`packages/video`), android: Rate, volume, audio and text tracks, video quality selection, picture-in-picture, and opt-in background audio.
-- Playback adapter (`packages/video`), desktop-linux, desktop-windows, desktop-macos: `packages/video/desktop.mjs` drives mpv through `node:net` and `node:child_process` and needs `host.window.nativeVideoId`; the Rust + Hermes desktop runtime has none of them, and the package README says it does not run there.
+- Playback adapter (`packages/video`), desktop-windows, desktop-macos: The Rust desktop runtime loads libmpv dynamically on macOS and Windows (`libmpv.2.dylib`, `mpv-2.dll` / `libmpv-2.dll`, or `SOLID_DESKTOP_LIBMPV`) and exposes the same `desktopVideo()` player contract; CI exercises playback on Linux.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), tizen, webos: The generated TV projects play the clip in Chromium, including legacy Canvas 2D on Tizen. TV hardware playback awaits a device run.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), vizio, ps4: The generated entry installs the same browser video engine as web. Device playback awaits a run.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), ios, apple-tv: The host places an AVPlayerLayer under the scene.
+- `<Video>` scene component (`@solid-multiplatform/video/scene`), desktop-windows, desktop-macos: Uses the same embedded libmpv scene-texture surface as desktop Linux when libmpv is installed; CI exercises playback on Linux.
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), web: Chromium. Firefox has no picture-in-picture a page can ask for, and the engine reports the capability as absent there, which the same test checks.
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), android: Needs `"video": { "pictureInPicture": true }` in the app's config, which the build writes into the manifest. Entering by itself needs Android 12.
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), ios: Uses AVPictureInPictureController on supported devices.
@@ -523,8 +524,10 @@ Notes:
 - Playback adapter (`packages/video`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium and Firefox the browser engine plays a generated VP9 clip and passes the player conformance suite, the idle-timer case included)
 - Playback adapter (`packages/video`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; runs player conformance on Media3 in a generated app, including the idle timer check)
 - Playback adapter (`packages/video`), ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; AVPlayer opens a clip, plays until time advances, pauses and seeks in a simulator, not on a physical device)
+- Playback adapter (`packages/video`), desktop-linux: packages/host-desktop/tests/video/run.mjs (desktop-runtime.yml: linux; embeds libmpv in the Rust desktop runtime, opens a local clip through desktopVideo(), plays until frames advance and paint into the scene texture, seeks, and tears down cleanly)
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; the surface is under the canvas at the node, the scene is cut over it on WebGL and Canvas 2D, and in Chromium and Firefox the page shows the clip through the cut while the position advances)
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; a screenshot checks that a playing clip fills the cutout at the `<Video>` node's size and position)
+- `<Video>` scene component (`@solid-multiplatform/video/scene`), desktop-linux: packages/host-desktop/tests/video/run.mjs (desktop-runtime.yml: linux; `<Video>` renders the embedded libmpv software raster as a scene texture and advances frames inside the desktop runtime)
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium a real click enters picture-in-picture on the engine's element, the browser's own exit reaches the snapshot, and a call outside a gesture is refused as `not-allowed`)
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; checks `enterPip`, `exitPip`, and auto-entry on Home using the pinned task and screenshots)
 - `solid-platform init`, web, tizen, webos, vizio, ps4, roku, desktop-linux: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; `init --targets web,desktop,roku,tizen,webos,vizio,ps4` from the packed package on Linux)

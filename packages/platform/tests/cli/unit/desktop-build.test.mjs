@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { build } from '../../../cli/build.mjs';
 import { scratch } from './helpers.mjs';
 
@@ -66,4 +66,24 @@ test('build desktop makes bytecode and runs nothing', (t) => {
   const all = calls(root);
   assert.equal(all.length, 1);
   assert.ok(all[0].includes('--bytecode'));
+});
+
+test('desktop build installs embedded playback when the app declares video', (t) => {
+  const root = app(t);
+  writeFileSync(
+    path.join(root, 'package.json'),
+    JSON.stringify({
+      dependencies: { '@solid-multiplatform/video': 'file:vendor/video.tgz' },
+    }),
+  );
+  build(root, 'desktop');
+  const rendered = readFileSync(
+    path.join(root, 'targets/desktop/work/entry.tsx'),
+    'utf8',
+  );
+  assert.match(
+    rendered,
+    /import \{ desktopVideo \} from '@solid-multiplatform\/video\/desktop-runtime'/,
+  );
+  assert.match(rendered, /installDesktopVideo\(desktopVideo\(\)\)/);
 });

@@ -1,11 +1,11 @@
 /**
- * Where a playback engine draws: a surface the host puts under the scene.
- * The scene stays on top and is cut open over the surface (the `cutout`
- * shader), so the video shows through and the app's own nodes draw over it.
+ * Where a playback engine draws. A host can provide an underlay that shows
+ * through the scene's cutout, or publish textures for the scene to draw.
  *
  * The platform carries no player. `@solid-multiplatform/video` has the
  * engines and the `<Video>` component, which asks for this service.
  */
+import type { SceneTexture } from '@solid-multiplatform/renderer/contracts';
 
 /** A rectangle in scene coordinates. */
 export interface VideoSurfaceRect {
@@ -24,6 +24,10 @@ export interface VideoSurface {
   readonly container: unknown;
   /** Puts the surface at `rect` and shows it. */
   place(rect: VideoSurfaceRect): void;
+  /** A scene-drawn surface publishes each new texture, or clears with undefined. */
+  subscribeTexture?(
+    listener: (texture: SceneTexture | undefined) => void,
+  ): () => void;
   /**
    * While `alone`, the surface fills the host's window and the scene is not
    * shown over it; afterwards it is back where it was placed. For a mode in
