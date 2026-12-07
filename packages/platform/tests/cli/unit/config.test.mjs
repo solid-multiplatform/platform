@@ -155,7 +155,7 @@ test('each mistake is reported with the file and the key path', () => {
     ],
     [
       { ...good, deepLinks: { schemes: ['myapp://'] } },
-      /^app\.json: deepLinks\.schemes\[0\]: expected a URL scheme/,
+      /^app\.json: deepLinks\.schemes\[0\]: expected a custom URL scheme/,
     ],
     [
       { ...good, deepLinks: { hosts: [5] } },

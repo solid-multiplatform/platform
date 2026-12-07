@@ -4,6 +4,7 @@
 import { mountMobileScene } from './mobile-scene';
 import { mount as mountMedia } from './media-fixture';
 import { runServicesProbe } from './services-probe';
+import { incomingLinks } from './incoming-links';
 
 export function mount(
   plugins: unknown,
@@ -11,11 +12,15 @@ export function mount(
   input: unknown,
   host: { target: string },
 ): () => void {
-  if (NSProcessInfo.processInfo.environment.objectForKey('SOLID_LAYOUT_PROBE'))
+  const env = NSProcessInfo.processInfo.environment;
+  if (env.objectForKey('SOLID_LAYOUT_PROBE'))
     return mountMobileScene(fonts, host);
   if (
-    NSProcessInfo.processInfo.environment.objectForKey('SOLID_SERVICES_PROBE')
-  ) {
+    env.objectForKey('SOLID_CUSTOM_LINKS_PROBE') ||
+    env.objectForKey('SOLID_UNIVERSAL_LINKS_PROBE')
+  )
+    return incomingLinks();
+  if (env.objectForKey('SOLID_SERVICES_PROBE')) {
     void runServicesProbe(host.target === 'apple-tv' ? 'tv' : 'phone', host);
     return () => {};
   }

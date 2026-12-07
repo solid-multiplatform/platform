@@ -1,3 +1,4 @@
+import { Application } from '@nativescript/core';
 import { createPhoneRoot, phoneSystemBars } from './system-bars.mjs';
 import { installServices } from '@solid-multiplatform/platform/services';
 import { appleServices } from '../nativescript/providers/apple/manifest.ts';
@@ -10,7 +11,7 @@ import { runNativeApp } from '../nativescript/boot.mjs';
 
 /** Forward a UIKit tap in scene coordinates, taking the view's measured size into account. */
 export function runIOS(loadApp, options = {}) {
-  const links = captureAppleLinks();
+  const links = captureAppleLinks(Application.ios);
   const orientation = captureAppleOrientation();
   // The host's history is created by `runNativeApp` and passed to the app;
   // iOS has no hardware Back to drive it (the system swipe is out of scope).
