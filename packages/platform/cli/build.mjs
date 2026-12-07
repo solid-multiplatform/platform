@@ -14,6 +14,7 @@ import {
   rokuComponentEntry,
 } from './app-entry.mjs';
 import { iconPlace, stageIcons } from './icons.mjs';
+import { buildWithPhoneBranding } from './phone-branding.mjs';
 import { applyAndroidConfig } from './android-manifest.mjs';
 import { syncNativeAppLinks } from './native-links.mjs';
 import { applyAppleVideoConfig } from './apple-video.mjs';
@@ -470,8 +471,10 @@ export function mount(host = { target: '${target}' }) {
   if (dev === true && (target === 'android' || target === 'ios'))
     return nativeDev(root, target, device, staged);
   if (target === 'apple-tv' || target === 'ios')
-    command(
-      'corepack',
+    buildWithPhoneBranding(
+      root,
+      dir,
+      target,
       [
         'pnpm',
         'exec',
@@ -482,13 +485,13 @@ export function mount(host = { target: '${target}' }) {
         '--env.production',
         '--no-hmr',
       ],
-      dir,
     );
   else {
-    command(
-      'corepack',
-      ['pnpm', dev ? 'dev' : 'build', ...(legacy ? ['--mode', 'legacy'] : [])],
+    buildWithPhoneBranding(
+      root,
       dir,
+      target,
+      ['pnpm', dev ? 'dev' : 'build', ...(legacy ? ['--mode', 'legacy'] : [])],
     );
     if (!dev && browserTVs.includes(target))
       packageTV(dir, target, project(root).name, legacy, project(root));

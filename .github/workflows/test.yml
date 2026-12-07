@@ -206,7 +206,7 @@ jobs:
       matrix:
         target: [ios, apple-tv]
     runs-on: macos-15
-    timeout-minutes: 55
+    timeout-minutes: 65
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     defaults:
@@ -226,6 +226,10 @@ jobs:
       - name: Invoke Swift command in simulator
         timeout-minutes: 20
         run: bash tests/cli/apple-smoke.sh ${{ matrix.target }} launch
+      - name: Check configured phone artwork in simulator builds
+        if: matrix.target == 'ios'
+        timeout-minutes: 16
+        run: node tests/cli/phone-branding-smoke.mjs ios
       - name: Check iOS edge-swipe Back
         if: matrix.target == 'ios'
         timeout-minutes: 12

@@ -73,7 +73,7 @@ export function freshDirectory(dest, populate) {
     rmSync(staging, { recursive: true, force: true });
   }
 }
-export function command(bin, args, cwd) {
+export function command(bin, args, cwd, env = process.env) {
   // npm and Corepack ship .cmd wrappers on Windows. Invoke their JavaScript
   // entry points directly so project paths never need shell quoting.
   if (process.platform === 'win32' && ['npm', 'corepack'].includes(bin)) {
@@ -92,7 +92,7 @@ export function command(bin, args, cwd) {
     args = [executable, ...args];
     bin = process.execPath;
   }
-  const p = spawnSync(bin, args, { cwd, stdio: 'inherit', shell: false });
+  const p = spawnSync(bin, args, { cwd, env, stdio: 'inherit', shell: false });
   if (p.error) throw p.error;
   if (p.status !== 0)
     throw new Error(bin + ' failed (' + (p.status ?? p.signal) + ')');

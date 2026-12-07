@@ -53,6 +53,10 @@ jobs:
         env:
           ANDROID_TARGET: ${{ matrix.target }}
         run: bash tests/cli/android-smoke.sh || bash tests/cli/android-smoke.sh
+      - if: matrix.target == 'android'
+        name: Check configured phone artwork in Android builds
+        working-directory: packages/platform
+        run: node tests/cli/phone-branding-smoke.mjs android
 
       - if: matrix.target == 'android-tv'
         name: Allow the TV emulator to use KVM
