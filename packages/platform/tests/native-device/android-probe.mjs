@@ -247,6 +247,7 @@ function build(directory, forms, sync) {
     );
     run('corepack', ['pnpm', 'install'], { cwd: directory, env });
   }
+  cpSync(path.join(here, 'mobile-scene/app.tsx'), path.join(directory, 'src/mobile-scene.tsx'));
   cpSync(path.join(sources, 'app.tsx'), path.join(directory, 'src/app.tsx'));
   for (const form of forms) {
     const requirements = patchTarget(directory, form);
