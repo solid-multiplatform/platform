@@ -11,7 +11,7 @@ import {
 } from '@solid-multiplatform/renderer';
 import type { SceneRenderer } from '@solid-multiplatform/renderer/contracts';
 import { Cutout } from '@solid-multiplatform/renderer/webgl/shaders';
-import { registerDefaultShaders } from '../core/shaders.js';
+import { registerDefaultShaders } from './webgl-shaders.js';
 import type {
   HostContext,
   HostDefinition,
