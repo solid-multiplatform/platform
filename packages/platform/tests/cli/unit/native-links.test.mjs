@@ -132,7 +132,7 @@ test('apple-tv syncs schemes and associated domains under App_Resources/tvOS', (
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const tvDir = path.join(directory, 'App_Resources/tvOS');
   mkdirSync(tvDir, { recursive: true });
-  writeFileSync(path.join(tvDir, 'Info.plist'), plistWithCustom);
+  writeFileSync(path.join(tvDir, 'Info.plist'), customURL);
   syncNativeAppLinks(directory, 'apple-tv', {
     schemes: ['solidprobe'],
     hosts: ['tv.example.com'],
