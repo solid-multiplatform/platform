@@ -1,6 +1,6 @@
-import { updateViewport, zeroInsets } from './viewport.js';
-import { bindColorScheme } from './theme.jsx';
-import { setCapabilities } from './capabilities.js';
+import { updateViewport, zeroInsets } from '../../sdk/viewport.js';
+import { bindColorScheme } from '../../sdk/theme.jsx';
+import { setCapabilities } from '../../sdk/capabilities.js';
 
 export function bindBrowserViewport(root: HTMLElement) {
   setCapabilities('web');

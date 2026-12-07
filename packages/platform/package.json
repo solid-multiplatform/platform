@@ -84,7 +84,7 @@
         "default": "./dist/src/sdk/chrome.js"
       }
     },
-    "./viewport/web": "./dist/src/sdk/browser-viewport.js",
+    "./viewport/web": "./dist/src/hosts/web-services/viewport.js",
     "./input": "./dist/src/sdk/input.js",
     "./editor": "./dist/src/sdk/editor.js",
     "./editor/native": "./hosts/nativescript/editors.mjs",
@@ -112,7 +112,7 @@
         "default": "./dist/src/sdk/controls.jsx"
       }
     },
-    "./controls/web": "./dist/src/sdk/web-controls.js",
+    "./controls/web": "./dist/src/hosts/web-services/controls.js",
     "./controls/native": "./hosts/nativescript/controls.mjs",
     "./browser-tv/input": "./hosts/web-tv/input.mjs",
     "./services/mobile-providers": "./hosts/nativescript/providers.mjs",
@@ -387,10 +387,10 @@
       }
     },
     "./pwa": {
-      "@solidtv/source": "./src/sdk/pwa.ts",
+      "@solidtv/source": "./src/hosts/web-services/pwa.ts",
       "import": {
-        "types": "./dist/src/sdk/pwa.d.ts",
-        "default": "./dist/src/sdk/pwa.js"
+        "types": "./dist/src/hosts/web-services/pwa.d.ts",
+        "default": "./dist/src/hosts/web-services/pwa.js"
       }
     },
     "./download": {

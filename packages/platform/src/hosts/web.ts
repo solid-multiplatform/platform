@@ -17,15 +17,15 @@ import type {
   HostDefinition,
   HostRendererSettings,
 } from '../host.js';
-import { bindBrowserViewport } from '../sdk/browser-viewport.js';
+import { bindBrowserViewport } from './web-services/viewport.js';
 import type { PlatformTarget } from '../sdk/capabilities.js';
 import { resetCursor, setCursor } from '../sdk/cursor.js';
 import { createBrowserHistory } from './web-history.js';
 import { bindBackKey, createBackDispatcher } from '../sdk/shortcuts.js';
-import { browserEditorHost } from '../sdk/editor.js';
+import { browserEditorHost } from './web-services/editor.js';
 import { bindPointerEvents, type PointerSource } from '../sdk/input.js';
 import { installServices } from '../sdk/registry.js';
-import { browserSemantics } from '../sdk/semantics.js';
+import { browserSemantics } from './web-services/semantics.js';
 import { webAppServices, webServices } from './web-services/index.js';
 
 /**
