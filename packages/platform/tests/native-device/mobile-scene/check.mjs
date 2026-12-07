@@ -40,7 +40,7 @@ export function checkMobileScene(report, screenshot) {
     for (let x = 96; x < 96 + report.textWidth; x++) {
       if (pixel(x, y).every((c) => c > 180)) ink++;
     }
-  assert.ok(ink > 8, 'visible glyphs between the two buttons');
+  assert.ok(ink > 8, `visible glyphs between the two buttons (ink=${ink})`);
   return 'flex padding, gaps and measured text matched the screenshot; Right then Enter activated the second button';
 }
 if (

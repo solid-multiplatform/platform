@@ -1,7 +1,11 @@
 // Shared simulator/emulator fixture. Both use their real font atlas, renderer,
 // platform viewport and the KeyBridge that the native host hands to startApp.
 import { File, knownFolders } from '@nativescript/core';
-import { activeElement, type ElementNode } from '@solid-multiplatform/platform';
+import {
+  activeElement,
+  loadFonts,
+  type ElementNode,
+} from '@solid-multiplatform/platform';
 import { startApp } from '@solid-multiplatform/platform/host';
 import { nativeHost } from '@solid-multiplatform/platform/nativescript/host';
 import { viewport } from '@solid-multiplatform/platform/viewport';
@@ -14,6 +18,12 @@ export function mountMobileScene(
   const report = File.fromPath(
     knownFolders.documents().path + '/mobile-scene.json',
   );
+  const lato = {
+    type: 'msdf' as const,
+    fontFamily: 'Lato',
+    atlasUrl: fontRoot + '/Lato-Regular.msdf.png',
+    atlasDataUrl: fontRoot + '/Lato-Regular.msdf.json',
+  };
   let left: ElementNode, right: ElementNode, text: ElementNode;
   const app = () => {
     const [count, setCount] = createSignal(0);
@@ -23,6 +33,9 @@ export function mountMobileScene(
     });
     onMount(async () => {
       try {
+        // Wait for both the glyph metrics and the MSDF texture atlas to upload
+        // before signalling the driver to take the screenshot.
+        await loadFonts([lato]);
         // Flex waits for the font before measuring its text child.
         for (
           let i = 0;
@@ -40,6 +53,11 @@ export function mountMobileScene(
           throw new Error(
             'host key bridge did not move focus and activate the right button',
           );
+        // Let the renderer paint the uploaded glyphs and activated button.
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        );
+        if (!live) return;
         await report.writeText(
           JSON.stringify({
             width: viewport().width,
@@ -109,14 +127,7 @@ export function mountMobileScene(
     nativeHost({ form: host.target === 'ios' ? 'ios' : 'phone', host }),
     app,
     {
-      fonts: [
-        {
-          type: 'msdf',
-          fontFamily: 'Lato',
-          atlasUrl: fontRoot + '/Lato-Regular.msdf.png',
-          atlasDataUrl: fontRoot + '/Lato-Regular.msdf.json',
-        },
-      ],
+      fonts: [lato],
     },
   );
 }
