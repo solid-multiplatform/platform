@@ -89,7 +89,7 @@ export function appleTarget(name) {
 
     build(ctx, options) {
       needsMac(ctx, 'build');
-      buildTarget(ctx, name, options);
+      return buildTarget(ctx, name, options);
     },
 
     devices(ctx) {
