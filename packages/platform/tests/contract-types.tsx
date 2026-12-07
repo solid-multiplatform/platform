@@ -75,6 +75,15 @@ export function springSettings(element: ElementNode) {
   return [spring, standard, bad, controller, inJsx];
 }
 
+export function immediateProps(element: ElementNode) {
+  element.setImmediate('width', 120);
+  element.setImmediate('alpha', 0.5);
+  // @ts-expect-error -- setImmediate is for writable numeric props
+  element.setImmediate('renderState', 8);
+  // @ts-expect-error -- the numeric update takes a number
+  element.setImmediate('x', '10');
+}
+
 export function nodePropsAugmentation() {
   const ok = <view contractNodeProp={1} />;
   // @ts-expect-error -- contractNodeProp is a number

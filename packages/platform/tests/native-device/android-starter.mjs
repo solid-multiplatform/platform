@@ -193,9 +193,10 @@ function inspect(shot, top = 0) {
   const background = find(shot, THEME.background, { top }).count / total;
   if (background < 0.5)
     return { error: `background covers ${(background * 100).toFixed(1)}%` };
-  // The button is focused where the target has focus; raised otherwise.
-  let button = find(shot, THEME.focus, { top });
-  if (button.count < 500) button = find(shot, THEME.surfaceRaised, { top });
+  // Match the solid fill exactly so anti-aliased title pixels stay outside
+  // the button bounds. The focused and unfocused fills are both opaque.
+  let button = find(shot, THEME.focus, { top }, 0);
+  if (button.count < 500) button = find(shot, THEME.surfaceRaised, { top }, 0);
   const area = (button.right - button.left) * (button.bottom - button.top);
   if (button.count < 500 || button.count / area < 0.5)
     return { error: `no button (${button.count} pixels in ${area})` };
@@ -270,6 +271,40 @@ async function drive({ serial, form, app, out }) {
     });
     return seen;
   };
+  // Read what an Android accessibility client sees independently of the JS
+  // scene. The virtual target covers the same button a touch would activate.
+  const accessibleButton = async (count, button) => {
+    const label = `Pressed ${count} times`;
+    let seen;
+    await until(
+      () => {
+        const xml = tryShell(
+          'uiautomator dump /sdcard/solid-starter-ui.xml >/dev/null && cat /sdcard/solid-starter-ui.xml',
+        );
+        seen = xml
+          .match(/<node\b[^>]*>/g)
+          ?.find((node) => node.includes(`content-desc="${label}"`));
+        if (
+          !seen ||
+          !seen.includes('class="android.widget.Button"') ||
+          !seen.includes('clickable="true"')
+        )
+          return false;
+        const bounds = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(seen);
+        if (!bounds) return false;
+        const [left, top, right, bottom] = bounds.slice(1).map(Number);
+        const x = (button.left + button.right) / 2,
+          y = (button.top + button.bottom) / 2;
+        return left <= x && right > x && top <= y && bottom > y;
+      },
+      25000,
+      `Android accessibility button "${label}" at the painted button`,
+    );
+    assert(
+      true,
+      `accessibility hierarchy exposes "${label}" at its painted bounds`,
+    );
+  };
   const errors = () =>
     log()
       .split('\n')
@@ -315,11 +350,13 @@ async function drive({ serial, form, app, out }) {
         `content starts below the status bar (${top}px): title at ${first.title.top}px`,
       );
     }
+    if (form === 'phone') await accessibleButton(0, first.button);
     const before = capture(emulator);
     await press(first.button);
     await sleep(600);
     const after = capture(emulator);
     save('pressed');
+    if (form === 'phone') await accessibleButton(3, first.button);
     let changed = 0;
     for (let y = first.button.top; y < first.button.bottom; y++)
       for (let x = first.button.left; x < first.button.right; x++)
@@ -386,6 +423,7 @@ async function drive({ serial, form, app, out }) {
     assert(late.length === 0, ['no error in the log', ...late].join('\n'));
   } finally {
     if (rotation) {
+      tryShell('rm -f /sdcard/solid-starter-ui.xml');
       tryShell('settings put system user_rotation ' + rotation.user);
       tryShell('settings put system accelerometer_rotation ' + rotation.auto);
     }

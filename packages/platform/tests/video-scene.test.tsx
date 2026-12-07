@@ -68,7 +68,7 @@ v.describe('<Video>', () => {
   });
 
   v.it(
-    'takes one surface and one player, and cuts the scene over them',
+    'takes one surface and one player while keeping the DOM node transparent',
     async () => {
       let node!: lng.ElementNode;
       const players: unknown[] = [];
@@ -80,25 +80,19 @@ v.describe('<Video>', () => {
             y={10}
             width={640}
             height={360}
-            borderRadius={24}
+            src={GOOD}
+            autoplay
             onPlayer={(player) => players.push(player)}
           />
         </view>
       ));
-      // Until the host answers, the node draws nothing.
-      v.expect(node.color).not.toBe(0xffffffff);
-      v.expect(node.lng.shader?.shaderType).not.toBe('cutout');
       await settle();
       v.expect(fakes.surfaces).toHaveLength(1);
       v.expect(fakes.players).toHaveLength(1);
       v.expect(players).toEqual(fakes.players);
-      const shader = node.lng.shader as unknown as {
-        shaderType: string;
-        props: { radius: number };
-      };
-      v.expect(shader.shaderType).toBe('cutout');
-      v.expect(shader.props.radius).toBe(24);
-      v.expect(node.color).toBe(0xffffffff);
+      v.expect(fakes.players[0]!.snapshot.state).toBe('playing');
+      v.expect(node.color).not.toBe(0xffffffff);
+      v.expect(node.lng.shader?.shaderType).not.toBe('cutout');
       // The surface is where the node is, in scene coordinates.
       v.expect(fakes.surfaces[0]!.placed).toEqual([
         { x: 120, y: 60, width: 640, height: 360 },
@@ -274,6 +268,43 @@ v.describe('<Video>', () => {
       dispose();
       v.expect(touched).toEqual([]);
       removeSession();
+    },
+  );
+
+  v.it(
+    'uses one media session while the engine handles background audio',
+    async () => {
+      const player = createFakePlayer({
+        capabilities: { systemControls: true },
+      });
+      const states: string[] = [];
+      const remove = installServices({
+        videoPlayer: { create: () => player },
+        mediaSession: {
+          setMetadata: () => {},
+          setPlaybackState: (state) => void states.push(state),
+          setActionHandler: () => {},
+        },
+      });
+      const dispose = renderer.render(() => (
+        <Video src={GOOD} mediaSession={{ title: 'Film' }} />
+      ));
+      try {
+        await settle();
+        v.expect(states.at(-1)).toBe('paused');
+        await player.setBackgroundAudio(true);
+        await settle();
+        v.expect(states.at(-1)).toBe('none');
+        const unbound = states.length;
+        await player.play();
+        v.expect(states).toHaveLength(unbound);
+        await player.setBackgroundAudio(false);
+        await settle();
+        v.expect(states.at(-1)).toBe('playing');
+      } finally {
+        dispose();
+        remove();
+      }
     },
   );
 

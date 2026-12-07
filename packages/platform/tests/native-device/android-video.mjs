@@ -4,7 +4,7 @@
 // is ./android-video/app.tsx. Run from packages/platform after a build:
 //
 //   node tests/native-device/android-video.mjs --serial emulator-<port> \
-//     --app <directory> [--build] [--out <directory>]
+//     --app <directory> [--form phone|tv] [--build] [--out <directory>]
 //
 // `--app` is the generated app; `--build` creates it when it does not exist
 // (pack, init, install, add video) and builds the APK. Without `--build` the
@@ -30,6 +30,10 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  mediaSessionRecords,
+  playbackServiceRecord,
+} from './android-media-session.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const framework = path.resolve(here, '../..');
@@ -60,8 +64,9 @@ function run(command, args, cwd) {
 
 const apkOf = (app) => path.join(app, 'video.apk');
 
-function build(app) {
-  const target = path.join(app, 'targets/android');
+function build(app, form) {
+  const targetName = form === 'tv' ? 'android-tv' : 'android';
+  const target = path.join(app, 'targets', targetName);
   if (!existsSync(app)) {
     const scratch = path.join(path.dirname(app), path.basename(app) + '-pack');
     mkdirSync(scratch, { recursive: true });
@@ -73,7 +78,7 @@ function build(app) {
       'init',
       app,
       '--targets',
-      'android',
+      targetName,
     ]);
     run('corepack', ['pnpm', 'install'], app);
     // The app asks for picture-in-picture in its config; the build writes
@@ -84,7 +89,10 @@ function build(app) {
       JSON.stringify(
         {
           ...JSON.parse(readFileSync(settings, 'utf8')),
-          video: { pictureInPicture: true },
+          video: {
+            pictureInPicture: form === 'phone',
+            backgroundPlayback: form === 'phone',
+          },
         },
         null,
         2,
@@ -131,7 +139,7 @@ function build(app) {
     path.join(here, 'android-video/app.tsx'),
     path.join(app, 'src/app.tsx'),
   );
-  run('corepack', ['pnpm', 'build', 'android'], app);
+  run('corepack', ['pnpm', 'build', targetName], app);
   copyFileSync(
     path.join(
       target,
@@ -216,7 +224,7 @@ async function until(read, timeout, what) {
   }
 }
 
-async function drive({ serial, app, out }) {
+async function drive({ serial, app, out, form }) {
   const emulator = device(serial);
   const { adb, shell, tryShell } = emulator;
   const id = JSON.parse(
@@ -273,6 +281,37 @@ async function drive({ serial, app, out }) {
             line.includes(id) &&
             line.includes('mode=pinned'),
         );
+    // Android may report leaving PiP before the shrinking window has been
+    // replaced by a full scene frame. Wait for the background at both edges.
+    const fullScene = async (name) => {
+      const start = Date.now();
+      try {
+        const frame = await until(
+          () => {
+            const shot = capture(emulator);
+            const y = Math.floor(shot.height / 2);
+            return (
+              near(shot.at(4, y), RED, 30) &&
+              near(shot.at(shot.width - 5, y), RED, 30) &&
+              shot
+            );
+          },
+          10000,
+          'the full-screen scene frame',
+        );
+        console.log(`     ${name}: full scene after ${Date.now() - start} ms`);
+        return frame;
+      } catch (cause) {
+        const mode = pinned()
+          ? 'the task is still pinned'
+          : 'the task has left pinned mode';
+        throw new Error(`${name}: the full scene never appeared (${mode})`, {
+          cause,
+        });
+      } finally {
+        save(name);
+      }
+    };
     /**
      * The clip in the scene: the node's size, at the node's left edge, and
      * filling the hole the scene cut for it.
@@ -322,8 +361,7 @@ async function drive({ serial, app, out }) {
       240000,
       'the conformance suite and the scene',
     );
-    const first = capture(emulator);
-    save('scene');
+    const first = await fullScene('scene');
     for (const entry of playing.conformance)
       console.log(
         (entry.error ? 'FAIL ' : 'ok   ') +
@@ -350,7 +388,44 @@ async function drive({ serial, app, out }) {
       scene.state === 'playing' && scene.position > 0.5,
       `<Video> plays: ${scene.state} at ${scene.position.toFixed(2)} s of ${scene.duration}`,
     );
-    inScene(first, scene, 'in the scene');
+    const green = inScene(first, scene, 'in the scene');
+    const scale = first.width / scene.viewport.width;
+    assert(
+      near(
+        first.at(
+          green.left + Math.round(green.width / 2),
+          green.top + Math.round(28 * scale),
+        ),
+        RED,
+        30,
+      ),
+      'a scene child is visible over the playing clip',
+    );
+
+    const finish = async () => {
+      const result = await until(
+        () => (failure()?.done ? read() : undefined),
+        20000,
+        'the result',
+      );
+      writeFileSync(
+        path.join(out, 'android-video.json'),
+        JSON.stringify(result, null, 2) + '\n',
+      );
+      assert(
+        result.scene.later > scene.position,
+        `the position advances: ${scene.position.toFixed(2)} to ${result.scene.later.toFixed(2)} s`,
+      );
+    };
+    if (form === 'tv') {
+      assert(
+        playing.capabilities.pip === false &&
+          playing.capabilities.autoPip === false,
+        'the TV reports picture-in-picture unavailable',
+      );
+      await finish();
+      return;
+    }
 
     // Picture-in-picture, through the player.
     const offered = await until(() => failure()?.pip, 30000, 'the next step');
@@ -399,9 +474,7 @@ async function drive({ serial, app, out }) {
     await step('left');
     await until(() => !pinned(), 10000, 'the task to leave the pinned mode');
     assert(true, 'exitPip: the task is not pinned, and snapshot.pip is false');
-    await sleep(1500);
-    inScene(capture(emulator), scene, 'back in the scene');
-    save('back');
+    inScene(await fullScene('back'), scene, 'back in the scene');
     go('left');
 
     // Entering by itself: the driver leaves the app while the clip plays.
@@ -414,20 +487,98 @@ async function drive({ serial, app, out }) {
     await step('auto-left');
     await until(() => !pinned(), 10000, 'the task to leave the pinned mode');
     assert(true, 'exitPip brings the app back from there too');
+    inScene(await fullScene('auto-back'), scene, 'back after automatic entry');
 
-    const result = await until(
-      () => (failure()?.done ? read() : undefined),
-      20000,
-      'the result',
+    const backgroundStep = (phase) =>
+      until(
+        () => {
+          const next = failure()?.background;
+          return next?.phase === phase ? next : undefined;
+        },
+        30000,
+        'background playback to reach "' + phase + '"',
+      );
+    const resumedPackage = () =>
+      /(?:topResumedActivity|mResumedActivity|ResumedActivity)[=:]\s*ActivityRecord\{\S+ \S+ ([^\s/}]+)\//.exec(
+        shell('dumpsys activity activities'),
+      )?.[1];
+    const leave = async () => {
+      shell('input keyevent KEYCODE_HOME');
+      await until(
+        () => {
+          const resumed = resumedPackage();
+          return resumed && resumed !== id;
+        },
+        10000,
+        'the launcher to cover the app',
+      );
+      assert(!pinned(), 'Home leaves the activity outside picture-in-picture');
+    };
+    const ownSession = () =>
+      mediaSessionRecords(shell('dumpsys media_session'), id);
+    const playbackService = () =>
+      playbackServiceRecord(shell(`dumpsys activity services ${id}`), id);
+
+    go('start-background');
+    await backgroundStep('enabled');
+    await leave();
+    await until(
+      () => /isForeground=true/.test(playbackService()),
+      10000,
+      'the foreground Media3 service',
+    );
+    assert(true, 'the Media3 service stays in the foreground after Home');
+    const session = await until(
+      () => {
+        const records = ownSession();
+        return (
+          records.includes('active=true') &&
+          records.includes('Solid Video Probe') &&
+          records.includes('Media3') &&
+          records
+        );
+      },
+      10000,
+      'the app’s active media session with metadata',
     );
     writeFileSync(
-      path.join(out, 'android-video.json'),
-      JSON.stringify(result, null, 2) + '\n',
+      path.join(out, 'android-video-media-session.txt'),
+      session + '\n',
     );
     assert(
-      result.scene.later > scene.position,
-      `the position advances: ${scene.position.toFixed(2)} to ${result.scene.later.toFixed(2)} s`,
+      true,
+      'the app owns an active media session with the title and artist',
     );
+    go('home-with-background');
+    const advanced = await backgroundStep('advanced');
+    assert(
+      advanced.after > advanced.before && resumedPackage() !== id,
+      `the position advances in the background: ${advanced.before.toFixed(2)} to ${advanced.after.toFixed(2)} s`,
+    );
+    shell(`am start -n ${id}/com.tns.NativeScriptActivity`);
+    await until(() => resumedPackage() === id, 10000, 'the app in front again');
+    go('return-from-background');
+    await backgroundStep('stopped');
+    await until(
+      () => !ownSession() && !playbackService(),
+      10000,
+      'the session and service to stop',
+    );
+    assert(
+      true,
+      'stopping playback releases the media session and the service',
+    );
+    go('stopped-checked');
+    await backgroundStep('disabled');
+    await leave();
+    await backgroundStep('paused');
+    assert(
+      !ownSession(),
+      'Home pauses playback with the background setting off',
+    );
+    go('pause-checked');
+
+    await finish();
   } finally {
     tryShell('am force-stop ' + id);
     tryShell('pm uninstall ' + id);
@@ -436,9 +587,10 @@ async function drive({ serial, app, out }) {
 }
 
 const given = options(process.argv.slice(2));
-if (!given.app || !given.serial) {
+given.form ??= 'phone';
+if (!given.app || !given.serial || !['phone', 'tv'].includes(given.form)) {
   console.error(
-    'Usage: android-video.mjs --serial emulator-<port> --app <directory> [--build] [--out <directory>]',
+    'Usage: android-video.mjs --serial emulator-<port> --app <directory> [--form phone|tv] [--build] [--out <directory>]',
   );
   process.exit(2);
 }
@@ -446,7 +598,7 @@ given.app = path.resolve(given.app);
 given.out = path.resolve(given.out ?? path.join(given.app, 'evidence'));
 try {
   device(given.serial);
-  if (given.build) build(given.app);
+  if (given.build) build(given.app, given.form);
   await drive(given);
   console.log(`PASS video on ${given.serial}`);
 } catch (error) {

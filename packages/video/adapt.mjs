@@ -79,10 +79,11 @@ export function adaptPlayer(engine, features = {}) {
     textTracks: from.canSelectTextTrack === true,
     quality: typeof engine.selectQuality === 'function',
     headers: from.canUseRequestHeaders === true,
-    drm: Object.freeze([]),
+    drm: Object.freeze([...(features.drm ?? [])]),
     pip: !!features.pip,
     autoPip: !!features.autoPip,
     backgroundAudio: !!features.backgroundAudio,
+    ...(features.systemControls && { systemControls: true }),
   });
 
   const listeners = new Set();
@@ -169,6 +170,13 @@ export function adaptPlayer(engine, features = {}) {
     held.pip = active;
     if (!disposed) publish(engine.snapshot);
   });
+  const unwatchSource = features.sourceErrors?.subscribe((error) => {
+    if (disposed) return;
+    generation++;
+    refused = { code: error.code, message: error.message };
+    publish(engine.snapshot);
+    void engine.stop().catch(() => {});
+  });
   // A setting a feature keeps: stored once the feature has taken it.
   const hold = async (name, value) => {
     need(name);
@@ -230,13 +238,8 @@ export function adaptPlayer(engine, features = {}) {
       const headers = source.headers;
       const withHeaders = headers !== undefined && Object.keys(headers).length;
       if (withHeaders) need('headers');
-      if (
-        source.drm &&
-        !Object.keys(source.drm).some((system) =>
-          capabilities.drm.includes(system),
-        )
-      )
-        throw new CapabilityError('drm');
+      const system = capabilities.drm.find((name) => source.drm?.[name]);
+      if (source.drm && !system) throw new CapabilityError('drm');
       alive();
       const started = ++generation;
       const before = engine.snapshot;
@@ -253,13 +256,19 @@ export function adaptPlayer(engine, features = {}) {
             // the engine's own duration is the title's.
             adoptEngineDuration: true,
             authorization: withHeaders ? { headers } : undefined,
+            ...(source.metadata && { metadata: source.metadata }),
+            ...(system && { drm: { system, license: source.drm[system] } }),
           }),
         );
       } catch (failure) {
         // An engine may refuse a source before it touches its state, and so
         // keep playing the one before. The contract releases that one and
         // reports the failure.
-        if (failure.code !== 'aborted' && engine.snapshot === before) {
+        if (
+          failure.code !== 'aborted' &&
+          started === generation &&
+          (engine.snapshot === before || engine.snapshot.state !== 'error')
+        ) {
           await engine.stop().catch(() => {});
           if (started === generation) {
             refused = { code: failure.code, message: failure.message };
@@ -311,6 +320,7 @@ export function adaptPlayer(engine, features = {}) {
       disposed = true;
       unsubscribe();
       unwatch?.();
+      unwatchSource?.();
       held.pip = false;
       try {
         await run(generation, () => engine.dispose());

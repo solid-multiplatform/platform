@@ -41,6 +41,10 @@ import {
   DIR_LTR,
   DIR_RTL,
   F_ALPHA,
+  F_BX0,
+  F_BY0,
+  F_BX1,
+  F_BY1,
   F_H,
   F_MOUNT_X,
   F_MOUNT_Y,
@@ -1085,6 +1089,15 @@ export class Node extends EventEmitter {
       own + (p === null ? 0 : p.absX || s.f64[p.id * F_STRIDE + F_WTX]! || 0)
     );
   }
+  /** The last composed frame, including every ancestor's pivot, rotation and scale. */
+  getWorldBounds() {
+    const f = this.renderer.nodes.f64;
+    const o = this.id * F_STRIDE;
+    const x = f[o + F_BX0]!;
+    const y = f[o + F_BY0]!;
+    return { x, y, width: f[o + F_BX1]! - x, height: f[o + F_BY1]! - y };
+  }
+
   get absY(): number {
     const id = this.id;
     if (id === NULL) {

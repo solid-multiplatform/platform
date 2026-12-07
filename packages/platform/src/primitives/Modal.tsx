@@ -157,6 +157,9 @@ export function Modal(props: ModalProps): JSX.Element {
               : (props.barrierColor ?? 0x000000cc)
           }
           onKeyPress={key}
+          // The same check as a Back handler: it declares that the dialog
+          // takes Back, which a host that decides before the press reads.
+          onBack={key}
           onMouseClick={
             props.dismissOnBackdrop === false
               ? undefined

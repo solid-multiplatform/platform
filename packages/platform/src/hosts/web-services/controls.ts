@@ -1,5 +1,5 @@
 import { browserEditorHost } from './editor.js';
-import type { ControlSurface, ControlProps } from './controls.jsx';
+import type { ControlSurface, ControlProps } from '../../sdk/controls.jsx';
 
 export function browserControls(parent: HTMLElement): ControlSurface {
   return {
