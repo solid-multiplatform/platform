@@ -14,8 +14,21 @@ export type DrmSystem = 'widevine' | 'playready' | 'fairplay' | 'clearkey';
 export interface DrmLicense {
   /** The licence server. */
   readonly licenseUrl: string;
+  /** The application certificate URL required by FairPlay. */
+  readonly certificateUrl?: string;
   /** Request headers for the licence request. */
   readonly headers?: Readonly<Record<string, string>>;
+}
+
+export interface SourceMetadata {
+  readonly title: string;
+  readonly artist?: string;
+  readonly album?: string;
+  readonly artwork?: readonly {
+    readonly src: string;
+    readonly sizes?: string;
+    readonly type?: string;
+  }[];
 }
 
 export interface Source {
@@ -37,6 +50,8 @@ export interface Source {
   readonly startAt?: number;
   /** A live stream: no duration, and seekable only inside its window. */
   readonly live?: boolean;
+  /** Details to publish in the engine's system media controls. */
+  readonly metadata?: SourceMetadata;
 }
 
 /**
@@ -70,6 +85,8 @@ export interface PlayerCapabilities {
   readonly autoPip: boolean;
   /** `setBackgroundAudio`. */
   readonly backgroundAudio: boolean;
+  /** The engine publishes system media controls while background audio is enabled. */
+  readonly systemControls?: boolean;
 }
 
 export type PlayerState =
@@ -223,10 +240,21 @@ export interface Player {
   setBackgroundAudio(enabled: boolean): Promise<void>;
 }
 
+/**
+ * The engine does not have this feature on this device.
+ *
+ * `error instanceof CapabilityError` is true for every capability error,
+ * the platform's included (a host without a service), and the platform's
+ * class answers the same for a player's: an app catches both with either.
+ */
 export class CapabilityError extends Error {
   constructor(capability: keyof PlayerCapabilities);
   readonly name: 'CapabilityError';
-  readonly capability: keyof PlayerCapabilities;
+  /**
+   * A key of `PlayerCapabilities` when a player threw it; a service's name
+   * when the platform did.
+   */
+  readonly capability: keyof PlayerCapabilities | (string & {});
 }
 
 export class PlayerError extends Error {

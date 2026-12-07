@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 /**
- * Build the gallery into a signed Android APK.
+ * Build the gallery for Android, the iOS simulator, or Roku.
  *
  * The source here is the app. The CLI needs an `init`ed project (vendor
  * tarballs, an Android target, fonts), so this scaffolds one in a scratch
  * directory, copies `src/` and the project config over it, swaps the fonts
  * for the gallery's (Roboto regular and bold), and builds there:
  *
- *   node apps/gallery/build.mjs [--arm64]
- * Output: build/gallery-<arch>.apk
+ *   node apps/gallery/build.mjs [--arm64|--tv|--ios|--roku]
+ * Android output: build/gallery-<arch>.apk. The iOS simulator build stays
+ * in the generated project.
  */
 import { execFileSync } from 'node:child_process';
 import {
@@ -27,16 +28,19 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../..');
 const arm64 = process.argv.includes('--arm64');
 const tv = process.argv.includes('--tv');
+const ios = process.argv.includes('--ios');
 const roku = process.argv.includes('--roku');
-const targetName = roku ? 'roku' : tv ? 'android-tv' : 'android';
+const targetName = roku ? 'roku' : ios ? 'ios' : tv ? 'android-tv' : 'android';
 const arch = arm64 ? 'arm64' : 'x86_64';
 const abi = arm64 ? 'arm64-v8a' : 'x86_64';
-// GALLERY_SCRATCH: another directory, for two builds at once on one machine.
+// Use a distinct scratch directory for each concurrent native build.
 const scratch =
   process.env.GALLERY_SCRATCH ??
   (roku
     ? '/var/tmp/smp-gallery-roku'
-    : `/var/tmp/smp-gallery-${tv ? 'tv-' : ''}${arch === 'x86_64' ? 'x86' : arch}`);
+    : ios
+      ? '/var/tmp/smp-gallery-ios'
+      : `/var/tmp/smp-gallery-${tv ? 'tv-' : ''}${arch === 'x86_64' ? 'x86' : arch}`);
 const javaHome = process.env.JAVA_HOME ?? '/usr/lib/jvm/java-21-openjdk';
 const env = {
   ...process.env,
@@ -94,12 +98,14 @@ run(
 
 step('Copying the gallery sources');
 rmSync(path.join(scratch, 'src'), { recursive: true, force: true });
-cpSync(path.join(here, 'src'), path.join(scratch, 'src'), { recursive: true });
-// The CLI expects the app as `src/app.tsx`; the repo's file is `app-entry.tsx`
-// so it does not collide with `App.tsx` on a case-insensitive filesystem.
+cpSync(path.join(here, 'src'), path.join(scratch, 'src/gallery'), {
+  recursive: true,
+});
+// Keep the generated CLI entry separate from the gallery's App.tsx on
+// case-insensitive file systems, including the macOS simulator runner.
 writeFileSync(
   path.join(scratch, 'src/app.tsx'),
-  "import { App } from './app-entry';\nexport default App;\n",
+  "import { App } from './gallery/app-entry';\nexport default App;\n",
 );
 const projectConfig = JSON.parse(
   readFileSync(path.join(here, 'solid-platform.config.json'), 'utf8'),
@@ -120,21 +126,6 @@ writeFileSync(
     "id: 'dev.solidapp.sona'",
   ),
 );
-
-if (!tv && !roku) {
-  step('Locking the gallery to portrait');
-  const manifestFile = path.join(
-    scratch,
-    `targets/${targetName}/App_Resources/Android/src/main/AndroidManifest.xml`,
-  );
-  writeFileSync(
-    manifestFile,
-    readFileSync(manifestFile, 'utf8').replace(
-      'android:name="com.tns.NativeScriptActivity"',
-      'android:name="com.tns.NativeScriptActivity"\n        android:screenOrientation="portrait"',
-    ),
-  );
-}
 
 step('Installing the gallery fonts (Roboto regular and bold)');
 const fontSource = path.join(repo, 'packages/platform/bench/public/fonts');
@@ -158,12 +149,34 @@ if (roku) {
       cpSync(path.join(fontSource, name), path.join(fontTarget, name));
 }
 
-if (!roku) {
-  step(`Restricting the APK to ${abi}`);
-  const gradleFile = path.join(
-    scratch,
-    `targets/${targetName}/App_Resources/Android/app.gradle`,
+if (!ios && !roku) {
+  const target = path.join(scratch, 'targets', targetName);
+  step('Adding the Watch clip to the APK');
+  const media = path.join(target, 'media');
+  mkdirSync(media, { recursive: true });
+  cpSync(
+    path.join(here, 'public/media/session.webm'),
+    path.join(media, 'session.webm'),
   );
+  const webpack = path.join(target, 'webpack.config.js');
+  const config = readFileSync(webpack, 'utf8');
+  const anchor = 'chainSolidTV(config);';
+  if (config.split(anchor).length !== 2)
+    throw new Error('Expected the generated webpack.config.js');
+  writeFileSync(
+    webpack,
+    config.replace(
+      anchor,
+      anchor +
+        "\n    config.plugin('CopyWebpackPlugin').tap((args) => {\n" +
+        "      args[0].patterns.push({ from: path.resolve(__dirname, 'media'), to: 'media' });\n" +
+        '      return args;\n' +
+        '    });',
+    ),
+  );
+
+  step(`Restricting the APK to ${abi}`);
+  const gradleFile = path.join(target, 'App_Resources/Android/app.gradle');
   let gradle = readFileSync(gradleFile, 'utf8');
   gradle = gradle.replace(
     /ndk\s*\{[\s\S]*?\n\s*\}/,
@@ -182,12 +195,19 @@ run(
   path.join(scratch, `targets/${targetName}`),
 );
 
-step('Staging and building the Android target');
+step(`Staging and building ${targetName}`);
 run(
   process.execPath,
   [path.join(repo, 'packages/platform/cli/main.mjs'), 'build', targetName],
   scratch,
 );
+
+if (ios) {
+  console.log(
+    `\nSimulator build: ${path.join(scratch, 'targets/ios/platforms/ios')}`,
+  );
+  process.exit(0);
+}
 
 if (roku) {
   step('Collecting the Roku package');

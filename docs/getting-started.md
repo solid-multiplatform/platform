@@ -135,7 +135,7 @@ Run `corepack pnpm build <target>` from the app directory. The target must be li
 - `ios` and `apple-tv` run `ns build ios` or `ns build tvos` for the simulator. They need macOS and Xcode.
 - `desktop` builds `targets/desktop/work/bundle/app.hbc` with the desktop host's CLI, then runs it in the native Hermes runtime. Install the host first with `solid-platform add desktop`; see [Desktop](/targets/desktop.md).
 
-`corepack pnpm dev <target>` works for `web` and `desktop` only. For device targets, build the package and launch it with the device's own SDK.
+Run `corepack pnpm dev android --device emulator-5554` or `corepack pnpm dev ios --device <simulator-udid>` from the app directory. The CLI stages the selected platform and family variants, starts NativeScript on that device, and reloads the app when files in `src/` change. Stop the session with Ctrl-C. Restart it after changing plugins or the project configuration. The web target serves through Vite and desktop builds and opens its runtime.
 
 Only one build per target runs at a time. If a build was interrupted, the CLI tells you which `targets/<target>/.solid-build.lock` directory to remove.
 

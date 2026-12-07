@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1209 cells: 93 features on 13 targets.
+1235 cells: 95 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 216   |
-| device      | 26    |
-| preview     | 496   |
+| tested      | 227   |
+| device      | 28    |
+| preview     | 499   |
 | in progress | 0     |
-| no          | 471   |
+| no          | 481   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 42     | 0      | 32      | 0           | 19  |
-| `tizen`           | 5      | 0      | 58      | 0           | 30  |
-| `webos`           | 6      | 0      | 57      | 0           | 30  |
-| `vizio`           | 5      | 0      | 57      | 0           | 31  |
-| `ps4`             | 6      | 0      | 28      | 0           | 59  |
-| `roku`            | 5      | 17     | 19      | 0           | 52  |
-| `android`         | 37     | 6      | 28      | 0           | 22  |
-| `android-tv`      | 25     | 3      | 31      | 0           | 34  |
-| `ios`             | 29     | 0      | 30      | 0           | 34  |
-| `apple-tv`        | 22     | 0      | 23      | 0           | 48  |
-| `desktop-linux`   | 34     | 0      | 25      | 0           | 34  |
-| `desktop-windows` | 0      | 0      | 54      | 0           | 39  |
-| `desktop-macos`   | 0      | 0      | 54      | 0           | 39  |
+| `web`             | 43     | 0      | 33      | 0           | 19  |
+| `tizen`           | 5      | 0      | 58      | 0           | 32  |
+| `webos`           | 6      | 0      | 57      | 0           | 32  |
+| `vizio`           | 5      | 0      | 57      | 0           | 33  |
+| `ps4`             | 6      | 0      | 28      | 0           | 61  |
+| `roku`            | 5      | 17     | 19      | 0           | 54  |
+| `android`         | 43     | 6      | 26      | 0           | 20  |
+| `android-tv`      | 25     | 5      | 31      | 0           | 34  |
+| `ios`             | 33     | 0      | 32      | 0           | 30  |
+| `apple-tv`        | 22     | 0      | 25      | 0           | 48  |
+| `desktop-linux`   | 34     | 0      | 25      | 0           | 36  |
+| `desktop-windows` | 0      | 0      | 54      | 0           | 41  |
+| `desktop-macos`   | 0      | 0      | 54      | 0           | 41  |
 
 ## Rendering backends
 
@@ -62,10 +62,10 @@ Notes:
 | Feature                                                                                       | web     | tizen   | webos   | vizio   | ps4     | roku    | android | android-tv | ios     | apple-tv | desktop-linux | desktop-windows | desktop-macos |
 | --------------------------------------------------------------------------------------------- | ------- | ------- | ------- | ------- | ------- | ------- | ------- | ---------- | ------- | -------- | ------------- | --------------- | ------------- |
 | Host contract (`startApp` / `HostDefinition`)                                                 | tested  | preview | preview | preview | tested  | device  | device  | device     | tested  | tested   | tested        | preview         | preview       |
-| Flex layout (`src/core/flexLayout.ts`)                                                        | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
-| Text rendering                                                                                | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | tested        | preview         | preview       |
+| Flex layout (`src/core/flexLayout.ts`)                                                        | tested  | preview | preview | preview | preview | preview | tested  | preview    | tested  | preview  | preview       | preview         | preview       |
+| Text rendering                                                                                | tested  | preview | preview | preview | preview | device  | tested  | preview    | tested  | preview  | tested        | preview         | preview       |
 | Text selection and copy (`<Text selectable>`)                                                 | tested  | preview | preview | preview | preview | no      | preview | preview    | preview | preview  | preview       | preview         | preview       |
-| Focus and key handling                                                                        | tested  | preview | preview | preview | tested  | device  | preview | preview    | preview | preview  | tested        | preview         | preview       |
+| Focus and key handling                                                                        | tested  | preview | preview | preview | tested  | device  | tested  | preview    | tested  | preview  | tested        | preview         | preview       |
 | Focus visibility policy (`focusVisibility`)                                                   | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Pointer and touch input (`src/sdk/input.ts`)                                                  | tested  | preview | preview | preview | tested  | no      | preview | no         | preview | no       | tested        | preview         | preview       |
 | Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard)             | preview | no      | no      | no      | no      | no      | tested  | tested     | preview | tested   | no            | no              | no            |
@@ -74,7 +74,7 @@ Notes:
 | Markdown and agent chat (`Markdown`, `ChatMessage`, `@solid-multiplatform/platform/markdown`) | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Screen history with keyed focus restore (`createScreenHistory`)                               | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | no            | no              | no            |
 | Desktop window chrome (`<TitleBar>`, `desktop.titleBar`)                                      | no      | no      | no      | no      | no      | no      | no      | no         | no      | no       | preview       | preview         | preview       |
-| Accessibility semantics (`src/sdk/semantics.ts`)                                              | tested  | no      | no      | no      | no      | no      | no      | no         | no      | no       | tested        | no              | no            |
+| Accessibility semantics (`src/sdk/semantics.ts`)                                              | tested  | no      | no      | no      | no      | no      | device  | no         | no      | no       | tested        | no              | no            |
 | Framework icons (`IconImage`, `CloseIcon`, `ChevronIcon`)                                     | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Shapes, borders, gradients and shadows                                                        | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Animation (`animateProp`, transitions)                                                        | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | preview       | preview         | preview       |
@@ -85,7 +85,8 @@ Notes:
 
 - Host contract (`startApp` / `HostDefinition`), tizen, webos, vizio: Built on `webHost` and `startApp`; the generated build is driven in desktop Chromium, never on a TV.
 - Host contract (`startApp` / `HostDefinition`), roku: The host test starts the app through `startApp(rokuHost())` and finds no browser globals on the device.
-- Host contract (`startApp` / `HostDefinition`), android, android-tv: `nativeHost` supplies `keys` and `text`; accessibility semantics are absent, not stubbed.
+- Host contract (`startApp` / `HostDefinition`), android: The Android phone host supplies keys, text editing and virtual accessibility nodes.
+- Host contract (`startApp` / `HostDefinition`), android-tv: `nativeHost` supplies `keys` and `text`; accessibility semantics are absent, not stubbed.
 - Host contract (`startApp` / `HostDefinition`), desktop-windows, desktop-macos: The generated entry calls `startApp(desktopHost())` and runs in the Rust + Hermes runtime; `packages/host-desktop/tests/host` drives it on Linux. macOS and Windows build the runtime and run the headless tests, not the host suite.
 - Text rendering, roku: Fonts, wrapping, flex text and the device's own metrics were measured on the TV.
 - Text selection and copy (`<Text selectable>`), ps4: Pointer-only host: a drag selects with the PS4 browser's mouse; no test drives it on the host.
@@ -113,7 +114,8 @@ Notes:
 - Screen history with keyed focus restore (`createScreenHistory`), tizen, webos, vizio: The browser-TV host delivers its Back key through the same dispatcher and uses the platform exit where it exists; no TV hardware run.
 - Screen history with keyed focus restore (`createScreenHistory`), ps4: The console's Back is delivered through the dispatcher; exit reports unavailable.
 - Screen history with keyed focus restore (`createScreenHistory`), roku: Back goes through the dispatcher and the host's exitApp; no device run of keyed restore yet.
-- Screen history with keyed focus restore (`createScreenHistory`), android, android-tv: Hardware Back goes through the dispatcher; no test asserts keyed restore on a device.
+- Screen history with keyed focus restore (`createScreenHistory`), android: Hardware and gesture Back reach the dispatcher through an androidx `OnBackPressedCallback` with predictive back, enabled only while `back.wants()` is true; at the root the system handles the press (docs/evidence/2026-12-02-android-back-phone-36.md, docs/evidence/2026-12-02-android-back-phone-30.md). No test asserts keyed restore on a device.
+- Screen history with keyed focus restore (`createScreenHistory`), android-tv: Hardware Back goes through the dispatcher; no test asserts keyed restore on a device.
 - Screen history with keyed focus restore (`createScreenHistory`), desktop-linux, desktop-windows, desktop-macos: The desktop host does not yet supply a dispatcher or exit action; an app's screen history still traverses its history but root Back has no exit.
 - Desktop window chrome (`<TitleBar>`, `desktop.titleBar`), desktop-linux: `packages/host-desktop/tests/chrome/run.mjs` drives it in a borderless window under Openbox in Xvfb (drags, every edge and corner resizes, controls keep their presses, close, insets, the native fallbacks, and an idle run with no timers or frames once settled). CI runs it only as a `continue-on-error` step of `desktop-runtime.yml: linux`, and the host suite skips it there, so a failure does not block a merge.
 - Desktop window chrome (`<TitleBar>`, `desktop.titleBar`), desktop-windows: The hit test maps to `HTCAPTION`/`HT*`, so the OS owns move, resize, snap and the title-bar double-click. Built in CI; no CI job opens a window there, and DWM snap/multi-monitor DPI/RDP are unverified.
@@ -172,7 +174,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/registry.ts`). `tested
 | `keepAwake` (`src/sdk/device.ts`)        | preview | preview | preview | preview | no      | no      | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `openExternal` (`src/sdk/device.ts`)     | preview | preview | preview | preview | no      | no      | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `orientation` (`src/sdk/device.ts`)      | preview | no      | no      | no      | no      | no      | tested  | no         | tested  | no       | no            | no              | no            |
-| `systemBars` (`src/sdk/device.ts`)       | tested  | no      | no      | no      | no      | no      | tested  | no         | no      | no       | no            | no              | no            |
+| `systemBars` (`src/sdk/device.ts`)       | tested  | no      | no      | no      | no      | no      | tested  | no         | tested  | no       | no            | no              | no            |
 | `appReview` (`src/sdk/device.ts`)        | no      | no      | no      | no      | no      | no      | preview | no         | tested  | no       | no            | no              | no            |
 | `locale` (`src/sdk/i18n.ts`)             | tested  | preview | preview | preview | no      | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `colorScheme` (`src/sdk/theme.tsx`)      | tested  | preview | preview | preview | no      | no      | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
@@ -261,23 +263,31 @@ Notes:
 
 ## Video
 
-| Feature                                                            | web    | tizen   | webos   | vizio   | ps4     | roku   | android | android-tv | ios    | apple-tv | desktop-linux | desktop-windows | desktop-macos |
-| ------------------------------------------------------------------ | ------ | ------- | ------- | ------- | ------- | ------ | ------- | ---------- | ------ | -------- | ------------- | --------------- | ------------- |
-| Playback adapter (`packages/video`)                                | tested | preview | preview | preview | preview | device | device  | preview    | tested | tested   | no            | no              | no            |
-| `<Video>` scene component (`@solid-multiplatform/video/scene`)     | tested | preview | preview | preview | preview | no     | device  | preview    | no     | no       | no            | no              | no            |
-| Picture-in-picture through the player (`enterPip`, `snapshot.pip`) | tested | no      | no      | no      | no      | no     | device  | no         | no     | no       | no            | no              | no            |
+| Feature                                                            | web     | tizen   | webos   | vizio   | ps4     | roku   | android | android-tv | ios     | apple-tv | desktop-linux | desktop-windows | desktop-macos |
+| ------------------------------------------------------------------ | ------- | ------- | ------- | ------- | ------- | ------ | ------- | ---------- | ------- | -------- | ------------- | --------------- | ------------- |
+| Encrypted playback through the player (`Source.drm`)               | tested  | no      | no      | no      | no      | no     | preview | preview    | preview | preview  | no            | no              | no            |
+| Background audio through the player (`setBackgroundAudio`)         | preview | no      | no      | no      | no      | no     | device  | preview    | preview | no       | no            | no              | no            |
+| Playback adapter (`packages/video`)                                | tested  | preview | preview | preview | preview | device | tested  | device     | tested  | tested   | no            | no              | no            |
+| `<Video>` scene component (`@solid-multiplatform/video/scene`)     | tested  | preview | preview | preview | preview | no     | tested  | device     | preview | preview  | no            | no              | no            |
+| Picture-in-picture through the player (`enterPip`, `snapshot.pip`) | tested  | no      | no      | no      | no      | no     | tested  | no         | preview | no       | no            | no              | no            |
 
 Notes:
 
+- Encrypted playback through the player (`Source.drm`), android, android-tv: Media3 selects an available key system and forwards the license URL and headers. A real license exchange on Android awaits a device run.
+- Encrypted playback through the player (`Source.drm`), ios, apple-tv: The native AVPlayer bridge accepts FairPlay certificate and license URLs on supported devices. The Apple simulator exercises clear media.
+- Background audio through the player (`setBackgroundAudio`), web: The browser controls playback in a hidden tab. The engine reports background audio as unavailable through the contract. See the manual procedure in docs/video.md.
+- Background audio through the player (`setBackgroundAudio`), android-tv: Shares the Media3 playback service with the phone.
+- Background audio through the player (`setBackgroundAudio`), ios: Opt-in AVPlayer background audio with the playback session category.
 - Playback adapter (`packages/video`), web: Chromium and Firefox. Playwright's WebKit is not asked to decode the clip.
 - Playback adapter (`packages/video`), roku: The adapter owns a SceneGraph Video node beneath the app surface; the player is never stacked above the UI. DRM was not exercised (no licence server); per-player volume is not available (mute only).
-- Playback adapter (`packages/video`), android: Rate, volume, audio and text tracks, picture-in-picture. No quality selection, DRM configuration or background playback behind the contract yet.
-- Playback adapter (`packages/video`), android-tv: CI checks that the APK contains the Media3 player; nothing plays in CI. The phone run above uses the same engine code.
+- Playback adapter (`packages/video`), android: Rate, volume, audio and text tracks, video quality selection, picture-in-picture, and opt-in background audio.
 - Playback adapter (`packages/video`), desktop-linux, desktop-windows, desktop-macos: `packages/video/desktop.mjs` drives mpv through `node:net` and `node:child_process` and needs `host.window.nativeVideoId`; the Rust + Hermes desktop runtime has none of them, and the package README says it does not run there.
-- `<Video>` scene component (`@solid-multiplatform/video/scene`), tizen, webos, vizio, ps4: The same host and `<video>` engine as web. Not run on a TV; Tizen's AVPlay engine has no surface yet.
-- `<Video>` scene component (`@solid-multiplatform/video/scene`), android-tv: The same surface and engine as the phone. Not run on a TV emulator.
+- `<Video>` scene component (`@solid-multiplatform/video/scene`), tizen, webos: The generated TV projects play the clip in Chromium, including legacy Canvas 2D on Tizen. TV hardware playback awaits a device run.
+- `<Video>` scene component (`@solid-multiplatform/video/scene`), vizio, ps4: The generated entry installs the same browser video engine as web. Device playback awaits a run.
+- `<Video>` scene component (`@solid-multiplatform/video/scene`), ios, apple-tv: The host places an AVPlayerLayer under the scene.
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), web: Chromium. Firefox has no picture-in-picture a page can ask for, and the engine reports the capability as absent there, which the same test checks.
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), android: Needs `"video": { "pictureInPicture": true }` in the app's config, which the build writes into the manifest. Entering by itself needs Android 12.
+- Picture-in-picture through the player (`enterPip`, `snapshot.pip`), ios: Uses AVPictureInPictureController on supported devices.
 
 ## CLI commands
 
@@ -287,7 +297,7 @@ A command is `tested` for a target when a CI job runs it for that target and che
 | --------------------------------------------------------- | ------- | ------- | ------- | ------- | ------- | ------- | ------- | ---------- | ------- | -------- | ------------- | --------------- | ------------- |
 | `solid-platform init`                                     | tested  | tested  | tested  | tested  | tested  | tested  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `solid-platform build <target>`                           | tested  | tested  | tested  | tested  | tested  | tested  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
-| `solid-platform dev <web\|desktop>`                       | preview | no      | no      | no      | no      | no      | no      | no         | no      | no       | preview       | preview         | preview       |
+| `solid-platform dev <web\|desktop\|android\|ios>`         | preview | no      | no      | no      | no      | no      | device  | no         | preview | no       | preview       | preview         | preview       |
 | `solid-platform doctor [target]`                          | tested  | tested  | tested  | tested  | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | `solid-platform run <target>`                             | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | `solid-platform devices`                                  | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
@@ -301,8 +311,9 @@ A command is `tested` for a target when a CI job runs it for that target and che
 
 Notes:
 
-- `solid-platform dev <web|desktop>`, web: Implemented for web; no test runs the dev server.
-- `solid-platform dev <web|desktop>`, desktop-linux, desktop-windows, desktop-macos: Builds and starts the app in the Rust + Hermes runtime; no automated test covers the dev window.
+- `solid-platform dev <web|desktop|android|ios>`, web: Implemented for web; no test runs the dev server.
+- `solid-platform dev <web|desktop|android|ios>`, ios: NativeScript run with source watching and target variants; simulator reload check awaits its first CI pass.
+- `solid-platform dev <web|desktop|android|ios>`, desktop-linux, desktop-windows, desktop-macos: Builds and starts the app in the Rust + Hermes runtime; no automated test covers the dev window.
 - `solid-platform run <target>`, web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: Device commands ran against faked tools only; no test installs and launches an app with `run`.
 - `solid-platform devices`, web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: Device commands ran against faked tools only; no test lists a real device with this command.
 - `solid-platform explain <target> <module>`, web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: The resolver has a unit test (tests/cli/variants.test.mjs); the command is not run for a target in CI.
@@ -356,11 +367,17 @@ Notes:
 - Host contract (`startApp` / `HostDefinition`), ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; the generated app starts through `startApp(nativeHost(...))` in a simulator)
 - Host contract (`startApp` / `HostDefinition`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; the generated entry calls `startApp(desktopHost())` and the host suite drives it)
 - Flex layout (`src/core/flexLayout.ts`), web: packages/platform/tests/webgl/flex-text.test.tsx (test.yml: browser; flex rows and columns with measured text in Chromium)
+- Flex layout (`src/core/flexLayout.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; padding, cross-axis centring and text-dependent column positions in a flex row are checked against framebuffer pixels)
+- Flex layout (`src/core/flexLayout.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); padding, cross-axis centring and text-dependent column positions in a flex row are checked against framebuffer pixels)
 - Text rendering, web: packages/platform/tests/webgl/flex-text.test.tsx (test.yml: browser; with text-fit.test.tsx: text is laid out and measured by the WebGL backend in Chromium, and its ink stays inside the box its parent reserved)
+- Text rendering, android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; painted glyphs from the bundled Lato atlas inside the measured label)
+- Text rendering, ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); painted glyphs from the bundled Lato atlas inside the measured label)
 - Text rendering, desktop-linux: packages/host-desktop/tests/scene/run.mjs (desktop-runtime.yml: linux; the fixture's glyph pixels and per-cell text map are compared with Chromium's)
 - Text selection and copy (`<Text selectable>`), web: packages/platform/tests/webgl/text-selection.test.tsx (test.yml: browser; with tests/contract-selection.test.tsx in `unit`: a drag highlights characters 5–15 at their glyph advances in real WebGL, a click clears it, and keyboard copy reaches the clipboard service)
 - Focus and key handling, web: packages/platform/tests/cli/browser-smoke.mjs (test.yml: projects, called by tests/cli/projects-smoke.sh; Enter on the focused row of the generated web app in Chromium)
 - Focus and key handling, ps4: packages/platform/tests/webgl/ps4-host.test.tsx (test.yml: browser; pointer movement focuses and a click selects by pressing Enter on the focused node, in Chromium, Firefox and WebKit)
+- Focus and key handling, android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; Right and Enter through the native host key bridge focused and activated the second button; verified by its painted state)
+- Focus and key handling, ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); Right and Enter through the native host key bridge focused and activated the second button; verified by its painted state)
 - Focus and key handling, desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; keys go through SDL's queue and, with xdotool, are real X events; focus moves with Right and Left)
 - Focus visibility policy (`focusVisibility`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the same keys and pointer drive the built showcase in Chromium and WebKit) with packages/platform/tests/focus-visibility.test.tsx (test.yml: unit; a pointer click focuses without the `$focus` state, a key turns it on, and a focused Button follows the policy)
 - Pointer and touch input (`src/sdk/input.ts`), web: packages/platform/tests/cli/browser-smoke.mjs (test.yml: projects; a real pointer clicks the generated app and the focused control is asserted in Chromium)
@@ -424,8 +441,8 @@ Notes:
 - `clipboard` (`src/sdk/device.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; the clipboard round-trips)
 - `share` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the chooser appears and Back dismisses it)
 - `share` (`src/sdk/device.ts`), android-tv: packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks share on an API 36 TV emulator)
-- `haptics` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a vibration reaches vibrator_manager)
-- `haptics` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe performs an impact in a simulator)
+- `haptics` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; phone verify checks vibrator_manager for vibration and selection, success, warning and error feedback constants)
+- `haptics` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe calls impact, selection and the three notifications without an error in a simulator, which cannot vibrate)
 - `deviceInfo` (`src/sdk/device.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `deviceInfo` to report ok in headless Chromium)
 - `deviceInfo` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: platform, app version, model and OS version)
 - `deviceInfo` (`src/sdk/device.ts`), android-tv: packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks deviceInfo on an API 36 TV emulator)
@@ -457,6 +474,7 @@ Notes:
 - `orientation` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe locks both orientations and UIKit refuses the opposite rotation in a simulator)
 - `systemBars` (`src/sdk/device.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `systemBars` to report ok in headless Chromium)
 - `systemBars` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the glyph colour and the visibility of each bar set and restored, the glyphs kept across a system theme change and the bars restored when one style replaces another, read from `dumpsys window`. The same run on an API 36 emulator is recorded in docs/evidence/2026-12-03-android-system-bars-phone.md. `color` applies below Android 15 only and is not run)
+- `systemBars` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); generated phone app changed and restored status bar visibility, status bar glyph style and home indicator auto-hide preference on the simulator)
 - `appReview` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe requests a review in a simulator)
 - `locale` (`src/sdk/i18n.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `locale` to report ok in headless Chromium)
 - `locale` (`src/sdk/i18n.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a BCP 47 language tag)
@@ -501,10 +519,14 @@ Notes:
 - `contacts` (`src/sdk/contacts.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: 2,000 contacts read in pages without a long frame; search finds one)
 - `calendar` (`src/sdk/calendar.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: inserted events read in order within limit and range, then removed)
 - `biometrics` (`src/sdk/biometrics.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe gets the expected not-enrolled refusal in a simulator)
+- Encrypted playback through the player (`Source.drm`), web: packages/platform/tests/webgl/video-drm.test.tsx (test.yml: browser; Chromium requests a Clear Key license, plays the encrypted clip, releases the media keys on stop and reports a refused license)
 - Playback adapter (`packages/video`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium and Firefox the browser engine plays a generated VP9 clip and passes the player conformance suite, the idle-timer case included)
+- Playback adapter (`packages/video`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; runs player conformance on Media3 in a generated app, including the idle timer check)
 - Playback adapter (`packages/video`), ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; AVPlayer opens a clip, plays until time advances, pauses and seeks in a simulator, not on a physical device)
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; the surface is under the canvas at the node, the scene is cut over it on WebGL and Canvas 2D, and in Chromium and Firefox the page shows the clip through the cut while the position advances)
+- `<Video>` scene component (`@solid-multiplatform/video/scene`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; a screenshot checks that a playing clip fills the cutout at the `<Video>` node's size and position)
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium a real click enters picture-in-picture on the engine's element, the browser's own exit reaches the snapshot, and a call outside a gesture is refused as `not-allowed`)
+- Picture-in-picture through the player (`enterPip`, `snapshot.pip`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; checks `enterPip`, `exitPip`, and auto-entry on Home using the pinned task and screenshots)
 - `solid-platform init`, web, tizen, webos, vizio, ps4, roku, desktop-linux: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; `init --targets web,desktop,roku,tizen,webos,vizio,ps4` from the packed package on Linux)
 - `solid-platform init`, android, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; `init --targets android-tv` and `init --targets android`, one per matrix entry)
 - `solid-platform init`, ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple)
@@ -543,6 +565,7 @@ Notes:
 - Host contract (`startApp` / `HostDefinition`), android-tv: docs/evidence/2026-11-18-android-starter-tv.md (API 36 TV emulator; a generated starter whose entry calls `startApp(nativeHost({ form: 'tv' }), ...)` ran and rendered)
 - Text rendering, roku: docs/evidence/2026-11-18-roku-text.md (TCL 50S435, Roku OS 16.0.4; TEXT RESULT passed=23 failed=0)
 - Focus and key handling, roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; focus moves, Select activates, Back is consumed, Play maps through `rokuKeyMap`; HOST RESULT passed=48 failed=0)
+- Accessibility semantics (`src/sdk/semantics.ts`), android: docs/evidence/2026-12-03-android-accessibility-phone.md (API 35 phone emulator; OS accessibility tree and ACTION_CLICK on a generated starter button)
 - Shapes, borders, gradients and shadows, roku: docs/evidence/2026-11-18-roku-visual.md (TCL 50S435, Roku OS 16.0.4; VISUAL DONE tier=device passed=26 failed=0)
 - Animation (`animateProp`, transitions), roku: docs/evidence/2026-11-18-roku-motion.md (TCL 50S435, Roku OS 16.0.4; x/y/alpha run on the SceneGraph render thread; PASS paused, move land, interrupt land, paused alpha, restored, chain, no timers while animating or after settling, native run ended after 5036 ms)
 - `/app` components the starter uses (`Screen`, `Text`, `Button`), android: docs/evidence/2026-12-03-android-starter-phone.md (generated starter on an API 36 phone emulator; the screen renders and three taps update the button and count)
@@ -559,7 +582,8 @@ Notes:
 - `memory` (`src/sdk/device.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; lowMemory and levels; HOST RESULT passed=48 failed=0)
 - `locale` (`src/sdk/i18n.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a BCP 47 tag from the device; HOST RESULT passed=48 failed=0)
 - `keyEvents` (`src/sdk/shortcuts.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; the keyEvents service raises ArrowRight on keyup; HOST RESULT passed=48 failed=0)
+- Background audio through the player (`setBackgroundAudio`), android: docs/evidence/2026-12-03-android-video-background-phone.md (API 36 phone emulator; position advances after Home, Media3 provides the foreground service and now-playing metadata, and Home pauses playback when background audio is off)
 - Playback adapter (`packages/video`), roku: docs/evidence/2026-11-19-roku-video.md (TCL 50S435, Roku OS 16.0.4; VIDEO RESULT passed=16 failed=0 -- opens paused at 3 s, plays, pauses/resumes, Fwd seeks, reaches the end, maps a 404 to prepare-failed with the firmware code and message, teardown pending=0; runner packages/platform/tests/roku-device/run-video.mjs, public HTTPS source)
-- Playback adapter (`packages/video`), android: docs/evidence/2026-12-03-android-video-phone.md (API 36 phone emulator; 17 of 17 player conformance cases pass on Media3 inside a generated app, the idle-timer case included)
-- `<Video>` scene component (`@solid-multiplatform/video/scene`), android: docs/evidence/2026-12-03-android-video-phone.md (API 36 phone emulator; a `<Video>` in a red scene plays a green clip, and a screenshot shows the clip at the node's size and place, filling the hole the scene cut)
-- Picture-in-picture through the player (`enterPip`, `snapshot.pip`), android: docs/evidence/2026-12-03-android-video-pip-phone.md (API 36 phone emulator; `enterPip` pins the task and the small window shows the clip alone, `exitPip` brings the scene back, and with `setAutoPip` Home pins the task)
+- Playback adapter (`packages/video`), android-tv: docs/evidence/2026-12-03-android-video-tv.md (API 36 TV emulator; all 17 player conformance cases pass on Media3)
+- `<Video>` scene component (`@solid-multiplatform/video/scene`), android-tv: docs/evidence/2026-12-03-android-video-tv.md (API 36 TV emulator; the clip fills the cutout, a scene child covers part of it, and the position advances under the SurfaceView scene)
+- `solid-platform dev <web|desktop|android|ios>`, android: docs/evidence/2026-12-03-android-dev-reload.md (API 35 emulator; adding and deleting a target variant each updated the running app during the same dev session)

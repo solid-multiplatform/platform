@@ -4,4 +4,4 @@ export function runIOS(
     root: object;
     canvas: object;
   }) => Promise<{ mount(): () => void }>,
-): void;
+): () => void;

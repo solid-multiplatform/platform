@@ -44,19 +44,22 @@ test('a complete config is returned as written, with its source', () => {
   assert.deepEqual(validateConfig(good, 'solid-platform.config.json'), {
     ...good,
     desktop: { titleBar: undefined },
-    video: { pictureInPicture: false },
+    video: { pictureInPicture: false, backgroundPlayback: false },
     source: 'solid-platform.config.json',
   });
 });
 
 test('the video settings are validated', () => {
   assert.deepEqual(
-    validateConfig({ ...good, video: { pictureInPicture: true } }).video,
-    { pictureInPicture: true },
+    validateConfig({
+      ...good,
+      video: { pictureInPicture: true, backgroundPlayback: true },
+    }).video,
+    { pictureInPicture: true, backgroundPlayback: true },
   );
   throwsMessage(
     () => validateConfig({ ...good, video: true }, 'app.json'),
-    /^app\.json: video: expected \{ pictureInPicture \}/,
+    /^app\.json: video: expected \{ pictureInPicture, backgroundPlayback \}/,
   );
   throwsMessage(
     () => validateConfig({ ...good, video: { pip: true } }, 'app.json'),
@@ -69,6 +72,14 @@ test('the video settings are validated', () => {
         'app.json',
       ),
     /^app\.json: video\.pictureInPicture: expected true or false/,
+  );
+  throwsMessage(
+    () =>
+      validateConfig(
+        { ...good, video: { backgroundPlayback: 'yes' } },
+        'app.json',
+      ),
+    /^app\.json: video\.backgroundPlayback: expected true or false/,
   );
 });
 
@@ -144,7 +155,7 @@ test('each mistake is reported with the file and the key path', () => {
     ],
     [
       { ...good, deepLinks: { schemes: ['myapp://'] } },
-      /^app\.json: deepLinks\.schemes\[0\]: expected a URL scheme/,
+      /^app\.json: deepLinks\.schemes\[0\]: expected a custom URL scheme/,
     ],
     [
       { ...good, deepLinks: { hosts: [5] } },

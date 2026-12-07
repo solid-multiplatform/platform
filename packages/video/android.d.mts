@@ -10,6 +10,7 @@ export function createAndroidPlayer(
   root: object,
   options?: { target?: 'android' | 'android-tv'; bounds?: Bounds },
 ): NativePlayer & {
+  selectQuality(id: string): Promise<void>;
   /** Playback speed, for the loaded source and every later one. */
   setRate(rate: number): Promise<void>;
   /** The loaded video's size in pixels; undefined before it is known. */

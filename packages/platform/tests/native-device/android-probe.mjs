@@ -47,6 +47,7 @@ const sdk = process.env.ANDROID_SDK_ROOT ?? process.env.ANDROID_HOME;
 const adbPath = sdk ? path.join(sdk, 'platform-tools/adb') : 'adb';
 
 const TARGETS = { phone: 'android', tv: 'android-tv' };
+export const APP_LINK_HOST = 'links.example.test';
 const JOB = 'dev.solidprobe.ProbeJobService';
 const LINK_FILTER = `      <intent-filter>
         <action android:name="android.intent.action.VIEW" />
@@ -115,16 +116,16 @@ export function probe(emulator, id) {
       return undefined; // caught the file half-written
     }
   };
-  const link = (step, name, args) =>
-    `solidprobe://run/${step}?` +
+  const link = (step, name, args, web) =>
+    `${web ? `https://${APP_LINK_HOST}/` : 'solidprobe://'}run/${step}?` +
     Object.entries({ id: name, ...args })
       .map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
       .join('&');
   /** Sends a step and returns the name of its result file. */
-  const send = (step, args = {}) => {
+  const send = (step, args = {}, { web = false } = {}) => {
     const name = `${step}-${Date.now()}-${sequence++}`;
     shell(
-      `am start -W -a android.intent.action.VIEW -d '${link(step, name, args)}' ${id} >/dev/null`,
+      `am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d '${link(step, name, args, web)}' ${web ? '' : id} >/dev/null`,
     );
     return name;
   };
@@ -143,8 +144,8 @@ export function probe(emulator, id) {
     send,
     wait,
     /** Runs a step to its result; throws when the step failed. */
-    async step(step, args, timeout) {
-      const result = await wait(send(step, args), timeout);
+    async step(step, args, timeout, options) {
+      const result = await wait(send(step, args, options), timeout);
       if (!result.ok) throw new Error(`${step}: ${result.error}`);
       return result.value;
     },
@@ -166,12 +167,12 @@ export function probe(emulator, id) {
       }
     },
     /** Kills the app and starts it again with the boot step. */
-    async restart() {
+    async restart(options) {
       shell(`am force-stop ${id}`);
       shell(`run-as ${id} rm -rf files/probe`);
       shell('input keyevent KEYCODE_WAKEUP');
       tryShell('wm dismiss-keyguard');
-      return this.step('boot', {}, 60000);
+      return this.step('boot', {}, 60000, options);
     },
   };
 }
@@ -192,8 +193,9 @@ function patchTarget(directory, form) {
     readFileSync(manifest, 'utf8'),
     requirements,
   );
-  if (!xml.includes('android:scheme="solidprobe"'))
-    xml = xml.replace('    </activity>', LINK_FILTER + '    </activity>');
+  // Probes built by older checkouts supplied their own filter. The CLI
+  // should generate it from the fixture's config now.
+  xml = xml.replace(LINK_FILTER, '');
   if (form === 'phone' && !xml.includes('WRITE_CONTACTS'))
     xml = xml.replace('  <application', SEEDING + '  <application');
   writeFileSync(manifest, xml);
@@ -247,7 +249,12 @@ function build(directory, forms, sync) {
     );
     run('corepack', ['pnpm', 'install'], { cwd: directory, env });
   }
+  cpSync(path.join(here, 'mobile-scene/app.tsx'), path.join(directory, 'src/mobile-scene.tsx'));
   cpSync(path.join(sources, 'app.tsx'), path.join(directory, 'src/app.tsx'));
+  const configFile = path.join(directory, 'solid-platform.config.json');
+  const config = JSON.parse(readFileSync(configFile, 'utf8'));
+  config.deepLinks = { schemes: ['solidprobe'], hosts: [APP_LINK_HOST] };
+  writeFileSync(configFile, JSON.stringify(config, null, 2) + '\n');
   for (const form of forms) {
     const requirements = patchTarget(directory, form);
     if (requirements.unavailable.length)

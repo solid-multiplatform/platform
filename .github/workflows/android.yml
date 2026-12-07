@@ -78,7 +78,7 @@ jobs:
           path: ${{ runner.temp }}/android-tv-services
           if-no-files-found: ignore
 
-  # Runs the service providers' device checks on a phone emulator.
+  # Runs the service and video device checks on a phone emulator.
   android-services:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -115,13 +115,16 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
+          # Hardware-key AVDs accept the gesture setting without installing
+          # a navigation bar. Exercise predictive Back on a touchscreen phone.
+          profile: pixel_4
           api-level: 35
           arch: x86_64
           target: google_apis
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot-save
           disable-animations: true
           working-directory: packages/platform
-          script: node tests/native-device/android-probe.mjs verify --serial emulator-5554 --form phone --dir "$RUNNER_TEMP/probe-phone" --out "$RUNNER_TEMP/android-services/verify-phone.json"
+          script: bash tests/native-device/android-services-ci.sh emulator-5554
       - if: always()
         uses: actions/upload-artifact@v4
         with:

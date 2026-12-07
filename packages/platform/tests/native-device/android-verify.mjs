@@ -7,12 +7,19 @@
 // `shared` is for an emulator someone else is using: the checks that would
 // change a device-wide setting (battery override, wifi and data, night mode,
 // the virtual sensors) only read, and say so in their row.
+import { APP_LINK_HOST } from './android-probe.mjs';
+import { checkMobileScene } from './mobile-scene/check.mjs';
 import { createServer } from 'node:http';
-import { recreationCheck, viewportCheck } from './android-viewport.mjs';
+import {
+  phoneSceneFault,
+  recreationCheck,
+  viewportCheck,
+} from './android-viewport.mjs';
 import {
   ANDROID_SERVICES,
   androidServiceSupported,
 } from '../../hosts/nativescript/providers/android/requirements.mjs';
+import { mediaSessionRecords } from './android-media-session.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -230,7 +237,22 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       await until('vibration in dumpsys vibrator_manager', () =>
         tryShell('dumpsys vibrator_manager').includes(id),
       );
-      return 'vibrator_manager entry';
+      // The system records the HapticFeedbackConstants value of each
+      // feedback; a warning has none of its own and plays LONG_PRESS (0).
+      const constants = { selection: 4, success: 16, warning: 0, error: 17 };
+      const count = (reason) =>
+        tryShell('dumpsys vibrator_manager')
+          .split('\n')
+          .filter((line) => line.includes(id) && line.includes(reason)).length;
+      for (const [effect, constant] of Object.entries(constants)) {
+        const reason = `performHapticFeedback(constant=${constant})`;
+        const before = count(reason);
+        await app.step('haptics', { effect });
+        await until(`${effect} as ${reason} in dumpsys vibrator_manager`, () =>
+          count(reason) > before ? true : undefined,
+        );
+      }
+      return 'vibrator_manager entries: a 120 ms vibration; selection, success, warning, error as feedback constants 4, 16, 0, 17';
     },
     async deviceInfo() {
       const info = await app.step('deviceInfo');
@@ -470,7 +492,23 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
         shell(`pidof ${id}`).trim() === before,
         'warm link restarted the app',
       );
-      return 'cold (initial) and warm (subscription) VIEW intents';
+      if (form !== 'phone' || boot.sdk < 31)
+        return 'cold (initial) and warm (subscription) custom-scheme VIEW intents';
+      // This reserved test domain has no hosted assetlinks.json. Inject an
+      // approval for the test package, then let Android resolve the URL itself.
+      shell(`pm set-app-links --package ${id} 1 ${APP_LINK_HOST}`);
+      const web = { web: true };
+      expect(
+        (await app.restart(web)).form === form,
+        'cold HTTPS link did not boot the app',
+      );
+      const webPid = shell(`pidof ${id}`).trim();
+      await app.step('available', { names: 'links' }, undefined, web);
+      expect(
+        shell(`pidof ${id}`).trim() === webPid,
+        'warm HTTPS link restarted the app',
+      );
+      return 'cold and warm custom-scheme and HTTPS VIEW intents (emulator domain approval)';
     },
     async connectivity() {
       // Live requests are listed one per line; the log of past ones, which
@@ -717,28 +755,7 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
     },
     async mediaSession() {
       const sessions = () => tryShell('dumpsys media_session');
-      // The probe's own session records: a line `<tag> <package>/<tag>/<n>
-      // (userId=<n>)` and the lines indented under it. Not every block that
-      // mentions the package: the dump ends with "Audio playback", which
-      // names the probe once it has played audio (the audio check), and it
-      // follows the last record, which may be another app's active session.
-      const own = () => {
-        const lines = sessions().split(/\r?\n/);
-        const records = [];
-        lines.forEach((line, at) => {
-          const header = /^(\s*)\S.* (\S+?)\/\S+ \(userId=\d+\)$/.exec(line);
-          if (header?.[2] !== id) return;
-          let end = at + 1;
-          while (
-            end < lines.length &&
-            lines[end].trim() &&
-            /^\s*/.exec(lines[end])[0].length > header[1].length
-          )
-            end++;
-          records.push(lines.slice(at, end).join('\n'));
-        });
-        return records.join('\n');
-      };
+      const own = () => mediaSessionRecords(sessions(), id);
       const name = await record('media-session');
       await until('active session with metadata', () => {
         const dump = own();
@@ -926,30 +943,59 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       if (has.pictureInPicture && has.sdk >= 26) {
         const pinned = () => {
           const dump = tryShell('dumpsys activity activities');
-          return dump
-            .split(/\n(?=\s*\* Task\{)/)
-            .some(
-              (task) =>
-                task.includes(id) &&
-                /mode=pinned|WINDOWING_MODE_PINNED/i.test(task),
-            );
+          return dump.split(/\n(?=\s*\* Task\{)/).find((task) => {
+            // The activity's previous configuration can still say pinned
+            // while its task is already fullscreen. Use the task header.
+            const header = task.split('\n', 1)[0];
+            return header.includes(id) && /\bmode=pinned\b/i.test(header);
+          });
         };
         await app.step('pip');
         await until('activity pinned', pinned);
-        // Not `am start -W`, which the probe's steps use: it can wait for
-        // ever on an activity that is still entering picture-in-picture.
+        const useMenu = form === 'phone' && has.sdk >= 31;
+        if (useMenu) {
+          // Tap the stock phone PiP menu's fullscreen control. Bringing the
+          // task forward with a VIEW intent can leave its PiP crop on screen.
+          const bounds = await until('pinned task bounds', () =>
+            /^\s*mBounds=Rect\((\d+), (\d+) - (\d+), (\d+)\)/m.exec(
+              pinned() ?? '',
+            ),
+          );
+          const [left, top, right, bottom] = bounds.slice(1).map(Number);
+          const tap = `input tap ${Math.round((left + right) / 2)} ${Math.round((top + bottom) / 2)}`;
+          await sleep(700);
+          shell(tap);
+          await sleep(700);
+          shell(tap);
+        }
         await until(
           'activity out of picture-in-picture and on top',
           () => {
             if (!pinned() && onTop()) return true;
-            shell(
-              `am start -a android.intent.action.VIEW -d 'solidprobe://run/available?id=expand&names=links' ${id} >/dev/null`,
-            );
+            if (!useMenu) {
+              // A waited start can hang while Android is still entering PiP.
+              shell(
+                `am start -a android.intent.action.VIEW -d 'solidprobe://run/available?id=expand&names=links' ${id} >/dev/null`,
+              );
+            }
             return false;
           },
           20000,
           1000,
         );
+        if (form === 'phone') {
+          // The next check recreates the activity by switching the navigation
+          // overlay. Wait until SurfaceFlinger has shown the expanded scene.
+          await until(
+            'scene fills the display after picture-in-picture',
+            () => {
+              const fault = phoneSceneFault(emulator);
+              expect(!fault, fault);
+              return true;
+            },
+            30000,
+          );
+        }
         parts.push('picture-in-picture entered and left');
       }
       expect(parts.length > 0, 'nothing to check on this device');
@@ -1086,6 +1132,123 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
     },
   };
 
+  /**
+   * Hardware Back and, with gesture navigation, the edge swipe reach the
+   * scene while it wants Back (a held dispatcher handler) and keep the app
+   * in front. At the root the app registers no callback: the system takes
+   * the press (from API 33 the swipe is the system's back-to-home, not an
+   * app callback) and the app leaves.
+   */
+  async function back() {
+    const gestural = () =>
+      tryShell('settings get secure navigation_mode').trim() === '2';
+    if (!gestural() && !shared) {
+      const overlay = 'com.android.internal.systemui.navbar.gestural';
+      const before =
+        /\[x\]\s+(com\.android\.internal\.systemui\.navbar\.\S+)/.exec(
+          tryShell('cmd overlay list android'),
+        )?.[1];
+      restoring('navigation mode', async () => {
+        if (before) shell(`cmd overlay enable-exclusive --category ${before}`);
+        else shell(`cmd overlay disable ${overlay}`);
+        await until('navigation mode put back', () => !gestural(), 20000);
+      });
+      shell(`cmd overlay enable-exclusive --category ${overlay}`);
+      await until('gesture navigation', gestural, 20000);
+      // A navigation-mode overlay recreates the activity, and with it the
+      // scene and its dispatcher: start from a fresh probe.
+      await app.restart();
+    }
+    // A system Back at the root returns to the preceding task. Arrange for
+    // that task to be Home before asserting TYPE_RETURN_TO_HOME; an earlier
+    // share or Settings probe can otherwise legitimately yield TYPE_CROSS_TASK.
+    const homeComponent = shell('cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME').trim().split('\n').at(-1);
+    const homePackage = homeComponent.split('/')[0];
+    expect(homeComponent.includes('/'), 'could not resolve the launcher activity');
+    shell(`am force-stop ${id}`);
+    shell('input keyevent KEYCODE_HOME');
+    await until('launcher foreground before the Back check', () => topActivity()[1] === homePackage);
+    await app.restart();
+    const predictive = boot.sdk >= 33;
+    const held = await record('back-hold');
+    expect(app.read(held).value.wants === true, 'a held handler not wanted');
+    const presses = (count) =>
+      until(`${count} Back presses in the scene`, () => {
+        const seen = events(held).length;
+        if (seen > count) throw new Error(`${seen} presses`);
+        return seen === count;
+      });
+    shell('input keyevent KEYCODE_BACK');
+    await presses(1);
+    await settled();
+    expect(onTop(), 'a handled Back key left the app');
+    const gesture = gestural();
+    // From the left edge towards the middle, as a thumb does.
+    const swipe = () => {
+      const [width, height] = (
+        /(\d+)x(\d+)\s*$/.exec(shell('wm size').trim()) ?? []
+      )
+        .slice(1)
+        .map(Number);
+      expect(width > 0 && height > 0, 'no screen size');
+      const y = Math.round(height / 2);
+      shell('logcat -c');
+      shell(`input swipe 1 ${y} ${Math.round(width * 0.6)} ${y} 400`);
+    };
+    // What System UI started for the last swipe: an app callback, or its own
+    // back-to-home. Logged from API 33, where back is predictive.
+    const navigation = () =>
+      /BackNavigationInfo\{mType=(TYPE_[A-Z_]+)/.exec(
+        tryShell('logcat -d -s ShellBackPreview:D'),
+      )?.[1];
+    if (gesture) {
+      swipe();
+      await presses(2);
+      await settled();
+      expect(onTop(), 'a handled Back gesture left the app');
+      if (predictive)
+        expect(
+          navigation() === 'TYPE_CALLBACK',
+          'a handled swipe went to ' + navigation(),
+        );
+    }
+    const handled = gesture ? 2 : 1;
+
+    const released = await app.step('back-release');
+    expect(
+      released.released && released.wants === false,
+      'still wanted after release: ' + JSON.stringify(released),
+    );
+    let root = 'Back key';
+    if (gesture) {
+      swipe();
+      await until('a swipe at the root left the app', () => !onTop());
+      if (predictive) {
+        const type = await until('the root swipe in the log', navigation);
+        expect(
+          type === 'TYPE_RETURN_TO_HOME',
+          'the root swipe went to ' + type + ', not the system',
+        );
+      }
+      root = predictive
+        ? "swipe (the system's back-to-home) and Back key"
+        : 'swipe and Back key';
+      await front();
+    }
+    shell('input keyevent KEYCODE_BACK');
+    await until('Back at the root left the app', () => !onTop());
+    expect(
+      events(held).length === handled,
+      'the released handler saw a root Back',
+    );
+    await front();
+    return (
+      `held handler: Back key${gesture ? ' and edge swipe' : ''} handled in the scene, app kept in front; ` +
+      `at the root the ${root} left the app without reaching it` +
+      (gesture ? '' : '; no gesture navigation on a shared device')
+    );
+  }
+
   const availability = await app.step('available', {
     names: ANDROID_SERVICES.join(','),
   });
@@ -1136,7 +1299,22 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       rows.push(row);
       console.error(`${row.status.padEnd(14)} ${service}`);
     }
+    const mobileScene = async () => {
+      shell(`am force-stop ${id}`);
+      shell(`run-as ${id} rm -f files/mobile-scene.json`);
+      try {
+        shell(`am start -W -n ${id}/com.tns.NativeScriptActivity --ez solidLayoutProbe true`);
+        const report = await until('mobile scene layout and focus', () => {
+          const raw = tryShell(`run-as ${id} cat files/mobile-scene.json 2>/dev/null`);
+          try { return JSON.parse(raw); } catch { return false; }
+        }, 45000);
+        return checkMobileScene(report, Buffer.from(shell('screencap -p | base64'), 'base64'));
+      } finally {
+        await app.restart();
+      }
+    };
     const hostChecks = {
+      ...(form === 'phone' && { mobileScene }),
       viewport: form === 'tv' ? tvViewport : viewportCheck,
       activityRecreation: recreationCheck,
     };
@@ -1162,6 +1340,23 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       row.ms = Date.now() - started;
       rows.push(row);
       console.error(`${row.status.padEnd(14)} ${service}`);
+    }
+    // Back is the phone host's, not a service: a row of its own. Android TV
+    // delivers Back through its key handler and is not changed by it.
+    if (form === 'phone' && (!only || only.includes('back'))) {
+      const started = Date.now();
+      const row = { service: 'back', gate: 'host', status: 'pass', detail: '' };
+      try {
+        row.detail = await back();
+      } catch (error) {
+        row.status = 'fail';
+        row.detail = error.message.split('\n')[0];
+        await app.restart().catch(() => {});
+      }
+      await restore();
+      row.ms = Date.now() - started;
+      rows.push(row);
+      console.error(`${row.status.padEnd(14)} back`);
     }
   } finally {
     await restore();

@@ -8,6 +8,7 @@ export const EFFECT_KINDS: readonly SceneEffectKind[] = [
   'roundedWithBorderWithShadow',
   'linearGradient',
   'radialGradient',
+  'cutout',
 ];
 
 /** `compositorProps` of a backend that animates in its own frame loop. */

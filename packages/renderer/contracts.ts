@@ -253,6 +253,8 @@ export interface SceneNode extends SceneNodeProps {
   /** Position in root coordinates after every ancestor's translation. */
   readonly absX: number;
   readonly absY: number;
+  /** The axis-aligned box in the last composed frame, including ancestor transforms. */
+  getWorldBounds?(): { x: number; y: number; width: number; height: number };
   readonly renderState: number;
   /**
    * Inserts `child` before `before` in paint order, or appends it when
@@ -281,7 +283,30 @@ export interface SceneNode extends SceneNodeProps {
   destroy(): void;
 }
 
-export interface SceneTextNode extends SceneNode, SceneTextLayoutProps {}
+/** A displayed line's unscaled box in the text node's own coordinates. */
+export interface SceneTextGeometryLine {
+  text: string;
+  /** UTF-16 index into the geometry's displayed text. */
+  start: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  baseline: number;
+  /** Monotonic x offsets from `x` for every UTF-16 boundary in `text`. */
+  charX: number[];
+}
+
+export interface SceneTextGeometry {
+  /** The displayed lines joined with a newline, including suffixes provided by layout. */
+  text: string;
+  lines: SceneTextGeometryLine[];
+}
+
+export interface SceneTextNode extends SceneNode, SceneTextLayoutProps {
+  /** A snapshot for selection, or null when the rendered geometry is unavailable. */
+  getTextGeometry(): SceneTextGeometry | null;
+}
 
 /** A shader instance. `props` is live: writing a prop redraws the node. */
 export interface SceneShader {
@@ -296,10 +321,15 @@ export interface SceneTexture {
 }
 
 /**
- * The effect kinds every backend understands. Props are the flat bag the
+ * The effect kinds the platform asks for. Props are the flat bag the
  * platform builds from `border`, `borderRadius`, `shadow` and the gradient
  * props (`radius`, `border-w`, `border-color`, `shadow-x`, `colors`, ...).
  * A backend may accept further kinds of its own.
+ *
+ * `cutout` erases the scene inside the node's box (`radius`), so that a
+ * surface under the scene shows through. A backend that cannot erase
+ * (SceneGraph) leaves it out of `capabilities.effects`, and one that
+ * registers it on first use (WebGL, Canvas 2D) lists it from then on.
  */
 export type SceneEffectKind =
   | 'rounded'
@@ -307,7 +337,8 @@ export type SceneEffectKind =
   | 'roundedWithShadow'
   | 'roundedWithBorderWithShadow'
   | 'linearGradient'
-  | 'radialGradient';
+  | 'radialGradient'
+  | 'cutout';
 
 export type SceneTextureKind = 'ImageTexture' | 'SubTexture';
 
