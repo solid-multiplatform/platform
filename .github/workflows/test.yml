@@ -239,6 +239,10 @@ jobs:
           name: ios-edge-back
           path: ${{ runner.temp }}/ios-edge-back
           if-no-files-found: ignore
+      - if: matrix.target == 'ios'
+        name: Reload an edited phone app in the simulator
+        timeout-minutes: 10
+        run: bash tests/cli/ios-dev.sh
       - name: Check the gallery in portrait and both landscapes
         if: matrix.target == 'ios'
         working-directory: apps/gallery
