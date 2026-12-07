@@ -2145,7 +2145,7 @@
         },
         {
           "id": "cli-dev",
-          "feature": "`solid-platform dev <web|desktop>`",
+          "feature": "`solid-platform dev <web|desktop|android|ios>`",
           "default": {
             "status": "unavailable"
           },
@@ -2157,6 +2157,14 @@
             "desktop-linux,desktop-windows,desktop-macos": {
               "status": "preview",
               "note": "Builds and starts the app in the Rust + Hermes runtime; no automated test covers the dev window."
+            },
+            "android": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-03-android-dev-reload.md (API 35 emulator; adding and deleting a target variant each updated the running app during the same dev session)"
+            },
+            "ios": {
+              "status": "preview",
+              "note": "NativeScript run with source watching and target variants; simulator reload check awaits its first CI pass."
             }
           }
         },

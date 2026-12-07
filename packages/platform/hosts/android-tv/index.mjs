@@ -20,13 +20,11 @@ const videoSurface = (root, canvas) => () =>
 // buffers straight to SurfaceFlinger. Pass `surface: 'texture-view'` for the
 // old path, which composites the scene inside the window and keeps it in the
 // same buffer as native views.
-export function runAndroidTV(
-  loadApp,
-  { surface = 'surface-view', services } = {},
-) {
+export function runAndroidTV(loadApp, options = {}) {
+  const { surface = 'surface-view', services } = options;
   if (!['surface-view', 'texture-view'].includes(surface))
     throw new TypeError('Unknown Android TV canvas surface: ' + surface);
-  runNativeApp(
+  return runNativeApp(
     'android-tv',
     loadApp,
     (canvas, bridge, platform, root, history, back) => {
@@ -62,20 +60,25 @@ export function runAndroidTV(
         removeServices();
       };
     },
-    (CanvasView) => {
-      const previous = Canvas.useSurface;
-      try {
-        Canvas.useSurface = surface === 'surface-view';
-        const canvas = new CanvasView();
-        if (Canvas.useSurface) {
-          // Put transparent Solid content above ordinary media surfaces and below
-          // the window's native controls. Android applies this before attachment.
-          canvas.android.getSurfaceView().setZOrderMediaOverlay(true);
-        }
-        return canvas;
-      } finally {
-        Canvas.useSurface = previous;
-      }
+    {
+      ...options,
+      createCanvas:
+        options.createCanvas ??
+        ((CanvasView) => {
+          const previous = Canvas.useSurface;
+          try {
+            Canvas.useSurface = surface === 'surface-view';
+            const canvas = new CanvasView();
+            if (Canvas.useSurface) {
+              // Put transparent Solid content above ordinary media surfaces and below
+              // the window's native controls. Android applies this before attachment.
+              canvas.android.getSurfaceView().setZOrderMediaOverlay(true);
+            }
+            return canvas;
+          } finally {
+            Canvas.useSurface = previous;
+          }
+        }),
     },
   );
 }

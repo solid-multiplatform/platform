@@ -69,13 +69,33 @@ test('launch adopts the surface and input the target bootstrap made', () => {
   expect(released).toHaveBeenCalledTimes(1);
 });
 
-test('launch without an established surface creates one itself', () => {
-  // The application branch imports NativeScript at launch. A missing runtime
-  // is reported, not thrown from `nativeHost` itself, so every entry that
-  // passes its bootstrap host keeps working.
-  const host = nativeHost({ form: 'phone' });
-  expect(host.target).toBe('android');
-  expect(typeof host.launch).toBe('function');
+test('standalone launch adopts the target bootstrap and disposes the mounted scene once', async () => {
+  const disposeApp = vi.fn();
+  let releaseTarget;
+  const launch = vi.fn(async (loadApp) => {
+    const app = await loadApp({ canvas: {}, keys: keyboard() });
+    releaseTarget = app.mount();
+  });
+  vi.doMock('../../hosts/nativescript/application.mjs', () => ({
+    loadNativeLauncher: async () => (loadApp, options) => {
+      void launch(loadApp, options);
+      return () => releaseTarget?.();
+    },
+  }));
+  try {
+    const history = createMemoryHistory();
+    const stop = nativeHost({ form: 'phone', history }).launch((context) => {
+      expect(context.target).toBe('android');
+      expect(context.history).toBe(history);
+      return disposeApp;
+    });
+    await vi.waitFor(() => expect(releaseTarget).toBeTypeOf('function'));
+    stop();
+    stop();
+    expect(disposeApp).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.doUnmock('../../hosts/nativescript/application.mjs');
+  }
 });
 
 test('a host with no history from its bootstrap makes one itself', () => {
