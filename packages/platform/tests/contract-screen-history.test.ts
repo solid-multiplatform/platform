@@ -5,7 +5,8 @@
 // real `createMemoryHistory` and assert capture counts, forward truncation,
 // stale/gone/error handling and sequence fencing. No timers are involved.
 import * as v from 'vitest';
-import { createComponent, createRoot } from 'solid-js';
+import { createComponent, createRenderEffect, createRoot } from 'solid-js';
+import { setFocusPath } from '../src/core/focusManager.js';
 import { HostScope } from '../src/app/context.js';
 import { createMemoryHistory } from '../src/core/history.js';
 import {
@@ -385,5 +386,98 @@ v.describe('createScreenHistory', () => {
     });
     v.expect(dispatcher.handle({ traversal: true, delta: -1 })).toBe(true);
     v.expect(order).toEqual(['pending']);
+  });
+});
+
+// Android's predictive back asks before the press whether the app takes it:
+// the dispatcher answers with `wants()`, a signal a host follows.
+v.describe('BackDispatcher.wants', () => {
+  function withDispatcher(
+    onBackEmpty?: ScreenHistoryOptions<State>['onBackEmpty'],
+  ) {
+    const back = createBackDispatcher({ onExit: () => {} });
+    const seen: boolean[] = [];
+    let screenHistory!: ScreenHistory<State>;
+    let stop!: () => void;
+    createRoot((dispose) => {
+      stop = dispose;
+      createComponent(HostScope.Provider, {
+        value: { history: createMemoryHistory('/'), back } as never,
+        get children() {
+          screenHistory = createScreenHistory<State>({
+            capture: () => ({ value: 0 }),
+            restore: () => undefined,
+            fallbackPath: '/',
+            onBackEmpty,
+          });
+          return undefined as never;
+        },
+      });
+      // Transitions only: a restore re-runs it with the same answer.
+      createRenderEffect(() => {
+        const wants = back.wants();
+        if (seen.at(-1) !== wants) seen.push(wants);
+      });
+    });
+    return { back, seen, screenHistory, stop };
+  }
+
+  v.afterEach(() => setFocusPath([]));
+
+  v.it('follows the screen history: not at the root, it wants Back', () => {
+    const { back, seen, screenHistory, stop } = withDispatcher();
+    v.expect(seen).toEqual([false]);
+    screenHistory.push('/detail');
+    v.expect(seen).toEqual([false, true]);
+    v.expect(back.handle()).toBe(true);
+    v.expect(screenHistory.current().path).toBe('/');
+    v.expect(seen).toEqual([false, true, false]);
+    stop();
+  });
+
+  v.it('a root policy other than exit wants Back at the root', () => {
+    const { back, stop } = withDispatcher('confirm-exit');
+    v.expect(back.wants()).toBe(true);
+    stop();
+  });
+
+  v.it('a registered handler wants Back until it is removed', () => {
+    const { back, seen, stop } = withDispatcher();
+    const remove = back.push(() => true, { beforeFocus: true });
+    remove();
+    v.expect(seen).toEqual([false, true, false]);
+    stop();
+  });
+
+  v.it('an onBack handler on the focus path wants Back', () => {
+    const { seen, stop } = withDispatcher();
+    setFocusPath([{ onBack: () => true }, {}] as never);
+    setFocusPath([{ onKeyPress: () => true }] as never);
+    v.expect(seen).toEqual([false, true, false]);
+    stop();
+  });
+
+  v.it(
+    'an existing navigation callback receives Back without a predicate',
+    () => {
+      const back = createBackDispatcher({ onExit: () => {} });
+      const remove = back.onBack(() => true);
+      v.expect(back.wants()).toBe(true);
+      v.expect(back.handle()).toBe(true);
+      remove();
+      v.expect(back.wants()).toBe(false);
+    },
+  );
+
+  v.it('without a navigation fallback nothing is wanted at the root', () => {
+    const back = createBackDispatcher({ onExit: () => {} });
+    v.expect(back.wants()).toBe(false);
+    const remove = back.onBack(
+      () => true,
+      () => true,
+    );
+    v.expect(back.wants()).toBe(true);
+    remove();
+    v.expect(back.wants()).toBe(false);
   });
 });

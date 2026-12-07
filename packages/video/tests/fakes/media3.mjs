@@ -13,6 +13,7 @@ const READY = 3;
 const SUPPORTS_PICTURE_IN_PICTURE = 0x400000;
 const ENDED = 4;
 const AUDIO = 1;
+const VIDEO = 2;
 const TEXT = 3;
 
 /**
@@ -24,9 +25,33 @@ export function installMedia3({
   failures = [],
   pip = false,
   declared = pip,
+  background = false,
+  drm = [],
   sdk = 36,
 } = {}) {
   const players = [];
+  globalThis.java = {
+    util: {
+      HashMap: class extends Map {
+        put(key, value) {
+          this.set(key, value);
+        }
+      },
+    },
+  };
+  const playback = {
+    current: undefined,
+    isDeclared: () => background,
+    attach(_context, player) {
+      playback.current = player;
+    },
+    detach(player) {
+      if (playback.current === player) playback.current = undefined;
+    },
+  };
+  globalThis.dev = {
+    solidmultiplatform: { video: { PlaybackService: playback } },
+  };
 
   // The activity, as far as picture-in-picture goes.
   const activity = {
@@ -73,6 +98,7 @@ export function installMedia3({
   Application.android.foregroundActivity = activity;
   globalThis.android = {
     os: { Build: { VERSION: { SDK_INT: sdk } } },
+    net: { Uri: { parse: (value) => value } },
     app: {
       PictureInPictureParams: {
         Builder: class {
@@ -134,6 +160,8 @@ export function installMedia3({
     }
     setMediaItem(item) {
       this.uri = item.uri;
+      this.metadata = item.metadata;
+      this.mediaItem = item;
     }
     prepare() {
       queueMicrotask(() => {
@@ -225,6 +253,10 @@ export function installMedia3({
           { label: 'English', language: 'en' },
           { label: 'Deutsch', language: 'de' },
         ]),
+        group(VIDEO, [
+          { width: 320, height: 180, averageBitrate: 350000 },
+          { width: 640, height: 360, averageBitrate: 800000 },
+        ]),
         group(TEXT, [{ label: 'English', language: 'en' }]),
       ];
       return {
@@ -234,7 +266,10 @@ export function installMedia3({
     getTrackSelectionParameters() {
       const change = {};
       const builder = {
-        clearOverridesOfType: () => builder,
+        clearOverridesOfType(type) {
+          if (type === VIDEO) change[type] = 0;
+          return builder;
+        },
         setTrackTypeDisabled(type, disabled) {
           if (disabled) change[type] = -1;
           return builder;
@@ -256,6 +291,11 @@ export function installMedia3({
   globalThis.androidx = {
     media3: {
       exoplayer: {
+        drm: {
+          FrameworkMediaDrm: {
+            isCryptoSchemeSupported: (uuid) => drm.includes(uuid),
+          },
+        },
         ExoPlayer: {
           Builder: class {
             build() {
@@ -278,12 +318,91 @@ export function installMedia3({
         },
       },
       common: {
+        C: {
+          WIDEVINE_UUID: 'widevine',
+          PLAYREADY_UUID: 'playready',
+          CLEARKEY_UUID: 'clearkey',
+        },
         Player: {
           Listener: function (callbacks) {
             return callbacks;
           },
         },
-        MediaItem: { fromUri: (uri) => ({ uri }) },
+        MediaItem: {
+          fromUri: (uri) => ({ uri }),
+          DrmConfiguration: {
+            Builder: class {
+              constructor(scheme) {
+                this.config = { scheme };
+              }
+              setLicenseUri(uri) {
+                this.config.licenseUri = uri;
+                return this;
+              }
+              setForceDefaultLicenseUri(enabled) {
+                this.config.forceDefaultLicenseUri = enabled;
+                return this;
+              }
+              setLicenseRequestHeaders(headers) {
+                this.config.headers = Object.fromEntries(headers);
+                return this;
+              }
+              build() {
+                return this.config;
+              }
+            },
+          },
+          Builder: class {
+            setUri(uri) {
+              this.uri = uri;
+              return this;
+            }
+            setMediaMetadata(metadata) {
+              this.metadata = metadata;
+              return this;
+            }
+            setMimeType(type) {
+              this.type = type;
+              return this;
+            }
+            setDrmConfiguration(drm) {
+              this.drm = drm;
+              return this;
+            }
+            build() {
+              return {
+                uri: this.uri,
+                metadata: this.metadata,
+                type: this.type,
+                drm: this.drm,
+              };
+            }
+          },
+        },
+        MediaMetadata: {
+          Builder: class {
+            metadata = {};
+            setTitle(value) {
+              this.metadata.title = value;
+              return this;
+            }
+            setArtist(value) {
+              this.metadata.artist = value;
+              return this;
+            }
+            setAlbumTitle(value) {
+              this.metadata.album = value;
+              return this;
+            }
+            setArtworkUri(value) {
+              this.metadata.artwork = value;
+              return this;
+            }
+            build() {
+              return this.metadata;
+            }
+          },
+        },
         TrackSelectionOverride: class {
           constructor(group, index) {
             this.group = group;
@@ -305,6 +424,10 @@ export function installMedia3({
   return {
     players,
     activity,
+    playback,
+    lifecycle(eventName) {
+      Application.android.notify({ eventName, activity });
+    },
     /** The engine of the source loaded last. */
     get current() {
       return players.findLast((player) => !player.released);

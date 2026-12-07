@@ -1,10 +1,5 @@
 import { createSignal, type Accessor } from 'solid-js';
-import {
-  CapabilityError,
-  peekService,
-  serviceAvailable,
-  withService,
-} from './registry.js';
+import { peekService, withService } from './registry.js';
 import type { Store } from './services.js';
 
 export interface Bookmark {
@@ -211,7 +206,6 @@ export function configureMediaSession(
 export interface FullscreenPort {
   enter(element?: unknown): Promise<void>;
   exit(): Promise<void>;
-  pictureInPicture?(element?: unknown): Promise<void>;
 }
 
 /** Enter fullscreen through the host's `fullscreen` service. */
@@ -221,16 +215,6 @@ export async function enterFullscreen(element?: unknown): Promise<void> {
 
 export async function exitFullscreen(): Promise<void> {
   return withService('fullscreen', (port) => port.exit());
-}
-
-/** Enter picture-in-picture for a video element, where the host can. */
-export async function enterPictureInPicture(element?: unknown): Promise<void> {
-  if (serviceAvailable('fullscreen') === 'unavailable')
-    throw new CapabilityError('pictureInPicture');
-  return withService('fullscreen', (port) => {
-    if (!port.pictureInPicture) throw new CapabilityError('pictureInPicture');
-    return port.pictureInPicture(element);
-  });
 }
 
 export interface ThumbnailPort {

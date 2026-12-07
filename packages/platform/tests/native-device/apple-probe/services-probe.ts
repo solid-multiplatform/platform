@@ -2,6 +2,7 @@
 // uses each service the Apple host installed through the registry and writes
 // one result per service to Documents/services-probe.json. The file is
 // rewritten after every service, so a crash still leaves the earlier results.
+import { checkPhoneSemantics } from './semantics.mjs';
 import {
   installedServices,
   loadService,
@@ -9,7 +10,7 @@ import {
   serviceAvailable,
 } from '@solid-multiplatform/platform/services';
 import type {} from '@solid-multiplatform/platform/biometrics';
-import type {} from '@solid-multiplatform/platform/device';
+import { applySystemBarStyle } from '@solid-multiplatform/platform/device';
 import type {} from '@solid-multiplatform/platform/files';
 import type {} from '@solid-multiplatform/platform/geolocation';
 import type {} from '@solid-multiplatform/platform/media';
@@ -28,7 +29,10 @@ function expect(condition: boolean, message: string): void {
 const wait = (milliseconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
-export async function runServicesProbe(form: 'phone' | 'tv'): Promise<void> {
+export async function runServicesProbe(
+  form: 'phone' | 'tv',
+  host: object,
+): Promise<void> {
   const results: Record<string, unknown> = {};
   const file =
     NSSearchPathForDirectoriesInDomains(
@@ -49,6 +53,8 @@ export async function runServicesProbe(form: 'phone' | 'tv'): Promise<void> {
     write();
   };
 
+  if (form === 'phone')
+    await check('sceneSemantics', () => checkPhoneSemantics(host));
   results.form = form;
   results.installed = installedServices();
   results.unavailable = (
@@ -62,6 +68,7 @@ export async function runServicesProbe(form: 'phone' | 'tv'): Promise<void> {
       'notifications',
       'orientation',
       'share',
+      'systemBars',
     ] as const
   ).filter((name) => serviceAvailable(name) === 'unavailable');
   write();
@@ -123,6 +130,43 @@ export async function runServicesProbe(form: 'phone' | 'tv'): Promise<void> {
     expect(application.idleTimerDisabled === false, 'idle timer still off');
   });
   if (form === 'phone') {
+    await check('systemBars', async () => {
+      const window = UIApplication.sharedApplication.keyWindow!;
+      const controller = window.rootViewController!;
+      const manager = window.windowScene!.statusBarManager!;
+      const before = controller.preferredStatusBarStyle;
+      const wasHidden = manager.statusBarHidden;
+      const home = controller.prefersHomeIndicatorAutoHidden;
+      const restore = applySystemBarStyle({
+        statusBar: { content: 'light', hidden: !wasHidden },
+        navigationBar: { hidden: !home },
+      });
+      const waitForVisibility = async (hidden: boolean) => {
+        for (let i = 0; i < 50 && manager.statusBarHidden !== hidden; i++)
+          await wait(100);
+        expect(
+          manager.statusBarHidden === hidden,
+          'system status bar visibility',
+        );
+      };
+      try {
+        await waitForVisibility(!wasHidden);
+        expect(controller.preferredStatusBarStyle === 1, 'light glyphs');
+        expect(
+          controller.prefersHomeIndicatorAutoHidden !== home,
+          'home indicator preference',
+        );
+      } finally {
+        restore();
+      }
+      await waitForVisibility(wasHidden);
+      expect(controller.preferredStatusBarStyle === before, 'glyphs restored');
+      expect(
+        controller.prefersHomeIndicatorAutoHidden === home,
+        'home indicator restored',
+      );
+      return 'status bar visibility and controller preferences applied and restored';
+    });
     await check('clipboard', async () => {
       const port = await loadService('clipboard');
       await port.writeText('solid-probe');
@@ -139,7 +183,13 @@ export async function runServicesProbe(form: 'phone' | 'tv'): Promise<void> {
         : JSON.stringify(state);
     });
     await check('haptics', async () => {
-      await (await loadService('haptics')).impact('light');
+      // A simulator has no Taptic Engine: this shows the UIKit generators
+      // accept every call, not that anything was felt.
+      const port = await loadService('haptics');
+      await port.impact('light');
+      await port.selection!();
+      for (const type of ['success', 'warning', 'error'] as const)
+        await port.notification!(type);
     });
     await check('biometrics', async () => {
       // A simulator has no enrolled face or finger: the refusal is the result.
@@ -197,11 +247,24 @@ export async function runServicesProbe(form: 'phone' | 'tv'): Promise<void> {
     const session = peekService('mediaSession');
     expect(session !== undefined, 'not synchronous');
     const center = MPNowPlayingInfoCenter.defaultCenter();
-    session!.setMetadata({ title: 'Probe', artist: 'Solid' });
+    const artwork = NSBundle.mainBundle.pathForResourceOfTypeInDirectory(
+      'check',
+      'png',
+      'app/icons',
+    );
+    if (!artwork) throw new Error('Packaged artwork is missing');
+    const artworkURL = NSURL.fileURLWithPath(artwork).absoluteString;
+    if (!artworkURL) throw new Error('Unable to open the packaged artwork URL');
+    session!.setMetadata({
+      title: 'Probe',
+      artist: 'Solid',
+      artwork: [{ src: artworkURL }],
+    });
     session!.setPlaybackState('playing');
     session!.setPositionState?.({ duration: 60, position: 5 });
     const info = center.nowPlayingInfo;
     expect(info?.objectForKey(MPMediaItemPropertyTitle) === 'Probe', 'title');
+    expect(!!info?.objectForKey(MPMediaItemPropertyArtwork), 'artwork');
     expect(
       info?.objectForKey(MPMediaItemPropertyPlaybackDuration) === 60,
       'duration',

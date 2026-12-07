@@ -45,7 +45,7 @@ import {
 import type { DollarString } from '../core/intrinsicTypes.js';
 import { isElementNode, isElementText, isFunction } from '../core/utils.js';
 import { cursorForElement, type CursorStyle } from './cursor.js';
-import { normalizeWheelDelta } from './scroll.js';
+import { browserKeyTarget } from '../hosts/web-services/pointer.js';
 
 declare module '../core/elementNode.js' {
   interface ElementNode {
@@ -110,6 +110,19 @@ export interface PointerSource {
   connect(sink: PointerSink): () => void;
   /** Shows the cursor of the hovered node; `undefined` puts the default back. */
   setCursor?(style: CursorStyle | undefined): void;
+}
+
+interface DragKeyTarget {
+  addEventListener(
+    type: 'keydown',
+    listener: (event: KeyEventLike) => void,
+    capture?: boolean,
+  ): void;
+  removeEventListener(
+    type: 'keydown',
+    listener: (event: KeyEventLike) => void,
+    capture?: boolean,
+  ): void;
 }
 
 export interface ScenePointerOptions {
@@ -233,6 +246,7 @@ export function hasScenePointer(root: ElementNode): boolean {
 export function createScenePointer(
   root: ElementNode,
   options: ScenePointerOptions = {},
+  keys: DragKeyTarget | undefined = browserKeyTarget(),
 ): ScenePointer {
   const holdMs = options.holdMs ?? 550;
   const slop = options.slop ?? 8;
@@ -467,22 +481,21 @@ export function createScenePointer(
 
   // Escape cancels a drag while one is in progress. The listener exists only
   // between a drag's start and its end: an idle scene has none.
-  const onEscape = (event: KeyboardEvent) => {
+  const onEscape = (event: KeyEventLike & { stopPropagation?(): void }) => {
     if (event.key !== 'Escape') return;
-    event.preventDefault();
-    event.stopPropagation();
+    event.preventDefault?.();
+    event.stopPropagation?.();
     for (const id of [...dragging]) cancel(id);
   };
   function bindEscape() {
-    if (escapeBound || typeof document === 'undefined') return;
+    if (escapeBound || !keys) return;
     escapeBound = true;
-    document.addEventListener('keydown', onEscape, true);
+    keys.addEventListener('keydown', onEscape, true);
   }
   function unbindEscape() {
     if (!escapeBound || dragging.size !== 0) return;
     escapeBound = false;
-    if (typeof document !== 'undefined')
-      document.removeEventListener('keydown', onEscape, true);
+    keys?.removeEventListener('keydown', onEscape, true);
   }
 
   function cancel(id: number) {
@@ -855,116 +868,4 @@ export function createInputScope(options: { hoverFocus?: boolean } = {}) {
 }
 export type InputScope = ReturnType<typeof createInputScope>;
 
-/**
- * Feeds a page element's pointer events to `sink`. `project` turns client
- * coordinates into scene coordinates.
- */
-export function bindPointerEvents(
-  element: HTMLElement,
-  sink: PointerSink,
-  project: (x: number, y: number) => Point,
-) {
-  const events = new AbortController();
-  const opts = { signal: events.signal };
-  element.addEventListener(
-    'pointerdown',
-    (e) => {
-      if (e.button !== 0) return;
-      if (sink.down(e.pointerId, project(e.clientX, e.clientY))) {
-        element.setPointerCapture(e.pointerId);
-        e.preventDefault();
-      }
-    },
-    opts,
-  );
-  element.addEventListener(
-    'pointermove',
-    (e) =>
-      sink.move(
-        e.pointerId,
-        project(e.clientX, e.clientY),
-        e.pointerType !== 'touch',
-      ),
-    opts,
-  );
-  element.addEventListener(
-    'pointerup',
-    (e) => sink.up(e.pointerId, project(e.clientX, e.clientY)),
-    opts,
-  );
-  element.addEventListener(
-    'pointercancel',
-    (e) => sink.cancel(e.pointerId),
-    opts,
-  );
-  element.addEventListener(
-    'lostpointercapture',
-    (e) => sink.cancel(e.pointerId),
-    opts,
-  );
-  element.addEventListener('pointerleave', () => sink.leave(), opts);
-  // A secondary click opens the context menu of the node under the pointer.
-  // The browser's own menu is for the page, not an app drawn in a canvas.
-  element.addEventListener(
-    'contextmenu',
-    (e) => {
-      // A host editor's <input> owns its platform menu; a scene needs to
-      // suppress the canvas's document menu.
-      const target = e.target as HTMLElement | null;
-      if (
-        target !== null &&
-        target !== element &&
-        typeof target.closest === 'function' &&
-        target.closest('input, textarea, [contenteditable]') !== null
-      ) {
-        return;
-      }
-      e.preventDefault();
-      sink.context?.(project(e.clientX, e.clientY));
-    },
-    opts,
-  );
-  // The keyboard's context-menu key, and Shift+F10 as on Windows and Linux
-  // (macOS's Full Keyboard Access), opens the menu of the focused control:
-  // a context menu must not be reachable only with a mouse.
-  element.ownerDocument?.addEventListener(
-    'keydown',
-    (e) => {
-      if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return;
-      // A native editor's own menu key belongs to the editor.
-      const target = e.target as HTMLElement | null;
-      if (
-        target !== null &&
-        typeof target.closest === 'function' &&
-        target.closest('input, textarea, [contenteditable]') !== null
-      ) {
-        return;
-      }
-      const node = activeElement();
-      if (node === undefined) return;
-      e.preventDefault();
-      sink.context?.({
-        x: (node.absX || 0) + (node.width || 0) / 2,
-        y: (node.absY || 0) + (node.height || 0) / 2,
-      });
-    },
-    opts,
-  );
-  element.addEventListener(
-    'wheel',
-    (e) => {
-      // Pixel, line and page deltas arrive in different units; one wheel
-      // notch is one line where the platform says so.
-      const delta = normalizeWheelDelta(e, element.clientHeight || 800);
-      if (sink.wheel(project(e.clientX, e.clientY), delta.x, delta.y))
-        e.preventDefault();
-    },
-    { ...opts, passive: false },
-  );
-  const cancelAll = () => sink.cancelAll();
-  window.addEventListener('blur', cancelAll, opts);
-  return () => {
-    events.abort();
-    sink.cancelAll();
-  };
-}
+export { bindPointerEvents } from '../hosts/web-services/pointer.js';

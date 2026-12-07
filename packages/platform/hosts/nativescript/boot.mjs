@@ -21,6 +21,8 @@ function reportStartupFailure(message, error) {
   const log = globalThis.android?.util?.Log;
   if (typeof log?.e === 'function')
     log.e('SolidMultiplatform', message + ': ' + detail);
+  else if (typeof globalThis.NSLog === 'function')
+    globalThis.NSLog('%@', 'SolidMultiplatform ' + message + ': ' + detail);
   else console.error(message, error);
 }
 
@@ -63,6 +65,7 @@ export function runNativeApp(
   loadApp,
   bindDevice,
   createCanvas = (CanvasView) => new CanvasView(),
+  createRoot = () => new GridLayout(),
 ) {
   installShims();
   const android = target === 'android' || target === 'android-tv';
@@ -187,7 +190,7 @@ export function runNativeApp(
 
   Application.run({
     create() {
-      const root = android ? new AndroidSceneRoot(makeScene) : new GridLayout();
+      const root = android ? new AndroidSceneRoot(makeScene) : createRoot();
       // iOS screen bounds already include the viewport's UIKit safe insets.
       // Keep GridLayout from adding the same offset to its native children.
       if (target === 'ios') root.iosIgnoreSafeArea = true;

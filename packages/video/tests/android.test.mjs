@@ -136,6 +136,56 @@ test('the rate reaches the engine of each source', async () => {
   await player.dispose();
 });
 
+test('Media3 can select an exact video track and restore automatic selection', async () => {
+  const h = harness();
+  const player = h.create();
+  try {
+    await player.load(source);
+    assert.equal(player.capabilities.quality, true);
+    assert.deepEqual(
+      player.snapshot.qualities.map((choice) => choice.height),
+      [180, 360],
+    );
+    assert.equal(player.snapshot.quality, null);
+    const second = player.snapshot.qualities[1].id;
+    await player.selectQuality(second);
+    assert.equal(player.snapshot.quality, second);
+    assert.equal(h.media3.current.selected[2], 1);
+    await player.selectQuality(null);
+    assert.equal(player.snapshot.quality, null);
+    assert.equal(h.media3.current.selected[2], 0);
+  } finally {
+    await player.dispose();
+  }
+});
+
+test('Media3 advertises device DRM and hands the supplied license to the MediaItem', async () => {
+  const h = harness({ drm: ['widevine'] });
+  const player = h.create();
+  try {
+    assert.deepEqual(player.capabilities.drm, ['widevine']);
+    await player.load({
+      ...source,
+      type: 'application/dash+xml',
+      drm: {
+        widevine: {
+          licenseUrl: 'https://media.test/license',
+          headers: { authorization: 'Bearer fixture' },
+        },
+      },
+    });
+    assert.equal(h.media3.current.mediaItem.type, 'application/dash+xml');
+    assert.deepEqual(h.media3.current.mediaItem.drm, {
+      scheme: 'widevine',
+      licenseUri: 'https://media.test/license',
+      forceDefaultLicenseUri: true,
+      headers: { authorization: 'Bearer fixture' },
+    });
+  } finally {
+    await player.dispose();
+  }
+});
+
 test("the player's view fills the host's surface, under what is there", async () => {
   const h = harness();
   const container = layout();
@@ -215,4 +265,74 @@ test('entering by itself is on only while the video plays', async () => {
   await player.setAutoPip(true);
   await player.dispose();
   assert.equal(activity.params.autoEnter, false, 'a disposed player');
+});
+
+test('stopping the activity pauses playback without a background service', async () => {
+  const h = harness({ pip: true });
+  const player = h.create();
+  try {
+    assert.equal(player.capabilities.backgroundAudio, false);
+    await player.load(source);
+    await player.play();
+    await player.enterPip();
+    h.media3.lifecycle('activityStopped');
+    assert.equal(player.snapshot.state, 'playing');
+    await player.exitPip();
+    h.media3.lifecycle('activityStopped');
+    assert.equal(player.snapshot.state, 'paused');
+    await assert.rejects(player.play(), { code: 'not-allowed' });
+    h.media3.lifecycle('activityStarted');
+    await player.play();
+    assert.equal(player.snapshot.state, 'playing');
+  } finally {
+    await player.dispose();
+  }
+});
+
+test('background playback attaches each source with its metadata and releases it', async () => {
+  const h = harness({ background: true });
+  const player = h.create();
+  const { playback } = h.media3;
+  const artwork = 'https://example.test/cover.jpg';
+  try {
+    assert.equal(player.capabilities.backgroundAudio, true);
+    assert.equal(player.capabilities.systemControls, true);
+    await player.setBackgroundAudio(true);
+    assert.equal(playback.current, undefined);
+    await player.load({
+      ...source,
+      metadata: {
+        title: 'Title',
+        artist: 'Artist',
+        album: 'Album',
+        artwork: [{ src: artwork }],
+      },
+    });
+    assert.equal(playback.current, h.media3.current);
+    assert.deepEqual(playback.current.metadata, {
+      title: 'Title',
+      artist: 'Artist',
+      album: 'Album',
+      artwork,
+    });
+    await player.play();
+    h.media3.lifecycle('activityStopped');
+    assert.equal(player.snapshot.state, 'playing');
+    await player.setBackgroundAudio(false);
+    assert.equal(player.snapshot.state, 'paused');
+    assert.equal(playback.current, undefined);
+    h.media3.lifecycle('activityStarted');
+    await player.setBackgroundAudio(true);
+    const first = playback.current;
+    await player.load(source);
+    assert.notEqual(playback.current, first);
+    assert.equal(playback.current, h.media3.current);
+    await player.stop();
+    assert.equal(playback.current, undefined);
+    await player.load(source);
+    assert.equal(playback.current, h.media3.current);
+  } finally {
+    await player.dispose();
+  }
+  assert.equal(playback.current, undefined);
 });

@@ -1,3 +1,4 @@
+import { viewport, updateViewport } from '../src/sdk/viewport.js';
 import * as v from 'vitest';
 import { createSignal } from 'solid-js';
 import * as lng from '@solid-multiplatform/platform';
@@ -121,6 +122,51 @@ v.describe('Modal', () => {
     v.expect(lng.activeElement()).toBe(trigger);
     dispose();
   });
+
+  v.it(
+    'an open dialog wants Back, so Android delivers it at the root',
+    async () => {
+      const [open, setOpen] = createSignal(false);
+      const closed = v.vi.fn(() => setOpen(false));
+      const back = lng.createBackDispatcher();
+      let trigger!: lng.ElementNode;
+
+      const dispose = renderer.render(() => {
+        useFocusManager();
+        return (
+          <>
+            <view
+              ref={(node) => (trigger = node as lng.ElementNode)}
+              width={100}
+              height={40}
+              autofocus
+            />
+            <Modal visible={open} label="Confirm" onRequestClose={closed}>
+              <view width={320} height={200} />
+            </Modal>
+          </>
+        );
+      });
+
+      await waitForUpdate();
+      trigger.setFocus();
+      await flush();
+      v.expect(back.wants()).toBe(false);
+
+      setOpen(true);
+      await waitForUpdate();
+      await flush();
+      v.expect(back.wants()).toBe(true);
+      // The press itself still closes the dialog once.
+      v.expect(back.handle()).toBe(true);
+      v.expect(closed).toHaveBeenCalledTimes(1);
+
+      await waitForUpdate();
+      await flush();
+      v.expect(back.wants()).toBe(false);
+      dispose();
+    },
+  );
 });
 
 v.describe('Toast', () => {
@@ -170,6 +216,46 @@ v.describe('overlay primitives', () => {
     },
   );
 });
+
+v.it(
+  'keeps a sheet and toast above the keyboard and fills the bar area on dismissal',
+  async () => {
+    const original = viewport();
+    const phone = {
+      ...original,
+      width: 400,
+      height: 800,
+      safeArea: { top: 20, right: 0, bottom: 24, left: 30 },
+      keyboardInset: 300,
+    };
+    updateViewport(phone);
+    const dispose = renderer.render(() => (
+      <>
+        <Sheet visible label="Actions" height={200}>
+          <view width={10} height={10} />
+        </Sheet>
+        <Toast visible message="Message" duration={0} />
+      </>
+    ));
+    try {
+      await waitForUpdate();
+      const sheet = textNode('Actions').parent!.parent!;
+      const toast = textNode('Message').parent!;
+      v.expect(sheet.y).toBe(300);
+      v.expect(sheet.height).toBe(200);
+      v.expect(toast.y + toast.height).toBe(476);
+      v.expect(toast.x).toBe(54);
+      updateViewport({ ...phone, keyboardInset: 0 });
+      await waitForUpdate();
+      v.expect(sheet.y).toBe(576);
+      v.expect(sheet.y + sheet.height).toBe(800);
+      v.expect(toast.y + toast.height).toBe(752);
+    } finally {
+      dispose();
+      updateViewport(original);
+    }
+  },
+);
 
 v.describe('Drawer', () => {
   v.it(
@@ -309,43 +395,44 @@ v.describe('dialog surfaces', () => {
         </Modal>
       </lng.ThemeProvider>
     ));
-    await waitForUpdate();
-    const find = (predicate: (node: lng.ElementNode) => boolean) =>
-      findAll(renderer.rootNode, predicate)[0]!;
+    try {
+      await waitForUpdate();
+      const find = (predicate: (node: lng.ElementNode) => boolean) =>
+        findAll(renderer.rootNode, predicate)[0]!;
 
-    // The alert's panel is found by what it holds, not by its colour, so
-    // the colour can be asserted: the raised surface, which this theme
-    // keeps apart from `surface`.
-    const alert = textNode('Title').parent!;
-    v.expect(alert.width).toBe(360);
-    v.expect(theme.colors.surface).not.toBe(theme.colors.surfaceRaised);
-    v.expect(alert.color).toBe(theme.colors.surfaceRaised);
-    const sheet = find(
-      (node) => node.color === 0x1d2937ff && node.width === 1920,
-    );
-    const popover = find(
-      (node) =>
-        node.color === theme.colors.surfaceRaised && node.width === 280,
-    );
-    const drawer = find((node) => node.width === 360 && node.height === 1080);
+      // The alert's panel is found by what it holds, not by its colour, so
+      // the colour can be asserted: the raised surface, which this theme
+      // keeps apart from `surface`.
+      const alert = textNode('Title').parent!;
+      v.expect(alert.width).toBe(360);
+      v.expect(theme.colors.surface).not.toBe(theme.colors.surfaceRaised);
+      v.expect(alert.color).toBe(theme.colors.surfaceRaised);
+      const sheet = textNode('Sheet').parent!.parent!;
+      v.expect(sheet.color).toBe(theme.colors.surfaceRaised);
+      const popover = find(
+        (node) => node.color === theme.colors.surfaceRaised && node.width === 280,
+      );
+      const drawer = find((node) => node.width === 360 && node.height === 1080);
 
-    const modal = find((node) => node.color === 0x142235ff);
-    v.expect(modal.borderRadius).toBe(theme.radius.medium);
-    v.expect(alert.borderRadius).toBe(theme.radius.medium);
-    v.expect(popover.borderRadius).toBe(theme.radius.medium);
-    v.expect(sheet.borderRadius).toEqual([
-      theme.radius.medium,
-      theme.radius.medium,
-      0,
-      0,
-    ]);
-    v.expect(drawer.borderRadius).toEqual([
-      0,
-      theme.radius.medium,
-      theme.radius.medium,
-      0,
-    ]);
-    dispose();
+      const modal = find((node) => node.color === 0x142235ff);
+      v.expect(modal.borderRadius).toBe(theme.radius.medium);
+      v.expect(alert.borderRadius).toBe(theme.radius.medium);
+      v.expect(popover.borderRadius).toBe(theme.radius.medium);
+      v.expect(sheet.borderRadius).toEqual([
+        theme.radius.medium,
+        theme.radius.medium,
+        0,
+        0,
+      ]);
+      v.expect(drawer.borderRadius).toEqual([
+        0,
+        theme.radius.medium,
+        theme.radius.medium,
+        0,
+      ]);
+    } finally {
+      dispose();
+    }
   });
 });
 

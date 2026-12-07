@@ -11,6 +11,7 @@ import { Application, File, knownFolders } from '@nativescript/core';
 import {
   Config,
   createRenderer,
+  type BackDispatcher,
   displayInfo,
   displayRefreshRate,
   loadFonts,
@@ -38,7 +39,6 @@ import { openDirections, openMap } from '@solid-multiplatform/platform/maps';
 import {
   configureMediaSession,
   enterFullscreen,
-  enterPictureInPicture,
   exitFullscreen,
 } from '@solid-multiplatform/platform/media';
 import { createPermissions } from '@solid-multiplatform/platform/permissions';
@@ -167,7 +167,7 @@ export function mount(
   _plugins: unknown,
   fontRoot?: string,
   _input?: unknown,
-  host?: { target?: string },
+  host?: { target?: string; back?: BackDispatcher },
 ) {
   if (host?.target === 'android' && Application.android.startActivity?.getIntent().getBooleanExtra('solidLayoutProbe', false))
     return mountMobileScene(fontRoot, host);
@@ -241,6 +241,11 @@ export function mount(
     },
     haptics: async (args) => {
       if (args.ms) await device.vibrate(Number(args.ms));
+      else if (args.effect === 'selection') await device.selectionFeedback();
+      else if (args.effect)
+        await device.notificationFeedback(
+          args.effect as device.HapticNotification,
+        );
       else await device.impact('heavy');
       return 'done';
     },
@@ -663,11 +668,28 @@ export function mount(
       else await exitFullscreen();
       return args.on;
     },
-    pip: async () => {
-      await enterPictureInPicture();
-      return 'entered';
-    },
     mediaCapabilities: () => mediaCapabilities(),
+    // A handler on the host's Back dispatcher, as a screen registers one:
+    // while it is held the scene wants Back and records each press.
+    'back-hold': (_args, id) => {
+      stop('back');
+      const back = host?.back;
+      if (back === undefined) throw new Error('The host passed no dispatcher');
+      let pressed = (_event: unknown) => {};
+      subscriptions.set(
+        'back',
+        back.push(() => {
+          pressed({ at: Date.now() });
+          return true;
+        }),
+      );
+      pressed = recorder(id, { wants: back.wants() });
+      return RECORDING;
+    },
+    'back-release': () => ({
+      released: stop('back'),
+      wants: host?.back?.wants(),
+    }),
   };
 
   async function run(link: string): Promise<void> {

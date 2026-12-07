@@ -102,9 +102,7 @@ const SERVICES = {
   calendar: { phone: true, permissions: [permission('READ_CALENDAR')] },
   audio: { permissions: [permission('INTERNET')] },
   mediaSession: {},
-  fullscreen: {
-    activity: { 'android:supportsPictureInPicture': 'true' },
-  },
+  fullscreen: { phone: true },
   mediaCapabilities: {},
 };
 
@@ -173,17 +171,34 @@ export function androidManifestRequirements(services, form, options = {}) {
  * {@link androidManifestRequirements}. `pictureInPicture`: the launcher
  * activity may be shown in a small window. A TV has no such window.
  */
+const PLAYBACK_SERVICE = {
+  name: 'dev.solidmultiplatform.video.PlaybackService',
+  foregroundServiceType: 'mediaPlayback',
+  action: 'androidx.media3.session.MediaSessionService',
+};
+const PIP_ATTRIBUTE = 'android:supportsPictureInPicture';
+const PIP_MARKER = '<!-- solid-platform:video.pictureInPicture -->';
+const BACKGROUND_MARKER = '<!-- solid-platform:video.backgroundPlayback -->';
+const activityTag = /([ \t]*)(<activity\b[^>]*>)/;
+
 export function androidVideoRequirements(video, form) {
+  const background = video?.backgroundPlayback === true;
   return {
-    permissions: [],
+    permissions: background
+      ? ['FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_MEDIA_PLAYBACK'].map(
+          (name) => ({
+            name: permission(name),
+          }),
+        )
+      : [],
     features: [],
     queries: [],
     providers: [],
     resources: {},
-    services: [],
+    services: background ? [PLAYBACK_SERVICE] : [],
     activity:
       video?.pictureInPicture && form === 'phone'
-        ? { 'android:supportsPictureInPicture': 'true' }
+        ? { [PIP_ATTRIBUTE]: 'true' }
         : {},
     unavailable: [],
   };
@@ -195,6 +210,79 @@ const escape = (value) =>
     .replaceAll('"', '&quot;')
     .replaceAll('<', '&lt;');
 
+const regex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const namedElement = (xml, tag, name) =>
+  new RegExp(
+    `<${tag}\\b[^>]*\\bandroid:name\\s*=\\s*(["'])${regex(name)}\\1`,
+  ).test(xml.replace(/<!--[\s\S]*?-->/g, ''));
+
+const hasAttribute = (tag, name) =>
+  new RegExp(`\\s${regex(name)}\\s*=`).test(tag);
+
+function renderService(service) {
+  const attributes = [
+    `android:name="${escape(service.name)}"`,
+    service.permission && `android:permission="${escape(service.permission)}"`,
+    'android:exported="false"',
+    service.foregroundServiceType &&
+      `android:foregroundServiceType="${escape(service.foregroundServiceType)}"`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  if (!service.action) return `    <service ${attributes} />`;
+  return (
+    `    <service ${attributes}>\n` +
+    '      <intent-filter>\n' +
+    `        <action android:name="${escape(service.action)}" />\n` +
+    '      </intent-filter>\n' +
+    '    </service>'
+  );
+}
+
+/** Reconcile video declarations owned by the CLI. Keep shared permissions. */
+export function applyAndroidVideoRequirements(xml, video, form) {
+  const requirements = androidVideoRequirements(video, form);
+  const service = renderService(PLAYBACK_SERVICE);
+  if (!requirements.services.length) {
+    const normalized = (entry) => entry.trim().replace(/\s+/g, ' ');
+    const markedService = new RegExp(
+      `^[ \\t]*${regex(BACKGROUND_MARKER)}\\r?\\n([ \\t]*<service\\b[\\s\\S]*?<\\/service>)[ \\t]*\\r?\\n`,
+      'm',
+    );
+    xml = xml.replace(markedService, (block, entry) =>
+      normalized(entry) === normalized(service) ? '' : block,
+    );
+  }
+  if (!requirements.activity[PIP_ATTRIBUTE]) {
+    const markedActivity = new RegExp(
+      `[ \\t]*${regex(PIP_MARKER)}\\r?\\n([ \\t]*<activity\\b[^>]*>)`,
+    );
+    const ownedAttribute = new RegExp(
+      `\\s+${PIP_ATTRIBUTE}\\s*=\\s*(["'])true\\1`,
+    );
+    xml = xml.replace(markedActivity, (_block, activity) =>
+      activity.replace(ownedAttribute, ''),
+    );
+  }
+  const addServiceMarker =
+    requirements.services.length > 0 &&
+    !namedElement(xml, 'service', PLAYBACK_SERVICE.name);
+  const addPipMarker =
+    requirements.activity[PIP_ATTRIBUTE] &&
+    !hasAttribute(activityTag.exec(xml)?.[2] ?? '', PIP_ATTRIBUTE);
+  let next = applyAndroidManifestRequirements(xml, requirements);
+  if (addServiceMarker)
+    next = next.replace(service, `    ${BACKGROUND_MARKER}\n${service}`);
+  if (addPipMarker)
+    next = next.replace(
+      activityTag,
+      (_match, indent, activity) =>
+        `${indent}${PIP_MARKER}\n${indent}${activity}`,
+    );
+  return next;
+}
+
 /**
  * Adds the requirements to an AndroidManifest.xml and returns the new text.
  * Permissions and features the manifest already names are left as they are;
@@ -202,10 +290,7 @@ const escape = (value) =>
  * them already. Applying the same requirements twice changes nothing more.
  */
 export function applyAndroidManifestRequirements(xml, requirements) {
-  const named = (tag, name) =>
-    new RegExp(
-      `<${tag}\\b[^>]*android:name="${name.replaceAll('.', '\\.')}"`,
-    ).test(xml);
+  const named = (tag, name) => namedElement(xml, tag, name);
   const top = [];
   for (const { name } of requirements.permissions)
     if (!named('uses-permission', name))
@@ -242,10 +327,7 @@ export function applyAndroidManifestRequirements(xml, requirements) {
           '    </provider>',
       );
   for (const service of requirements.services)
-    if (!named('service', service.name))
-      inside.push(
-        `    <service android:name="${escape(service.name)}" android:permission="${escape(service.permission)}" android:exported="false" />`,
-      );
+    if (!named('service', service.name)) inside.push(renderService(service));
   const insert = (text, marker, lines) => {
     if (!lines.length) return text;
     const at = text.indexOf(marker);
@@ -256,18 +338,18 @@ export function applyAndroidManifestRequirements(xml, requirements) {
   let next = insert(xml, '<application', top);
   next = insert(next, '</application>', inside);
   const attributes = Object.entries(requirements.activity).filter(
-    ([name]) => !/<activity\b[^>]*>/.exec(next)?.[0].includes(name + '='),
+    ([name]) => !hasAttribute(activityTag.exec(next)?.[2] ?? '', name),
   );
   if (attributes.length) {
-    if (!next.includes('<activity '))
+    if (!activityTag.test(next))
       throw new Error('AndroidManifest.xml has no <activity>');
+    const additions = attributes
+      .map(([name, value]) => `${name}="${escape(value)}"`)
+      .join(' ');
     next = next.replace(
-      '<activity ',
-      '<activity ' +
-        attributes
-          .map(([name, value]) => `${name}="${escape(value)}"`)
-          .join(' ') +
-        ' ',
+      activityTag,
+      (_match, indent, tag) =>
+        `${indent}<activity ${additions}${tag.slice('<activity'.length)}`,
     );
   }
   return next;
