@@ -275,6 +275,11 @@ export function buildWithPhoneBranding(root, directory, target, args) {
         if (removingSplash)
           for (const file of Object.values(androidSplash))
             rmSync(path.join(res, file), { force: true });
+      } else {
+        // Switching back to the untouched authored App_Resources leaves older
+        // mtimes than .nsprepareinfo, so NativeScript skips re-merging
+        // Info.plist and plugins-*.xcconfig unless we clear its prepare stamp.
+        rmSync(path.join(platform, '.nsprepareinfo'), { force: true });
       }
       // Drop the old merged resource table or compiled simulator bundle.
       const output = target === 'android' ? 'app/build' : 'build';
