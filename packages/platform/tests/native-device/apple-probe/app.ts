@@ -4,17 +4,19 @@
 import { mountMobileScene } from './mobile-scene';
 import { mount as mountMedia } from './media-fixture';
 import { runServicesProbe } from './services-probe';
+import { edgeBackProbe, type EdgeBackHost } from './edge-back-probe';
 import { incomingLinks } from './incoming-links';
 
 export function mount(
   plugins: unknown,
   fonts: unknown,
   input: unknown,
-  host: { target: string },
+  host: { target: string } & EdgeBackHost,
 ): () => void {
   const env = NSProcessInfo.processInfo.environment;
   if (env.objectForKey('SOLID_LAYOUT_PROBE'))
     return mountMobileScene(fonts, host);
+  if (env.objectForKey('SOLID_EDGE_BACK_PROBE')) return edgeBackProbe(host);
   if (
     env.objectForKey('SOLID_CUSTOM_LINKS_PROBE') ||
     env.objectForKey('SOLID_UNIVERSAL_LINKS_PROBE')

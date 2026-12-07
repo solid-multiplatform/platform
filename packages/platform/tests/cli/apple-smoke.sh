@@ -23,6 +23,7 @@ corepack pnpm platform add video "$scratch/$archive"
 cp "$framework/tests/cli/apple-media-fixture.tsx" src/media-fixture.tsx
 cp "$probe/app.ts" src/app.tsx
 cp "$probe/services-probe.ts" src/services-probe.ts
+cp "$probe/edge-back-probe.ts" src/edge-back-probe.ts
 cp "$probe/incoming-links.ts" src/incoming-links.ts
 cp "$probe/../mobile-scene/app.tsx" src/mobile-scene.tsx
 cp "$probe/semantics.mjs" src/semantics.mjs
