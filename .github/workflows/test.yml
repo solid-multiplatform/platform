@@ -224,7 +224,7 @@ jobs:
         timeout-minutes: 20
         run: bash tests/cli/apple-smoke.sh ${{ matrix.target }} build
       - name: Invoke Swift command in simulator
-        timeout-minutes: 12
+        timeout-minutes: 20
         run: bash tests/cli/apple-smoke.sh ${{ matrix.target }} launch
       - name: Check iOS edge-swipe Back
         if: matrix.target == 'ios'
