@@ -53,7 +53,7 @@ The build tool for the target is the desktop host's own CLI (`@solid-multiplatfo
 - `solid-platform build desktop` writes `targets/desktop/work/bundle/app.hbc` and copies the app's fonts beside it.
 - `solid-platform run desktop` builds, then starts the app in the runtime.
 - `solid-platform dev desktop` builds and opens the app.
-- `solid-platform package desktop` makes a relocatable Linux directory and `.tar.gz`: the runtime as `bin/<name>`, the bytecode and assets under `resources/`, and a `.desktop` launcher entry. Packaging an app for macOS or Windows is not implemented; the runtime itself is released for all three.
+- `solid-platform package desktop` archives a relocatable app for the build machine. Linux uses `bin/<name>`, `resources/` and a `.desktop` entry. Windows uses `bin/<name>.exe` and `resources/`. macOS uses a `.app` bundle with `Contents/MacOS/<name>`, `Contents/Resources` and `Info.plist`. Use ICNS for an optional macOS bundle icon.
 - `solid-platform plugins run desktop` bundles the plugin fixture and runs it **headless** in the runtime; it opens no window.
 - `solid-platform add desktop …` installs the host and its runtime (above).
 
@@ -81,7 +81,7 @@ How dragging works: the primitives measure their laid-out rectangles and publish
 
 What stays preview or later:
 
-- **Windows**: the hit test maps to `HTCAPTION`/`HT*`, so move, resize, snap and the title-bar double-click stay OS-owned; a snap-layout flyout on a custom maximize button is not provided. Built in CI; no window is opened there, and DWM snap, multi-monitor DPI and RDP are unverified.
+- **Windows**: the hit test maps to `HTCAPTION`/`HT*`, so move, resize, snap and the title-bar double-click stay OS-owned; a snap-layout flyout on a custom maximize button is not provided. DWM snap, multi-monitor DPI and RDP remain unverified.
 - **macOS**: SDL on Cocoa ignores the `RESIZE_*` hit-test results and a borderless window has no traffic lights; real macOS chrome waits for an AppKit phase (`handoff/title-bar-design.md`).
 - **Wayland**: `xdg-decoration` lets the compositor decorate a borderless window, so double chrome is possible; the runtime keeps the scene bar and reports the requested mode.
 - Tiling window managers may ignore maximize; the controls follow events, never a local guess. Double-click on a drag area to maximize works only where the OS owns it (Windows); elsewhere it is not implemented, and the framework reports nothing it does not do.

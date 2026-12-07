@@ -42,8 +42,8 @@ const USAGE: &str = "usage: solid-desktop [--headless] [--first-frame-exit] [--t
        solid-desktop --compile <script.js> <script.hbc>
        solid-desktop --version | --diagnostics [--title-bar=...]
 
-A packaged app (../resources/app.hbc or app.js beside the executable's
-directory) runs without naming a script; everything after the options is the
+A packaged app runs its resource directory's app.hbc or app.js without naming
+a script. Everything after the options is the
 app's arguments. --first-frame-exit prints that the first frame reached the
 screen and ends, for tests that must not leave a window open.
 
@@ -94,10 +94,6 @@ unsafe fn diagnostics() -> ! {
     exit(0);
 }
 
-/// The script of a packaged app: `resources/app.hbc`, or `app.js`, beside
-/// the directory this executable is in (`<app>/bin/<name>`). The executable
-/// is found through the system, with links followed, so the app runs from
-/// wherever its directory is put and through a link on the PATH.
 /// A path without Windows' verbatim prefix. `canonicalize` on Windows
 /// answers `\\?\D:\app`, and JavaScript joins such a path with forward
 /// slashes; a verbatim path must use backslashes only, so the prefix is
@@ -112,9 +108,21 @@ fn plain(path: PathBuf) -> PathBuf {
     }
 }
 
+/// The script beside `bin/` in a portable app or in `Contents/Resources`
+/// in a macOS bundle. Follow the executable's canonical path so moving the
+/// package or launching it through a link does not change resource lookup.
 fn packaged_script() -> Option<String> {
     let executable = plain(std::env::current_exe().ok()?.canonicalize().ok()?);
-    let resources = executable.parent()?.parent()?.join("resources");
+    let bin = executable.parent()?;
+    let directory = bin.parent()?;
+    let resources = if cfg!(target_os = "macos")
+        && bin.file_name().is_some_and(|name| name == "MacOS")
+        && directory.file_name().is_some_and(|name| name == "Contents")
+    {
+        directory.join("Resources")
+    } else {
+        directory.join("resources")
+    };
     ["app.hbc", "app.js"]
         .iter()
         .map(|name| resources.join(name))
