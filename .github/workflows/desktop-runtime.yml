@@ -302,9 +302,8 @@ jobs:
 
   # macOS arm64. The runner has Xcode's clang, CMake and Ninja, and
   # `static-sdl` builds SDL (Cocoa, OpenGL through EGL) from source, so
-  # nothing has to be installed. The headless tests run everywhere; a window
-  # is not opened because macOS supplies no OpenGL ES driver of its own (see
-  # docs/targets/desktop.md). Green on run 44474518719.
+  # the runtime carries no SDL dependency. Windowed tests load ANGLE from
+  # the workspace's pinned Playwright Chromium.
   macos:
     needs: changes
     if: needs.changes.outputs.runtime == 'true'
@@ -384,6 +383,16 @@ jobs:
         run: |
           set -euo pipefail
           SOLID_DESKTOP_HEADLESS_ONLY=1 bash packages/host-desktop/native/tests/run.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - name: Test a window with ANGLE
+        working-directory: packages/platform
+        run: |
+          pnpm exec playwright install --no-shell chromium
+          node ../host-desktop/native/tests/windowed.mjs "$(node -p 'require("playwright").chromium.executablePath()')"
       - name: Archive the runtime for the release
         run: |
           set -euo pipefail
@@ -399,8 +408,8 @@ jobs:
           if-no-files-found: error
 
   # Windows x64 (MSVC). `static-sdl` builds SDL (Win32, D3D, WGL and the EGL
-  # path for OpenGL ES) from source. The headless tests run; a window is not
-  # opened, since a hosted runner has no GPU and no GL ES driver guaranteed.
+  # path for OpenGL ES) from source. Windowed tests load ANGLE and SwiftShader
+  # from the workspace's pinned Playwright Chromium.
   #
   # Green on run 44478614630: build, headless tests and archive all pass.
   # Hermes is MSVC-built, but the glue is compiled with clang-cl: cl.exe
@@ -487,6 +496,17 @@ jobs:
           set -euo pipefail
           # `-x`: the log shows which command hangs, if one does.
           SOLID_DESKTOP_HEADLESS_ONLY=1 bash -x packages/host-desktop/native/tests/run.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - name: Test a window with ANGLE
+        working-directory: packages/platform
+        shell: bash
+        run: |
+          pnpm exec playwright install --no-shell chromium
+          node ../host-desktop/native/tests/windowed.mjs "$(node -p 'require("playwright").chromium.executablePath()')"
       - name: Archive the runtime for the release
         shell: bash
         run: |

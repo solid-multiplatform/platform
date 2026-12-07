@@ -3,7 +3,7 @@
 # checks here of what it prints and how it exits. Tests with a window need a
 # display; on Linux they run in a virtual framebuffer with software GL unless
 # SOLID_DESKTOP_VIRTUAL=0 asks for the real one. SOLID_DESKTOP_HEADLESS_ONLY=1
-# skips them (macOS and Windows CI, where a window needs a GL ES driver).
+# skips them when the window tests run separately with ANGLE.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 # Git Bash and MSYS on Windows report MINGW*/MSYS*; the executable ends .exe.
@@ -26,7 +26,7 @@ windowed() {
       fi
       ;;
     # macOS and Windows runners have a window server of their own and no
-    # xvfb. CI runs the headless subset there; a window needs a GL ES driver.
+    # xvfb. Supply EGL and GLES libraries to run with ANGLE there.
     *) "$@" ;;
   esac
 }
