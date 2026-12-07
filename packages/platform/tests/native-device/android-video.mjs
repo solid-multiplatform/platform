@@ -4,7 +4,7 @@
 // is ./android-video/app.tsx. Run from packages/platform after a build:
 //
 //   node tests/native-device/android-video.mjs --serial emulator-<port> \
-//     --app <directory> [--build] [--out <directory>]
+//     --app <directory> [--form phone|tv] [--build] [--out <directory>]
 //
 // `--app` is the generated app; `--build` creates it when it does not exist
 // (pack, init, install, add video) and builds the APK. Without `--build` the
@@ -64,8 +64,9 @@ function run(command, args, cwd) {
 
 const apkOf = (app) => path.join(app, 'video.apk');
 
-function build(app) {
-  const target = path.join(app, 'targets/android');
+function build(app, form) {
+  const targetName = form === 'tv' ? 'android-tv' : 'android';
+  const target = path.join(app, 'targets', targetName);
   if (!existsSync(app)) {
     const scratch = path.join(path.dirname(app), path.basename(app) + '-pack');
     mkdirSync(scratch, { recursive: true });
@@ -77,7 +78,7 @@ function build(app) {
       'init',
       app,
       '--targets',
-      'android',
+      targetName,
     ]);
     run('corepack', ['pnpm', 'install'], app);
     // The app asks for picture-in-picture in its config; the build writes
@@ -88,7 +89,10 @@ function build(app) {
       JSON.stringify(
         {
           ...JSON.parse(readFileSync(settings, 'utf8')),
-          video: { pictureInPicture: true, backgroundPlayback: true },
+          video: {
+            pictureInPicture: form === 'phone',
+            backgroundPlayback: form === 'phone',
+          },
         },
         null,
         2,
@@ -135,7 +139,7 @@ function build(app) {
     path.join(here, 'android-video/app.tsx'),
     path.join(app, 'src/app.tsx'),
   );
-  run('corepack', ['pnpm', 'build', 'android'], app);
+  run('corepack', ['pnpm', 'build', targetName], app);
   copyFileSync(
     path.join(
       target,
@@ -220,7 +224,7 @@ async function until(read, timeout, what) {
   }
 }
 
-async function drive({ serial, app, out }) {
+async function drive({ serial, app, out, form }) {
   const emulator = device(serial);
   const { adb, shell, tryShell } = emulator;
   const id = JSON.parse(
@@ -384,7 +388,44 @@ async function drive({ serial, app, out }) {
       scene.state === 'playing' && scene.position > 0.5,
       `<Video> plays: ${scene.state} at ${scene.position.toFixed(2)} s of ${scene.duration}`,
     );
-    inScene(first, scene, 'in the scene');
+    const green = inScene(first, scene, 'in the scene');
+    const scale = first.width / scene.viewport.width;
+    assert(
+      near(
+        first.at(
+          green.left + Math.round(green.width / 2),
+          green.top + Math.round(28 * scale),
+        ),
+        RED,
+        30,
+      ),
+      'a scene child is visible over the playing clip',
+    );
+
+    const finish = async () => {
+      const result = await until(
+        () => (failure()?.done ? read() : undefined),
+        20000,
+        'the result',
+      );
+      writeFileSync(
+        path.join(out, 'android-video.json'),
+        JSON.stringify(result, null, 2) + '\n',
+      );
+      assert(
+        result.scene.later > scene.position,
+        `the position advances: ${scene.position.toFixed(2)} to ${result.scene.later.toFixed(2)} s`,
+      );
+    };
+    if (form === 'tv') {
+      assert(
+        playing.capabilities.pip === false &&
+          playing.capabilities.autoPip === false,
+        'the TV reports picture-in-picture unavailable',
+      );
+      await finish();
+      return;
+    }
 
     // Picture-in-picture, through the player.
     const offered = await until(() => failure()?.pip, 30000, 'the next step');
@@ -537,19 +578,7 @@ async function drive({ serial, app, out }) {
     );
     go('pause-checked');
 
-    const result = await until(
-      () => (failure()?.done ? read() : undefined),
-      20000,
-      'the result',
-    );
-    writeFileSync(
-      path.join(out, 'android-video.json'),
-      JSON.stringify(result, null, 2) + '\n',
-    );
-    assert(
-      result.scene.later > scene.position,
-      `the position advances: ${scene.position.toFixed(2)} to ${result.scene.later.toFixed(2)} s`,
-    );
+    await finish();
   } finally {
     tryShell('am force-stop ' + id);
     tryShell('pm uninstall ' + id);
@@ -558,9 +587,10 @@ async function drive({ serial, app, out }) {
 }
 
 const given = options(process.argv.slice(2));
-if (!given.app || !given.serial) {
+given.form ??= 'phone';
+if (!given.app || !given.serial || !['phone', 'tv'].includes(given.form)) {
   console.error(
-    'Usage: android-video.mjs --serial emulator-<port> --app <directory> [--build] [--out <directory>]',
+    'Usage: android-video.mjs --serial emulator-<port> --app <directory> [--form phone|tv] [--build] [--out <directory>]',
   );
   process.exit(2);
 }
@@ -568,7 +598,7 @@ given.app = path.resolve(given.app);
 given.out = path.resolve(given.out ?? path.join(given.app, 'evidence'));
 try {
   device(given.serial);
-  if (given.build) build(given.app);
+  if (given.build) build(given.app, given.form);
   await drive(given);
   console.log(`PASS video on ${given.serial}`);
 } catch (error) {

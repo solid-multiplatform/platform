@@ -17,10 +17,10 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | Status      | Cells |
 | ----------- | ----- |
 | tested      | 201   |
-| device      | 45    |
-| preview     | 505   |
+| device      | 47    |
+| preview     | 504   |
 | in progress | 0     |
-| no          | 484   |
+| no          | 483   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
@@ -31,7 +31,7 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `ps4`             | 6      | 0      | 28      | 0           | 61  |
 | `roku`            | 5      | 17     | 19      | 0           | 54  |
 | `android`         | 40     | 5      | 29      | 0           | 21  |
-| `android-tv`      | 5      | 23     | 32      | 0           | 35  |
+| `android-tv`      | 5      | 25     | 31      | 0           | 34  |
 | `ios`             | 30     | 0      | 34      | 0           | 31  |
 | `apple-tv`        | 22     | 0      | 25      | 0           | 48  |
 | `desktop-linux`   | 34     | 0      | 25      | 0           | 36  |
@@ -265,15 +265,15 @@ Notes:
 
 | Feature                                                            | web     | tizen   | webos   | vizio   | ps4     | roku   | android | android-tv | ios     | apple-tv | desktop-linux | desktop-windows | desktop-macos |
 | ------------------------------------------------------------------ | ------- | ------- | ------- | ------- | ------- | ------ | ------- | ---------- | ------- | -------- | ------------- | --------------- | ------------- |
-| Encrypted playback through the player (`Source.drm`)               | tested  | no      | no      | no      | no      | no     | preview | no         | preview | preview  | no            | no              | no            |
+| Encrypted playback through the player (`Source.drm`)               | tested  | no      | no      | no      | no      | no     | preview | preview    | preview | preview  | no            | no              | no            |
 | Background audio through the player (`setBackgroundAudio`)         | preview | no      | no      | no      | no      | no     | device  | preview    | preview | no       | no            | no              | no            |
-| Playback adapter (`packages/video`)                                | tested  | preview | preview | preview | preview | device | tested  | preview    | tested  | tested   | no            | no              | no            |
-| `<Video>` scene component (`@solid-multiplatform/video/scene`)     | tested  | preview | preview | preview | preview | no     | tested  | preview    | preview | preview  | no            | no              | no            |
+| Playback adapter (`packages/video`)                                | tested  | preview | preview | preview | preview | device | tested  | device     | tested  | tested   | no            | no              | no            |
+| `<Video>` scene component (`@solid-multiplatform/video/scene`)     | tested  | preview | preview | preview | preview | no     | tested  | device     | preview | preview  | no            | no              | no            |
 | Picture-in-picture through the player (`enterPip`, `snapshot.pip`) | tested  | no      | no      | no      | no      | no     | tested  | no         | preview | no       | no            | no              | no            |
 
 Notes:
 
-- Encrypted playback through the player (`Source.drm`), android: Media3 selects an available key system and forwards the license URL and headers. A real license exchange on Android awaits a device run.
+- Encrypted playback through the player (`Source.drm`), android, android-tv: Media3 selects an available key system and forwards the license URL and headers. A real license exchange on Android awaits a device run.
 - Encrypted playback through the player (`Source.drm`), ios, apple-tv: The native AVPlayer bridge accepts FairPlay certificate and license URLs on supported devices. The Apple simulator exercises clear media.
 - Background audio through the player (`setBackgroundAudio`), web: The browser controls playback in a hidden tab. The engine reports background audio as unavailable through the contract. See the manual procedure in docs/video.md.
 - Background audio through the player (`setBackgroundAudio`), android-tv: Shares the Media3 playback service with the phone.
@@ -281,11 +281,9 @@ Notes:
 - Playback adapter (`packages/video`), web: Chromium and Firefox. Playwright's WebKit is not asked to decode the clip.
 - Playback adapter (`packages/video`), roku: The adapter owns a SceneGraph Video node beneath the app surface; the player is never stacked above the UI. DRM was not exercised (no licence server); per-player volume is not available (mute only).
 - Playback adapter (`packages/video`), android: Rate, volume, audio and text tracks, video quality selection, picture-in-picture, and opt-in background audio.
-- Playback adapter (`packages/video`), android-tv: CI checks that the APK contains the Media3 player; nothing plays in CI. The phone run above uses the same engine code.
 - Playback adapter (`packages/video`), desktop-linux, desktop-windows, desktop-macos: `packages/video/desktop.mjs` drives mpv through `node:net` and `node:child_process` and needs `host.window.nativeVideoId`; the Rust + Hermes desktop runtime has none of them, and the package README says it does not run there.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), tizen, webos: The generated TV projects play the clip in Chromium, including legacy Canvas 2D on Tizen. TV hardware playback awaits a device run.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), vizio, ps4: The generated entry installs the same browser video engine as web. Device playback awaits a run.
-- `<Video>` scene component (`@solid-multiplatform/video/scene`), android-tv: The same surface and engine as the phone. Not run on a TV emulator.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), ios, apple-tv: The host places an AVPlayerLayer under the scene.
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), web: Chromium. Firefox has no picture-in-picture a page can ask for, and the engine reports the capability as absent there, which the same test checks.
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), android: Needs `"video": { "pictureInPicture": true }` in the app's config, which the build writes into the manifest. Entering by itself needs Android 12.
@@ -579,3 +577,5 @@ Notes:
 - `fileSystem` (`src/sdk/files.ts`), android-tv: docs/evidence/2026-11-18-android-services-tv.md (API 36 TV emulator; round trip and five refused traversals or symlink escapes; 35 rows, 0 failed)
 - Background audio through the player (`setBackgroundAudio`), android: docs/evidence/2026-12-03-android-video-background-phone.md (API 36 phone emulator; position advances after Home, Media3 provides the foreground service and now-playing metadata, and Home pauses playback when background audio is off)
 - Playback adapter (`packages/video`), roku: docs/evidence/2026-11-19-roku-video.md (TCL 50S435, Roku OS 16.0.4; VIDEO RESULT passed=16 failed=0 -- opens paused at 3 s, plays, pauses/resumes, Fwd seeks, reaches the end, maps a 404 to prepare-failed with the firmware code and message, teardown pending=0; runner packages/platform/tests/roku-device/run-video.mjs, public HTTPS source)
+- Playback adapter (`packages/video`), android-tv: docs/evidence/2026-12-03-android-video-tv.md (API 36 TV emulator; all 17 player conformance cases pass on Media3)
+- `<Video>` scene component (`@solid-multiplatform/video/scene`), android-tv: docs/evidence/2026-12-03-android-video-tv.md (API 36 TV emulator; the clip fills the cutout, a scene child covers part of it, and the position advances under the SurfaceView scene)

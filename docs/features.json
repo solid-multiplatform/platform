@@ -1924,7 +1924,7 @@
               "status": "tested",
               "evidence": "packages/platform/tests/webgl/video-drm.test.tsx (test.yml: browser; Chromium requests a Clear Key license, plays the encrypted clip, releases the media keys on stop and reports a refused license)"
             },
-            "android": {
+            "android,android-tv": {
               "status": "preview",
               "note": "Media3 selects an available key system and forwards the license URL and headers. A real license exchange on Android awaits a device run."
             },
@@ -1981,8 +1981,8 @@
               "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; AVPlayer opens a clip, plays until time advances, pauses and seeks in a simulator, not on a physical device)"
             },
             "android-tv": {
-              "status": "preview",
-              "note": "CI checks that the APK contains the Media3 player; nothing plays in CI. The phone run above uses the same engine code."
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-03-android-video-tv.md (API 36 TV emulator; all 17 player conformance cases pass on Media3)"
             },
             "roku": {
               "status": "device",
@@ -2011,8 +2011,8 @@
               "evidence": "packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; a screenshot checks that a playing clip fills the cutout at the `<Video>` node's size and position)"
             },
             "android-tv": {
-              "status": "preview",
-              "note": "The same surface and engine as the phone. Not run on a TV emulator."
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-03-android-video-tv.md (API 36 TV emulator; the clip fills the cutout, a scene child covers part of it, and the position advances under the SurfaceView scene)"
             },
             "ios,apple-tv": {
               "status": "preview",
