@@ -14,6 +14,8 @@ Which service is tested on which target is in the [feature matrix](/features.md)
 
 ## Call a service
 
+`error instanceof CapabilityError` is true for every capability error, whichever package made it: the [video package](/video.md) has a class of the same name for its players, and each class recognises the other's errors by their shape (the name `CapabilityError` and a string `capability`).
+
 Most services have SDK functions. Call the function; it finds the port.
 
 ```ts
@@ -86,6 +88,8 @@ Declared in `src/sdk/device.ts` (`@solid-multiplatform/platform/device`):
 
 - `clipboard`, `share`, `haptics`, `deviceInfo`, `battery`, `memory`, `keepAwake`, `openExternal`, `orientation`, `systemBars`, `appReview`
 
+Haptics: `impact(style)`, `vibrate(milliseconds)`, `selectionFeedback()` (a tick when a selection changes) and `notificationFeedback('success' | 'warning' | 'error')`. Each one does nothing where `haptics` is `unavailable`. The port's `selection` and `notification` methods are optional, so a port written with only `impact` and `vibrate` still fits; for such a port the SDK plays `impact('light')` for a selection, `impact('heavy')` for an error and `impact('medium')` for any other outcome. That is also what the web provider gets, because the Vibration API can only vibrate for a duration. Android uses `HapticFeedbackConstants.CLOCK_TICK`, `CONFIRM` and `REJECT`. It has no warning constant, so a warning plays the heavy impact. Before API 30 every outcome is an impact. iOS uses `UISelectionFeedbackGenerator` and `UINotificationFeedbackGenerator`.
+
 Declared in `src/sdk/services.ts` (`@solid-multiplatform/platform/services`):
 
 - `settings`, `secureStorage`, `lifecycle`, `connectivity`, `links`, `notifications`, `push`, `jobs`, `request`
@@ -93,6 +97,7 @@ Declared in `src/sdk/services.ts` (`@solid-multiplatform/platform/services`):
 Media and files:
 
 - `mediaSession`, `fullscreen`, `thumbnails`: `src/sdk/media.ts` (`/media`)
+- `videoSurface`: `src/sdk/video.ts` (`/video`). A surface under the scene for a playback engine; `<Video>` of the [video package](/video.md) uses it. The web hosts provide it; no other host does yet.
 - `audio`: `src/sdk/audio.ts` (`/audio`)
 - `mediaCapabilities`: `src/sdk/drm.ts` (`/drm`)
 - `camera`, `microphone`: `src/sdk/capture.ts` (`/capture`)
@@ -124,6 +129,8 @@ The web host (`src/hosts/web.ts`) installs `webServices` and `webAppServices(nam
 - `media.manifest.ts`: `audio`, `fullscreen`, `filePicker`, `download`, `camera`, `microphone`, `mediaSession` (eager); `thumbnails`, `mediaCapabilities` (loaded on first use).
 - `sensors.manifest.ts`: `geolocation`, `sensors`.
 - `webAppServices(namespace, worker?)`: `settings` always. With a service worker registration, `notifications` go through the worker, and `push` and `jobs` are present where the worker supports them.
+
+On a browser TV (`tizen`, `webos`, `vizio`, `ps4`) the web host (`src/hosts/web.ts`) installs `webServices` without `haptics`, `orientation` and `systemBars`, which report `unavailable` there.
 
 Not provided in a browser: `appReview`, `secureStorage`, `fileSystem`, `maps`, `updateDelivery`, `updateSource`, `contacts`, `calendar`, `biometrics`, `menus`. They report `unavailable` there. For maps and update delivery the SDK opens a link through `openExternal` instead.
 

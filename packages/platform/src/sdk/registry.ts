@@ -18,8 +18,26 @@
 
 export type Availability = 'available' | 'unavailable';
 
-/** Thrown when a service, or one operation of it, is not available here. */
+/**
+ * Thrown when a service, or one operation of it, is not available here.
+ *
+ * `error instanceof CapabilityError` is true for every capability error,
+ * whichever package made it: the video package has a class of its own with
+ * this name (its engines run without the platform), and an app's `catch`
+ * must not depend on which one it imported. What counts is the shape: the
+ * name `CapabilityError` and a `capability` that is a string.
+ */
 export class CapabilityError extends Error {
+  static override [Symbol.hasInstance](value: unknown): boolean {
+    if (this !== CapabilityError) return super[Symbol.hasInstance](value);
+    const error = value as { name?: unknown; capability?: unknown } | null;
+    return (
+      typeof error === 'object' &&
+      error !== null &&
+      error.name === 'CapabilityError' &&
+      typeof error.capability === 'string'
+    );
+  }
   constructor(public readonly capability: string) {
     super('Unavailable capability: ' + capability);
     this.name = 'CapabilityError';

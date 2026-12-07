@@ -81,6 +81,18 @@ export const serviceTable: Record<ServiceName, ServiceSpec> = {
     judge: 'the marker reads back and is gone after remove',
     probe: async () => storeRoundTrip(await loadService('secureStorage')),
   },
+  display: {
+    call: "loadService('display').get()",
+    judge: 'a finite, non-negative refresh rate in Hz (zero when unknown)',
+    probe: async () => {
+      const { refreshRate } = (await loadService('display')).get();
+      return expect(
+        Number.isFinite(refreshRate) && refreshRate >= 0,
+        refreshRate + ' Hz',
+        'invalid refresh rate',
+      );
+    },
+  },
   lifecycle: {
     call: "loadService('lifecycle').active()",
     judge: 'a boolean',
@@ -308,6 +320,26 @@ export const serviceTable: Record<ServiceName, ServiceSpec> = {
     call: 'captureThumbnail(source, time)',
     judge: 'an image URL for the frame',
     manual: needsPerson('needs a video to decode, which the app does not ship'),
+  },
+  videoSurface: {
+    call: "loadService('videoSurface'): create, place, release",
+    judge: 'a surface under the scene, placed and taken away again',
+    probe: async () => {
+      const surface = (await loadService('videoSurface')).create();
+      surface.place({ x: 16, y: 16, width: 64, height: 36 });
+      const container = surface.container as { isConnected?: boolean } | null;
+      // A web surface is an element: in the page while placed, out after.
+      const placed = container?.isConnected;
+      surface.release();
+      return expect(
+        container !== null &&
+          container !== undefined &&
+          placed !== false &&
+          container.isConnected !== true,
+        'created, placed, released',
+        'the surface was not placed, or outlived its release',
+      );
+    },
   },
   mediaCapabilities: {
     call: 'mediaCapabilities()',

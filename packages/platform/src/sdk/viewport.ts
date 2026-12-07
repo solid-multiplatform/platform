@@ -63,6 +63,12 @@ export interface ViewportInput {
   systemBars?: Insets;
   displayCutout?: Insets;
   ime?: Insets;
+  /**
+   * The renderer settings fix the scene's size and scale (a TV's design
+   * size), so the host only describes them: the settings are not written and
+   * the scene is not resized.
+   */
+  fixedScene?: boolean;
 }
 
 const [viewport, publish] = createSignal<Viewport>({
@@ -163,17 +169,19 @@ function applyViewport(
       bottom: next.ime?.bottom ?? next.keyboardInset,
     },
   };
-  const settings = (Config.rendererOptions ??= {});
-  Object.assign(settings, {
-    appWidth: next.width,
-    appHeight: next.height,
-    devicePhysicalPixelRatio: next.scale,
-    deviceLogicalPixelRatio: 1,
-    resizable: true,
-  });
-  if (resized) {
-    if (scene && 'resize' in scene && typeof scene.resize === 'function')
-      scene.resize(next.width, next.height, next.scale);
+  if (next.fixedScene !== true) {
+    const settings = (Config.rendererOptions ??= {});
+    Object.assign(settings, {
+      appWidth: next.width,
+      appHeight: next.height,
+      devicePhysicalPixelRatio: next.scale,
+      deviceLogicalPixelRatio: 1,
+      resizable: true,
+    });
+    if (resized) {
+      if (scene && 'resize' in scene && typeof scene.resize === 'function')
+        scene.resize(next.width, next.height, next.scale);
+    }
   }
   if (
     resized ||

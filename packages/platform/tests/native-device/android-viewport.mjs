@@ -26,6 +26,12 @@ const none = () => ({ top: 0, right: 0, bottom: 0, left: 0 });
 const larger = (a, b) =>
   Object.fromEntries(EDGES.map((edge) => [edge, Math.max(a[edge], b[edge])]));
 const show = (insets) => EDGES.map((edge) => insets[edge]).join(' ');
+const systemDisplay = (emulator) =>
+  parseDisplay(emulator.tryShell('dumpsys window displays'));
+const currentNavigation = (emulator) =>
+  emulator.tryShell('settings get secure navigation_mode').trim() === '2'
+    ? 'gestural'
+    : 'threebutton';
 
 /** The display as the system describes it, in pixels. */
 export function parseDisplay(dump) {
@@ -191,6 +197,13 @@ function sceneFault(shot, system, navigationMode) {
   return undefined;
 }
 
+/** Window state can be fullscreen before the scene has expanded out of PiP. */
+export function phoneSceneFault(emulator) {
+  const display = systemDisplay(emulator);
+  if (!display) return 'no display in dumpsys';
+  return sceneFault(capture(emulator), display, currentNavigation(emulator));
+}
+
 /**
  * Runs the check and returns its one-line result; throws on the first
  * mismatch. `shared` leaves the device's rotation, navigation mode and
@@ -206,7 +219,7 @@ export async function viewportCheck({
   restoring,
 }) {
   const { shell, tryShell } = emulator;
-  const system = () => parseDisplay(tryShell('dumpsys window displays'));
+  const system = () => systemDisplay(emulator);
 
   /** Waits until the app reports what the system does, and draws it. */
   const agree = async (what, navigationMode, more = () => undefined) => {
@@ -248,8 +261,7 @@ export async function viewportCheck({
   const setting = (space, name) =>
     tryShell(`settings get ${space} ${name}`).trim();
   // 2 is gesture navigation, 0 three buttons.
-  const mode = () =>
-    setting('secure', 'navigation_mode') === '2' ? 'gestural' : 'threebutton';
+  const mode = () => currentNavigation(emulator);
 
   if (shared) {
     note('as found', await agree('viewport matches the display', mode()));

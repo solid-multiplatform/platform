@@ -1,4 +1,4 @@
-import { createSignal, type JSX } from 'solid-js';
+import { createSignal, Show, type JSX } from 'solid-js';
 import { useViewport } from '@solid-multiplatform/platform/app';
 import {
   Alert,
@@ -9,6 +9,7 @@ import {
   Modal,
   Popover,
   RadioGroup,
+  Sheet,
 } from '@solid-multiplatform/platform/primitives';
 import type { UiFamily } from '../family';
 import { C, R, S, T } from '../theme';
@@ -37,6 +38,20 @@ export function Settings(props: {
   const [advanced, setAdvanced] = createSignal(false);
   const [info, setInfo] = createSignal(false);
   const [reset, setReset] = createSignal(false);
+  const closeAbout = () => setAbout(false);
+  const aboutBody = (available: number) => (
+    <>
+      <Markdown
+        source={ABOUT}
+        width={available}
+        fontSize={T.body}
+        color={C.text}
+      />
+      <view display="flex" flexDirection="row" justifyContent="flexEnd">
+        <GhostButton label="Close" onPress={closeAbout} />
+      </view>
+    </>
+  );
 
   const section = (title: string, node: JSX.Element) => (
     <view
@@ -159,35 +174,38 @@ export function Settings(props: {
         <view height={S(10)} />
       </Column>
 
-      <Modal
-        visible={about()}
-        onRequestClose={() => setAbout(false)}
-        label="About Sona"
-        initialFocus={undefined}
+      <Show
+        when={mobile()}
+        fallback={
+          <Modal visible={about} onRequestClose={closeAbout} label="About Sona">
+            <view
+              x={Math.max(24, (viewport().width - 520) / 2)}
+              y={Math.max(60, viewport().height / 2 - 220)}
+              width={Math.min(520, viewport().width - 48)}
+              color={C.surface}
+              borderRadius={R.medium}
+              padding={S(6)}
+              display="flex"
+              flexDirection="column"
+              gap={S(4)}
+              onMouseClick={() => true}
+            >
+              {aboutBody(Math.min(520, viewport().width - 48) - S(12))}
+            </view>
+          </Modal>
+        }
       >
-        <view
-          x={Math.max(24, (viewport().width - 520) / 2)}
-          y={Math.max(60, viewport().height / 2 - 220)}
-          width={Math.min(520, viewport().width - 48)}
-          color={C.surface}
-          borderRadius={R.medium}
-          padding={S(6)}
-          display="flex"
-          flexDirection="column"
-          gap={S(4)}
-          onMouseClick={() => true}
+        <Sheet
+          visible={about}
+          onRequestClose={closeAbout}
+          label="About Sona"
+          swipeToDismiss
         >
-          <Markdown
-            source={ABOUT}
-            width={Math.min(520, viewport().width - 48) - S(12)}
-            fontSize={T.body}
-            color={C.text}
-          />
-          <view display="flex" flexDirection="row" justifyContent="flexEnd">
-            <GhostButton label="Close" onPress={() => setAbout(false)} />
-          </view>
-        </view>
-      </Modal>
+          <Column gap={S(4)} scroll="touch">
+            {aboutBody(viewport().width - 48)}
+          </Column>
+        </Sheet>
+      </Show>
 
       <Drawer
         visible={advanced()}

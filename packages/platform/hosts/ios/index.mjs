@@ -1,3 +1,4 @@
+import { createPhoneRoot, phoneSystemBars } from './system-bars.mjs';
 import { installServices } from '@solid-multiplatform/platform/services';
 import { appleServices } from '../nativescript/providers/apple/manifest.ts';
 import { liveDelegateHook } from '../apple/delegate.mjs';
@@ -18,8 +19,8 @@ export function runIOS(loadApp, options = {}) {
     loadApp,
     (canvas, _bridge, platform, root) => {
       // Lazy providers: nothing is constructed until the app uses a service.
-      const removeServices = installServices(
-        appleServices({
+      const removeServices = installServices({
+        ...appleServices({
           form: 'phone',
           links: liveDelegateHook(links, 'application:openURL:options:'),
           orientation: liveDelegateHook(
@@ -27,7 +28,12 @@ export function runIOS(loadApp, options = {}) {
             'application:supportedInterfaceOrientationsForWindow:',
           ),
         }),
-      );
+        systemBars: phoneSystemBars(root),
+        videoSurface: () =>
+          import('../nativescript/video-surface.mjs').then((m) =>
+            m.nativeVideoSurface(root, canvas),
+          ),
+      });
       // The native controls overlay the host's black render surface.
       root.ios.overrideUserInterfaceStyle = 2; // UIUserInterfaceStyleDark
       const stopViewport = bindMobileViewport(root, 'ios');
@@ -41,6 +47,6 @@ export function runIOS(loadApp, options = {}) {
         },
       };
     },
-    options,
+    { ...options, createRoot: options.createRoot ?? createPhoneRoot },
   );
 }
