@@ -178,13 +178,18 @@ const commands = {
     },
   },
   dev: {
-    usage: 'dev <web|desktop>',
-    summary: 'Build and serve with reload (web) or build and open (desktop).',
+    usage: 'dev <web|desktop|android|ios> [--device <id>]',
+    summary:
+      'Reload a web or phone app on source changes, or build and open the desktop app.',
     run(args, flags, ctx) {
       arity(args, 1, 1, this);
       const target = resolveTarget(args[0], 'build');
       configured(ctx, target);
-      return target.build(ctx, { dev: true, legacy: flags.legacy === true });
+      return target.build(ctx, {
+        dev: true,
+        device: flags.device,
+        legacy: flags.legacy === true,
+      });
     },
   },
   run: {

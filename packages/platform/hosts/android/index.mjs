@@ -1,7 +1,10 @@
 import { bindMobileViewport } from '../nativescript/viewport.mjs';
 import { runNativeApp } from '../nativescript/boot.mjs';
 import { bindAndroidCanvas } from '../android-tv/platform.android.ts';
-import { bindAndroidBack } from '../nativescript/back.android.ts';
+import {
+  bindAndroidBack,
+  keepNativeScriptBackCallbackOff,
+} from '../nativescript/back.android.ts';
 import { bindSceneTouch } from '../nativescript/touch.mjs';
 import { lightBarGlyphs } from './bar-glyphs.mjs';
 import { Application, Utils } from '@nativescript/core';
@@ -14,15 +17,18 @@ const videoSurface = (root, canvas) => () =>
     m.nativeVideoSurface(root, canvas),
   );
 
-export function runAndroid(loadApp, { services } = {}) {
-  runNativeApp(
+export function runAndroid(loadApp, options = {}) {
+  const { services } = options;
+  // Before the first activity: only the host's own Back callback registers.
+  keepNativeScriptBackCallbackOff(Application.android);
+  return runNativeApp(
     'android',
     loadApp,
     (canvas, bridge, platform, root, history, back) => {
       const unbindDisplay = bindAndroidCanvas(canvas);
-      // Hardware Back goes through the host's dispatcher; at the root its
-      // exit action finishes the activity.
-      const stopBack = bindAndroidBack(history, back);
+      // Hardware and gesture Back go through the host's dispatcher while the
+      // scene wants them; at the root the system handles the press.
+      const stopBack = bindAndroidBack(Application.android, back);
       // The device's services, installed once. Nothing in them runs until
       // the app first uses one.
       const removeServices = installServices({
@@ -47,5 +53,6 @@ export function runAndroid(loadApp, { services } = {}) {
         },
       };
     },
+    options,
   );
 }

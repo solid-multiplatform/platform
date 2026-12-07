@@ -109,6 +109,10 @@ jobs:
           pnpm test:webgl:webkit
       - name: Compare actual Canvas and WebGL pixels
         run: node tests/visual/run.mjs "$RUNNER_TEMP/visual"
+      - name: Check the Chromium scene-motion frame budget
+        run: |
+          node bench/run.mjs --arms C --scenarios scene-motion --modes time --runs 1 --throttle 1 --quick --gpu swiftshader --out "$RUNNER_TEMP/motion"
+          node bench/check-motion.mjs "$RUNNER_TEMP/motion/scene-motion.C.time.1.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -134,6 +138,8 @@ jobs:
       - uses: pnpm/action-setup@v4
       - run: pnpm install --frozen-lockfile
       - run: pnpm -w run build
+      - if: matrix.engine == 'chromium'
+        run: pnpm --dir apps/showcase run check
       - run: |
           set -euo pipefail
           install() {
@@ -200,7 +206,7 @@ jobs:
       matrix:
         target: [ios, apple-tv]
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 65
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     defaults:
@@ -218,9 +224,37 @@ jobs:
         timeout-minutes: 20
         run: bash tests/cli/apple-smoke.sh ${{ matrix.target }} build
       - name: Invoke Swift command in simulator
-        timeout-minutes: 12
+        timeout-minutes: 20
         run: bash tests/cli/apple-smoke.sh ${{ matrix.target }} launch
       - name: Check configured phone artwork in simulator builds
         if: matrix.target == 'ios'
         timeout-minutes: 16
         run: node tests/cli/phone-branding-smoke.mjs ios
+      - name: Check iOS edge-swipe Back
+        if: matrix.target == 'ios'
+        timeout-minutes: 12
+        run: |
+          bash tests/cli/apple-ui-test.sh \
+            "$RUNNER_TEMP/solid-swift-ios/swift-probe/targets/ios/platforms/ios" \
+            tests/native-device/apple-probe/EdgeBackTests.swift "$RUNNER_TEMP/ios-edge-back"
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.target == 'ios'
+        with:
+          name: ios-edge-back
+          path: ${{ runner.temp }}/ios-edge-back
+          if-no-files-found: ignore
+      - if: matrix.target == 'ios'
+        name: Reload an edited phone app in the simulator
+        timeout-minutes: 10
+        run: bash tests/cli/ios-dev.sh
+      - name: Check the gallery in portrait and both landscapes
+        if: matrix.target == 'ios'
+        working-directory: apps/gallery
+        timeout-minutes: 25
+        run: bash tests/ios-viewport.sh "$RUNNER_TEMP/gallery-ios"
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.target == 'ios'
+        with:
+          name: gallery-ios-viewport
+          path: ${{ runner.temp }}/gallery-ios
+          if-no-files-found: ignore

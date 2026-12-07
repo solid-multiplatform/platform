@@ -44,27 +44,8 @@ import {
   I_STRIDE,
 } from '../nodes/NodeLayout.js';
 
-/** One line of {@link TextNodes.selectionGeometry}. */
-export interface SelectionGeometryLine {
-  text: string;
-  /** Index of `text[0]` in the geometry's `text`. */
-  start: number;
-  /** Line box, local to the text block. */
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  baseline: number;
-  /** x of each character boundary relative to `x`; length `text.length + 1`. */
-  charX: number[];
-}
-
-/** A text node's lines, for selection hit-testing and highlights. */
-export interface SelectionGeometry {
-  /** The lines joined by `\n`: what a selection copies. */
-  text: string;
-  lines: SelectionGeometryLine[];
-}
+import type { SceneTextGeometry } from '../../../../contracts.js';
+import { textGeometry } from '../../../../common/text-geometry.js';
 
 /**
  * The node side of text (spec 10): the scene pass's `layoutText`, the
@@ -300,9 +281,9 @@ export class TextNodes {
    * Everything is derived on request and allocated with the result; nothing
    * is kept per node and no frame is asked for.
    */
-  selectionGeometry(id: number): SelectionGeometry | null {
-    const t = this.nodes.texts[id] as TextState | null;
-    if (t === null || t.layout === null) {
+  selectionGeometry(id: number): SceneTextGeometry | null {
+    const t = this.nodes.texts[id] as TextState | null | undefined;
+    if (!t?.layout || t.stale) {
       return null;
     }
     const font = this.fonts.get(t.fontFamily);
@@ -329,35 +310,14 @@ export class TextNodes {
     );
     const rawLines = layout[0];
     const lineHeight = layout[4];
-    const lines: SelectionGeometryLine[] = [];
-    let joined = '';
-    let start = 0;
-    for (let i = 0; i < rawLines.length; i++) {
-      const raw = rawLines[i]!;
-      const lineText = raw[0];
-      if (i > 0) {
-        joined += '\n';
-        start += 1;
-      }
-      const charX: number[] = new Array(lineText.length + 1);
-      for (let k = 0; k <= lineText.length; k++) {
-        charX[k] =
-          measureRange(lineText, 0, k, sdf, letterSpacing) * fontScale;
-      }
-      lines.push({
-        text: lineText,
-        start,
+    return textGeometry(rawLines.map((raw, i) => ({
+        text: raw[0],
         x: raw[3] * fontScale + t.boxX,
         y: i * lineHeight + t.boxY,
         width: raw[1] * fontScale,
         height: lineHeight,
         baseline: raw[4] + t.boxY,
-        charX,
-      });
-      joined += lineText;
-      start += lineText.length;
-    }
-    return { text: joined, lines };
+    })), (text, end) => measureRange(text, 0, end, sdf, letterSpacing) * fontScale);
   }
 
   /**

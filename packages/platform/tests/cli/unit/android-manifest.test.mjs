@@ -60,6 +60,128 @@ test('video.pictureInPicture lets the phone activity be shown small', (t) => {
   assert.equal(plain.read(), generated);
 });
 
+test('video.backgroundPlayback writes the Media3 service and permissions once', (t) => {
+  const phone = app(t, 'android');
+  const settings = config({ video: { backgroundPlayback: true } });
+  const written = applyAndroidConfig(phone.root, 'android', settings);
+  const manifest = phone.read();
+  assert.deepEqual(written.added, [
+    'uses-permission android.permission.FOREGROUND_SERVICE',
+    'uses-permission android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
+    'service dev.solidmultiplatform.video.PlaybackService',
+    'action androidx.media3.session.MediaSessionService',
+  ]);
+  assert.match(
+    manifest,
+    /<service android:name="dev\.solidmultiplatform\.video\.PlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback">\s*<intent-filter>\s*<action android:name="androidx\.media3\.session\.MediaSessionService" \/>\s*<\/intent-filter>\s*<\/service>/,
+  );
+  assert.deepEqual(
+    applyAndroidConfig(phone.root, 'android', settings).added,
+    [],
+  );
+  assert.equal(phone.read(), manifest);
+});
+
+test('disabling video options on an existing scaffold removes their owned declarations', (t) => {
+  const phone = app(t, 'android');
+  const enabled = config({
+    video: { pictureInPicture: true, backgroundPlayback: true },
+  });
+  const disabled = config({
+    video: { pictureInPicture: false, backgroundPlayback: false },
+  });
+  applyAndroidConfig(phone.root, 'android', enabled);
+  assert.match(phone.read(), /solid-platform:video\.pictureInPicture/);
+  assert.match(phone.read(), /solid-platform:video\.backgroundPlayback/);
+
+  const result = applyAndroidConfig(phone.root, 'android', disabled);
+  assert.deepEqual(result.added, []);
+  assert.deepEqual(result.removed, [
+    'android:supportsPictureInPicture',
+    'service dev.solidmultiplatform.video.PlaybackService',
+    'action androidx.media3.session.MediaSessionService',
+  ]);
+  assert.doesNotMatch(
+    phone.read(),
+    /supportsPictureInPicture|PlaybackService|solid-platform:video\./,
+  );
+  assert.match(phone.read(), /android\.permission\.FOREGROUND_SERVICE"/);
+  assert.match(
+    phone.read(),
+    /android\.permission\.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/,
+  );
+  assert.deepEqual(
+    applyAndroidConfig(phone.root, 'android', disabled).removed,
+    [],
+  );
+
+  applyAndroidConfig(phone.root, 'android', enabled);
+  assert.equal(
+    phone.read().match(/android:supportsPictureInPicture/g)?.length,
+    1,
+  );
+  assert.equal(
+    phone
+      .read()
+      .match(/android:name="dev\.solidmultiplatform\.video\.PlaybackService"/g)
+      ?.length,
+    1,
+  );
+});
+
+test('app-authored video service and activity attributes survive config changes', (t) => {
+  const phone = app(t, 'android');
+  const authoredService =
+    "    <service android:name = 'dev.solidmultiplatform.video.PlaybackService' android:exported='false' android:foregroundServiceType='mediaPlayback' />\n";
+  writeFileSync(
+    phone.file,
+    generated
+      .replace(
+        '<activity ',
+        "<activity android:supportsPictureInPicture = 'true' ",
+      )
+      .replace('  </application>', authoredService + '  </application>'),
+  );
+  applyAndroidConfig(
+    phone.root,
+    'android',
+    config({ video: { pictureInPicture: true, backgroundPlayback: true } }),
+  );
+  const manifest = phone.read();
+  assert.doesNotMatch(manifest, /solid-platform:video\./);
+  assert.equal(manifest.match(/android:supportsPictureInPicture/g)?.length, 1);
+  assert.equal(
+    manifest.match(/dev\.solidmultiplatform\.video\.PlaybackService/g)?.length,
+    1,
+  );
+  assert.deepEqual(
+    applyAndroidConfig(phone.root, 'android', config()).removed,
+    [],
+  );
+  assert.equal(phone.read(), manifest);
+});
+
+test('the CLI preserves the generated service after the app customizes it', (t) => {
+  const phone = app(t, 'android');
+  applyAndroidConfig(
+    phone.root,
+    'android',
+    config({ video: { backgroundPlayback: true } }),
+  );
+  const custom = phone
+    .read()
+    .replace(
+      'android:foregroundServiceType="mediaPlayback"',
+      'android:foregroundServiceType="mediaPlayback" android:stopWithTask="true"',
+    );
+  writeFileSync(phone.file, custom);
+  assert.deepEqual(
+    applyAndroidConfig(phone.root, 'android', config()).removed,
+    [],
+  );
+  assert.equal(phone.read(), custom);
+});
+
 test('the services the config lists get their manifest entries, once', (t) => {
   const phone = app(t, 'android');
   const settings = config({

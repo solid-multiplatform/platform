@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -21,7 +22,9 @@ const target = process.argv[2];
 if (target !== 'android' && target !== 'ios')
   throw new Error('Expected the android or ios phone target');
 const framework = fileURLToPath(new URL('../..', import.meta.url));
-const scratch = mkdtempSync(path.join(tmpdir(), 'solid-branding-'));
+const scratch = mkdtempSync(
+  path.join(realpathSync(tmpdir()), 'solid-branding-'),
+);
 const app = path.join(scratch, 'phone-branding');
 const host = path.join(app, 'targets', target);
 const work = path.join(

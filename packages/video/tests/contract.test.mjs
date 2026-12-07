@@ -264,6 +264,37 @@ test('load hands the engine the media itself', async () => {
   await player.dispose();
 });
 
+test('load gives the engine the first supported DRM license with its certificate and headers', async () => {
+  const sim = nativeSim();
+  const player = adaptPlayer(sim.player, { drm: ['fairplay'] });
+  const license = {
+    licenseUrl: 'https://media.test/license',
+    certificateUrl: 'https://media.test/certificate',
+    headers: { authorization: 'Bearer fixture' },
+  };
+  try {
+    await player.load({
+      ...source,
+      drm: {
+        widevine: { licenseUrl: 'https://media.test/other' },
+        fairplay: license,
+      },
+    });
+    assert.deepEqual(player.capabilities.drm, ['fairplay']);
+    assert.deepEqual(sim.opened[0].drm, { system: 'fairplay', license });
+    await assert.rejects(
+      player.load({
+        ...source,
+        drm: { widevine: { licenseUrl: 'https://media.test/other' } },
+      }),
+      { name: 'CapabilityError', capability: 'drm' },
+    );
+    assert.equal(sim.opened.length, 1);
+  } finally {
+    await player.dispose();
+  }
+});
+
 test('an engine error becomes a PlayerError with the engine error as its cause', async () => {
   const codes = {
     'connection-failed': 'network',
@@ -403,6 +434,30 @@ test('an overtaken load rejects even when the engine resolves it', async () => {
   const second = player.load(source);
   await assert.rejects(first, { name: 'PlayerError', code: 'aborted' });
   await second;
+});
+
+test("a capability error is one thing to an app, whichever package's it is", () => {
+  // What the platform's class makes (src/sdk/registry.ts), which this
+  // package cannot import: an Error with that name and a string capability.
+  const fromPlatform = Object.assign(
+    new Error('Unavailable capability: videoSurface'),
+    { name: 'CapabilityError', capability: 'videoSurface' },
+  );
+  assert.ok(fromPlatform instanceof CapabilityError);
+  assert.ok(new CapabilityError('pip') instanceof CapabilityError);
+  // The shape is what counts, and only the shape.
+  assert.equal(
+    new PlayerError('aborted', 'x') instanceof CapabilityError,
+    false,
+  );
+  assert.equal(new Error('CapabilityError') instanceof CapabilityError, false);
+  assert.equal(
+    Object.assign(new Error('x'), { name: 'CapabilityError' }) instanceof
+      CapabilityError,
+    false,
+  );
+  assert.equal(null instanceof CapabilityError, false);
+  assert.equal('CapabilityError' instanceof CapabilityError, false);
 });
 
 test('a capability error names the capability', () => {

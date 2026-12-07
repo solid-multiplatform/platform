@@ -200,7 +200,7 @@ export function androidTarget(name) {
     },
 
     build(ctx, options) {
-      buildTarget(ctx, name, options);
+      return buildTarget(ctx, name, options);
     },
 
     devices(ctx) {

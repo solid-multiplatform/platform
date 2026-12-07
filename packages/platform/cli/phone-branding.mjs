@@ -325,10 +325,15 @@ module.exports.default = {
 };\n`,
     { flag: 'wx' },
   );
+  // Keep NATIVESCRIPT_CONFIG_NAME relative to the app directory: NativeScript
+  // also reads plugin nativescript.config.ts files (such as @nativescript/canvas
+  // SPM packages) through ProjectConfigService.readConfig(pluginDir), and an
+  // absolute config path would shadow every plugin's own config.
+  const configName = path.relative(directory, alternate);
   try {
     build({
       ...process.env,
-      NATIVESCRIPT_CONFIG_NAME: alternate,
+      NATIVESCRIPT_CONFIG_NAME: configName,
     });
   } finally {
     rmSync(alternate, { force: true });
