@@ -53,7 +53,7 @@ On a physical Pixel 7 Pro the first version of this request did not take: the de
 - Router history is supplied by the host and kept in memory; an unhandled Back goes one entry back before it leaves the app.
 - Back on the phone: the host registers an `androidx.activity.OnBackPressedCallback` and the manifest opts in to predictive back (`android:enableOnBackInvokedCallback="true"`). The callback is enabled only while `HostContext.back.wants()` is true (a handler, an `onBack` on the focus path, screen history below its root); otherwise the system handles the press, which at the root leaves the app with the system's own animation. NativeScript 9.1 registers an always-enabled callback of its own from API 33; the host keeps it from registering (`keepNativeScriptBackCallbackOff` in `hosts/nativescript/back.android.ts`). Below API 33 NativeScript's `onBackPressed` reaches the same callback through `super`. The host commits or cancels with the system's preview and does not animate the scene during the gesture. `tests/host/android-back.test.ts` checks the binding with fakes; the probe's `back` row checks the Back key, the edge swipe with gesture navigation and the root on an emulator. Android TV is unchanged: its Back still arrives through NativeScript's `activityBackPressed` and the TV host's key handler.
 
-The Android TV service cells use the emulator runs recorded below.
+The Android TV build job also boots an API 36 TV emulator and runs the service and viewport checks. Its wired Ethernet connection stays active while the connectivity callback is registered and removed.
 
 ## System bars and insets on a phone
 

@@ -526,7 +526,16 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       const name = await record('connectivity-subscribe');
       await until('callback registered', () => callbacks() > base);
       let detail = 'shared device: wifi and data left alone';
-      if (!shared) {
+      const network = tryShell('dumpsys connectivity');
+      const active = /Active default network: (\d+)/.exec(network)?.[1];
+      const ethernet = active && network.split('\n').some(line =>
+        line.includes('network{' + active + '}') && line.includes('Ethernet CONNECTED'));
+      if (ethernet) {
+        // The TV emulator has wired Ethernet and no telephony service.
+        // Turning off Wi-Fi and mobile data cannot disconnect its eth0.
+        expect(await app.step('connectivity'), 'Ethernet online in the system but offline in the app');
+        detail = 'online on the active Ethernet network; callback registered and removed';
+      } else if (!shared) {
         const online = () => {
           shell('svc wifi enable');
           shell('svc data enable');

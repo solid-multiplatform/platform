@@ -167,7 +167,7 @@ export function mount(
   _plugins: unknown,
   fontRoot?: string,
   _input?: unknown,
-  host?: { target?: string; back?: BackDispatcher },
+  host?: { target?: string; keys?: EventTarget; back?: BackDispatcher },
 ) {
   if (host?.target === 'android' && Application.android.startActivity?.getIntent().getBooleanExtra('solidLayoutProbe', false))
     return mountMobileScene(fontRoot, host);
@@ -194,7 +194,7 @@ export function mount(
           delayMs: 3600000,
         },
       },
-      keyTarget: form === 'tv' ? (globalThis as any).document : undefined,
+      keyTarget: form === 'tv' ? host?.keys : undefined,
       preview: true,
     }),
   );
