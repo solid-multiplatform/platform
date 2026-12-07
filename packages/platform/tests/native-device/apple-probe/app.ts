@@ -18,7 +18,7 @@ export function mount(
   if (
     NSProcessInfo.processInfo.environment.objectForKey('SOLID_SERVICES_PROBE')
   ) {
-    void runServicesProbe(host.target === 'apple-tv' ? 'tv' : 'phone');
+    void runServicesProbe(host.target === 'apple-tv' ? 'tv' : 'phone', host);
     return () => {};
   }
   return mountMedia(plugins, fonts, input, host);

@@ -4,6 +4,10 @@
  * and Vizio players of the package root, and `NativePlayer` with its Media3,
  * AVPlayer and SceneGraph drivers. The engine is used as it is; nothing here
  * polls it or holds a timer.
+ *
+ * What the vendored shape has no word for (rate, picture-in-picture,
+ * background audio) a target passes as `features`: the calls that do it on
+ * that target. A feature that is passed is a capability the player has.
  */
 import { CapabilityError, IDLE_SNAPSHOT, PlayerError } from './contract.mjs';
 
@@ -63,11 +67,11 @@ function tracks(previous, next) {
   return same ? previous : Object.freeze(list);
 }
 
-export function adaptPlayer(engine) {
+export function adaptPlayer(engine, features = {}) {
   const from = engine.capabilities;
   const capabilities = Object.freeze({
     engine: from.engine,
-    rate: false,
+    rate: !!features.rate,
     volume:
       from.canSetVolume === true && typeof engine.setVolume === 'function',
     mute: typeof engine.setMuted === 'function',
@@ -75,10 +79,11 @@ export function adaptPlayer(engine) {
     textTracks: from.canSelectTextTrack === true,
     quality: typeof engine.selectQuality === 'function',
     headers: from.canUseRequestHeaders === true,
-    drm: Object.freeze([]),
-    pip: false,
-    autoPip: false,
-    backgroundAudio: false,
+    drm: Object.freeze([...(features.drm ?? [])]),
+    pip: !!features.pip,
+    autoPip: !!features.autoPip,
+    backgroundAudio: !!features.backgroundAudio,
+    ...(features.systemControls && { systemControls: true }),
   });
 
   const listeners = new Set();
@@ -90,9 +95,12 @@ export function adaptPlayer(engine) {
   // What the app set; an engine that reports its own volume is read instead.
   let volume = 1;
   let muted = false;
+  // What the target's features hold: the engine knows none of it.
+  const held = { rate: 1, pip: false, autoPip: false, backgroundAudio: false };
   let audioTracks, textTracks;
-  // Mapped once for each object of the engine's.
-  let qualitiesFrom, qualities;
+  // Mapped once for each object of the engine's; most engines report none.
+  let qualitiesFrom;
+  let qualities = IDLE_SNAPSHOT.qualities;
   let errorFrom, error;
   // A load the engine refused before it changed its own state.
   let refused = null;
@@ -100,6 +108,7 @@ export function adaptPlayer(engine) {
   const read = (s) => {
     const state = disposed ? 'disposed' : (STATE[s.state] ?? 'idle');
     const sound = {
+      ...held,
       volume: s.volume?.level ?? volume,
       muted: s.volume?.muted ?? muted,
     };
@@ -156,6 +165,26 @@ export function adaptPlayer(engine) {
   const unsubscribe = engine.subscribe((s) => {
     if (!disposed) publish(s);
   });
+  // The system can end picture-in-picture on its own: the feature says when.
+  const unwatch = features.pip?.subscribe((active) => {
+    held.pip = active;
+    if (!disposed) publish(engine.snapshot);
+  });
+  const unwatchSource = features.sourceErrors?.subscribe((error) => {
+    if (disposed) return;
+    generation++;
+    refused = { code: error.code, message: error.message };
+    publish(engine.snapshot);
+    void engine.stop().catch(() => {});
+  });
+  // A setting a feature keeps: stored once the feature has taken it.
+  const hold = async (name, value) => {
+    need(name);
+    alive();
+    await run(generation, () => features[name].set(value));
+    held[name] = value;
+    publish(engine.snapshot);
+  };
 
   const aborted = (cause) =>
     new PlayerError(
@@ -209,13 +238,8 @@ export function adaptPlayer(engine) {
       const headers = source.headers;
       const withHeaders = headers !== undefined && Object.keys(headers).length;
       if (withHeaders) need('headers');
-      if (
-        source.drm &&
-        !Object.keys(source.drm).some((system) =>
-          capabilities.drm.includes(system),
-        )
-      )
-        throw new CapabilityError('drm');
+      const system = capabilities.drm.find((name) => source.drm?.[name]);
+      if (source.drm && !system) throw new CapabilityError('drm');
       alive();
       const started = ++generation;
       const before = engine.snapshot;
@@ -232,13 +256,19 @@ export function adaptPlayer(engine) {
             // the engine's own duration is the title's.
             adoptEngineDuration: true,
             authorization: withHeaders ? { headers } : undefined,
+            ...(source.metadata && { metadata: source.metadata }),
+            ...(system && { drm: { system, license: source.drm[system] } }),
           }),
         );
       } catch (failure) {
         // An engine may refuse a source before it touches its state, and so
         // keep playing the one before. The contract releases that one and
         // reports the failure.
-        if (failure.code !== 'aborted' && engine.snapshot === before) {
+        if (
+          failure.code !== 'aborted' &&
+          started === generation &&
+          (engine.snapshot === before || engine.snapshot.state !== 'error')
+        ) {
           await engine.stop().catch(() => {});
           if (started === generation) {
             refused = { code: failure.code, message: failure.message };
@@ -289,6 +319,9 @@ export function adaptPlayer(engine) {
       generation++;
       disposed = true;
       unsubscribe();
+      unwatch?.();
+      unwatchSource?.();
+      held.pip = false;
       try {
         await run(generation, () => engine.dispose());
       } finally {
@@ -297,9 +330,7 @@ export function adaptPlayer(engine) {
       }
     },
 
-    async setRate() {
-      need('rate');
-    },
+    setRate: (rate) => hold('rate', rate),
     async setVolume(level) {
       need('volume');
       alive();
@@ -335,20 +366,22 @@ export function adaptPlayer(engine) {
       need('quality');
       loaded();
       if (id !== null) listed(snapshot.qualities, id);
+      // The engine chooses already; a plain file has no choice to give back.
+      else if (snapshot.quality === null) return;
       await run(generation, () => engine.selectQuality(id ?? 'auto'));
     },
 
     async enterPip() {
       need('pip');
+      loaded();
+      await run(generation, () => features.pip.enter());
     },
     async exitPip() {
       need('pip');
+      alive();
+      await run(generation, () => features.pip.exit());
     },
-    async setAutoPip() {
-      need('autoPip');
-    },
-    async setBackgroundAudio() {
-      need('backgroundAudio');
-    },
+    setAutoPip: (enabled) => hold('autoPip', !!enabled),
+    setBackgroundAudio: (enabled) => hold('backgroundAudio', !!enabled),
   };
 }

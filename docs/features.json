@@ -139,7 +139,7 @@
             "android": {
               "status": "device",
               "evidence": "docs/evidence/2026-11-18-android-starter-phone.md (API 36 phone emulator; a generated starter whose entry calls `startApp(nativeHost({ form: 'phone' }), ...)` ran and rendered)",
-              "note": "`nativeHost` supplies `keys` and `text`; accessibility semantics are absent, not stubbed."
+              "note": "The Android phone host supplies keys, text editing and virtual accessibility nodes."
             },
             "android-tv": {
               "status": "device",
@@ -307,6 +307,43 @@
           }
         },
         {
+          "id": "viewport-insets",
+          "feature": "Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "web": {
+              "status": "preview",
+              "note": "`src/sdk/browser-viewport.ts` reads `env(safe-area-inset-*)` and `visualViewport`. No test reads an inset in a browser that has one."
+            },
+            "android": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; the viewport row compares per-edge bar, cutout and keyboard insets with the window manager and checks SafeArea in screenshots across rotations and navigation modes). Additional runs: docs/evidence/2026-12-03-android-viewport-phone.md (API 36) and docs/evidence/2026-12-03-android-viewport-phone-api29.md (API 29)."
+            },
+            "ios": {
+              "status": "preview",
+              "note": "The safe area and the keyboard through UIKit (`hosts/nativescript/viewport.mjs`); `systemBars` and `displayCutout` are zero. No test reads them on a simulator."
+            },
+            "tizen,webos,vizio,ps4": {
+              "status": "unavailable",
+              "note": "`bindTVViewport` (`hosts/web-tv/viewport.mjs`) publishes a zero safe area: a TV browser reports no overscan margin."
+            },
+            "roku": {
+              "status": "unavailable",
+              "note": "The Roku host publishes no viewport; the insets keep their zero defaults."
+            },
+            "android-tv": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-02-android-tv-viewport.md (API 36 TV emulator; the scene's 1920x1080 design at the display's scale, and a zero safe area matching the window's inset sources, none)"
+            },
+            "apple-tv": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the services probe fails unless the 1920x1080 scene reports a safe area on every edge in a tvOS simulator)"
+            }
+          }
+        },
+        {
           "id": "touch-scrolling",
           "feature": "Touch scrolling (`scroll=\"touch\"` on Row and Column)",
           "default": {
@@ -453,6 +490,10 @@
             "desktop-windows,desktop-macos": {
               "status": "unavailable",
               "note": "No accessibility adapter is implemented for these systems: the runtime builds and runs its headless tests, but `__solid.a11y` is absent."
+            },
+            "android": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-03-android-accessibility-phone.md (API 35 phone emulator; OS accessibility tree and ACTION_CLICK on a generated starter button)"
             }
           }
         },
@@ -538,6 +579,15 @@
               "note": "Runs on the JavaScript clock, not on the render thread. Tested on a fake of the Roku SDK only (`packages/platform/tests/webgl/conformance-roku.test.tsx`); it has not run on a device."
             }
           }
+        },
+        {
+          "id": "reduced-motion",
+          "feature": "Reduced motion (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`)",
+          "default": {
+            "status": "preview",
+            "note": "Decided in core, in one place, and covered by `packages/platform/tests/contract-reduced-motion.test.tsx` in jsdom; no test turns the preference on on a target."
+          },
+          "cells": {}
         }
       ]
     },
@@ -562,7 +612,7 @@
             },
             "android": {
               "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-starter-phone.md (generated starter on an API 36 phone emulator: `Pressed 3 times`)"
+              "evidence": "docs/evidence/2026-12-03-android-starter-phone.md (generated starter on an API 36 phone emulator; the screen renders and three taps update the button and count)"
             },
             "android-tv": {
               "status": "device",
@@ -613,7 +663,7 @@
             },
             "android": {
               "status": "device",
-              "evidence": "docs/evidence/2026-11-18-android-starter-phone.md (a freshly generated starter on an API 36 phone emulator)"
+              "evidence": "docs/evidence/2026-12-03-android-starter-phone.md (generated starter on an API 36 phone emulator; launch, three taps and rotation)"
             },
             "android-tv": {
               "status": "device",
@@ -1005,15 +1055,16 @@
               "note": "The showcase probe reports unverified: only a person can feel a vibration."
             },
             "tizen,webos,vizio": {
-              "status": "preview"
+              "status": "unavailable",
+              "note": "Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`)."
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a vibration reaches vibrator_manager)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; phone verify checks vibrator_manager for vibration and selection, success, warning and error feedback constants)"
             },
             "ios": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe performs an impact in a simulator)"
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe calls impact, selection and the three notifications without an error in a simulator, which cannot vibrate)"
             }
           }
         },
@@ -1251,7 +1302,8 @@
               "note": "The showcase probe reports unverified: it rotates the screen."
             },
             "tizen,webos,vizio": {
-              "status": "preview"
+              "status": "unavailable",
+              "note": "Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`)."
             },
             "android": {
               "status": "tested",
@@ -1275,11 +1327,16 @@
               "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `systemBars` to report ok in headless Chromium)"
             },
             "tizen,webos,vizio": {
-              "status": "preview"
+              "status": "unavailable",
+              "note": "Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`)."
             },
             "android": {
               "status": "tested",
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the glyph colour and the visibility of each bar set and restored, the glyphs kept across a system theme change and the bars restored when one style replaces another, read from `dumpsys window`. The same run on an API 36 emulator is recorded in docs/evidence/2026-12-03-android-system-bars-phone.md. `color` applies below Android 15 only and is not run)"
+            },
+            "ios": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); generated phone app changed and restored status bar visibility, status bar glyph style and home indicator auto-hide preference on the simulator)"
             }
           }
         },
@@ -1857,19 +1914,75 @@
       "title": "Video",
       "rows": [
         {
+          "id": "video-drm",
+          "feature": "Encrypted playback through the player (`Source.drm`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "web": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/video-drm.test.tsx (test.yml: browser; Chromium requests a Clear Key license, plays the encrypted clip, releases the media keys on stop and reports a refused license)"
+            },
+            "android,android-tv": {
+              "status": "preview",
+              "note": "Media3 selects an available key system and forwards the license URL and headers. A real license exchange on Android awaits a device run."
+            },
+            "ios,apple-tv": {
+              "status": "preview",
+              "note": "The native AVPlayer bridge accepts FairPlay certificate and license URLs on supported devices. The Apple simulator exercises clear media."
+            }
+          }
+        },
+        {
+          "id": "video-background",
+          "feature": "Background audio through the player (`setBackgroundAudio`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "web": {
+              "status": "preview",
+              "note": "The browser controls playback in a hidden tab. The engine reports background audio as unavailable through the contract. See the manual procedure in docs/video.md."
+            },
+            "android": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-03-android-video-background-phone.md (API 36 phone emulator; position advances after Home, Media3 provides the foreground service and now-playing metadata, and Home pauses playback when background audio is off)"
+            },
+            "android-tv": {
+              "status": "preview",
+              "note": "Shares the Media3 playback service with the phone."
+            },
+            "ios": {
+              "status": "preview",
+              "note": "Opt-in AVPlayer background audio with the playback session category."
+            }
+          }
+        },
+        {
           "id": "video",
           "feature": "Playback adapter (`packages/video`)",
           "default": {
             "status": "preview"
           },
           "cells": {
+            "web": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium and Firefox the browser engine plays a generated VP9 clip and passes the player conformance suite, the idle-timer case included)",
+              "note": "Chromium and Firefox. Playwright's WebKit is not asked to decode the clip."
+            },
+            "android": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; runs player conformance on Media3 in a generated app, including the idle timer check)",
+              "note": "Rate, volume, audio and text tracks, video quality selection, picture-in-picture, and opt-in background audio."
+            },
             "ios,apple-tv": {
               "status": "tested",
               "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; AVPlayer opens a clip, plays until time advances, pauses and seeks in a simulator, not on a physical device)"
             },
             "android-tv": {
-              "status": "preview",
-              "note": "CI checks that the APK contains the Media3 player; nothing plays in CI."
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-03-android-video-tv.md (API 36 TV emulator; all 17 player conformance cases pass on Media3)"
             },
             "roku": {
               "status": "device",
@@ -1879,6 +1992,62 @@
             "desktop-linux,desktop-windows,desktop-macos": {
               "status": "unavailable",
               "note": "`packages/video/desktop.mjs` drives mpv through `node:net` and `node:child_process` and needs `host.window.nativeVideoId`; the Rust + Hermes desktop runtime has none of them, and the package README says it does not run there."
+            }
+          }
+        },
+        {
+          "id": "video-scene",
+          "feature": "`<Video>` scene component (`@solid-multiplatform/video/scene`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "web": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/video.test.tsx (test.yml: browser; the surface is under the canvas at the node, the scene is cut over it on WebGL and Canvas 2D, and in Chromium and Firefox the page shows the clip through the cut while the position advances)"
+            },
+            "android": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; a screenshot checks that a playing clip fills the cutout at the `<Video>` node's size and position)"
+            },
+            "android-tv": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-03-android-video-tv.md (API 36 TV emulator; the clip fills the cutout, a scene child covers part of it, and the position advances under the SurfaceView scene)"
+            },
+            "ios,apple-tv": {
+              "status": "preview",
+              "note": "The host places an AVPlayerLayer under the scene."
+            },
+            "tizen,webos": {
+              "status": "preview",
+              "note": "The generated TV projects play the clip in Chromium, including legacy Canvas 2D on Tizen. TV hardware playback awaits a device run."
+            },
+            "vizio,ps4": {
+              "status": "preview",
+              "note": "The generated entry installs the same browser video engine as web. Device playback awaits a run."
+            }
+          }
+        },
+        {
+          "id": "video-pip",
+          "feature": "Picture-in-picture through the player (`enterPip`, `snapshot.pip`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "web": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium a real click enters picture-in-picture on the engine's element, the browser's own exit reaches the snapshot, and a call outside a gesture is refused as `not-allowed`)",
+              "note": "Chromium. Firefox has no picture-in-picture a page can ask for, and the engine reports the capability as absent there, which the same test checks."
+            },
+            "ios": {
+              "status": "preview",
+              "note": "Uses AVPictureInPictureController on supported devices."
+            },
+            "android": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; checks `enterPip`, `exitPip`, and auto-entry on Home using the pinned task and screenshots)",
+              "note": "Needs `\"video\": { \"pictureInPicture\": true }` in the app's config, which the build writes into the manifest. Entering by itself needs Android 12."
             }
           }
         }

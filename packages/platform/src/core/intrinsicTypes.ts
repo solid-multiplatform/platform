@@ -99,6 +99,8 @@ type CleanElementNode = NewOmit<
   | 'selectedNode'
   | 'shader'
   | 'animate'
+  | 'setImmediate'
+  | 'renderState'
   | 'chain'
   | 'start'
   | 'isTextNode'

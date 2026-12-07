@@ -10,6 +10,7 @@ const contentTypes = {
   '.js': 'text/javascript',
   '.json': 'application/json',
   '.png': 'image/png',
+  '.webm': 'video/webm',
 };
 const server = createServer(async (request, response) => {
   const name = new URL(request.url, 'http://localhost').pathname;
@@ -180,6 +181,26 @@ try {
     undefined,
     { timeout: 3000 },
   );
+  if (process.argv.includes('--video')) {
+    await page.goto('http://127.0.0.1:' + server.address().port + '/?video');
+    await page.waitForFunction(() => {
+      const video = document.querySelector('video');
+      return video?.videoWidth === 160 && video.currentTime > 0.5;
+    });
+    const under = await page.evaluate(() => {
+      const canvas = document.querySelector('canvas');
+      const surface = document.querySelector('video')?.parentElement;
+      return (
+        canvas &&
+        surface &&
+        (surface.compareDocumentPosition(canvas) &
+          Node.DOCUMENT_POSITION_FOLLOWING) !==
+          0
+      );
+    });
+    assert.equal(under, true, 'video is under the scene canvas');
+    console.log('Chromium played video in the generated TV project');
+  }
   assert.deepEqual(errors, [], 'the page reported errors');
   console.log(
     'Chromium invoked the generated web plugin through the shared UI',

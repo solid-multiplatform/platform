@@ -15,7 +15,7 @@ import type { WebGlCtxTexture } from '../renderers/webgl/WebGlCtxTexture.js';
 import type { WebGlShaderNode } from '../renderers/webgl/WebGlShaderNode.js';
 import { isProductionEnvironment } from '../../utils.js';
 import { SDF_GLYPH_STRIDE, type TextLayout } from './TextRenderer.js';
-import { mapTextLayout } from './TextLayoutEngine.js';
+import { mapTextLayout, selectionGeometry } from './TextLayoutEngine.js';
 import type { RectWithValid } from '../lib/utils.js';
 
 // Type definition to match interface
@@ -285,6 +285,33 @@ const renderQuads = (
   return null;
 };
 
+function layoutText(props: CoreTextNodeProps, fontScale: number) {
+  return mapTextLayout(
+    SdfFontHandler.measureText,
+    SdfFontHandler.getFontMetrics(props.fontFamily, props.fontSize),
+    props.text,
+    props.textAlign,
+    props.fontFamily,
+    props.lineHeight,
+    props.overflowSuffix,
+    props.wordBreak,
+    props.letterSpacing / fontScale,
+    props.maxLines,
+    props.maxWidth / fontScale,
+    props.maxHeight,
+  );
+}
+
+const getTextGeometry = (props: CoreTextNodeProps, x: number, y: number) => {
+  const font = SdfFontHandler.getFontData(props.fontFamily);
+  if (!font || !props.text) return null;
+  const scale = props.fontSize / font.data.info.size;
+  const spacing = props.letterSpacing / scale;
+  return selectionGeometry(layoutText(props, scale), scale, x, y,
+    (line, end) => SdfFontHandler.measureText(line.slice(0, end), props.fontFamily, spacing) * scale,
+  );
+};
+
 /**
  * Generate complete text layout with glyph positioning for caching
  */
@@ -294,7 +321,6 @@ const generateTextLayout = (
 ): TextLayout => {
   const fontSize = props.fontSize;
   const fontFamily = props.fontFamily;
-  const metrics = SdfFontHandler.getFontMetrics(fontFamily, fontSize);
 
   const fontData = fontCache.data;
   const commonFontData = fontData.common;
@@ -303,11 +329,6 @@ const generateTextLayout = (
   // in atlas design units. Used to convert per-glyph yoffset (BMFont top -> glyph top)
   // into baseline-relative placement.
   const atlasBase = commonFontData.base;
-  // When the user does not specify lineHeight, fall back to the engine's
-  // 'normal' line height (ascender + lineGap - descender) computed inside
-  // mapTextLayout via the supplied metrics. Passing 0 below triggers that path.
-  const lineHeight = props.lineHeight;
-
   const atlasWidth = commonFontData.scaleW;
   const atlasHeight = commonFontData.scaleH;
   const invAtlasWidth = 1 / atlasWidth;
@@ -321,30 +342,7 @@ const generateTextLayout = (
   const fontScale = fontSize / designFontSize;
   const letterSpacing = props.letterSpacing / fontScale;
 
-  const maxWidth = props.maxWidth / fontScale;
-  const maxHeight = props.maxHeight;
-  const [
-    lines,
-    _remainingLines,
-    _hasRemainingText,
-    _bareLineHeight,
-    lineHeightPx,
-    effectiveWidth,
-    effectiveHeight,
-  ] = mapTextLayout(
-    SdfFontHandler.measureText,
-    metrics,
-    props.text,
-    props.textAlign,
-    fontFamily,
-    lineHeight,
-    props.overflowSuffix,
-    props.wordBreak,
-    letterSpacing,
-    props.maxLines,
-    maxWidth,
-    maxHeight,
-  );
+  const [lines, , , , lineHeightPx, effectiveWidth, effectiveHeight] = layoutText(props, fontScale);
 
   const lineAmount = lines.length;
 
@@ -469,6 +467,7 @@ const SdfTextRenderer = {
   type,
   font,
   renderText,
+  getTextGeometry,
   renderQuads,
   init,
   cleanup,

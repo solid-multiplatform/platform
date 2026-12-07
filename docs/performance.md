@@ -36,6 +36,11 @@ node bench/run.mjs --arms C --modes time,count --runs 3 --out <dir>
 node bench/run.mjs --scenarios smoke --runs 1 --quick   # check the harness only
 ```
 
+The Chromium CI job runs `scene-motion`, a 120 ms cover transform and fade.
+Each operation must settle within 20 drawn frames and the scene must return
+to its original pose after each pair of moves. The gallery browser test
+also checks that no frames are drawn after a cover flight finishes.
+
 Arm `C` is your working tree. Arm `A` is a pinned earlier commit, prepared by `bench/prepare-arms.mjs`, to compare against. The method, every option and the meaning of each number are in [Bench methodology](/perf/README.md).
 
 The bench runs on a desktop CPU. It tells you whether a change costs more or less than before. It does not tell you whether a TV misses frames.

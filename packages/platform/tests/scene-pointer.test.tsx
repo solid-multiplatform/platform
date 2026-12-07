@@ -66,6 +66,7 @@ interface Mounted {
 async function mount(
   view: () => JSX.Element,
   options: ScenePointerOptions = {},
+  keys?: KeyTarget,
 ): Promise<Mounted> {
   let app!: lng.ElementNode;
   let pointer!: ScenePointer;
@@ -80,7 +81,7 @@ async function mount(
     pointer = createScenePointer(app, {
       ...options,
       cursor: (style) => host.setCursor(style),
-    });
+    }, keys);
     host.connect(pointer);
     return root;
   }) as unknown as () => void;
@@ -984,7 +985,8 @@ v.describe('pointer enter, leave and context menus', () => {
     m.dispose();
   });
 
-  v.test('Escape cancels an active drag', async () => {
+  v.test.each(['host', 'browser'])('Escape cancels an active drag through %s keys', async (mode) => {
+    const keys = mode === 'host' ? new KeyTarget() : undefined;
     const phases: string[] = [];
     const m = await mount(() => (
       <view
@@ -994,12 +996,13 @@ v.describe('pointer enter, leave and context menus', () => {
         height={400}
         onPointerDrag={(phase) => phases.push(phase)}
       />
-    ));
+    ), {}, keys);
     m.host.down(50, 50);
     m.host.move(50, 120);
     // The move that crossed the slop starts the drag and reports the move.
     v.expect(phases).toEqual(['start', 'move']);
-    document.dispatchEvent(
+    if (keys) keys.down('Escape');
+    else document.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }),
     );
     v.expect(phases).toEqual(['start', 'move', 'cancel']);
