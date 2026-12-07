@@ -203,6 +203,9 @@ test("the entry installs the target's playback engine, where it has one", () => 
   }
   // No surface under the scene there yet: nothing is installed, and
   // `<Video>` reports the missing service.
-  for (const target of ['roku', 'desktop'])
+  const desktop = videoEngine('desktop');
+  assert.match(desktop, /from '@solid-multiplatform\/video\/desktop-runtime'/);
+  assert.match(desktop, /installDesktopVideo\(desktopVideo\(\)\)/);
+  for (const target of ['roku'])
     assert.equal(videoEngine(target), '', target);
 });
