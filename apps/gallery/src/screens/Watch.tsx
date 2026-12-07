@@ -4,6 +4,7 @@
  * controls here are ordinary scene nodes.
  */
 import { createMemo, createSignal, Show, type JSX } from 'solid-js';
+import { useHost } from '@solid-multiplatform/platform/app';
 import { Column, Row } from '@solid-multiplatform/platform/primitives';
 import type {
   Player,
@@ -13,14 +14,12 @@ import { Video } from '@solid-multiplatform/video/scene';
 import type { UiFamily } from '../family';
 import { C, R, S, T, formatTime } from '../theme';
 
-/** The gallery's own clip (public/media): the page serves it. */
-const SESSION = './media/session.webm';
-
 function Action(props: {
   label: string;
   width?: number;
   primary?: boolean;
   autofocus?: boolean;
+  disabled?: boolean;
   onPress(): void;
 }): JSX.Element {
   return (
@@ -35,6 +34,8 @@ function Action(props: {
       justifyContent="center"
       role="button"
       ariaLabel={props.label}
+      ariaDisabled={props.disabled}
+      alpha={props.disabled ? 0.6 : 1}
       autofocus={props.autofocus}
       onEnter={() => props.onPress()}
       onMouseClick={() => props.onPress()}
@@ -54,11 +55,19 @@ export function Watch(props: {
   height: number;
   topNav?: JSX.Element;
 }): JSX.Element {
+  const { target } = useHost();
+  const source =
+    target === 'android' || target === 'android-tv'
+      ? 'asset:///app/media/session.webm'
+      : './media/session.webm';
   const tv = () => props.family === 'tv';
   const mobile = () => props.family === 'mobile';
   const pad = () => (tv() ? S(10) : mobile() ? S(5) : S(6));
   const content = () => Math.min(tv() ? 1100 : 760, props.width - 2 * pad());
   const videoHeight = () => Math.round((content() * 9) / 16);
+  const playWidth = () => Math.min(132, content() / 2 - S(3));
+  const pipWidth = () => Math.min(176, content() - playWidth() - S(3));
+  const inlineClock = () => content() >= 132 + 176 + 140 + 2 * S(3);
 
   const [player, setPlayer] = createSignal<Player>();
   const [snapshot, setSnapshot] = createSignal<PlayerSnapshot>();
@@ -66,11 +75,22 @@ export function Watch(props: {
 
   const playing = () =>
     snapshot()?.state === 'playing' || snapshot()?.state === 'buffering';
+  const ready = () =>
+    playing() ||
+    snapshot()?.state === 'paused' ||
+    snapshot()?.state === 'ended';
   // Whole seconds: the scene draws when the clock's text changes, not on
   // every report of the engine.
   const second = createMemo(() => Math.floor(snapshot()?.position ?? 0));
   const duration = () => snapshot()?.duration ?? 0;
   const progress = () => (duration() > 0 ? second() / duration() : 0);
+  const clock = () => (
+    <view width={140} height={44} display="flex" alignItems="center">
+      <text fontSize={T.label} color={C.muted}>
+        {`${formatTime(second())} / ${formatTime(duration())}`}
+      </text>
+    </view>
+  );
 
   const run = (action: (player: Player) => Promise<void>) => {
     const current = player();
@@ -106,12 +126,16 @@ export function Watch(props: {
         </view>
 
         <Video
-          src={SESSION}
+          src={source}
           width={content()}
           height={videoHeight()}
           borderRadius={R.large}
           mediaSession={{ title: 'Studio session', artist: 'Sona' }}
-          onPlayer={setPlayer}
+          onPlayer={(current) => {
+            setPlayer(current);
+            if (current.capabilities.backgroundAudio)
+              run((player) => player.setBackgroundAudio(true));
+          }}
           onSnapshot={setSnapshot}
           onError={(error) =>
             setFailure(
@@ -150,8 +174,10 @@ export function Watch(props: {
         <Row width={content()} height={44} gap={S(3)} scroll="none">
           <Action
             label={playing() ? 'Pause' : 'Play'}
+            width={playWidth()}
             primary
             autofocus={tv()}
+            disabled={!ready()}
             onPress={() =>
               run((current) => (playing() ? current.pause() : current.play()))
             }
@@ -161,7 +187,8 @@ export function Watch(props: {
               label={
                 snapshot()?.pip ? 'Back to the page' : 'Picture in picture'
               }
-              width={176}
+              width={pipWidth()}
+              disabled={!ready()}
               onPress={() =>
                 run((current) =>
                   current.snapshot.pip ? current.exitPip() : current.enterPip(),
@@ -169,12 +196,9 @@ export function Watch(props: {
               }
             />
           </Show>
-          <view height={44} display="flex" alignItems="center">
-            <text fontSize={T.label} color={C.muted}>
-              {`${formatTime(second())} / ${formatTime(duration())}`}
-            </text>
-          </view>
+          <Show when={inlineClock()}>{clock()}</Show>
         </Row>
+        <Show when={!inlineClock()}>{clock()}</Show>
 
         <Show when={failure()}>
           <text fontSize={T.label} color={C.accent} width={content()}>

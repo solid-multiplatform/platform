@@ -80,6 +80,13 @@ export function device(serial) {
       // No command here takes this long: a stalled emulator fails the step.
       timeout: 180000,
     });
+  /** The command's output as bytes: a screenshot. */
+  const raw = (...args) =>
+    execFileSync(adbPath, ['-s', serial, ...args], {
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 180000,
+    });
   const shell = (command) => adb('shell', command);
   /** The command's output, or '' when it fails. */
   const tryShell = (command) => {
@@ -89,7 +96,7 @@ export function device(serial) {
       return String(error.stdout ?? '');
     }
   };
-  return { serial, adb, shell, tryShell };
+  return { serial, adb, raw, shell, tryShell };
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -240,6 +247,7 @@ function build(directory, forms, sync) {
     );
     run('corepack', ['pnpm', 'install'], { cwd: directory, env });
   }
+  cpSync(path.join(here, 'mobile-scene/app.tsx'), path.join(directory, 'src/mobile-scene.tsx'));
   cpSync(path.join(sources, 'app.tsx'), path.join(directory, 'src/app.tsx'));
   for (const form of forms) {
     const requirements = patchTarget(directory, form);

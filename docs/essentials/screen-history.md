@@ -16,7 +16,7 @@ import {
 } from '@solid-multiplatform/platform/app';
 
 const history = createScreenHistory<{ scroll: number }>({
-  capture: () => ({ scroll: listRef()?.lng.y ?? 0 }),
+  capture: () => ({ scroll: listRef()?.y ?? 0 }),
   // Back and Forward always remount and call this. A stale entry expects you
   // to revalidate (bypass a query cache when needed).
   restore: async (entry, { signal }) => {
@@ -58,6 +58,17 @@ enters `HashRouter` with a traversal flag: a focus handler that consumes the
 press makes the router compensate with `go(-delta)`; otherwise the moved
 location is accepted. Exit exists on Roku, Android and Tizen/webOS; plain web
 and PS4 report it unavailable instead of pretending `window.close` worked.
+
+Android phones with predictive back decide before the press whether the app
+takes it. `dispatcher.wants()` answers, as a signal the host follows: true
+while a handler is registered, while an element on the focus path has an
+`onBack` (or `onCaptureBack`) handler (an open `Modal` and the dialogs built on
+it do), or while screen history is below its root or has a root policy other
+than `'exit'`. When it is false the system handles Back itself: at the root it
+leaves the app with its own preview animation, and the scene does not see the
+press. A raw `onKeyPress` that consumes Back is not counted; give that element
+an `onBack` handler, or `push` one on the dispatcher, for it to receive Back at
+the root on Android.
 
 ## Keyed focus
 
@@ -112,3 +123,20 @@ The generated entry forwards `history`, `back` and `exit` into `HostScope`;
 `createScreenHistory` reads them, so app code keeps no target-specific Back
 policy. An app that never calls `createScreenHistory` keeps the previous
 behaviour of the host and the router.
+
+## Screen transitions
+
+Set `motion` on the `Screen` returned by a route component. For a route with
+its own layout, use `ScreenTransition` as its root view. These work with
+`HashRouter` and with a keyed view driven by `createScreenHistory.current()`.
+
+```tsx
+import { Screen } from '@solid-multiplatform/platform/app';
+
+function Details() {
+  return <Screen motion={{ type: 'slide-up', duration: 220 }}>Details</Screen>;
+}
+```
+
+Navigation and focus move to the new screen while the renderer finishes the
+outgoing animation. Reduced motion applies the final pose immediately.

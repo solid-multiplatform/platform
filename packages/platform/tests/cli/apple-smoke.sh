@@ -20,9 +20,11 @@ corepack pnpm platform plugin new greeting
 archive=$(cd "$framework/../video" && npm pack --silent --pack-destination "$scratch")
 corepack pnpm platform add video "$scratch/$archive"
 # One build, two launches: the Swift and playback check, then the services probe.
-cp "$framework/tests/cli/apple-media-fixture.ts" src/media-fixture.ts
+cp "$framework/tests/cli/apple-media-fixture.tsx" src/media-fixture.tsx
 cp "$probe/app.ts" src/app.tsx
 cp "$probe/services-probe.ts" src/services-probe.ts
+cp "$probe/../mobile-scene/app.tsx" src/mobile-scene.tsx
+cp "$probe/semantics.mjs" src/semantics.mjs
 # The URL scheme the probe's deep link arrives on.
 for plist in "targets/$target"/App_Resources/*/Info.plist; do
   /usr/libexec/PlistBuddy \
@@ -38,6 +40,12 @@ import fs from 'node:fs';
 const file='targets/'+process.argv[2]+'/webpack.config.js';
 fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('chainSolidTV(config);',`chainSolidTV(config);
 config.plugin('CopyWebpackPlugin').tap(args=>{args[0].patterns.push({from:path.resolve(__dirname,'clip.mp4'),to:'clip.mp4'});return args;});`));
+if (process.argv[2] === 'ios') {
+  const path='solid-platform.config.json';
+  const config=JSON.parse(fs.readFileSync(path,'utf8'));
+  config.video={ ...config.video, backgroundPlayback: true };
+  fs.writeFileSync(path,JSON.stringify(config,null,2)+'\n');
+}
 JS
 corepack pnpm build "$target"
 if [[ "$phase" == build ]]; then exit; fi
@@ -60,9 +68,30 @@ raise SystemExit("Simulator unavailable")
 xcrun simctl boot "$udid" || xcrun simctl bootstatus "$udid" -b
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" "$app"
-xcrun simctl launch "$udid" "$bundle"
+stdout="$scratch/app-stdout.log"
+stderr="$scratch/app-stderr.log"
+trap 'code=$?; if ((code)); then tail -100 "$stdout" "$stderr" 2>/dev/null || true; fi' EXIT
+if [[ "$target" == ios ]]; then
+  data=$(xcrun simctl get_app_container "$udid" "$bundle" data)
+  report="$data/Documents/mobile-scene.json"
+  rm -f "$report"
+  SIMCTL_CHILD_SOLID_LAYOUT_PROBE=1 xcrun simctl launch --stdout="$stdout" --stderr="$stderr" "$udid" "$bundle"
+  for _ in {1..45}; do test -s "$report" && break; sleep 1; done
+  xcrun simctl io "$udid" screenshot "$scratch/mobile-scene.png"
+  node "$probe/../mobile-scene/check.mjs" "$report" "$scratch/mobile-scene.png"
+  xcrun simctl terminate "$udid" "$bundle" || true
+  # Pre-warm Settings so switching away from the video app during the
+  # background-playback check happens well before the 32 s clip ends.
+  xcrun simctl launch "$udid" com.apple.Preferences || true
+fi
+xcrun simctl launch --stdout="$stdout" --stderr="$stderr" "$udid" "$bundle"
 container=$(xcrun simctl get_app_container "$udid" "$bundle" data)
+backgrounded=
 for attempt in {1..90}; do
+  if [[ "$target" == ios && -z "$backgrounded" ]] && grep -q '^awaiting background$' "$container/Documents/media-progress.txt" 2>/dev/null; then
+    backgrounded=1
+    xcrun simctl launch "$udid" com.apple.Preferences
+  fi
   if test -s "$container/Documents/plugin-result.txt"; then
     result=$(cat "$container/Documents/plugin-result.txt")
     echo "Swift bridge returned: $result"
@@ -76,7 +105,7 @@ for attempt in {1..90}; do
       xcrun simctl privacy "$udid" grant location "$bundle"
       xcrun simctl location "$udid" set 48.8584,2.2945
     fi
-    SIMCTL_CHILD_SOLID_SERVICES_PROBE=1 xcrun simctl launch "$udid" "$bundle"
+    SIMCTL_CHILD_SOLID_SERVICES_PROBE=1 xcrun simctl launch --stdout="$stdout" --stderr="$stderr" "$udid" "$bundle"
     linked=
     themed=
     for tick in {1..180}; do

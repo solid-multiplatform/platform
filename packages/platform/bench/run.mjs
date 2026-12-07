@@ -133,7 +133,7 @@ function build(arm, instrument) {
 }
 
 if (!args['skip-build']) {
-  prepareArms();
+  if (arms.includes('A')) prepareArms();
   for (const arm of arms) {
     if (modes.some((m) => m !== 'count')) {
       build(arm, false);

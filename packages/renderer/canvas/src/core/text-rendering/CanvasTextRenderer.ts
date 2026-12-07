@@ -8,7 +8,7 @@ import type {
 import * as CanvasFontHandler from './CanvasFontHandler.js';
 import type { CoreTextNodeProps } from '../CoreTextNode.js';
 import { hasZeroWidthSpace } from './Utils.js';
-import { mapTextLayout } from './TextLayoutEngine.js';
+import { mapTextLayout, selectionGeometry } from './TextLayoutEngine.js';
 
 const type = 'canvas' as const;
 const font: FontHandler = CanvasFontHandler;
@@ -52,75 +52,53 @@ const init = (stage: Stage): void => {
   CanvasFontHandler.init(context, measureContext);
 };
 
-/**
- * Canvas text renderer
- *
- * @param stage - Stage instance for font resolution
- * @param props - Text rendering properties
- * @returns Object containing ImageData and dimensions
- */
+const textFont = (props: CoreTextNodeProps) =>
+  `${props.fontStyle} ${props.fontSize}px Unknown, ${props.fontFamily}`;
+
+function layoutText(props: CoreTextNodeProps, cssFont: string) {
+  assertTruthy(measureContext, 'Canvas measureContext is not available');
+  measureContext.font = cssFont;
+  measureContext.textBaseline = 'alphabetic';
+  return mapTextLayout(
+    CanvasFontHandler.measureText,
+    CanvasFontHandler.getFontMetrics(props.fontFamily, props.fontSize),
+    props.text,
+    props.textAlign,
+    props.fontFamily,
+    props.lineHeight,
+    props.overflowSuffix,
+    props.wordBreak,
+    props.letterSpacing,
+    props.maxLines,
+    props.maxWidth,
+    props.maxHeight,
+  );
+}
+
+const getTextGeometry = (props: CoreTextNodeProps, x: number, y: number) => {
+  if (!props.text) return null;
+  const { fontFamily, letterSpacing } = props;
+  const measure = CanvasFontHandler.measureText;
+  return selectionGeometry(layoutText(props, textFont(props)), 1, x, y, (line, end) => {
+    if (letterSpacing === 0) return measure(line.slice(0, end), fontFamily, 0);
+    // Spaced canvas text draws each character separately, without kerning.
+    let width = 0;
+    for (let i = 0; i < end; i++) {
+      const char = line.charAt(i);
+      if (!hasZeroWidthSpace(char)) width += measure(char, fontFamily, letterSpacing);
+    }
+    return width;
+  }, true);
+};
+
+/** Rasterize the measured lines into the canvas texture. */
 const renderText = (props: CoreTextNodeProps): TextRenderInfo => {
   assertTruthy(canvas, 'Canvas is not initialized');
   assertTruthy(context, 'Canvas context is not available');
-  assertTruthy(measureContext, 'Canvas measureContext is not available');
-
-  if (props.text.length === 0) {
-    return {
-      width: 0,
-      height: 0,
-    };
-  }
-
-  // Extract already normalized properties
-  const {
-    text,
-    fontFamily,
-    fontStyle,
-    fontSize,
-    textAlign,
-    maxLines,
-    lineHeight,
-    verticalAlign,
-    overflowSuffix,
-    maxWidth,
-    maxHeight,
-    wordBreak,
-  } = props;
-
-  const font = `${fontStyle} ${fontSize}px Unknown, ${fontFamily}`;
-  // Get font metrics and calculate line height
-  measureContext.font = font;
-  // The layout engine emits line[4] as the alphabetic baseline Y, matching
-  // CSS line box layout. Both contexts must use 'alphabetic' so fillText draws
-  // the baseline exactly at line[4].
-  measureContext.textBaseline = 'alphabetic';
-
-  const metrics = CanvasFontHandler.getFontMetrics(fontFamily, fontSize);
-
-  const letterSpacing = props.letterSpacing;
-
-  const [
-    lines,
-    remainingLines,
-    hasRemainingText,
-    bareLineHeight,
-    lineHeightPx,
-    effectiveWidth,
-    effectiveHeight,
-  ] = mapTextLayout(
-    CanvasFontHandler.measureText,
-    metrics,
-    text,
-    textAlign,
-    fontFamily,
-    lineHeight,
-    overflowSuffix,
-    wordBreak,
-    letterSpacing,
-    maxLines,
-    maxWidth,
-    maxHeight,
-  );
+  if (!props.text) return { width: 0, height: 0 };
+  const { fontFamily, fontSize, letterSpacing } = props;
+  const font = textFont(props);
+  const [lines, remainingLines, hasRemainingText, , , effectiveWidth, effectiveHeight] = layoutText(props, font);
   const lineAmount = lines.length;
   const canvasW = Math.ceil(effectiveWidth);
   const canvasH = Math.ceil(effectiveHeight);
@@ -201,6 +179,7 @@ const CanvasTextRenderer = {
   type,
   font,
   renderText,
+  getTextGeometry,
   renderQuads,
   init,
   cleanup,

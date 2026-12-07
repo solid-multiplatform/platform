@@ -14,6 +14,8 @@ Which service is tested on which target is in the [feature matrix](/features.md)
 
 ## Call a service
 
+`error instanceof CapabilityError` is true for every capability error, whichever package made it: the [video package](/video.md) has a class of the same name for its players, and each class recognises the other's errors by their shape (the name `CapabilityError` and a string `capability`).
+
 Most services have SDK functions. Call the function; it finds the port.
 
 ```ts
@@ -85,6 +87,8 @@ Each name is a key of `ServiceProviders`. The module is where the port is declar
 Declared in `src/sdk/device.ts` (`@solid-multiplatform/platform/device`):
 
 - `clipboard`, `share`, `haptics`, `deviceInfo`, `battery`, `memory`, `keepAwake`, `openExternal`, `orientation`, `systemBars`, `appReview`
+
+Haptics: `impact(style)`, `vibrate(milliseconds)`, `selectionFeedback()` (a tick when a selection changes) and `notificationFeedback('success' | 'warning' | 'error')`. Each one does nothing where `haptics` is `unavailable`. The port's `selection` and `notification` methods are optional, so a port written with only `impact` and `vibrate` still fits; for such a port the SDK plays `impact('light')` for a selection, `impact('heavy')` for an error and `impact('medium')` for any other outcome. That is also what the web provider gets, because the Vibration API can only vibrate for a duration. Android uses `HapticFeedbackConstants.CLOCK_TICK`, `CONFIRM` and `REJECT`. It has no warning constant, so a warning plays the heavy impact. Before API 30 every outcome is an impact. iOS uses `UISelectionFeedbackGenerator` and `UINotificationFeedbackGenerator`.
 
 Declared in `src/sdk/services.ts` (`@solid-multiplatform/platform/services`):
 

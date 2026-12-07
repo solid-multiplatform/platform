@@ -19,7 +19,7 @@ Config.fontSettings = { fontFamily: 'Roboto', fontSize: 24 };
 // loaded when the Watch screen first mounts a video, not at start-up.
 installServices({
   videoPlayer: () =>
-    import('@solid-multiplatform/video/web').then((m) => m.webVideo),
+    import('@solid-multiplatform/video/web').then((m) => m.loadWebVideo()),
 });
 
 startApp(
