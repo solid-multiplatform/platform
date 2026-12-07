@@ -517,7 +517,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
 
   // B21: ./shaders and ./focusManager are entry points of their own.
   v.test(
-    '@solid-multiplatform/platform/shaders (src/core/shaders.ts): 17 names',
+    '@solid-multiplatform/platform/shaders (src/hosts/webgl-shaders.ts): 17 names',
     () => {
       v.expect(names(shaders)).toEqual([
         'defaultShaderHolePunch',

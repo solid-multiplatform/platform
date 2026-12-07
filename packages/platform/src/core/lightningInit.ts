@@ -6,8 +6,10 @@ import {
 } from '#default-backend';
 import type { SceneRenderer } from '@solid-multiplatform/renderer/contracts';
 import { Config, DOM_RENDERING } from './config.js';
-import type { DOMRendererMain } from '@solid-multiplatform/renderer/dom';
-import { DomRendererMainSettings } from '@solid-multiplatform/renderer/dom';
+import type {
+  DOMRendererMain,
+  DomRendererMainSettings,
+} from '@solid-multiplatform/renderer/dom';
 import { FontLoadOptions } from './intrinsicTypes.js';
 
 export type SdfFontType = 'ssdf' | 'msdf';

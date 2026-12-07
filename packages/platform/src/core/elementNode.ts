@@ -30,7 +30,7 @@ import {
   isFunction,
 } from './utils.js';
 import { isDev, SHADERS_ENABLED } from './env.js';
-import { Config, isDomRendererActive } from './config.js';
+import { Config } from './config.js';
 import { wantsReducedMotion } from './motionPreference.js';
 import type {
   RendererMain,
@@ -1187,8 +1187,10 @@ export class ElementNode {
     if (this.rendered) {
       if (!this.lng.shader) {
         this.lng.shader = Config.convertToShader(this, target as StyleEffects);
-      } else if (isDomRendererActive()) {
-        // eslint-disable-next-line no-self-assign -- lng.shader is a setter, force style update
+      } else {
+        // Re-assign so backends that compute styles from shader props (such as
+        // DOM) reapply on mutation; WebGL, Canvas and Roku no-op on identity.
+        // eslint-disable-next-line no-self-assign
         this.lng.shader = this.lng.shader;
       }
     } else if (this.lng.shader?.props !== target) {

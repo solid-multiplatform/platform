@@ -43,10 +43,10 @@
     },
     "./devtools/jsx-locator": "./src/devtools/jsx-locator.js",
     "./shaders": {
-      "@solidtv/source": "./src/core/shaders.ts",
+      "@solidtv/source": "./src/hosts/webgl-shaders.ts",
       "import": {
-        "types": "./dist/src/core/shaders.d.ts",
-        "default": "./dist/src/core/shaders.js"
+        "types": "./dist/src/hosts/webgl-shaders.d.ts",
+        "default": "./dist/src/hosts/webgl-shaders.js"
       }
     },
     "./focusManager": {
