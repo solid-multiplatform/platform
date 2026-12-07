@@ -34,6 +34,10 @@
       "types": "./web.d.mts",
       "default": "./web.mjs"
     },
+    "./delivery": {
+      "types": "./delivery.d.mts",
+      "default": "./delivery.mjs"
+    },
     "./native": {
       "types": "./native.d.mts",
       "default": "./native.mjs"
@@ -79,6 +83,8 @@
     "fake.mjs",
     "scene.mjs",
     "web.mjs",
+    "browser-drm.mjs",
+    "delivery.mjs",
     "native.mjs",
     "android.mjs",
     "apple.mjs",

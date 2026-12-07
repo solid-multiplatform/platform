@@ -94,6 +94,18 @@ export class CoreTextNode extends CoreNode implements CoreTextNodeProps {
     this.setUpdateType(UpdateType.All);
   }
 
+  getTextGeometry() {
+    if (this.destroyed || !this._layoutGenerated || this.pendingCanvas) return null;
+    const { textAlign, verticalAlign, maxWidth, maxHeight } = this.textProps;
+    const width = this.props.w;
+    const height = this.props.h;
+    const slackX = this._containType & TextConstraint.width && maxWidth > 0 ? maxWidth - width : 0;
+    const slackY = Math.max(0, (maxHeight > 0 ? maxHeight : height) - this._renderInfo.height);
+    const x = textAlign === 'right' ? slackX : textAlign === 'center' ? slackX / 2 : 0;
+    const y = verticalAlign === 'bottom' ? slackY : verticalAlign === 'middle' ? slackY / 2 : 0;
+    return this.textRenderer.getTextGeometry?.(this.textProps, x, y) ?? null;
+  }
+
   /**
    * Autosize is an image-only feature. A text node's `w`/`h` come from its
    * layout, and (on the canvas path) its texture is generated from that

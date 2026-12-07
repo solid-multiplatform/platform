@@ -193,13 +193,31 @@ onMount(() => {
 });
 ```
 
-To set one value without its transition, write to the backend node:
+Use `setImmediate` to write a numeric prop through its usual setter and skip
+its transition. An animation already running on that property continues.
 
 ```ts
-tile.lng.alpha = 0.5;
+tile.setImmediate('alpha', 0.5);
 ```
 
-`lng` is a legacy name and will be renamed before 1.0.
+## Platform motion defaults
+
+`motionDefaults()` from `@solid-multiplatform/platform/motion` chooses a
+screen transition from the host and renderer capabilities. Pass it to the
+`motion` prop on `Screen`, `ScreenTransition` or `Presence`.
+
+```tsx
+import { motionDefaults } from '@solid-multiplatform/platform/motion';
+
+<Screen motion={motionDefaults()}>{content}</Screen>;
+```
+
+The iOS preset uses a spring and TV uses a short fade. The Android preset
+uses Material's emphasized deceleration curve. [Material motion guidance](https://github.com/material-components/material-components-android/blob/master/docs/theming/Motion.md#curves-easing--duration)
+
+A renderer that advertises compositor alpha gets a fade with a named easing.
+On Roku that easing maps to SceneGraph's `outCubic`.
+An explicit spring on Roku uses the renderer's JavaScript clock.
 
 ## Reduced motion
 

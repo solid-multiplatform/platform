@@ -12,31 +12,6 @@ import { fileURLToPath } from 'node:url';
 
 const sdk = resolve(dirname(fileURLToPath(import.meta.url)), '../src/sdk');
 
-/** Modules that exist for the browser, by name and purpose. */
-const WEB_ONLY = [
-  'browser-viewport.ts',
-  'cursor.ts',
-  'gamepad.ts',
-  'pwa.ts',
-  'web-controls.ts',
-];
-
-/**
- * Host-neutral modules holding one browser-only function, named for it. The
- * count is how many references the file has today: it may go down, never up.
- */
-const PINNED: Record<string, { count: number; where: string }> = {
-  'editor.ts': { count: 2, where: 'browserEditorHost' },
-  'input.ts': {
-    count: 5,
-    where: 'bindPointerEvents and the drag-time Escape listener',
-  },
-  'navigation.ts': {
-    count: 2,
-    where: 'bindBrowserHistory, createBrowserNavigation',
-  },
-};
-
 // A reference to the global: not a member (`options.window`) and not a
 // property key (`window?: Target`, `{ window: target }`).
 const GLOBAL =
@@ -63,31 +38,8 @@ v.describe('src/sdk and browser globals', () => {
     ).toEqual(['window']);
   });
 
-  v.it(
-    'no SDK module references a browser global, except the listed ones',
-    () => {
-      const offenders = files
-        .filter((file) => !WEB_ONLY.includes(file) && !(file in PINNED))
-        .filter((file) => references(file) > 0);
-      v.expect(offenders).toEqual([]);
-    },
-  );
-
-  v.it('the listed exceptions do not grow', () => {
-    const counts = Object.fromEntries(
-      Object.keys(PINNED).map((file) => [file, references(file)]),
-    );
-    v.expect(counts).toEqual(
-      Object.fromEntries(
-        Object.entries(PINNED).map(([file, pin]) => [file, pin.count]),
-      ),
-    );
-  });
-
-  v.it('every listed module still exists and still needs its entry', () => {
-    for (const file of WEB_ONLY) {
-      v.expect(files, file).toContain(file);
-      v.expect(references(file), file).toBeGreaterThan(0);
-    }
+  v.it('no SDK module references a browser global', () => {
+    const offenders = files.filter((file) => references(file) > 0);
+    v.expect(offenders).toEqual([]);
   });
 });

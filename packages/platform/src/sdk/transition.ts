@@ -5,119 +5,110 @@ import {
   onCleanup,
   type Accessor,
 } from 'solid-js';
-import { viewport } from './viewport.js';
+import type { SceneAnimationController } from '@solid-multiplatform/renderer/contracts';
+import type { ElementNode } from '../core/elementNode.js';
+import {
+  captureTransitionPoses,
+  playTransitionPose,
+  writeTransitionPose,
+  type SceneTransitionOptions,
+} from '../core/sceneTransition.js';
 
-export type TransitionType = 'fade' | 'slide-up' | 'slide-down' | 'scale';
+export type { TransitionType } from '../core/sceneTransition.js';
 
-export interface TransitionOptions {
+export interface TransitionOptions extends SceneTransitionOptions {
   /** Controls whether the content is shown. */
-  when: boolean | (() => boolean);
-  type?: TransitionType;
-  /** Milliseconds. Defaults to 220. */
-  duration?: number;
-  /** Slide distance in logical units. Defaults to 24. */
-  distance?: number;
+  when: boolean | Accessor<boolean>;
   onExited?(): void;
 }
 
 export interface TransitionValues {
   /** True while entering, visible, or exiting. Render the subtree on this. */
   mounted: Accessor<boolean>;
-  /** Current animation progress, 0..1. */
-  progress: Accessor<number>;
-  alpha: Accessor<number>;
-  /** Vertical offset for slide transitions. */
-  y: Accessor<number>;
-  /** Scale for the scale transition. */
-  scale: Accessor<number>;
+  /** Pass to the scene element that should animate. */
+  ref(node: ElementNode): void;
 }
 
-const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
-
-const valueOf = (value: boolean | (() => boolean)): boolean =>
-  typeof value === 'function' ? (value as () => boolean)() : value;
-
 /**
- * Enter/exit transition values for a scene subtree. The app applies `alpha`,
- * `y` and `scale` to its own view, so layout stays under app control and no
- * extra wrapper is introduced. Only animates while the transition is active;
- * the idle scene schedules no frames. Reduced-motion hosts snap instantly.
+ * Enter or exit a scene subtree with the renderer's animation driver. An
+ * initially visible subtree renders in its shown pose. Reduced motion lands
+ * on the destination at once through `ElementNode.animate()`.
  *
  * ```tsx
  * const t = useTransition({ when: open, type: 'slide-up' });
  * <Show when={t.mounted()}>
- *   <view alpha={t.alpha()} y={t.y()} ... />
+ *   <view ref={t.ref} ... />
  * </Show>
  * ```
  */
 export function useTransition(options: TransitionOptions): TransitionValues {
-  const type = () => options.type ?? 'fade';
-  const duration = () => options.duration ?? 220;
-  const distance = () => options.distance ?? 24;
-  const [mounted, setMounted] = createSignal(valueOf(options.when));
-  const [progress, setProgress] = createSignal(mounted() ? 1 : 0);
-  let frame = 0;
+  const when = () =>
+    typeof options.when === 'function' ? options.when() : options.when;
+  let requested = when();
+  let pendingEnter = false;
+  const [mounted, setMounted] = createSignal(requested);
+  const [element, setElement] = createSignal<ElementNode>();
+  let bound: ReturnType<typeof captureTransitionPoses> | undefined;
+  let animation: SceneAnimationController | undefined;
 
-  const stop = () => {
-    if (frame) cancelAnimationFrame(frame);
-    frame = 0;
-  };
+  function stop() {
+    const previous = animation;
+    animation = undefined;
+    previous?.stop();
+  }
 
-  const animate = (to: 0 | 1, done?: () => void) => {
-    stop();
-    const from = progress();
-    if (
-      duration() <= 0 ||
-      viewport().reducedMotion ||
-      typeof requestAnimationFrame === 'undefined'
-    ) {
-      setProgress(to);
-      done?.();
-      return;
-    }
-    const started = performance.now();
-    const tick = (now: number) => {
-      const t = Math.min(1, Math.max(0, (now - started) / duration()));
-      setProgress(from + (to - from) * easeOutCubic(t));
-      if (t < 1) {
-        frame = requestAnimationFrame(tick);
-      } else {
-        frame = 0;
-        done?.();
-      }
-    };
-    frame = requestAnimationFrame(tick);
-  };
+  function exited() {
+    setMounted(false);
+    options.onExited?.();
+  }
 
   createEffect(
-    on(
-      () => valueOf(options.when),
-      (visible) => {
-        if (visible) {
-          setMounted(true);
-          animate(1);
-        } else {
-          animate(0, () => {
-            setMounted(false);
-            options.onExited?.();
-          });
-        }
-      },
-      { defer: true },
-    ),
+    on([when, element], ([visible, node]) => {
+      if (visible !== requested) {
+        requested = visible;
+        pendingEnter = visible;
+      }
+      if (visible) setMounted(true);
+
+      if (!node) {
+        stop();
+        bound = undefined;
+        if (!visible && mounted()) exited();
+        return;
+      }
+      if (bound?.node !== node) {
+        stop();
+        bound = captureTransitionPoses(node, options);
+        if (visible && pendingEnter) writeTransitionPose(node, bound.hidden);
+      }
+      if (visible ? !pendingEnter : !mounted()) return;
+
+      stop();
+      pendingEnter = false;
+      const pose = visible ? bound.shown : bound.hidden;
+      const current = playTransitionPose(node, pose, options);
+      if (current === undefined) {
+        if (!visible) exited();
+        return;
+      }
+      animation = current;
+      void current.waitUntilStopped().then(() => {
+        if (animation !== current) return;
+        animation = undefined;
+        if (!visible) exited();
+      });
+    }),
   );
 
   onCleanup(stop);
 
   return {
     mounted,
-    progress,
-    alpha: progress,
-    y: () => {
-      if (type() !== 'slide-up' && type() !== 'slide-down') return 0;
-      const direction = type() === 'slide-up' ? 1 : -1;
-      return (1 - progress()) * distance() * direction;
+    ref(node) {
+      setElement(node);
+      onCleanup(() =>
+        setElement((current) => (current === node ? undefined : current)),
+      );
     },
-    scale: () => (type() === 'scale' ? 0.96 + 0.04 * progress() : 1),
   };
 }
