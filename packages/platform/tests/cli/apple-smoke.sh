@@ -100,11 +100,9 @@ check_ios_links() {
 
   xcrun simctl terminate "$udid" "$bundle" || true
   rm -f "$link_report"
-  xcrun simctl openurl "$udid" 'solidprobe://links/cold'
-  await_link '"initial":"solidprobe://links/cold"'
-  xcrun simctl openurl "$udid" 'solidprobe://links/warm'
-  await_link '"warm":["solidprobe://links/warm"]'
-  echo 'Custom scheme delivered to the cold start and the running app'
+  SIMCTL_CHILD_SOLID_CUSTOM_LINKS_PROBE=1 xcrun simctl launch "$udid" "$bundle"
+  await_link '"initial":"solidprobe://links/cold","warm":["solidprobe://links/warm"]'
+  echo 'Custom scheme delivered through the running UIKit delegate to both sides of the links port'
 
   xcrun simctl terminate "$udid" "$bundle"
   rm -f "$link_report"

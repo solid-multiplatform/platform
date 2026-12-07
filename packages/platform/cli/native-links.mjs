@@ -227,13 +227,14 @@ export function syncNativeAppLinks(directory, target, links) {
       (xml) => androidNativeLinks(xml, links),
     );
   if (target === 'ios' || target === 'apple-tv') {
-    update(path.join(resources, 'iOS/Info.plist'), (plist) =>
+    const folder = target === 'apple-tv' ? 'tvOS' : 'iOS';
+    update(path.join(resources, `${folder}/Info.plist`), (plist) =>
       appleURLTypes(plist, links.schemes),
     );
     // An empty source entitlements file still overrides the previous build's
     // generated entitlements. NativeScript skips the merge when it is absent.
     update(
-      path.join(resources, 'iOS/app.entitlements'),
+      path.join(resources, `${folder}/app.entitlements`),
       (plist) => appleAssociatedDomains(plist, links.hosts),
       emptyPlist,
     );

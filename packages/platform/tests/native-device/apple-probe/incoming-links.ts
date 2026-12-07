@@ -2,9 +2,9 @@ import { loadService } from '@solid-multiplatform/platform/services';
 
 /** The simulator reads this file after each incoming link. */
 export function incomingLinks(): () => void {
-  const simulate = NSProcessInfo.processInfo.environment.objectForKey(
-    'SOLID_UNIVERSAL_LINKS_PROBE',
-  );
+  const env = NSProcessInfo.processInfo.environment;
+  const simulateUniversal = env.objectForKey('SOLID_UNIVERSAL_LINKS_PROBE');
+  const simulateCustom = env.objectForKey('SOLID_CUSTOM_LINKS_PROBE');
   const path =
     NSSearchPathForDirectoriesInDomains(9, 1, true).firstObject +
     '/incoming-links.json';
@@ -17,9 +17,11 @@ export function incomingLinks(): () => void {
   void loadService('links')
     .then((links) => {
       if (!active) return;
-      // The fixture uses a reserved host. Invoke the same delegate method with
-      // a real NSUserActivity instead of claiming that its AASA was verified.
-      const deliver = (url: string) => {
+      // The fixture uses a reserved host (no AASA server) and iOS 26 prompts
+      // before `simctl openurl` launches a custom scheme. Invoke the running
+      // UIKit delegate methods with real NSURL / NSUserActivity objects so the
+      // host's delegate hooks and links port are exercised end-to-end.
+      const deliverActivity = (url: string) => {
         const activity = NSUserActivity.alloc().initWithActivityType(
           NSUserActivityTypeBrowsingWeb,
         );
@@ -37,7 +39,20 @@ export function incomingLinks(): () => void {
             'running UIKit delegate declined the browsing activity',
           );
       };
-      if (simulate) deliver('https://links.example.test/cold');
+      const deliverCustom = (url: string) => {
+        const app = UIApplication.sharedApplication;
+        const delegate = app.delegate;
+        if (
+          !delegate?.applicationOpenURLOptions?.(
+            app,
+            NSURL.URLWithString(url),
+            NSDictionary.dictionary(),
+          )
+        )
+          throw new Error('running UIKit delegate declined the custom URL');
+      };
+      if (simulateUniversal) deliverActivity('https://links.example.test/cold');
+      if (simulateCustom) deliverCustom('solidprobe://links/cold');
       const result = { initial: links.initial(), warm: [] as string[] };
       const write = () => report(result);
       stop = links.subscribe((link) => {
@@ -45,7 +60,8 @@ export function incomingLinks(): () => void {
         write();
       });
       write();
-      if (simulate) deliver('https://links.example.test/warm');
+      if (simulateUniversal) deliverActivity('https://links.example.test/warm');
+      if (simulateCustom) deliverCustom('solidprobe://links/warm');
     })
     .catch((error: unknown) => report({ error: String(error) }));
   return () => {

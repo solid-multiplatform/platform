@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -119,6 +125,26 @@ test('iOS leaves a source entitlements file after removing the last managed host
   const after = readFileSync(file, 'utf8');
   assert.match(after, /<dict>\s*<\/dict>/);
   assert.doesNotMatch(after, /associated-domains|links\.example\.com/);
+});
+
+test('apple-tv syncs schemes and associated domains under App_Resources/tvOS', (t) => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'solid-native-links-tv-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const tvDir = path.join(directory, 'App_Resources/tvOS');
+  mkdirSync(tvDir, { recursive: true });
+  writeFileSync(path.join(tvDir, 'Info.plist'), plistWithCustom);
+  syncNativeAppLinks(directory, 'apple-tv', {
+    schemes: ['solidprobe'],
+    hosts: ['tv.example.com'],
+  });
+  assert.match(
+    readFileSync(path.join(tvDir, 'Info.plist'), 'utf8'),
+    /<string>solidprobe<\/string>/,
+  );
+  assert.match(
+    readFileSync(path.join(tvDir, 'app.entitlements'), 'utf8'),
+    /applinks:tv\.example\.com/,
+  );
 });
 
 test('the config accepts DNS host names and declines URL paths or web schemes as custom schemes', () => {

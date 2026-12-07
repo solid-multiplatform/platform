@@ -11,22 +11,15 @@ export function mount(
   input: unknown,
   host: { target: string },
 ): () => void {
-  const stopLinks = host.target === 'ios' ? incomingLinks() : () => {};
+  const env = NSProcessInfo.processInfo.environment;
   if (
-    NSProcessInfo.processInfo.environment.objectForKey('SOLID_SERVICES_PROBE')
-  ) {
-    void runServicesProbe(host.target === 'apple-tv' ? 'tv' : 'phone', host);
-    return stopLinks;
-  }
-  if (
-    NSProcessInfo.processInfo.environment.objectForKey(
-      'SOLID_UNIVERSAL_LINKS_PROBE',
-    )
+    env.objectForKey('SOLID_CUSTOM_LINKS_PROBE') ||
+    env.objectForKey('SOLID_UNIVERSAL_LINKS_PROBE')
   )
-    return stopLinks;
-  const stopMedia = mountMedia(plugins, fonts, input, host);
-  return () => {
-    stopLinks();
-    stopMedia();
-  };
+    return incomingLinks();
+  if (env.objectForKey('SOLID_SERVICES_PROBE')) {
+    void runServicesProbe(host.target === 'apple-tv' ? 'tv' : 'phone', host);
+    return () => {};
+  }
+  return mountMedia(plugins, fonts, input, host);
 }
