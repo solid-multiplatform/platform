@@ -23,6 +23,10 @@ export {
 export { Screen, type ScreenProps } from '../primitives/Screen.jsx';
 export { Text, type TextProps } from '../primitives/Text.jsx';
 export {
+  AnimatedNumber,
+  type AnimatedNumberProps,
+} from '../primitives/AnimatedNumber.jsx';
+export {
   SelectableText,
   type SelectableTextProps,
 } from '../primitives/SelectableText.jsx';
@@ -40,6 +44,10 @@ export { Spacer } from '../primitives/Spacer.jsx';
 export { Row } from '../primitives/Row.jsx';
 export { Column } from '../primitives/Column.jsx';
 export { Grid } from '../primitives/Grid.jsx';
+export {
+  LayoutTransition,
+  type LayoutTransitionProps,
+} from '../primitives/LayoutTransition.jsx';
 export { VirtualColumn, VirtualRow } from '../primitives/Virtual.jsx';
 export { VirtualGrid } from '../primitives/VirtualGrid.jsx';
 export { Image } from '../primitives/Image.jsx';
@@ -47,6 +55,12 @@ export { Visible } from '../primitives/Visible.jsx';
 
 // Overlays and feedback.
 export { Modal } from '../primitives/Modal.jsx';
+export { Presence, type PresenceProps } from '../primitives/Presence.jsx';
+export {
+  SharedElementFlight,
+  type SharedElementBounds,
+  type SharedElementFlightProps,
+} from '../primitives/SharedElementFlight.jsx';
 export { Toast } from '../primitives/Toast.jsx';
 export { Alert } from '../primitives/Alert.jsx';
 export { Sheet } from '../primitives/Sheet.jsx';
@@ -55,6 +69,10 @@ export { AppErrorBoundary } from '../primitives/AppErrorBoundary.jsx';
 // Routing. `Route`, `useNavigate` and the rest come from `@solidjs/router`.
 export { HashRouter } from '../primitives/router.js';
 export { KeepAliveRoute } from '../primitives/KeepAlive.jsx';
+export {
+  ScreenTransition,
+  type ScreenTransitionProps,
+} from '../primitives/ScreenTransition.jsx';
 // Screen history with keyed focus restore.
 export {
   createScreenHistory,

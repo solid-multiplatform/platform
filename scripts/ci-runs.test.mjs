@@ -442,7 +442,7 @@ test('this repository: what CI runs and what it skips', () => {
   // The emulator runner's script input.
   assert.deepEqual(
     jobs('packages/platform/tests/native-device/android-probe.mjs'),
-    ['android.yml: android-services'],
+    ['android.yml: android', 'android.yml: android-services'],
   );
   // macOS and Windows run only when the changes job says the runtime changed.
   assert.deepEqual(jobs('packages/host-desktop/native/tests/run.sh'), [

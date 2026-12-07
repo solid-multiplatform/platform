@@ -7,6 +7,26 @@ import type {
   TextLineStruct,
   WrappedLinesStruct,
 } from './TextRenderer.js';
+import { textGeometry } from '../../../../common/text-geometry.js';
+
+export function selectionGeometry(
+  layout: TextLayoutStruct,
+  scale: number,
+  boxX: number,
+  boxY: number,
+  advance: (text: string, end: number) => number,
+  snap = false,
+) {
+  const height = layout[4];
+  return textGeometry(layout[0].map((line, i) => ({
+    text: line[0],
+    x: boxX + (snap ? Math.ceil(line[3]) : line[3] * scale),
+    y: boxY + i * height,
+    width: line[1] * scale,
+    height,
+    baseline: boxY + (snap ? Math.ceil(line[4]) : line[4]),
+  })), advance);
+}
 
 // Use the same space regex as Canvas renderer to handle ZWSP
 const spaceRegex = /[ \u200B]+/g;

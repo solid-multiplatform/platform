@@ -1,3 +1,4 @@
+import { viewport, updateViewport } from '../src/sdk/viewport.js';
 import * as v from 'vitest';
 import { createSignal } from 'solid-js';
 import * as lng from '@solid-multiplatform/platform';
@@ -23,6 +24,28 @@ const findAll = (
 };
 
 v.describe('DatePicker', () => {
+  v.it('fits the calendar and time controls inside the landscape safe area', async () => {
+    const original = viewport();
+    updateViewport({
+      ...original, width: 700, height: 360,
+      safeArea: { left: 40, top: 12, right: 16, bottom: 20 },
+    });
+    const dispose = renderer.render(() => (
+      <DatePicker visible withTime value={new Date(2026, 0, 15)} onChange={() => {}} />
+    ));
+    try {
+      await waitForUpdate();
+      const panel = findAll(renderer.rootNode, node => node.width === 420 && node.height === 560)[0]!;
+      v.expect(panel.parent!.x).toBe(40);
+      v.expect(panel.y).toBe(16);
+      v.expect(panel.y + panel.height * panel.scale!).toBeCloseTo(312);
+      v.expect(panel.x * 2 + panel.width * panel.scale!).toBeCloseTo(644);
+    } finally {
+      dispose();
+      updateViewport(original);
+    }
+  });
+
   v.it('selects a day and commits the date', async () => {
     const [open, setOpen] = createSignal(true);
     const selected: Date[] = [];

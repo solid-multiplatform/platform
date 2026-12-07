@@ -1,4 +1,4 @@
-import type { Player } from './contract.mjs';
+import type { DrmSystem, Player, PlayerError } from './contract.mjs';
 import type {
   Player as UpstreamPlayer,
   PlayerCapabilities as UpstreamCapabilities,
@@ -37,6 +37,14 @@ export interface EngineFeatures {
   autoPip?: { set(enabled: boolean): void | Promise<void> };
   /** `setBackgroundAudio`. */
   backgroundAudio?: { set(enabled: boolean): void | Promise<void> };
+  /** The engine publishes system media controls while background audio is enabled. */
+  systemControls?: boolean;
+  /** Key systems accepted by the engine's source request, in preference order. */
+  drm?: readonly DrmSystem[];
+  /** Reports a source error that arrives after the load has resolved. */
+  sourceErrors?: {
+    subscribe(listener: (error: PlayerError) => void): () => void;
+  };
 }
 
 /**

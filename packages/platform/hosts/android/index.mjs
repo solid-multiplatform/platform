@@ -17,10 +17,11 @@ const videoSurface = (root, canvas) => () =>
     m.nativeVideoSurface(root, canvas),
   );
 
-export function runAndroid(loadApp, { services } = {}) {
+export function runAndroid(loadApp, options = {}) {
+  const { services } = options;
   // Before the first activity: only the host's own Back callback registers.
   keepNativeScriptBackCallbackOff(Application.android);
-  runNativeApp(
+  return runNativeApp(
     'android',
     loadApp,
     (canvas, bridge, platform, root, history, back) => {
@@ -52,5 +53,6 @@ export function runAndroid(loadApp, { services } = {}) {
         },
       };
     },
+    options,
   );
 }

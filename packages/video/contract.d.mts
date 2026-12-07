@@ -14,8 +14,21 @@ export type DrmSystem = 'widevine' | 'playready' | 'fairplay' | 'clearkey';
 export interface DrmLicense {
   /** The licence server. */
   readonly licenseUrl: string;
+  /** The application certificate URL required by FairPlay. */
+  readonly certificateUrl?: string;
   /** Request headers for the licence request. */
   readonly headers?: Readonly<Record<string, string>>;
+}
+
+export interface SourceMetadata {
+  readonly title: string;
+  readonly artist?: string;
+  readonly album?: string;
+  readonly artwork?: readonly {
+    readonly src: string;
+    readonly sizes?: string;
+    readonly type?: string;
+  }[];
 }
 
 export interface Source {
@@ -37,6 +50,8 @@ export interface Source {
   readonly startAt?: number;
   /** A live stream: no duration, and seekable only inside its window. */
   readonly live?: boolean;
+  /** Details to publish in the engine's system media controls. */
+  readonly metadata?: SourceMetadata;
 }
 
 /**
@@ -70,6 +85,8 @@ export interface PlayerCapabilities {
   readonly autoPip: boolean;
   /** `setBackgroundAudio`. */
   readonly backgroundAudio: boolean;
+  /** The engine publishes system media controls while background audio is enabled. */
+  readonly systemControls?: boolean;
 }
 
 export type PlayerState =

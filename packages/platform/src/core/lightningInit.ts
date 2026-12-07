@@ -16,6 +16,15 @@ export let renderer: lng.RendererMain | DOMRendererMain | SceneRenderer;
 
 export const getRenderer = () => renderer;
 
+/** Releases the active renderer and lets fonts queue for the next scene. */
+export function releaseRenderer(instance: typeof renderer): void {
+  if (instance === undefined || instance !== renderer) return;
+  // Like before the first mount, there is no renderer between scenes. Keep
+  // the exported binding's existing type for applications using it mounted.
+  renderer = undefined!;
+  instance.destroy();
+}
+
 /**
  * A host-provided renderer implementation (a native platform backend, for
  * example). When set, \`startLightningRenderer\` constructs it in place of the
