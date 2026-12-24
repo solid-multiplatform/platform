@@ -962,9 +962,9 @@ v.describe('dialog colours come from the theme', () => {
     row.states.add('$focus');
     v.expect(row.color).toBe(c.selection);
     row.states.remove('$focus');
-    // The checked row's bar.
+    // The checked row's bar: the row's one view, before its label.
     const bar = row.children.find(
-      (child) => lng.isElementNode(child) && child.width === 4,
+      (child) => lng.isElementNode(child) && !lng.isTextNode(child),
     ) as lng.ElementNode;
     v.expect(bar.color).toBe(c.primary);
     v.expect(bar.alpha).toBe(1);

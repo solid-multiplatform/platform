@@ -52,6 +52,8 @@ A menu's anchor and the pointer used to open a context menu must share the scene
 
 `Alert`, `Popover`, `Menu`, `Select`, `ContextMenu` and `Tooltip` place themselves in window coordinates. Each stays inside the safe room, which is the viewport less the safe area and less the software keyboard. A panel never grows past the room. A popover or tooltip moves to the other side of its anchor when that side has more room. A menu shows as many rows as fit, and the rest scroll inside the panel. On a touch or pointer device the list can be dragged. On a TV, focus scrolls it.
 
+Their sizes come from the theme: text in `typography`, a menu row in `metrics.rowHeight`, an alert as wide as `metrics.dialogWidth`, a menu or a tooltip at most `metrics.menuWidth`. These are the UI family's sizes (a phone, a TV, a desktop window) times the OS text scale; see [Theming](/essentials/theming.md#sizes-per-ui-family). An overlay is outside the `Screen`'s design scale, so under an app `designSize` its sizes are scaled to the window, and it is as large as the screen it covers. `Tooltip` is drawn in the theme's text colour with its label in the background colour.
+
 A `Modal` you write yourself still insets its content box by the safe area unless you set `useSafeArea={false}`. Pass `useSafeArea={false}` when you position the panel in window coordinates yourself, as the framework's overlays do. Otherwise the insets are applied twice.
 
 ## Focus, taps and the focus ring
