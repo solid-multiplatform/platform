@@ -37,6 +37,7 @@ const SERVICES = {
   keepAwake: {},
   orientation: { phone: true },
   systemBars: { phone: true },
+  softKeyboard: {},
   appReview: { phone: true },
   openExternal: {
     queries: [

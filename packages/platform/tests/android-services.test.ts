@@ -25,6 +25,7 @@ import {
   pendingResults,
   startForResult,
 } from '../hosts/nativescript/providers/android/results.js';
+import { softKeyboard } from '../hosts/nativescript/providers/android/soft-keyboard.js';
 import { systemBars } from '../hosts/nativescript/providers/android/system-bars.js';
 import { KeyBridge } from '../src/hosts/nativescript/KeyBridge.js';
 import { applySystemBarStyle } from '../src/sdk/device.js';
@@ -349,6 +350,7 @@ describe('androidServices', () => {
       'orientation',
       'secureStorage',
       'settings',
+      'softKeyboard',
       'systemBars',
     ]);
     const tv = androidServices({
@@ -420,7 +422,12 @@ describe('androidServices', () => {
       }),
     );
     // The port objects exist at once; they touch the device when called.
-    for (const name of ['memory', 'locale', 'systemBars'] as const)
+    for (const name of [
+      'memory',
+      'locale',
+      'systemBars',
+      'softKeyboard',
+    ] as const)
       expect(peekService(name), name).toBeTypeOf('object');
     expect(peekService('keyEvents')?.target()).toBe(keyTarget);
     // An asynchronous provider is not there yet: it is loading.
@@ -869,6 +876,41 @@ describe('system bars', () => {
     const after = device(35);
     after.port.apply({ statusBar: { color: 0x112233ff } });
     expect(after.state.statusColor).toBe(0);
+  });
+});
+
+describe('soft keyboard', () => {
+  test('hides the input method and clears the focused view, so its blur fires', () => {
+    const IME = 8;
+    const calls: string[] = [];
+    const decor = {};
+    const window = { getDecorView: () => decor };
+    vi.stubGlobal('androidx', {
+      core: {
+        view: {
+          WindowCompat: {
+            getInsetsController: (w: object, view: object) => {
+              expect([w, view]).toEqual([window, decor]);
+              return { hide: (type: number) => calls.push(`hide ${type}`) };
+            },
+          },
+          WindowInsetsCompat: { Type: { ime: () => IME } },
+        },
+      },
+    });
+    const focused = { clearFocus: () => calls.push('clearFocus') };
+    let current: object | null = focused;
+    const { app } = fakeApp({
+      getWindow: () => window,
+      getCurrentFocus: () => current,
+    });
+    const port = softKeyboard(app);
+    port.dismiss();
+    expect(calls).toEqual([`hide ${IME}`, 'clearFocus']);
+    // Nothing focused: the input method is still asked to hide.
+    current = null;
+    port.dismiss();
+    expect(calls).toEqual([`hide ${IME}`, 'clearFocus', `hide ${IME}`]);
   });
 });
 

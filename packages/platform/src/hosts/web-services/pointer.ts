@@ -6,7 +6,10 @@ import type { Point, PointerSink } from '../../sdk/input.js';
 
 /**
  * Feeds a page element's pointer events to `sink`. `project` turns client
- * coordinates into scene coordinates.
+ * coordinates into scene coordinates. Each point carries the event's
+ * `timeStamp` and `pointerType`; a move that coalesces several samples
+ * (`getCoalescedEvents`) is delivered as one move per sample, each with its
+ * own time, so a velocity sees every sample the platform measured.
  */
 export function bindPointerEvents(
   element: HTMLElement,
@@ -15,11 +18,19 @@ export function bindPointerEvents(
 ) {
   const events = new AbortController();
   const opts = { signal: events.signal };
+  const at = (e: PointerEvent): Point => {
+    const point = project(e.clientX, e.clientY);
+    point.time = e.timeStamp;
+    const type = e.pointerType;
+    point.pointerType =
+      type === 'mouse' || type === 'touch' || type === 'pen' ? type : undefined;
+    return point;
+  };
   element.addEventListener(
     'pointerdown',
     (e) => {
       if (e.button !== 0) return;
-      if (sink.down(e.pointerId, project(e.clientX, e.clientY))) {
+      if (sink.down(e.pointerId, at(e))) {
         element.setPointerCapture(e.pointerId);
         e.preventDefault();
       }
@@ -28,17 +39,23 @@ export function bindPointerEvents(
   );
   element.addEventListener(
     'pointermove',
-    (e) =>
-      sink.move(
-        e.pointerId,
-        project(e.clientX, e.clientY),
-        e.pointerType !== 'touch',
-      ),
+    (e) => {
+      const hover = e.pointerType !== 'touch';
+      // Only a pressed pointer's samples feed a velocity; a hovering mouse
+      // needs its latest position alone.
+      const samples = e.buttons !== 0 ? e.getCoalescedEvents?.() : undefined;
+      if (samples === undefined || samples.length === 0) {
+        sink.move(e.pointerId, at(e), hover);
+        return;
+      }
+      for (let i = 0; i < samples.length; i++)
+        sink.move(e.pointerId, at(samples[i]!), hover);
+    },
     opts,
   );
   element.addEventListener(
     'pointerup',
-    (e) => sink.up(e.pointerId, project(e.clientX, e.clientY)),
+    (e) => sink.up(e.pointerId, at(e)),
     opts,
   );
   element.addEventListener(

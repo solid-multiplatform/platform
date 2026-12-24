@@ -61,6 +61,10 @@ export const Row: Component<RowProps> = (props) => {
   ) => touchBinding?.drag(phase, point, origin);
 
   const layoutTouch = () => touchBinding?.layout();
+  // A press on moving content stops it where it is drawn and is not a tap;
+  // if that press does not drag it, lifting lets it settle.
+  const catchPress = () => touchBinding?.catch() === true;
+  const letGo = () => touchBinding?.release();
   const dragWheel = (event: { deltaX: number; deltaY: number }): boolean => {
     touchBinding?.wheel(event.deltaX);
     return true;
@@ -121,6 +125,16 @@ export const Row: Component<RowProps> = (props) => {
         /* @once */ touch
           ? chainFunctions(props.onPointerDrag, drag)
           : props.onPointerDrag
+      }
+      onPointerDownCapture={
+        /* @once */ touch
+          ? chainFunctions(props.onPointerDownCapture, catchPress)
+          : props.onPointerDownCapture
+      }
+      onPointerUpCapture={
+        /* @once */ touch
+          ? chainFunctions(props.onPointerUpCapture, letGo)
+          : props.onPointerUpCapture
       }
       onKeyPress={/* @once */ chainFunctions(props.onKeyPress, onPage)}
       onPointerScroll={

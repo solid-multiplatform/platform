@@ -206,6 +206,17 @@ export function sceneRect(node: ElementNode): Rect {
   const lng = node.lng as Partial<SceneNode> | undefined;
   if (node.rendered && typeof lng?.getWorldBounds === 'function')
     return lng.getWorldBounds();
+  return layoutRect(node);
+}
+
+/**
+ * Where the props `node` and its ancestors have now put it, in scene units:
+ * each box composed from the root down, with mount and a scale about the
+ * pivot, without rotation. Unlike {@link sceneRect} on a backend that
+ * composes world bounds, it needs no frame: a prop written a moment ago
+ * (a layout, a move set at once) and a node not yet drawn count already.
+ */
+export function layoutRect(node: ElementNode): Rect {
   let x0 = 0;
   let y0 = 0;
   let x1 = node.width || 0;
@@ -236,6 +247,45 @@ export function sceneRect(node: ElementNode): Rect {
     y: Math.min(y0, y1),
     width: Math.abs(x1 - x0),
     height: Math.abs(y1 - y0),
+  };
+}
+
+/**
+ * The part of `rect` (by default `sceneRect(node)`) that `node`'s clipping
+ * ancestors leave drawn: its intersection with each one's scene rect, grown
+ * by its clip margins (`clipping: [top, right, bottom, left]`), in scene
+ * units. Width or height 0 when a clip hides all of it. Like `sceneRect`,
+ * read it when it is needed: it schedules nothing.
+ */
+export function visibleSceneRect(
+  node: ElementNode,
+  rect: Rect = sceneRect(node),
+): Rect {
+  let x0 = rect.x;
+  let y0 = rect.y;
+  let x1 = rect.x + rect.width;
+  let y1 = rect.y + rect.height;
+  for (
+    let ancestor: ElementNode | undefined = node.parent;
+    ancestor != null;
+    ancestor = ancestor.parent
+  ) {
+    const clipping = ancestor.clipping as unknown;
+    if (!clipping) continue;
+    const clip = sceneRect(ancestor);
+    const margins = Array.isArray(clipping)
+      ? (clipping as number[])
+      : undefined;
+    x0 = Math.max(x0, clip.x - (margins?.[3] || 0));
+    y0 = Math.max(y0, clip.y - (margins?.[0] || 0));
+    x1 = Math.min(x1, clip.x + clip.width + (margins?.[1] || 0));
+    y1 = Math.min(y1, clip.y + clip.height + (margins?.[2] || 0));
+  }
+  return {
+    x: x0,
+    y: y0,
+    width: Math.max(0, x1 - x0),
+    height: Math.max(0, y1 - y0),
   };
 }
 

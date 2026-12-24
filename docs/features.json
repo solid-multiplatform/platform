@@ -1415,6 +1415,27 @@
           }
         },
         {
+          "id": "service-softKeyboard",
+          "feature": "`softKeyboard` (`src/sdk/keyboard.ts`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "web,tizen,webos,vizio,ps4": {
+              "status": "preview",
+              "note": "`dismissKeyboard()` and a tap on a Screen's empty space blur the focused `input` or `textarea` (the scene's editor), which closes the browser's keyboard. Unit test with jsdom: `tests/contract-keyboard-avoidance.test.tsx`. Not run on a phone browser or a TV."
+            },
+            "android,android-tv": {
+              "status": "preview",
+              "note": "`WindowInsetsControllerCompat.hide(ime())` on the foreground activity's window and `clearFocus()` on its focused view, so the native field's blur fires. Fake-AndroidX unit test: `tests/android-services.test.ts`. Not run on a device."
+            },
+            "ios": {
+              "status": "preview",
+              "note": "`endEditing(true)` on the scene view's window. Fake-UIKit unit test: `tests/native/ios-viewport.test.mjs`. Not run on a simulator."
+            }
+          }
+        },
+        {
           "id": "service-appReview",
           "feature": "`appReview` (`src/sdk/device.ts`)",
           "default": {

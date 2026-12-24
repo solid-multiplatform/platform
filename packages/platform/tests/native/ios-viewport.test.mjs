@@ -19,6 +19,7 @@ import {
 } from '../../dist/src/sdk/viewport.js';
 import {
   bindIOSInsets,
+  iosSoftKeyboard,
   IOS_KEYBOARD_EASING,
 } from '../../hosts/nativescript/ios-insets.mjs';
 
@@ -299,4 +300,16 @@ test('a view below the status bar has no status bar inset', () => {
   assert.deepEqual(insets('displayCutout'), zero);
   assert.deepEqual(insets('safeArea'), zero);
   binding.dispose();
+});
+
+test("dismissing the keyboard ends editing in the view's window", () => {
+  const calls = [];
+  const view = { window: { endEditing: (force) => calls.push(force) } };
+  const port = iosSoftKeyboard(view);
+  port.dismiss();
+  assert.deepEqual(calls, [true]);
+  // A view not in a window yet has nothing being edited.
+  view.window = null;
+  port.dismiss();
+  assert.deepEqual(calls, [true]);
 });
