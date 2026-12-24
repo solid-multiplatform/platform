@@ -10,9 +10,14 @@ import {
   BUDGET_MS,
   WHAT_THIS_DOES_NOT_MEASURE,
 } from './analyze-roku-pacing.mjs';
+import * as perfetto from './analyze-roku-perfetto.mjs';
 import {
   summarizeFrames,
   pairFrames,
+  swapIntervals,
+  summarizeSwaps,
+  pacingGate,
+  summarizeIdleWindow,
   BUDGET_MS as PERFETTO_BUDGET_MS,
 } from './analyze-roku-perfetto.mjs';
 
@@ -122,4 +127,94 @@ test('a Perfetto frame summary counts frames over the 16.67 ms budget', () => {
 
 test('the Perfetto budget matches the 60 Hz refresh period', () => {
   assert.ok(Math.abs(PERFETTO_BUDGET_MS - 16.6667) < 0.01);
+});
+
+/**
+ * Trace rows (ns) for frames whose swapBuffers ends `intervals` apart: each
+ * frame renders for `renderMs`, and its swap waits until the frame's end.
+ */
+function swapRows(intervals, renderMs = 1.2) {
+  const rows = [];
+  let end = 1_000;
+  const frame = (at) => {
+    const ns = (ms) => Math.round(ms * 1e6);
+    const swapStart = at - PERFETTO_BUDGET_MS + renderMs;
+    rows.push({
+      name: 'render',
+      ts: ns(at - PERFETTO_BUDGET_MS),
+      dur: ns(renderMs),
+    });
+    rows.push({
+      name: 'swapBuffers',
+      ts: ns(swapStart),
+      dur: ns(at - swapStart + 0.1),
+    });
+  };
+  frame(end);
+  for (const interval of intervals) {
+    end += interval;
+    frame(end);
+  }
+  return rows;
+}
+
+test('frames padded to the vsync at 60 Hz drop nothing, though render+swap is over 16.67 ms', () => {
+  const rows = swapRows(Array(600).fill(PERFETTO_BUDGET_MS));
+  const swaps = summarizeSwaps(swapIntervals(rows));
+  assert.equal(swaps.intervals, 600);
+  assert.equal(swaps.droppedFrames, 0);
+  assert.equal(swaps.fps, 60);
+  assert.equal(pacingGate(swaps, { maxDropped: 0, minFps: 59 }).pass, true);
+  // The old gate: every frame's render + swapBuffers is a little over the budget.
+  const budget = summarizeFrames(pairFrames(rows));
+  assert.equal(budget.overBudget, 601);
+});
+
+test('three swap intervals of two refreshes are three dropped frames', () => {
+  const intervals = Array(100).fill(PERFETTO_BUDGET_MS);
+  intervals[10] = intervals[40] = intervals[70] = 33.3;
+  const swaps = summarizeSwaps(swapIntervals(swapRows(intervals)));
+  assert.equal(swaps.droppedFrames, 3);
+  assert.equal(swaps.droppedIntervals, 3);
+  assert.ok(swaps.fps < 60);
+  const gate = pacingGate(swaps, { maxDropped: 0 });
+  assert.equal(gate.pass, false);
+  assert.match(gate.failures[0], /3 dropped frames/);
+  // A longer gap counts every refresh it missed; 1.4 periods is jitter, not a drop.
+  assert.equal(summarizeSwaps([PERFETTO_BUDGET_MS * 4]).droppedFrames, 3);
+  assert.equal(summarizeSwaps([PERFETTO_BUDGET_MS * 1.4]).droppedFrames, 0);
+  assert.equal(
+    pacingGate(summarizeSwaps([20, 20]), { minFps: 59 }).pass,
+    false,
+  );
+});
+
+test('an idle window with no work passes; one with JavaScript events fails', () => {
+  const still = summarizeIdleWindow({}, 20_000);
+  assert.equal(still.pass, true);
+  assert.deepEqual(still.slices, {
+    render: 0,
+    swapBuffers: 0,
+    'observer.callback': 0,
+    ts_event_dev: 0,
+  });
+  const busy = summarizeIdleWindow({ ts_event_dev: 40 }, 20_000);
+  assert.equal(busy.pass, false);
+  assert.deepEqual(busy.over, ['ts_event_dev']);
+  // About none: the firmware's own odd frame is allowed.
+  assert.equal(
+    summarizeIdleWindow({ render: 2, swapBuffers: 2 }, 20_000).pass,
+    true,
+  );
+  assert.equal(summarizeIdleWindow({ swapBuffers: 1200 }, 20_000).pass, false);
+});
+
+test("the lab tool's imports are still exported", () => {
+  for (const name of [
+    'findTraceProcessor',
+    'pairFrames',
+    'percentile',
+    'queryTrace',
+  ])
+    assert.equal(typeof perfetto[name], 'function', name);
 });

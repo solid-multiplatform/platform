@@ -2,10 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { adaptPlayer } from '../adapt.mjs';
 import { playerConformance } from '../conformance.mjs';
-import { CapabilityError, IDLE_SNAPSHOT, PlayerError } from '../contract.mjs';
+import { CapabilityError, PlayerError } from '../contract.mjs';
 import { createFakePlayer } from '../fake.mjs';
 import { PlayerOperationError } from '../native.mjs';
-import * as upstream from '../upstream/index.js';
 import { nativeSim } from './native-sim.mjs';
 
 const source = { src: 'https://media.test/title.mp4' };
@@ -221,27 +220,6 @@ test('capabilities come from what the engine declares', () => {
   assert.equal(roku.headers, true);
 });
 
-test('the vendored browser and Tizen players are engines', () => {
-  const media = {
-    addEventListener() {},
-    removeEventListener() {},
-    pause() {},
-  };
-  const vizio = adaptPlayer(new upstream.VizioHtml5Adapter(media));
-  assert.equal(vizio.capabilities.engine, 'HTMLMediaElement');
-  assert.equal(vizio.capabilities.volume, true);
-  assert.equal(vizio.capabilities.textTracks, true);
-  assert.equal(vizio.capabilities.quality, true);
-  assert.equal(vizio.capabilities.headers, false);
-  assert.equal(vizio.snapshot, IDLE_SNAPSHOT);
-  const tizen = adaptPlayer(new upstream.TizenAvplayAdapter({}));
-  assert.equal(
-    tizen.capabilities.engine,
-    upstream.TIZEN_AVPLAY_CAPABILITIES.engine,
-  );
-  assert.equal(tizen.snapshot.state, 'idle');
-});
-
 test('load hands the engine the media itself', async () => {
   const sim = nativeSim({ features: { canUseRequestHeaders: true } });
   const player = adaptPlayer(sim.player);
@@ -352,8 +330,8 @@ test('tracks the device cannot play are not listed', async () => {
 });
 
 test('an engine that selects quality but reports none lists none', async () => {
-  // The vendored browser player has `selectQuality`, leaves `qualities` out
-  // of its snapshot for a plain file, and refuses any selection on one.
+  // An engine may have `selectQuality`, leave `qualities` out of its
+  // snapshot for a plain file, and refuse any selection on one.
   const sim = nativeSim();
   sim.player.selectQuality = async () => {
     throw new PlayerOperationError(
@@ -371,12 +349,22 @@ test('an engine that selects quality but reports none lists none', async () => {
   await player.dispose();
 });
 
+// The vendored shape's snapshot with nothing loaded.
+const VENDORED_IDLE = {
+  sessionId: 0,
+  state: 'idle',
+  kind: null,
+  time: { positionSeconds: 0, durationSeconds: null },
+  tracks: { audio: [], text: [], selectedAudioId: null, selectedTextId: null },
+  error: null,
+};
+
 // An engine of the vendored shape that the test drives by hand.
 function manualEngine(open) {
   const listeners = new Set();
   const engine = {
     capabilities: { engine: 'manual' },
-    snapshot: upstream.IDLE_SNAPSHOT,
+    snapshot: VENDORED_IDLE,
     publish(patch) {
       engine.snapshot = { ...engine.snapshot, ...patch };
       for (const listener of listeners) listener(engine.snapshot);
@@ -398,8 +386,8 @@ function manualEngine(open) {
 }
 
 test('a source the engine refuses before it changes state still ends in error', async () => {
-  // The vendored browser players reject a URL they will not fetch (not
-  // http or https) before they start a session, and keep the one before.
+  // An engine may reject a URL it will not fetch before it starts a
+  // session, and keep the one before.
   const engine = manualEngine(async (request) => {
     if (!request.url.startsWith('https:'))
       throw new PlayerOperationError(
@@ -425,7 +413,7 @@ test('a source the engine refuses before it changes state still ends in error', 
 });
 
 test('an overtaken load rejects even when the engine resolves it', async () => {
-  // The vendored Vizio player resolves the open a later one replaced.
+  // An engine may resolve the open a later one replaced.
   const engine = manualEngine(async () => {
     engine.publish({ state: 'paused', kind: 'vod' });
   });

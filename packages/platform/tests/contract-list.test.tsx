@@ -216,11 +216,10 @@ v.describe('ListState', () => {
 
     const button = find(
       renderer.rootNode,
-      (node) =>
-        typeof node.onMouseClick === 'function' &&
-        texts(node).includes('Add item'),
+      (node) => node.role === 'button' && texts(node).includes('Add item'),
     )!;
-    button.onMouseClick?.(new MouseEvent('click'), button);
+    // Enter, or a tap (which focuses it and presses Enter), runs it.
+    button.onEnter?.call(button, new KeyboardEvent('keydown'), button);
     v.expect(action).toBe(1);
     dispose();
   });

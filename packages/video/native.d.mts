@@ -5,8 +5,8 @@ import type {
   PlayerListener,
   PlayerTrack,
   PlaybackSessionControllerOptions,
-} from './upstream/index.js';
-export { PlayerOperationError } from './upstream/index.js';
+} from './core.mjs';
+export { PlayerOperationError } from './core.mjs';
 export interface NativeDriver {
   prepare(url: string): Promise<void>;
   play(): void | Promise<void>;
@@ -53,7 +53,7 @@ export class NativePlayer {
   setVolume(value: number): Promise<void>;
   setMuted(value: boolean): Promise<void>;
 }
-type Controller = import('./upstream/index.js').PlaybackSessionController;
+type Controller = import('./core.mjs').PlaybackSessionController;
 export const PlaybackSessionController: new (
   options: Omit<PlaybackSessionControllerOptions, 'player'> & {
     player: NativePlayer;

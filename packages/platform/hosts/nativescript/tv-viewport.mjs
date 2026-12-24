@@ -31,8 +31,10 @@ export function bindTVViewport(root, target, settings, observe) {
     const height = options.appHeight ?? 1080;
     const logical = options.deviceLogicalPixelRatio ?? 1;
     // The ratio the renderer draws at: the app's own, or the default the
-    // target's platform resolves (Android TV fits the surface, tvOS draws
-    // at 1). Viewport scale counts device pixels per scene unit.
+    // target's platform resolves (Android TV fits the surface; tvOS takes
+    // the window's devicePixelRatio, the screen's scale, as the renderer's
+    // settings do, else 1). Viewport scale counts device pixels per scene
+    // unit.
     const physical =
       options.devicePhysicalPixelRatio ??
       (target === 'android-tv'
@@ -43,7 +45,7 @@ export function bindTVViewport(root, target, settings, observe) {
             height,
             logical,
           )
-        : 1);
+        : windowPixelRatio());
     // Host units (Android pixels, UIKit points) per scene unit. The scene
     // fills the view from its top-left corner; a different aspect ratio
     // leaves a strip on the right or at the bottom, which the inset covers.
@@ -85,6 +87,12 @@ const largest = (...all) => ({
   bottom: Math.max(...all.map((insets) => insets.bottom)),
   left: Math.max(...all.map((insets) => insets.left)),
 });
+
+/** `window.devicePixelRatio` when positive, else 1: the renderer's default. */
+function windowPixelRatio() {
+  const ratio = globalThis.window?.devicePixelRatio;
+  return ratio > 0 ? ratio : 1;
+}
 
 const edges = (insets) => ({
   top: insets.top,

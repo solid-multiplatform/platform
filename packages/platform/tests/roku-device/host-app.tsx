@@ -8,7 +8,10 @@
 //   - a setting written on one launch is read on the next;
 //   - deviceInfo and locale answer from the device;
 //   - nothing is scheduled once the scene has settled;
-//   - launched with contentId=boot-error, the app throws while starting.
+//   - a held arrow repeats until its release;
+//   - launched with contentId=boot-error, the app throws while starting;
+//   - launched with contentId=numeric-entry, Select opens a one-time-code
+//     field (the PIN pad), then a number field (the numeric keyboard).
 import {
   createEffect,
   createSignal,
@@ -294,6 +297,43 @@ function ScreenHistoryApp(props: {
 }
 
 /**
+ * Numeric entry: the first Select opens a one-time-code field, which the host
+ * puts on the PIN pad; the next a number field, which it puts on the keyboard
+ * dialog in its numeric domain.
+ */
+function NumericEntryApp(props: {
+  context: HostContext<RokuSurface>;
+}): JSXElement {
+  const purposes = ['one-time-code', 'number'] as const;
+  let next = 0;
+  onMount(() => log('NUM READY'));
+  return (
+    <view
+      width={SCREEN.w}
+      height={SCREEN.h}
+      color={BG}
+      autofocus
+      onEnter={() => {
+        const purpose = purposes[next++ % purposes.length]!;
+        const editor = props.context.text!.createEditor({
+          label: purpose,
+          purpose,
+          onChange: (value) => log('NUM change ' + value),
+          onSubmit: (value) => log('NUM submit ' + value),
+          onBlur: () => {
+            log('NUM closed');
+            editor.dispose();
+          },
+        });
+        editor.focus();
+        log('NUM open ' + purpose);
+        return true;
+      }}
+    />
+  );
+}
+
+/**
  * The tvOS scroll-into-view case: a rail longer than the screen. Select on the
  * focused first card jumps to the eighth with `scrollToIndex`, which must
  * bring it wholly on screen.
@@ -369,6 +409,8 @@ function App(context: HostContext<RokuSurface>): JSXElement {
   if (initial?.includes('contentId=screen-history'))
     return <ScreenHistoryApp links={links} />;
   if (initial?.includes('contentId=rail')) return <RailApp />;
+  if (initial?.includes('contentId=numeric-entry'))
+    return <NumericEntryApp context={context} />;
   links.subscribe((link) => {
     log('LINK event ' + link);
     if (link.includes('contentId=idle-check')) {
@@ -391,9 +433,13 @@ function App(context: HostContext<RokuSurface>): JSXElement {
       width={SCREEN.w}
       height={SCREEN.h}
       color={BG}
+      // Every repeat is logged and consumed, so a held key moves focus once
+      // and the host, which repeats only while the app consumes, keeps going
+      // until the release.
       onCaptureKey={(event: { key: string; repeat: boolean }) => {
-        if (event.repeat) log('REPEAT ' + event.key);
-        return false;
+        if (!event.repeat) return false;
+        log('REPEAT ' + event.key);
+        return true;
       }}
       onCaptureKeyRelease={(event: { key: string }) => {
         log('RELEASE ' + event.key);

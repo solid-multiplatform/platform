@@ -131,9 +131,10 @@ export function Menu(props: MenuProps): JSX.Element {
           <For each={props.items}>
             {(item) => {
               const select = () => {
-                if (item.disabled) return;
+                if (item.disabled) return true;
                 item.onSelect?.();
                 props.onRequestClose?.();
+                return true;
               };
               return (
                 <view
@@ -147,7 +148,6 @@ export function Menu(props: MenuProps): JSX.Element {
                   ariaLabel={item.label}
                   ariaDisabled={item.disabled}
                   onEnter={select}
-                  onMouseClick={select}
                 >
                   {/* Always present: a conditional child leaves an empty text
                       placeholder in the scene, and the bar costs nothing. */}

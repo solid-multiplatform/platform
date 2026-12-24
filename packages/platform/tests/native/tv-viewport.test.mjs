@@ -186,7 +186,7 @@ test('tvOS reports the overscan safe area and follows UIKit changes', () => {
 
   assert.equal(viewport().width, 1920);
   assert.equal(viewport().height, 1080);
-  // tvOS draws the scene at the renderer's default ratio of 1.
+  // No window ratio here: the renderer's default of 1.
   assert.equal(viewport().scale, 1);
   assert.deepEqual(viewport().safeArea, {
     top: 60,
@@ -206,6 +206,56 @@ test('tvOS reports the overscan safe area and follows UIKit changes', () => {
   stop();
   assert.equal(released, true);
   assert.equal(root.listeners.size, 0);
+});
+
+test('tvOS reports the ratio the renderer draws at', () => {
+  globalThis.UIAccessibilityIsReduceMotionEnabled = () => false;
+  const root = () =>
+    fakeRoot({
+      ios: {
+        bounds: { size: { width: 1920, height: 1080 } },
+        safeAreaInsets: { top: 60, right: 80, bottom: 60, left: 80 },
+      },
+    });
+  const bind = () =>
+    bindTVViewport(
+      root(),
+      'apple-tv',
+      () => Config.rendererOptions,
+      () => () => {},
+    );
+  try {
+    // An Apple TV 4K: the polyfill's devicePixelRatio is the screen's scale,
+    // which the renderer takes when the app names no ratio.
+    globalThis.window = { devicePixelRatio: 2 };
+    Config.rendererOptions = {};
+    let stop = bind();
+    assert.equal(viewport().scale, 2);
+    assert.equal(viewport().framebufferWidth, 3840);
+    // The safe area stays in scene units.
+    assert.deepEqual(viewport().safeArea, {
+      top: 60,
+      right: 80,
+      bottom: 60,
+      left: 80,
+    });
+    stop();
+
+    // The app's own ratio wins, as it does in the renderer.
+    Config.rendererOptions = { devicePhysicalPixelRatio: 1 };
+    stop = bind();
+    assert.equal(viewport().scale, 1);
+    stop();
+
+    // A ratio the renderer would not take falls back to 1.
+    globalThis.window = { devicePixelRatio: 0 };
+    Config.rendererOptions = {};
+    stop = bind();
+    assert.equal(viewport().scale, 1);
+    stop();
+  } finally {
+    delete globalThis.window;
+  }
 });
 
 test('a layout pass before the view is measured publishes nothing', () => {

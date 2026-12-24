@@ -1,5 +1,8 @@
 import * as v from 'vitest';
+import type { EditorOptions } from '@solid-multiplatform/platform/editor';
+import { rokuEditorHost } from '../hosts/roku/editor.js';
 import { createNativeTextEntry } from '../hosts/roku/native-text-entry.js';
+import type { NativeTextRequest } from '../hosts/roku/native-text-types.js';
 
 const setup = () => {
   const parent = { children: [] as Array<{ props: Record<string, unknown> }> };
@@ -62,6 +65,68 @@ v.describe('Roku native text entry', () => {
   });
 
   it_cleanup();
+});
+
+v.describe('Roku editor: which dialog a field opens', () => {
+  /** The request the editor sends for a field of `purpose`. */
+  const requestFor = (purpose: EditorOptions['purpose']) => {
+    let sent: NativeTextRequest | undefined;
+    const host = rokuEditorHost(
+      {
+        open(request) {
+          sent = request;
+          return { close() {} };
+        },
+        ownsInput: () => sent !== undefined,
+      },
+      () => {},
+    );
+    host.createEditor({ label: 'Field', purpose, onChange() {} }).focus();
+    return sent!;
+  };
+
+  v.it('a one-time code opens the PIN pad, with room for 8 digits', () => {
+    const request = requestFor('one-time-code');
+    // Not the keyboard's 1024: the PIN pad draws one slot per digit. Not
+    // its own 4 either: a 6-digit code would not fit.
+    v.expect(request).toMatchObject({
+      numeric: true,
+      secret: false,
+      domain: undefined,
+      maximumLength: 8,
+    });
+  });
+
+  v.it('a number opens the keyboard dialog in its numeric domain', () => {
+    const request = requestFor('number');
+    v.expect(request).toMatchObject({
+      numeric: false,
+      domain: 'numeric',
+      secret: false,
+      maximumLength: 1024,
+    });
+  });
+
+  v.it('text, e-mail and passwords open the keyboard dialog', () => {
+    v.expect(requestFor('text')).toMatchObject({
+      numeric: false,
+      domain: undefined,
+      secret: false,
+      maximumLength: 1024,
+    });
+    v.expect(requestFor('email')).toMatchObject({
+      numeric: false,
+      domain: 'email',
+      maximumLength: 1024,
+    });
+    for (const purpose of ['current-password', 'new-password'] as const)
+      v.expect(requestFor(purpose)).toMatchObject({
+        numeric: false,
+        domain: undefined,
+        secret: true,
+        maximumLength: 1024,
+      });
+  });
 });
 
 function it_cleanup() {
