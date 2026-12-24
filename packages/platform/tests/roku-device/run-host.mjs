@@ -317,24 +317,27 @@ try {
     `b0 ${at(image, BUTTONS[0])} b1 ${at(image, BUTTONS[1])}`,
   );
 
-  // A held key: one press, whatever repeats the firmware sends (none on
-  // Roku OS 16), and one release. The host adds no repeats of its own.
+  // A held key: the firmware sends one press and one release (Roku OS 16),
+  // and the host repeats the arrow in between, after 400 ms and then every
+  // 110 ms, while the app consumes the repeats. The app's capture handler
+  // consumes them all, so only the press moves focus.
   let held = notes.length;
   await keyhold(device, 'Left', 2000);
   await sleep(700);
-  const repeats = notes
-    .slice(held)
-    .filter((note) => note === 'HOST REPEAT ArrowLeft').length;
-  const moves = notes.slice(held).filter((note) => /^HOST FOCUS /.test(note));
+  const hold = notes.slice(held);
+  const repeats = hold.filter((note) => note === 'HOST REPEAT ArrowLeft');
+  const moves = hold.filter((note) => /^HOST FOCUS /.test(note));
   check(
-    'a held key is one press',
-    moves.join() === 'HOST FOCUS b0',
-    `${moves.length} focus moves, ${repeats} firmware repeats in 2 s`,
+    'a held key repeats',
+    moves.join() === 'HOST FOCUS b0' &&
+      repeats.length >= (2000 - 400) / 110 - 3,
+    `${moves.length} focus moves, ${repeats.length} repeats in 2 s`,
   );
+  const released = hold.indexOf('HOST RELEASE ArrowLeft');
   check(
-    'the release is reported',
-    notes.slice(held).filter((note) => note === 'HOST RELEASE ArrowLeft')
-      .length === 1,
+    'the release is reported and nothing repeats after it',
+    hold.filter((note) => note === 'HOST RELEASE ArrowLeft').length === 1 &&
+      !hold.slice(released).some((note) => /^HOST REPEAT /.test(note)),
   );
   held = notes.length;
   await keypress(device, 'Right');
@@ -675,6 +678,55 @@ try {
   await sleep(1000);
   await keypress(device, 'Select');
   check('confirming exits the app', await exited(8000));
+
+  // ---- numeric entry: a one-time code on the PIN pad, a number on the
+  // keyboard dialog in its numeric domain. No screenshot: the keyboard
+  // dialog shows a pairing code for the owner's phone. ----
+  from = notes.length;
+  await launch(device, 'dev', {
+    contentId: 'numeric-entry',
+    mediaType: 'movie',
+  });
+  check(
+    'numeric-entry app starts',
+    (await waitFor(/^HOST NUM READY/, 30_000, from)) !== undefined,
+  );
+  for (const purpose of ['one-time-code', 'number']) {
+    mark = notes.length;
+    await keypress(device, 'Select');
+    check(
+      `a ${purpose} field opens its dialog`,
+      (await waitFor(new RegExp(`^HOST NUM open ${purpose}$`), 5000, mark)) !==
+        undefined,
+    );
+    await sleep(2000);
+    await keypress(device, ['Lit_4', 'Lit_2'], 400);
+    check(
+      `digits reach onChange (${purpose})`,
+      (await waitFor(/^HOST NUM change 42$/, 5000, mark)) !== undefined,
+      notes
+        .slice(mark)
+        .filter((note) => /^HOST NUM change /.test(note))
+        .join(' | '),
+    );
+    await keypress(device, 'Back');
+    check(
+      `Back closes the ${purpose} dialog`,
+      (await waitFor(/^HOST NUM closed/, 5000, mark)) !== undefined,
+    );
+    await sleep(1500);
+    // A BrightScript error in the dialog bridge stops the channel.
+    const errors = notes.slice(mark).filter((note) => /^ROKU_/.test(note));
+    check(
+      `the app is still in front after the ${purpose} dialog`,
+      errors.length === 0 && (await activeApp(device)) === 'dev',
+      errors.join(' | '),
+    );
+  }
+  // Nothing handles Back at its root: the channel exits, so the rail below
+  // starts afresh.
+  await keypress(device, 'Back');
+  check('Back exits the numeric-entry app', await exited(8000));
 
   // ---- tvOS scroll-into-view: a programmatic jump must show the item ----
   // The rail is wider than the screen. Select jumps to its eighth card; at
