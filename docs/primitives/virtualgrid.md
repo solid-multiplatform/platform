@@ -46,3 +46,8 @@ match the number of items that fit.
 
 Up and Down move by one row. Left and Right move by one item. Your own
 `onUp`, `onDown`, `onLeft` and `onRight` handlers run first.
+
+A click, a hover, Tab or `setFocus()` on a cell moves the selection there,
+calls `onSelectedChanged` and leaves the grid where it is: the cell stays
+under the pointer and the rows on screen stay rendered. The next arrow moves
+on from that cell and scrolls as a key does.

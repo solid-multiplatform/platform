@@ -1,4 +1,4 @@
-import type { SpringSettings } from '../common/spring.js';
+import type { SpringSpec } from '../common/spring.js';
 
 export type Easing = (t: number) => number;
 export type AnimationControllerState = 'scheduled' | 'running' | 'paused' | 'stopped';
@@ -13,8 +13,7 @@ export interface AnimationSettings {
   repeatDelay?: number;
   stopMethod?: 'reverse' | false;
   /** Move as a spring does; `duration` and `easing` are then not used. */
-  spring?: Partial<SpringSettings>;
-  adaptiveDuration?: boolean;
+  spring?: SpringSpec;
   remove?: boolean;
 }
 
@@ -30,7 +29,9 @@ export interface AnimationInit {
   /** Play back to the start once the target is reached (`stopMethod: 'reverse'`). */
   reverse?: boolean;
   /** A spring replaces `duration` and `easing` (common/spring.ts). */
-  spring?: Partial<SpringSettings>;
+  spring?: SpringSpec;
+  /** How close to its target a spring's value rests (common/spring.ts `restDelta`). */
+  rest?: number;
   onUpdate?: (value: number) => void;
   onWake?: () => void;
   /** A run begins: a first start, a replay or a retarget (stats()). */

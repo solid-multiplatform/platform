@@ -27,19 +27,8 @@ import { browserEditorHost } from './web-services/editor.js';
 import { bindPointerEvents, type PointerSource } from '../sdk/input.js';
 import { installServices } from '../sdk/registry.js';
 import { browserSemantics } from './web-services/semantics.js';
+import { browserDeviceServices } from './web-services/device.manifest.js';
 import { webAppServices, webServices } from './web-services/index.js';
-
-/**
- * The browser services a TV's browser (Tizen, webOS, Vizio, PS4) installs:
- * all but the phone's. A TV has no vibration motor, does not rotate and has
- * no system bars, so those report `unavailable` there.
- */
-const {
-  haptics: _haptics,
-  orientation: _orientation,
-  systemBars: _systemBars,
-  ...tvWebServices
-} = webServices;
 
 export interface WebHostOptions {
   /** The element to draw in, or its id. Defaults to `app`. */
@@ -152,8 +141,12 @@ export function createWebHost(
         target === 'webos' || target === 'tizen'
           ? tvLaunchLinks(target)
           : undefined;
+      // What this browser can back is read now: a TV's browser has no
+      // vibration motor, rotation or system bars, and haptics and keepAwake
+      // need their APIs. Those it lacks report `unavailable`.
       const removeServices = installServices({
-        ...(target === 'web' ? webServices : tvWebServices),
+        ...webServices,
+        ...browserDeviceServices(target),
         ...(launchLinks && { links: launchLinks.port }),
         ...webAppServices(options.namespace ?? 'app'),
         ...(registerCutout && {

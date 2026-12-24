@@ -177,8 +177,9 @@ test('runs in flight share one timer, armed only while a run is in flight', asyn
   third.stop();
   assert.equal(timers.live(), 0, 'a timer is armed with nothing in flight');
 
-  // A paused run is not in flight.
-  const paused = a.animateProp('x', 0, { duration: 10_000 });
+  // A paused run is not in flight. (Its target is not where the device has
+  // x: a start that is already there is over at once.)
+  const paused = a.animateProp('x', 45, { duration: 10_000 });
   renderer.flush();
   assert.equal(timers.live(), 1);
   paused.pause();
@@ -187,6 +188,7 @@ test('runs in flight share one timer, armed only while a run is in flight', asyn
   assert.equal(timers.live(), 1);
   renderer.flush();
   await microtasks();
+  assert.equal(paused.state, 'running');
   device.advance(10_000);
   await microtasks();
   assert.equal(paused.state, 'stopped');
@@ -336,6 +338,44 @@ test('a prop the render thread does not run stays on the JS clock', async (t) =>
   await controller.waitUntilStopped();
   assert.deepEqual(motionRequests(node), [], 'scale was handed to the render thread');
   assert.equal(node.scaleX, 2);
+  assert.equal(renderer.animator.running, false);
+});
+
+test('an x run on a named easing that takes over a running x run stays on the render thread', async (t) => {
+  const renderer = scene(t);
+  const node = renderer.createNode({ x: 0, y: 0, w: 20, h: 20, parent: renderer.root });
+  renderer.flush();
+  const sent = requests(node, 'xRequest');
+
+  // A spring runs on the JavaScript clock. The eased run that takes x from it
+  // goes to the render thread (without the spring's speed), and the spring stops.
+  const spring = node.animateProp('x', 500, { spring: { duration: 500 } });
+  assert.equal(spring.nativeClock, false, 'a spring was handed to the render thread');
+  await sleep(40);
+  assert.equal(spring.state, 'running');
+  assert.ok(spring.velocity > 0, `the spring is not moving: ${spring.velocity}`);
+  const eased = node.animateProp('x', 200, { duration: 300, easing: 'ease-out' });
+  assert.equal(eased.nativeClock, true, 'the run that took x from a spring fell back to the JS clock');
+  assert.equal(spring.state, 'stopped');
+  assert.equal(eased.state, 'running');
+  assert.equal(renderer.animator.running, false, 'the stopped spring still runs on the JS clock');
+  // Where the spring left x: the run's start, read before the flush sends it.
+  const taken = node.x;
+  renderer.flush();
+  await microtasks();
+  assert.deepEqual(sent().map((request) => [request.action, request.from]), [['start', taken]]);
+
+  // A run on another named easing takes x from the native run: it stays on
+  // the render thread too, and starts where the device has x.
+  const next = node.animateProp('x', 50, { duration: 300, easing: 'ease-in-out' });
+  assert.equal(next.nativeClock, true, 'the run that took x from a native run fell back to the JS clock');
+  assert.equal(eased.state, 'stopped');
+  assert.equal(next.state, 'running');
+  renderer.flush();
+  await microtasks();
+  const requests_ = sent();
+  assert.deepEqual(requests_.map((request) => request.action), ['start', 'start']);
+  assert.equal('from' in requests_[1], false, 'the run that took x over sent from ' + requests_[1].from);
   assert.equal(renderer.animator.running, false);
 });
 

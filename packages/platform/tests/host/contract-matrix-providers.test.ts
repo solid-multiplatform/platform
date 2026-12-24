@@ -98,7 +98,7 @@ vi.mock('../../hosts/nativescript/boot.mjs', async () => {
   };
 });
 vi.mock('../../hosts/nativescript/viewport.mjs', () => ({
-  bindMobileViewport: () => () => {},
+  bindMobileViewport: () => ({ dispose() {}, refresh() {} }),
   observeSafeArea: () => () => {},
 }));
 vi.mock('../../hosts/nativescript/tv-viewport.mjs', () => ({
@@ -223,8 +223,24 @@ const generated: AndroidFeatures = {
   playReview: false,
 };
 
-/** Starts a browser host as the CLI's generated entry does. */
+/**
+ * Starts a browser host as the CLI's generated entry does, in a browser that
+ * has the APIs the host checks for: a phone's Chromium for `web` (the
+ * Vibration API on a touch screen), and the Screen Wake Lock API everywhere.
+ * The cells' notes name what a browser without them lacks.
+ */
 function web(target: 'web' | 'tizen' | 'webos' | 'vizio' | 'ps4') {
+  const apis = {
+    wakeLock: { request: () => Promise.reject(new Error('not used')) },
+    vibrate: () => true,
+  };
+  for (const [name, value] of Object.entries(apis))
+    Object.defineProperty(navigator, name, { configurable: true, value });
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(pointer: coarse)',
+    addEventListener() {},
+    removeEventListener() {},
+  }));
   const element = document.body.appendChild(document.createElement('div'));
   let seen: string[] = [];
   const stop = webHost({
@@ -239,6 +255,9 @@ function web(target: 'web' | 'tizen' | 'webos' | 'vizio' | 'ps4') {
   });
   stop();
   element.remove();
+  for (const name of Object.keys(apis))
+    delete (navigator as unknown as Record<string, unknown>)[name];
+  vi.unstubAllGlobals();
   const worker = {
     pushManager: {},
     sync: { register: () => Promise.resolve() },

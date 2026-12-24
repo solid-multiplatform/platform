@@ -475,6 +475,8 @@ device.reset = () => {
   animations.reset();
   manualNow = undefined;
   outbox.length = 0;
+  // A delivery a test's mocked timers never ran is not on its way any more.
+  delivering = false;
   log = null;
   device.lose = null;
   animations.quirk = true;

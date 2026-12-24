@@ -40,6 +40,12 @@ function createDelegate(view, items) {
       );
       info.setContentDescription(node?.label ?? '');
       if (!node) return;
+      // Virtual views are flat children of one view: the id names the
+      // semantic parent for tools that read the tree (uiautomator, the lab).
+      info.setViewIdResourceName(
+        `smp:id/semantics-${id}` +
+          (entry.parent === undefined ? '' : `-in-${entry.parent}`),
+      );
       info.setClassName(classes[node.role] ?? 'android.view.View');
       info.setEnabled(!node.disabled);
       info.setHeading(node.role === 'heading');
@@ -99,7 +105,7 @@ export function androidSemantics(canvas) {
   let view;
   let delegate;
   return {
-    register(node) {
+    register(node, parent) {
       if (!view) {
         view = new android.view.View(canvas.getContext());
         canvas.addView(
@@ -117,6 +123,7 @@ export function androidSemantics(canvas) {
       const id = ++next;
       const entry = {
         node,
+        parent: parent?.id,
         rect() {
           const box = entry.node.bounds?.();
           const rect = new android.graphics.Rect();
@@ -134,6 +141,7 @@ export function androidSemantics(canvas) {
       items.set(id, entry);
       delegate.invalidateRoot();
       return {
+        id,
         update(nextNode) {
           const old = entry.node;
           entry.node = nextNode;

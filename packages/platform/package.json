@@ -63,7 +63,6 @@
     "./package.json": "./package.json",
     "./roku": "./hosts/roku/main.ts",
     "./roku/preset": "./hosts/roku/preset.mjs",
-    "./roku/storage": "./hosts/roku/device-storage.ts",
     "./roku/tasks": "./hosts/roku/worker-task.ts",
     "./web-standard": "./hosts/web-standard/index.ts",
     "./apple-tv": "./hosts/apple-tv/index.mjs",

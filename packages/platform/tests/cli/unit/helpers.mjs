@@ -2,7 +2,15 @@
 // files and tool results all come from the test, never from this computer.
 import path from 'node:path';
 import { tmpdir } from 'node:os';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import {
+  chmodSync,
+  mkdtempSync,
+  mkdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { validateConfig } from '../../../cli/config.mjs';
 import { runCli } from '../../../cli/cli.mjs';
 import { createContext } from '../../../cli/context.mjs';
@@ -113,3 +121,54 @@ R58M00EXAMPLE          device usb:1-4 product:beyond1 model:SM_G973F device:beyo
 0A1B2C3D4E             unauthorized usb:1-5 transport_id:4
 
 `;
+
+export const cliMain = fileURLToPath(
+  new URL('../../../cli/main.mjs', import.meta.url),
+);
+
+/**
+ * A real app directory whose builds run no tool: the `corepack` first on
+ * PATH does nothing, except that `pnpm dev` touches $STUB_DEV and waits as
+ * a dev server does. `run` starts the real CLI in the app. POSIX only.
+ */
+export function stubbedApp(t, files = {}) {
+  const root = scratch(t, {
+    'solid-platform.config.json': JSON.stringify({
+      id: 'com.example.demo',
+      name: 'demo-app',
+      targets: ['web', 'webos'],
+    }),
+    'package.json': JSON.stringify({
+      dependencies: {
+        '@solid-multiplatform/platform': 'file:vendor/p.tgz',
+        '@solid-multiplatform/renderer': 'file:vendor/r.tgz',
+        'solid-js': '1.9.17',
+      },
+    }),
+    'src/app.tsx': 'export default function App() {\n  return null;\n}\n',
+    'targets/web/package.json': '{ "name": "web-host" }\n',
+    ...files,
+  });
+  const bin = mkdtempSync(path.join(tmpdir(), 'solid-cli-bin-'));
+  t.after(() => rmSync(bin, { recursive: true, force: true }));
+  writeFileSync(
+    path.join(bin, 'corepack'),
+    '#!/bin/sh\nif [ "$2" = dev ]; then : > "$STUB_DEV"; exec sleep 60; fi\n',
+  );
+  chmodSync(path.join(bin, 'corepack'), 0o755);
+  const env = {
+    ...process.env,
+    PATH: bin + path.delimiter + process.env.PATH,
+    STUB_DEV: path.join(bin, 'dev-started'),
+  };
+  return {
+    root,
+    env,
+    run: (...args) =>
+      spawnSync(process.execPath, [cliMain, ...args], {
+        cwd: root,
+        env,
+        encoding: 'utf8',
+      }),
+  };
+}

@@ -59,6 +59,8 @@ jobs:
       - uses: pnpm/action-setup@v4
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - name: Lab gates (no device, network or lease; scripts/lab/README-verify.md)
+        run: bash scripts/lab/gates.sh
       - working-directory: packages/platform
         run: |
           npm test
@@ -71,6 +73,8 @@ jobs:
           node --test tests/native/*.test.mjs
       - working-directory: packages/video
         run: npm test
+      - name: Device lab logic (no device; leases use util-linux flock)
+        run: node --test scripts/lab/tests/*.test.mjs
   browser:
     runs-on: ubuntu-24.04
     defaults:
@@ -192,6 +196,9 @@ jobs:
           }
           install || { sleep 20; install; }
       - run: bash tests/cli/projects-smoke.sh
+      # An app that links the checkout, with no init and no vendor archives:
+      # targets created on first build and by `add target`.
+      - run: bash tests/cli/workspace-smoke.sh
       # The reference app (Sona): its types, its web and TV builds, and its
       # Watch screen driven in Chromium from the web build (plays with sound,
       # is seen through the scene, enters and leaves picture-in-picture).

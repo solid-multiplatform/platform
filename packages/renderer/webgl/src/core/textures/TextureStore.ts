@@ -1,6 +1,8 @@
+import type { SceneImageError } from '../../../../contracts.js';
 import { NULL } from '../nodes/NodeFlags.js';
 import type { NodeStore } from '../nodes/NodeStore.js';
 import { I_OWNER_NEXT, I_OWNER_PREV, I_STRIDE } from '../nodes/NodeLayout.js';
+import { asImageError } from './TextureError.js';
 
 // Record states (spec 9.1): idle -> queued -> loading -> decoded -> uploaded,
 // plus failed and freed; freed -> queued on demand.
@@ -202,7 +204,8 @@ export class TextureStore {
   keys: (string | null)[] = [];
   /** Decoded data on its way to the GPU. */
   data: unknown[] = [];
-  errors: (Error | null)[] = [];
+  /** The last failure, while failed: why (reason, status) is read from it. */
+  errors: (SceneImageError | null)[] = [];
   /** SubTexture records of a parent record, created on demand. */
   subs: (number[] | null)[] = [];
   /** The public Texture handle, created on demand (Texture.ts). */
@@ -241,8 +244,11 @@ export class TextureStore {
 
   /** A record finished uploading: TextureNodes moves its owners onto it. */
   onUploaded: (rec: number) => void = () => {};
-  /** A load failed: `final` when no retry follows. */
-  onFailed: (rec: number, final: boolean) => void = () => {};
+  /**
+   * A load failed for good: no retry follows (a failure with a retry to
+   * come tells nobody).
+   */
+  onFailed: (rec: number) => void = () => {};
   /** An image left its page (AtlasPages): before drawId points back at it. */
   onReleased: (rec: number) => void = () => {};
   /** Memory cleanup freed an uploaded record (spec 9.5): its owners must reload it. */
@@ -628,9 +634,10 @@ export class TextureStore {
 
   /**
    * A load failed with `error`. Until `maxRetryCount` retries have run, it
-   * is tried again after retryDelay (spec 9.3); then it fails for good.
+   * is tried again after retryDelay (spec 9.3); then it fails for good, and
+   * only then is anyone told (onFailed).
    */
-  failed(rec: number, error: Error): void {
+  failed(rec: number, error: SceneImageError): void {
     if (this.state[rec] !== TX_LOADING) {
       return;
     }
@@ -645,25 +652,25 @@ export class TextureStore {
       schedule(() => {
         this.retry(rec, token);
       }, retryDelay(failures));
-      this.onFailed(rec, false);
       return;
     }
     this.setPending(rec, TX_FAILED, false);
     this.releaseLoad(rec);
-    this.onFailed(rec, true);
+    this.onFailed(rec);
   }
 
   /**
-   * A decoded record the GPU cannot take (a compressed format with no
-   * extension on this device): failed for good, no retry.
+   * A decoded record the GPU cannot take (larger than the device's maximum
+   * texture size, a compressed format with no extension on this device, an
+   * upload that throws): failed for good ('unsupported'), no retry.
    */
   uploadFailed(rec: number, error: Error): void {
     closeData(this.data[rec]);
     this.data[rec] = null;
-    this.errors[rec] = error;
+    this.errors[rec] = asImageError(error, 'unsupported');
     this.setPending(rec, TX_FAILED, false);
     this.releaseLoad(rec);
-    this.onFailed(rec, true);
+    this.onFailed(rec);
   }
 
   /** Failed with no retry to come. */

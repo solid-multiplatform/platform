@@ -41,7 +41,8 @@ interface Mounted {
   dispose(): void;
 }
 
-async function mount(): Promise<Mounted> {
+/** `item` adds props to every rail item. */
+async function mount(item: Record<string, unknown> = {}): Promise<Mounted> {
   let row!: lng.ElementNode;
   let column!: lng.ElementNode;
   let app!: lng.ElementNode;
@@ -58,7 +59,7 @@ async function mount(): Promise<Mounted> {
             <view width={400} height={120} clipping>
               <Row ref={row} scroll="touch" gap={0} autofocus>
                 {Array.from({ length: 10 }, () => (
-                  <view width={150} height={120} />
+                  <view width={150} height={120} {...item} />
                 ))}
               </Row>
             </view>
@@ -243,6 +244,28 @@ v.describe('touch scrolling on Row and Column', () => {
       m.dispose();
     }
   });
+
+  v.test(
+    'focus keys reveal the size a focus scale ends at, about the pivot',
+    async () => {
+      // Scale 1.2 about the centre draws 0.1 * 150 = 15 past each side.
+      const m = await mount({ $focus: { scale: 1.2 } });
+      try {
+        await settle();
+        for (let i = 0; i < 6; i++) {
+          keys.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'ArrowRight' }),
+          );
+          await settle();
+        }
+        await waitStable(() => m.row.x);
+        v.expect(m.row.selected).toBe(6);
+        v.expect(-m.row.x).toBeCloseTo(6 * 150 + 150 + 15 - 400, 0);
+      } finally {
+        m.dispose();
+      }
+    },
+  );
 
   v.test('a television keeps focus scrolling', async () => {
     // webOS reports a mouse, but it is a television: the focus model stays,
