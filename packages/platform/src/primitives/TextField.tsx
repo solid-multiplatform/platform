@@ -10,7 +10,7 @@ import { getRenderer } from '../core/lightningInit.js';
 import { AppScope } from '../app/context.js';
 import type { Editor, EditorHost, EditorOptions } from '../sdk/editor.js';
 import type { Rect } from '../sdk/input.js';
-import { useTheme } from '../sdk/theme.jsx';
+import { useThemeAccessor } from '../sdk/theme.jsx';
 
 export interface TextFieldProps {
   /** Drawn above the field and given to assistive technology. */
@@ -76,7 +76,7 @@ function screenRect(node: ElementNode): Rect {
  * context. Without an editor it still draws label, placeholder and value.
  */
 export function TextField(props: TextFieldProps): JSX.Element {
-  const theme = useTheme();
+  const theme = useThemeAccessor();
   const host: EditorHost | undefined = useContext(AppScope)?.text;
   const [inner, setInner] = createSignal(props.value ?? '');
   let node: ElementNode | undefined;
@@ -100,7 +100,7 @@ export function TextField(props: TextFieldProps): JSX.Element {
       height:
         rect.height ||
         props.height ||
-        Math.round(theme.typography.body * 1.35) + 2 * theme.spacing(2),
+        Math.round(theme().typography.body * 1.35) + 2 * theme().spacing(2),
     };
   };
 
@@ -137,8 +137,8 @@ export function TextField(props: TextFieldProps): JSX.Element {
         multiline: props.multiline,
         blurOnSubmit: props.blurOnSubmit,
         overlay: host.overlaysScene,
-        fontSize: theme.typography.body,
-        color: theme.colors.text,
+        fontSize: theme().typography.body,
+        color: theme().colors.text,
         onBlur: () => setEditing(false),
         onChange(next) {
           setInner(next);
@@ -167,10 +167,10 @@ export function TextField(props: TextFieldProps): JSX.Element {
       display="flex"
       flexDirection="column"
       alignItems="flexStart"
-      gap={theme.spacing(1)}
+      gap={theme().spacing(1)}
       width={props.width}
       height={props.height}
-      padding={theme.spacing(2)}
+      padding={theme().spacing(2)}
       autofocus={props.autofocus}
       skipFocus={props.disabled}
       ariaDisabled={props.disabled}
@@ -178,23 +178,23 @@ export function TextField(props: TextFieldProps): JSX.Element {
       ariaLabel={props.label}
       cursorStyle={props.disabled ? 'not-allowed' : 'text'}
       forwardStates
-      style={{
-        color: theme.colors.surface,
-        $focus: { color: theme.colors.focus },
-        $hover: { color: theme.colors.border },
+      style={/* @once */ {
+        color: theme().colors.surface,
+        $focus: { color: theme().colors.focus },
+        $hover: { color: theme().colors.border },
       }}
       onLayout={() => { if (editing()) place(); }}
       onFocus={open}
       onEnter={open}
       onMouseClick={open}
     >
-      <text alpha={editing() ? 0 : 1} fontSize={theme.typography.label} color={theme.colors.textMuted}>
+      <text alpha={editing() ? 0 : 1} fontSize={theme().typography.label} color={theme().colors.textMuted}>
         {props.label}
       </text>
       <text
         alpha={editing() ? 0 : 1}
-        fontSize={theme.typography.body}
-        color={value() === '' ? theme.colors.textMuted : theme.colors.text}
+        fontSize={theme().typography.body}
+        color={value() === '' ? theme().colors.textMuted : theme().colors.text}
       >
         {shown()}
       </text>

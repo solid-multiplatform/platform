@@ -106,7 +106,7 @@ export function findRuntime() {
  * What a runtime says it is made of (`--diagnostics`).
  *
  * @param {string} runtime
- * @returns {{ version: string, target: string, sdl: string, sdlLinkage: 'static' | 'dynamic', videoDrivers: string[], accessibility: string, notifications: string, connectivity: string, secureStorage: string }}
+ * @returns {{ version: string, commit: string, target: string, sdl: string, sdlLinkage: 'static' | 'dynamic', videoDrivers: string[], accessibility: string, notifications: string, connectivity: string, secureStorage: string }}
  */
 export function runtimeDiagnostics(runtime) {
   const lines = Object.fromEntries(
@@ -120,6 +120,9 @@ export function runtimeDiagnostics(runtime) {
   );
   return {
     version: lines['solid-desktop']?.[0] ?? '',
+    // The commit the runtime was built from; `unknown` without git, and
+    // for a runtime older than the line.
+    commit: lines.commit?.[0] ?? 'unknown',
     target: lines.target?.[0] ?? '',
     sdl: lines.sdl?.[0] ?? '',
     sdlLinkage: lines.sdl?.[1] === 'static' ? 'static' : 'dynamic',
