@@ -1,6 +1,6 @@
 import { splitProps, type JSX } from 'solid-js';
 import type { TextProps as NodeTextProps } from '@solid-multiplatform/platform';
-import { useTheme, type Theme } from '../sdk/theme.jsx';
+import { useThemeAccessor, type Theme } from '../sdk/theme.jsx';
 import { SelectableText } from './SelectableText.jsx';
 
 export interface TextProps extends NodeTextProps {
@@ -25,7 +25,7 @@ export function Text(props: TextProps): JSX.Element {
     // The wrapper carries the same type-scale and colour props.
     return <SelectableText {...props} />;
   }
-  const theme = () => useTheme();
+  const theme = useThemeAccessor();
   const [local, rest] = splitProps(props, ['size', 'muted', 'children']);
   return (
     <text

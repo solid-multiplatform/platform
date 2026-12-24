@@ -42,6 +42,7 @@ import { mediaSession } from './media-session.js';
 import { memory } from './memory.js';
 import type { AndroidApp } from './runtime.js';
 import { sensors } from './sensors.js';
+import { softKeyboard } from './soft-keyboard.js';
 import { systemBars } from './system-bars.js';
 
 export {
@@ -86,7 +87,6 @@ export const ANDROID_PREVIEW_SERVICES: readonly ServiceName[] = [
   'biometrics',
   'camera',
   'filePicker',
-  'keyEvents',
 ];
 
 /**
@@ -145,6 +145,7 @@ function everyService(options: AndroidServicesOptions): Providers {
     colorScheme: () => colorScheme(app),
     fileSystem: () => fileSystem(app),
     mediaSession: () => mediaSession(app),
+    softKeyboard: () => softKeyboard(app),
   };
 
   if (has.battery)

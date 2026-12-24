@@ -117,7 +117,8 @@ v.describe('<Video>', () => {
       ));
       await settle();
       const player = fakes.players[0]!;
-      v.expect(states).toEqual(['loading', 'paused', 'playing']);
+      // Opened playing, in one command: never paused on the way.
+      v.expect(states).toEqual(['loading', 'playing']);
       player.advance(3);
       v.expect(player.snapshot.position).toBe(3);
 

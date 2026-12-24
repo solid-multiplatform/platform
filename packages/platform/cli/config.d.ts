@@ -29,6 +29,11 @@ export interface SigningSettings {
   keyPasswordEnv?: string;
   /** Tizen: the security profile `tizen package` signs with. */
   profile?: string;
+  /**
+   * Roku: name of the environment variable holding the password of the
+   * signing key the device was keyed with. Default `ROKU_SIGNING_PASSWORD`.
+   */
+  passwordEnv?: string;
   [setting: string]: string | undefined;
 }
 
@@ -131,9 +136,9 @@ export interface SolidPlatformConfig {
    */
   displayName?: string;
   /**
-   * `major.minor.patch` without leading zeros, written into Tizen and webOS
-   * package manifests. When `tizen` is a target it is at most
-   * `255.255.65535`.
+   * `major.minor.patch` without leading zeros, written into Tizen, webOS and
+   * Roku package manifests (without a prerelease suffix). When `tizen` is a
+   * target it is at most `255.255.65535`.
    */
   version?: string;
   /** The targets this app builds. Each has a directory under `targets/`. */
@@ -142,10 +147,17 @@ export interface SolidPlatformConfig {
    * One icon file, or files by size or purpose. Paths are relative to the
    * app root. The phones and the Tizen and webOS launchers take the entry
    * named after the target, else `default`, else the largest `NxN` entry;
-   * the TV launcher icon is a PNG.
+   * the TV launcher icon is a PNG. Roku takes exact sizes: `roku-fhd` or
+   * `540x405`, `roku-hd` or `290x218`, else the `roku` or `default` file
+   * when it is a PNG of that size.
    */
   icons?: string | Record<string, string>;
-  /** One splash image, or files by purpose. Paths are relative to the app root. */
+  /**
+   * One splash image, or files by purpose. Paths are relative to the app
+   * root. Roku takes exact sizes: `roku-fhd` or `1920x1080`, `roku-hd` or
+   * `1280x720`, `roku-sd` or `720x480`, else the `roku` or `default` file
+   * when it is a PNG of that size.
+   */
   splash?: string | Record<string, string>;
   deepLinks?: {
     /** Custom URL schemes without `://`, such as `myapp`. */

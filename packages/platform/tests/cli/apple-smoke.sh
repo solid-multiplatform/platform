@@ -50,10 +50,18 @@ import fs from 'node:fs';
 const file = 'solid-platform.config.json';
 const config = JSON.parse(fs.readFileSync(file, 'utf8'));
 config.deepLinks = { schemes: ['solidprobe'], hosts: ['links.example.test'] };
+// What the build writes or checks in Info.plist for these: the iOS build
+// fails unless the plist has the usage descriptions added below (the host
+// offers biometrics and location only with them; tvOS has neither), and the
+// media session adds no background mode.
+config.services = [
+  ...new Set([...(config.services ?? []), 'geolocation', 'biometrics', 'mediaSession']),
+];
 fs.writeFileSync(file, JSON.stringify(config, null, 2) + '\n');
 JS
 for plist in "targets/$target"/App_Resources/*/Info.plist; do
   /usr/libexec/PlistBuddy -c 'Add :NSLocationWhenInUseUsageDescription string Services probe' "$plist"
+  /usr/libexec/PlistBuddy -c 'Add :NSFaceIDUsageDescription string Services probe' "$plist"
 done
 cp "$framework/tests/cli/media/clip.mp4" "targets/$target/clip.mp4"
 cp "$framework/bench/public/images/poster-0.png" "targets/$target/idle-poster.png"
@@ -108,9 +116,28 @@ raise SystemExit("Simulator unavailable")
 xcrun simctl boot "$udid" || xcrun simctl bootstatus "$udid" -b
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" "$app"
+# The launch phase's own log starts here (check_scene_log).
+launched_at=$(date '+%Y-%m-%d %H:%M:%S')
 stdout="$scratch/app-stdout.log"
 stderr="$scratch/app-stderr.log"
-trap 'code=$?; if ((code)); then tail -100 "$stdout" "$stderr" 2>/dev/null || true; fi' EXIT
+# The `simctl ui` settings the services probe needs. One this simulator
+# refuses is passed to check.mjs, which leaves its check unverified. Text
+# size and contrast are put back when the script ends, for the steps after.
+refused_ui=""
+ui_changed=
+set_ui() {
+  ui_changed=1
+  if ! xcrun simctl ui "$udid" "$@"; then
+    echo "::warning::$target: simctl ui $* was refused"
+    refused_ui="$refused_ui $1"
+  fi
+}
+restore_ui() {
+  if [[ -z "$ui_changed" ]]; then return 0; fi
+  xcrun simctl ui "$udid" content_size large > /dev/null 2>&1 || true
+  xcrun simctl ui "$udid" increase_contrast disabled > /dev/null 2>&1 || true
+}
+trap 'code=$?; restore_ui; if ((code)); then tail -100 "$stdout" "$stderr" 2>/dev/null || true; fi' EXIT
 
 # The CPU seconds `ps` reports for a process ([hh:]mm:ss.cc).
 cpu_seconds() {
@@ -222,6 +249,33 @@ if [[ "$target" == ios ]]; then
 fi
 xcrun simctl launch --stdout="$stdout" --stderr="$stderr" "$udid" "$bundle"
 container=$(xcrun simctl get_app_container "$udid" "$bundle" data)
+# iOS 26 and tvOS 26 log this in an app that does not use the scene life
+# cycle (18.4 to 18.x: "This process does not adopt UIScene lifecycle"); built
+# with the iOS 27 or tvOS 27 SDK such an app does not launch (TN3187). The
+# build writes UIApplicationSceneManifest, so no launch of this phase may log
+# either. The app's own lines must be in the log, or this proves nothing.
+check_scene_log() {
+  local process log="$scratch/launch.log"
+  local legacy='UIScene lifecycle will soon be required|does not adopt UIScene lifecycle'
+  process=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")
+  if ! xcrun simctl spawn "$udid" log show --start "$launched_at" --style compact --info --debug \
+      --predicate "process == \"$process\"" > "$log" 2>&1; then
+    echo "::error::Could not read the simulator log for the scene life-cycle check"
+    tail -20 "$log"
+    return 1
+  fi
+  if ! grep -q "$process\[" "$log"; then
+    echo "::error::No line of $process in the simulator log since $launched_at: the scene life-cycle check cannot run"
+    tail -20 "$log"
+    return 1
+  fi
+  if grep -Eq "$legacy" "$log"; then
+    echo "::error::UIKit says the app does not use the scene life cycle:"
+    grep -E "$legacy" "$log" | head -5
+    return 1
+  fi
+  echo "No UIKit scene life-cycle warning in $(grep -c "$process\[" "$log") log lines of $process since $launched_at"
+}
 check_ios_links() {
   local link_report="$container/Documents/incoming-links.json"
   local entitlements
@@ -272,22 +326,40 @@ for attempt in {1..90}; do
       xcrun simctl privacy "$udid" grant location "$bundle"
       xcrun simctl location "$udid" set 48.8584,2.2945
     fi
+    # Light, at the largest accessibility text size, without Increase
+    # Contrast: colorSchemeStable can show a dark leak only on a light
+    # system, textScale reads the size at launch, highContrast waits for
+    # the switch below.
+    set_ui appearance light
+    set_ui content_size accessibility-extra-extra-extra-large
+    set_ui increase_contrast disabled
     SIMCTL_CHILD_SOLID_SERVICES_PROBE=1 xcrun simctl launch --stdout="$stdout" --stderr="$stderr" "$udid" "$bundle"
     linked=
     themed=
+    sized=
+    contrasted=
     for tick in {1..180}; do
       if [[ -z "$themed" ]] && grep -q '"awaitingAppearance":true' "$report" 2>/dev/null; then
         themed=1
         if [[ "$(xcrun simctl ui "$udid" appearance 2>/dev/null)" == dark ]]; then next=light; else next=dark; fi
         xcrun simctl ui "$udid" appearance "$next" || true
       fi
+      if [[ -z "$sized" ]] && grep -q '"awaitingContentSize":true' "$report" 2>/dev/null; then
+        sized=1
+        set_ui content_size large
+      fi
+      if [[ -z "$contrasted" ]] && grep -q '"awaitingContrast":true' "$report" 2>/dev/null; then
+        contrasted=1
+        set_ui increase_contrast enabled
+      fi
       if [[ -z "$linked" ]] && grep -q '"awaitingLink":true' "$report" 2>/dev/null; then
         linked=1
         xcrun simctl openurl "$udid" 'solidprobe://services/probe?from=simctl' || true
       fi
       if grep -q '"done":true' "$report" 2>/dev/null; then
-        node "$probe/check.mjs" "$target" "$report"
+        SOLID_SIMCTL_UNSUPPORTED="$refused_ui" node "$probe/check.mjs" "$target" "$report"
         if [[ "$target" == ios ]]; then check_ios_links; fi
+        check_scene_log
         exit
       fi
       sleep 1

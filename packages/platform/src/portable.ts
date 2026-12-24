@@ -24,7 +24,12 @@ export {
 } from 'solid-js';
 export * from './sdk/theme.jsx';
 export * from './sdk/capabilities.js';
-export * from './sdk/keyboard.js';
+export {
+  dismissKeyboard,
+  useKeyboard,
+  type SoftKeyboard,
+  type SoftKeyboardPort,
+} from './sdk/keyboard.js';
 export {
   insets,
   keyboard,
@@ -72,6 +77,7 @@ export * from './sdk/audio.js';
 export * from './sdk/drm.js';
 export * from './sdk/richText.js';
 export * from './sdk/svg.js';
+export * from './sdk/images.js';
 export * from './sdk/gestures.js';
 export * from './sdk/contacts.js';
 export * from './sdk/calendar.js';

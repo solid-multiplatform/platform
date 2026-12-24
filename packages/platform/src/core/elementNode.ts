@@ -632,6 +632,7 @@ const LightningRendererNonAnimatingProps = [
   'componentLocation',
   'data',
   'destroyed',
+  'fallbackSrc',
   'forceLoad',
   'fontStretch',
   'fontStyle',
@@ -643,6 +644,7 @@ const LightningRendererNonAnimatingProps = [
   'offsetY',
   'overflowSuffix',
   'placeholderColor',
+  'placeholderSrc',
   'preventCleanup',
   'srcHeight',
   'srcWidth',
@@ -712,6 +714,12 @@ export interface ElementNode
   _a11y?: AccessibilityProps;
   /** What `hidden` was last set to; alpha alone does not say (a fade). */
   _hidden?: boolean;
+  /**
+   * True while the colour is the one this node chose itself (transparent
+   * without a `src`, white with one), not one the app wrote: only then does
+   * a `src` change switch it.
+   */
+  _autoColor?: boolean;
   _autofocus?: any;
   _containsFlexGrow?: boolean | null;
   /** Main-axis size flex grow/shrink last wrote to this child, and its own size before that. */
@@ -1163,7 +1171,7 @@ export interface ElementNode
   /**
    * Called while a press that started on the element moves: `start` once it
    * has left the tap slop, then `move`, then `end` or `cancel`. A drag is not
-   * a click. `dragToScroll` adapts it to a scroll axis.
+   * a click. `createScrollEngine`'s `drag` follows it.
    */
   onPointerDrag?: (
     this: ElementNode,
@@ -1175,13 +1183,36 @@ export interface ElementNode
   /**
    * Called for a wheel or trackpad scroll over the element or anything inside
    * it, innermost handler first. Returning `false` passes the scroll on to
-   * the next handler out. `wheelToScroll` adapts it to a scroll axis.
+   * the next handler out.
    */
   onPointerScroll?: (
     this: ElementNode,
     event: { deltaX: number; deltaY: number },
     node: ElementNode,
   ) => boolean | void;
+  /**
+   * Called for every press on the element or anything inside it, before
+   * anything else sees the press, outermost element first; `node` is the
+   * element pressed. Return `true` to catch the press: it shows no pressed
+   * state, holds nothing and activates nothing, and a drag from it still
+   * goes to whatever takes drags there. A scroller catches a press that
+   * lands on its moving content.
+   */
+  onPointerDownCapture?: (
+    this: ElementNode,
+    point: ScenePoint,
+    node: ElementNode,
+  ) => boolean | void;
+  /**
+   * A caught press ended (lifted, cancelled, or its drag ended): called on
+   * the same elements as `onPointerDownCapture`, outermost first. A scroller
+   * lets go of content it stopped and did not drag.
+   */
+  onPointerUpCapture?: (
+    this: ElementNode,
+    point: ScenePoint,
+    node: ElementNode,
+  ) => void;
 
   /**
    * The individual padding on each side of an element, acting as an override to the `padding` array property.
@@ -1201,10 +1232,20 @@ export interface ElementNode
   stateOrder?: DollarString[];
 }
 
-/** A position in scene coordinates. */
+/** A position in scene coordinates, and when a pointer was there. */
 export interface ScenePoint {
   x: number;
   y: number;
+  /**
+   * When the pointer was here, in ms: the host's event time if the press's
+   * down carried one, else when the scene received the event (`synthetic`).
+   * One press never mixes the two.
+   */
+  time?: number;
+  /** `time` is when the scene received the event, not the host's event time. */
+  synthetic?: boolean;
+  /** What the pointer is; `undefined` when the host does not say. */
+  pointerType?: 'mouse' | 'touch' | 'pen';
 }
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
@@ -1245,6 +1286,7 @@ export class ElementNode {
     this._aspectRatio = undefined;
     this._a11y = undefined;
     this._hidden = undefined;
+    this._autoColor = undefined;
     this._autofocus = undefined;
     this._calcWidth = undefined;
     this._calcHeight = undefined;
@@ -1661,7 +1703,11 @@ export class ElementNode {
     const settings = animationSettings || this.animationSettings || {};
     // The one place the reduced-motion preference reaches a direct
     // animation; the `transition` prop is gated by Config.animationsEnabled.
-    if (wantsReducedMotion()) return landedAnimation(this, props, settings);
+    // A gesture's continuation (fling, bounce, snap glide) keeps its motion,
+    // as UIKit and Android keep scroll momentum. Motion's planRun replaces
+    // this check.
+    if (wantsReducedMotion() && settings.role !== 'gesture')
+      return landedAnimation(this, props, settings);
     // Reads return targets from here on, never the backend's value mid-run.
     for (const name in props) pinTarget(this, name);
     return new NodeAnimation(
@@ -1851,21 +1897,25 @@ export class ElementNode {
     return this.children.length > 0;
   }
 
-  set src(src) {
-    if (typeof src === 'string') {
-      this.lng.src = src;
-      if (!this.color && this.rendered) {
-        this.color = 0xffffffff;
-      }
-    } else {
-      this.color = 0x00000000;
+  /**
+   * The image URL. Anything but a non-empty string clears the image (and a
+   * texture with it) in the backend (scene contract R1). A node whose
+   * colour the app never set draws its image untinted and nothing without
+   * one; a colour the app set stays as it is.
+   */
+  set src(v) {
+    const src = typeof v === 'string' && v !== '' ? v : null;
+    this.lng.src = src;
+    if (this._autoColor === true) {
+      this.color = src === null ? 0x00000000 : 0xffffffff;
+      this._autoColor = true;
     }
   }
 
   get src(): string | null | undefined {
     // Renderer 1.8 widened `src` to `string | Blob | ImageData`. The solid
-    // `src` prop only ever assigns strings (see the setter above), so the
-    // non-string arms are unreachable through this path.
+    // `src` prop only ever assigns strings or null (see the setter above),
+    // so the other arms are unreachable through this path.
     return this.lng.src as string | null | undefined;
   }
 
@@ -2353,10 +2403,13 @@ export class ElementNode {
           node._calcHeight = true;
         }
 
-        if (!props.color && !props.src) {
-          // Default color to transparent - If you later set a src, you'll need
-          // to set color '#ffffffff'
-          props.color = 0x00000000;
+        if (!props.color) {
+          // No colour of the app's: transparent without a src, the
+          // backend's white with one, and switched by the src setter.
+          node._autoColor = true;
+          if (!props.src) {
+            props.color = 0x00000000;
+          }
         }
       }
 
@@ -2454,6 +2507,8 @@ LightningRendererNumberProps.forEach((key, slot) => {
     set(this: ElementNode, v: number | string) {
       const value =
         isColor && typeof v === 'string' && v.startsWith('#') ? hexColor(v) : v;
+      // The app's colour from now on (the src setter puts its flag back).
+      if (isColor) this._autoColor = false;
       const targets = this._targets;
       if (targets !== null) targets[slot] = num(value);
       this._sendToLightningAnimatable(key, value as number);

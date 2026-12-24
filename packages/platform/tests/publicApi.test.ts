@@ -24,11 +24,13 @@ import * as services from '@solid-multiplatform/platform/services';
 import * as webServices from '@solid-multiplatform/platform/services/web';
 import * as app from '@solid-multiplatform/platform/app';
 import * as appEntryModule from '@solid-multiplatform/platform/app/entry';
+// `./scroll` maps to dist only; its names are the source module's.
+import * as scroll from '../src/sdk/scroll.js';
 
 const names = (mod: object) => Object.keys(mod).sort();
 
 v.describe('Exports: runtime export names of every entry point', () => {
-  v.test('@solid-multiplatform/platform (src/index.ts): 306 names', () => {
+  v.test('@solid-multiplatform/platform (src/index.ts): 309 names', () => {
     v.expect(names(main)).toEqual([
       'Config',
       'DOMNode',
@@ -130,6 +132,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'deviceInfo',
       'deviceMemory',
       'dir',
+      'dismissKeyboard',
       'displayInfo',
       'displayRefreshRate',
       'downloadBytes',
@@ -176,6 +179,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'highContrastLightTheme',
       'iconDataUrl',
       'iconSvg',
+      'imageStats',
       'impact',
       'insert',
       'insertNode',
@@ -201,7 +205,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'keyExists',
       'keyboard',
       'keyboardAnimation',
-      'keyboardAwareBounds',
+      'layoutRect',
       'layoutRichText',
       'lightTheme',
       'listFiles',
@@ -266,7 +270,6 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'resetCursor',
       'resetEnvironment',
       'resolveResponsive',
-      'revealAboveKeyboard',
       'rootNode',
       'runMenuItem',
       'scaled',
@@ -325,8 +328,11 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'useLogger',
       'useTextScale',
       'useTheme',
+      'useThemeAccessor',
       'useTransition',
+      'useUiFamily',
       'vibrate',
+      'visibleSceneRect',
       'visibleSectionRows',
       'watchPosition',
       'watchSensor',
@@ -579,10 +585,31 @@ v.describe('Exports: runtime export names of every entry point', () => {
     },
   );
 
+  // scroll-u02: one physics profile and one velocity tracker. `scrollAxis`,
+  // `dragToScroll`, `wheelToScroll` and the loose constants
+  // `TOUCH_DECELERATION_RATE` and `RUBBER_BAND_COEFFICIENT` (now
+  // `UIKIT_PHYSICS`) were removed on purpose.
+  v.test(
+    '@solid-multiplatform/platform/scroll (src/sdk/scroll.ts): 9 names',
+    () => {
+      v.expect(names(scroll)).toEqual([
+        'AXIS_LOCK_SLOP',
+        'UIKIT_PHYSICS',
+        'chooseDragAxis',
+        'createScrollEngine',
+        'createVelocityTracker',
+        'flingDistance',
+        'lockDragAxis',
+        'normalizeWheelDelta',
+        'rubberBandDistance',
+      ]);
+    },
+  );
+
   // The authoring surface: what an app imports. A name here is a promise to
   // every app; add one only with an example in docs/app-api.md.
   // src/app/index.ts and src/app/entry.ts.
-  v.test('@solid-multiplatform/platform/app: 65 names', () => {
+  v.test('@solid-multiplatform/platform/app: 66 names', () => {
     v.expect(names(app)).toEqual([
       'Alert',
       'AnimatedNumber',
@@ -648,6 +675,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'usePlugin',
       'usePlugins',
       'useTheme',
+      'useUiFamily',
       'useViewport',
       'writeClipboard',
     ]);
@@ -787,7 +815,6 @@ v.describe('package.json exports', () => {
       './package.json',
       './roku',
       './roku/preset',
-      './roku/storage',
       './roku/tasks',
       './web-standard',
       './apple-tv',

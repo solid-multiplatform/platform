@@ -3,10 +3,12 @@ import { Canvas } from '@nativescript/canvas';
 import { createPhoneRoot, phoneSystemBars } from './system-bars.mjs';
 import { installServices } from '@solid-multiplatform/platform/services';
 import { appleServices } from '../nativescript/providers/apple/manifest.ts';
+import { bindAppleTextPreferences } from '../nativescript/providers/apple/accessibility.ts';
 import { liveDelegateHook } from '../apple/delegate.mjs';
 import { captureAppleLinks } from '../apple/links.mjs';
 import { captureAppleOrientation } from '../apple/orientation.mjs';
 import { bindMobileViewport } from '../nativescript/viewport.mjs';
+import { iosSoftKeyboard } from '../nativescript/ios-insets.mjs';
 import { bindSceneTouch } from '../nativescript/touch.mjs';
 import { runNativeApp } from '../nativescript/boot.mjs';
 import { bindIOSEdgeBack } from './back.mjs';
@@ -30,6 +32,9 @@ export function runIOS(loadApp, options = {}) {
       const removeServices = installServices({
         ...appleServices({
           form: 'phone',
+          // Biometrics and location only with their usage descriptions.
+          declares: (key) =>
+            !!NSBundle.mainBundle.objectForInfoDictionaryKey(key),
           links: liveDelegateHook(links, 'application:openURL:options:'),
           orientation: liveDelegateHook(
             orientation,
@@ -37,12 +42,19 @@ export function runIOS(loadApp, options = {}) {
           ),
         }),
         systemBars: phoneSystemBars(root, () => viewport?.refresh()),
+        softKeyboard: () => iosSoftKeyboard(root.ios),
         videoSurface: () =>
           import('../nativescript/video-surface.mjs').then((m) =>
             m.nativeVideoSurface(root, canvas),
           ),
       });
-      // The native controls overlay the host's black render surface.
+      // Dynamic Type and Increase Contrast: useTextScale, useHighContrast.
+      const stopText = bindAppleTextPreferences();
+      // Dark for the native controls this view hosts over the black render
+      // surface, and only for them: nothing may read this view's traits for
+      // the system's scheme, which the colorScheme service reports from the
+      // screen. Once the editor overlays take their appearance from the
+      // app's theme, this goes.
       root.ios.overrideUserInterfaceStyle = 2; // UIUserInterfaceStyleDark
       viewport = bindMobileViewport(root, 'ios');
       const touch = bindSceneTouch(canvas, 'ios');
@@ -53,6 +65,7 @@ export function runIOS(loadApp, options = {}) {
           stopBack();
           touch.dispose();
           viewport.dispose();
+          stopText();
           removeServices();
           unbindPlatform();
         },

@@ -65,12 +65,15 @@ Every target, Roku included, starts the default export through `startApp` on its
 
 ### Screen
 
-The root of a screen. It fills the viewport with the theme's background, keeps its children inside the safe area and above the software keyboard (`useViewport().keyboardInset`), lays them out as a column and moves focus between them with up and down. The geometry is computed when the viewport changes, never per frame.
+The root of a screen. It fills the viewport with the theme's background, keeps its children inside the safe area, lays them out as a column and moves focus between them with up and down. The geometry is computed when the viewport changes, never per frame. The software keyboard does not change it: when the keyboard comes up, the screen moves up with it just enough to keep the focused element in view, in one animation with the keyboard's timing.
 
 - `padding` (default `theme.spacing(8)`): space between the safe area and the content.
 - `gap` (default `theme.spacing(6)`): space between children.
 - `designSize` (default: the config's, on TV targets): lay the children out in this coordinate space and scale it to the viewport.
 - `fit` (default `extend`): what to do when the viewport's aspect ratio differs from the design's.
+- `safeAreaEdges` (default all four): the safe-area edges the screen keeps its content clear of; children read the others from `useInsets()`.
+- `avoidKeyboard` (default `true`): keep the focused element above the software keyboard.
+- `dismissKeyboardOnTap` (default: on touch hosts): while the keyboard is up, a tap on the screen's empty space dismisses it.
 
 It also takes the props of `Column`.
 
@@ -141,7 +144,7 @@ For thousands of items use `VirtualRow`, `VirtualColumn` or `VirtualGrid`: see [
 
 ### TextField and SearchField
 
-A labelled field drawn in the scene. Focus it and press Enter (or click it) and the host's own editor takes over: the system keyboard, IME and autofill; every change calls `onChange`. There is no `Controls` wrapper and no bounds to compute — the host editor comes from the app context. `SearchField` is a `TextField` that asks for the search keyboard and defaults its placeholder to the label.
+A labelled field drawn in the scene. Activate it (OK or Enter, a tap or a click) and the host's own editor takes over: the system keyboard, IME and autofill; every change calls `onChange`. Focus alone does not start editing, so moving across a form with the D-pad, autofocus and a focus restored after a dialog or Back raise no keyboard (on Roku each would open the keyboard dialog). The exception is a keyboard host (desktop, web, a phone with a hardware keyboard): when a key such as Tab moves focus onto a field, the field edits, as an `<input>` does. Editing ends when the host's editor ends it (Done, Back, Escape), when scene focus leaves the field, or when the field is disabled. A tap on a field that is editing focuses its editor again, so a keyboard the system hid (Android's Back) comes back. There is no `Controls` wrapper and no bounds to compute — the host editor comes from the app context. `SearchField` is a `TextField` that asks for the search keyboard and defaults its placeholder to the label.
 
 ```tsx
 import {
@@ -168,7 +171,12 @@ export function SignIn() {
 - `value` and `onChange`: controlled value; leave `value` out to let the field keep its own.
 - `password`: draws bullets and asks for a password keyboard.
 - `numeric`: asks for a numeric keyboard (the host's one-time-code layout).
-- `multiline`, `autofocus`, `disabled`, `width`, `height`, `onSubmit` and `purpose` are also taken.
+- `editOnFocus`: start editing whenever the field takes focus, however it got it: for a search screen that wants the keyboard at once.
+- `width`: defaults to the width of the theme's other controls, a `Select`'s: the UI family's `metrics.menuWidth` (280 on Android and the desktop, 250 on iOS, 420 on a TV, larger with the OS text size), never wider than the window's safe width less a `gutter` on each side. The field does not grow with its value.
+- `height`: at least the label's line, the value's line and the padding; a smaller one is raised to that.
+- `multiline`, `autofocus`, `disabled`, `onSubmit` and `purpose` are also taken.
+
+The field never draws outside its box. The label is one line that ends in `…` when it is too long. The value (and a password's bullets) is one line clipped to the field's content box; while it is wider than the box its end stays in view, as a platform field keeps the caret in view, and a placeholder shows its start. A host editor that draws over the scene (the web input, the phone's native field) is placed on that value line, wherever the field is drawn (scaled ancestors included), and is told which part of it clipping ancestors leave visible. While it edits the field hides only its own value text; the label stays.
 
 On a host without an editor the field still draws its label, placeholder and value; pressing Enter does nothing. The host editor is the `text` of `HostContext`, so a web build shows a real input and Roku opens its native keyboard dialog.
 
@@ -240,30 +248,46 @@ scrolling are unchanged: wheel events still step focus or reach an app
 handler, and the arrow keys keep their page/line semantics.
 
 The engine is `createScrollEngine` in `@solid-multiplatform/platform/scroll`.
-Its model and constants, kept in one module with no new dependency:
+Its physics are one object, `UIKIT_PHYSICS` (a `ScrollPhysics`), which every
+host uses; pass `physics` to change part of it. Each value comes from a
+named source:
 
-| Part             | Value / rule                                                                                                                                                                                                                  |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Release velocity | UIPanGestureRecognizer's chain: per-event finite differences, blended `0.2·current + 0.8·previous`, then `0.75·previous + 0.25·latest` at release. A drag that stops flings nowhere.                                          |
-| Deceleration     | `UIScrollViewDecelerationRateNormal` retains `0.998` of the velocity per millisecond. UIKit projects travel down to the `0.01` units/ms floor with `(abs(v) - 0.01) / abs(ln(0.998))`.                                        |
-| Minimum fling    | Below `0.25` units/ms a release does not decelerate, as on iOS.                                                                                                                                                               |
-| Rubber band      | `f(x, d, c) = (x · d · c) / (d + c · x)` with `c = 0.55` and `d` the viewport length; content never goes more than one viewport past an edge.                                                                                 |
-| Bounce           | The overshoot contracts at `0.99` per millisecond with the carried velocity (`_getBouncingDecelerationOffset`), settling within 0.5 units of the bound.                                                                       |
-| Snap             | A fling decays at the rate that lands exactly on the nearest slot (the content end is a slot too); a slow release glides into it at `0.98` per millisecond.                                                                   |
-| Axis lock        | Horizontal or vertical, decided once the gesture passes 10 scene units; ties go horizontal.                                                                                                                                   |
-| Idle             | On `Row` and `Column`, the renderer animates flings, snaps, glides and bounces. A bounce starting at the edge animates to its peak and back in two runs. A drag follows pointer events. A resting scroller schedules nothing. |
+| Part                   | Value / rule                                                                                                                                                                                | Source                                                                                               |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Deceleration           | `0.998` of the velocity kept per millisecond; a fling travels `(abs(v) - 0.01) / abs(ln(0.998))`                                                                                            | `UIScrollViewDecelerationRateNormal` (UIKit `UIScrollView.h`)                                        |
+| Glide into a snap slot | `0.99` of the distance left kept per millisecond                                                                                                                                            | `UIScrollViewDecelerationRateFast` (same header)                                                     |
+| Rubber band            | `(1 - 1 / (x · c / d + 1)) · d` with `c = 0.55` and `d` the viewport length                                                                                                                 | Grant Paul's formula; Telegram-iOS UIKit decode (`_rubberBandContentOffsetForOffset`)                |
+| Bounce                 | The overshoot contracts at `0.99` per millisecond with the carried velocity, and rests within 0.5 units                                                                                     | Telegram-iOS UIKit decode (`_getBouncingDecelerationOffset`); trace-pending                          |
+| Minimum fling          | The last sample's raw 2-D speed must reach `0.25` units/ms                                                                                                                                  | Telegram-iOS UIKit decode §4; trace-pending                                                          |
+| Projection floor       | `0.01` units/ms                                                                                                                                                                             | Telegram-iOS UIKit decode (`scrollViewWillEndDragging`)                                              |
+| Drag velocity          | Per sample, blended `0.2 · current + 0.8 · previous`                                                                                                                                        | Telegram-iOS UIKit decode (UIPanGestureRecognizer)                                                   |
+| Release velocity       | `0.75 · previous blend + 0.25 · latest`, or the latest alone when the previous is 0                                                                                                         | Telegram-iOS UIKit decode §4 and its correction                                                      |
+| Stopped pointer        | No movement for over `40` ms (event time) releases at 0: a drag that stops flings nowhere                                                                                                   | AOSP `VelocityTracker` `ASSUME_POINTER_STOPPED_TIME`; Compose `AssumePointerMoveStoppedMilliseconds` |
+| Dispatch-time lateness | `+16.7` ms on that rule when the host gave no event times                                                                                                                                   | One 60 Hz frame of JS lateness                                                                       |
+| Maximum fling          | `8` units/ms on each axis                                                                                                                                                                   | AOSP `ViewConfiguration.MAXIMUM_FLING_VELOCITY` (8000 dp/s), as a sanity cap                         |
+| Same-instant samples   | Samples under 1 ms apart merge into the next one: the movement is kept, the velocity is measured over the longer span                                                                       | One event time per input frame                                                                       |
+| Catch                  | A touch on moving content stops it where it is drawn, in bounds or not, and is not a tap: no pressed state, no hold, no `onEnter`. A drag from there follows the rubber band without a jump | UIScrollView; `RecyclerView` in `SCROLL_STATE_SETTLING`                                              |
+| Reduced Motion         | Flings, bounces and snap glides keep their motion; they continue the user's own gesture                                                                                                     | UIKit and Android keep scroll momentum (HIG: keep motion that tracks a gesture)                      |
+| Axis lock              | Horizontal or vertical, decided once the gesture passes 10 scene units; ties go horizontal                                                                                                  | Unsourced; the scene pointer's 8-unit slop replaces it                                               |
+| Idle                   | On `Row` and `Column`, the renderer animates flings, snaps, glides and bounces. A drag follows pointer events. A resting scroller schedules nothing                                         | Rule 5 of this repository                                                                            |
 
-An engine you make yourself with `createScrollEngine` steps its offset on
-`requestAnimationFrame`, as before, unless you give it a `driver`: an object
-with `animate(offset, duration, easing)`, which moves your content and returns
-the controller of that run, and `read()`, which says where the content is. The
-touch binding of `Row` and `Column` passes one that calls the node's
-`animate`.
+Release velocity is measured on the host's event times: `Point.time` from
+the host (`PointerEvent.timeStamp` on the web, including every sample of
+`getCoalescedEvents()`), carried on each `ScenePoint`. A press whose host
+gives no time runs on the times the scene received its events. The same
+estimator is exported as `createVelocityTracker` for other gestures.
 
-`scrollAxis()` models a logical offset for layout, focus reveal or virtualization.
-Its timed moves update the offset signal for callers that need intermediate
-values. To animate a scene node through the renderer, give `createScrollEngine`
-a driver or use the touch-scrolling primitives.
+`createScrollEngine` needs a `driver` where the host has no
+`requestAnimationFrame` (Roku): an object with
+`animate(offset, duration, easing, role)`, which moves your content and returns
+the controller of that run, and `read()`, which says where the content is
+drawn. `role` is `'gesture'` for a fling, bounce or snap glide and `'scroll'`
+for a programmatic `to()`; pass it on to `animate` so Reduced Motion keeps the
+gesture's motion. Without a driver the engine steps its offset on
+`requestAnimationFrame`. The touch binding of `Row` and `Column` passes a
+driver that calls the node's `animate`. To catch moving content, call
+`engine.catch()` from the scroller's `onPointerDownCapture` and
+`engine.release()` from its `onPointerUpCapture`.
 
 Use `onPullToRefresh` on a `Column` with `scroll="touch"` to reload content.
 The callback runs on release once the content stretches 64 scene units or a
@@ -277,10 +301,8 @@ same-orientation nesting; scroll automatically only as far as needed),
 [Motion](https://developer.apple.com/design/human-interface-guidelines/motion)
 (short, purposeful motion that can be cancelled) and the
 [UIScrollView](https://developer.apple.com/documentation/uikit/uiscrollview)
-reference (`decelerationRate`, bouncing). The instruction-level constants
-come from the mobile demo's researched scroller
-(`archive/mobile-demo/src/scroller.ts`, whose README records its sources);
-`src/sdk/scroll.ts` keeps the same constants.
+reference (`decelerationRate`, bouncing). `src/sdk/scroll.ts` names the
+source of every constant in the table above.
 
 ## Enter and exit transitions
 
@@ -358,6 +380,7 @@ visual content from its current position to that box.
 - `usePlugin<T>(name)`: one plugin, or `undefined` when it is not built for this target.
 - `useViewport()`: the viewport's `width`, `height`, `scale` and `insets` (`safeArea`, `systemBars`, `displayCutout`, `ime`; see [System bars and insets](/essentials/system-bars.md)), with `safeArea` and `keyboardInset` as shorthands. Reactive.
 - `useBreakpoint()`: `compact`, `medium` or `expanded`, from the viewport's width. Reactive.
+- `useUiFamily()`: `phone`, `tablet`, `tv` or `desktop`, the family the theme's type and control sizes are for, from the target and its input (a remote is `tv`) and, on a phone or tablet, the window's short side. Reactive. With `useBreakpoint()` it is the layout class: the family for how the interface is used, the breakpoint for how wide it is. See [Theming](/essentials/theming.md#sizes-per-ui-family).
 - `useTheme()`: the current theme's tokens.
 - `useColorScheme()`: an accessor of `light` or `dark`, following the device while the caller is mounted. Import `deviceColorScheme` for the raw reactive accessor, without binding the host service.
 - `useLocale()`: an accessor of the app's locale.
@@ -395,6 +418,27 @@ export function Status() {
 }
 ```
 
+The layout class is the two together. A TV and a wide window show posters; a phone, and a narrow window, a list:
+
+```tsx
+import {
+  Show,
+  useBreakpoint,
+  useUiFamily,
+} from '@solid-multiplatform/platform/app';
+
+export function Library() {
+  return (
+    <Show
+      when={useUiFamily() === 'tv' || useBreakpoint() === 'expanded'}
+      fallback={<TitleList />}
+    >
+      <PosterGrid />
+    </Show>
+  );
+}
+```
+
 ## Services
 
 One-shot calls are functions. A host that lacks the service rejects the call, so ask first with `available`:
@@ -418,7 +462,7 @@ Exported from `/app`: `share`, `readClipboard`, `writeClipboard`, `openExternal`
 
 ## Theme
 
-`Screen`, `Text` and `Button` read the theme of [Theming](/essentials/theming.md): colours, the 4-point `spacing` scale, the `typography` sizes and the focus colour. `defineTheme` makes a theme from the dark one (or a base you pass) and your changes:
+`Screen`, `Text` and `Button` read the theme of [Theming](/essentials/theming.md): colours, the 4-point `spacing` scale, the `typography` sizes, the control sizes in `metrics` and the focus colour. The sizes are those of the UI family (`useUiFamily()`) times the OS text scale: a `Button` is 44 high on iOS, 48 on Android, 32 on the desktop and the web, and 72 on a TV. `defineTheme` makes a theme from the dark one (or a base you pass) and your changes:
 
 ```tsx
 import { ThemeProvider, defineTheme } from '@solid-multiplatform/platform/app';
@@ -429,7 +473,7 @@ const brand = defineTheme({
 });
 ```
 
-Export it as `options.theme` for the whole app, or wrap part of a screen in `<ThemeProvider theme={brand}>`. A `Button` reads its colours when it is created: it does not follow a theme that changes while it is on screen.
+Export it as `options.theme` for the whole app, or wrap part of a screen in `<ThemeProvider theme={brand}>`. The `typography` you give replaces the family's sizes and is scaled by the OS text scale. A `Button` follows a theme that changes while it is on screen in its sizes and its label; its fill and its focus, hover and pressed colours are in its `style`, read when it is created.
 
 ## Target variants
 

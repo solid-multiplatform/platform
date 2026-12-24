@@ -131,42 +131,58 @@ v.describe('Screen', () => {
     v.expect(last!.y).toBe(724 - 30);
   });
 
-  v.test('keeps its content above the software keyboard', async () => {
+  v.test('keeps its layout and pans the focused field above the software keyboard', async () => {
     resize(400, 800);
-    await mount(() => (
-      <Screen ref={column} padding={8} gap={4}>
-        <view width={50} height={30} />
-        <Spacer />
-        <view width={50} height={30} />
-      </Screen>
-    ));
+    let last!: lng.ElementNode;
+    await mount(
+      () => (
+        <Screen ref={column} padding={8} gap={4}>
+          <view width={50} height={30} onEnter={() => {}} />
+          <Spacer />
+          <view ref={last} width={50} height={30} onEnter={() => {}} />
+        </Screen>
+      ),
+      {},
+      {},
+      'android',
+    );
     v.expect(column.height).toBe(800 - 16);
-    // The keyboard inset arrives with a viewport update (the memo, not a frame).
-    updateViewport(
-      {
-        width: 400,
-        height: 800,
-        scale: 1,
-        safeArea: zeroInsets,
-        keyboardInset: 300,
-        reducedMotion: false,
-      },
-      null,
+    last.setFocus();
+    await settle();
+    const layer = column.parent!;
+    const animate = v.vi.spyOn(lng.ElementNode.prototype, 'animate');
+    // The keyboard arrives with a viewport update, and its animation.
+    const keyboard = (height: number, bottom = 0) =>
+      updateViewport(
+        {
+          width: 400,
+          height: 800,
+          scale: 1,
+          safeArea: { top: 0, right: 0, bottom, left: 0 },
+          keyboard: { height, animation: { duration: 50, easing: 'linear' } },
+          reducedMotion: false,
+        },
+        null,
+      );
+    keyboard(300);
+    // The column keeps its box: the keyboard is not part of the layout.
+    v.expect([column.y, column.height]).toEqual([8, 800 - 16]);
+    // One animation of the layer above it moves the field (792 at its
+    // bottom) to 16 above the keyboard's top (500).
+    const moves = animate.mock.contexts.flatMap((self, i) =>
+      self === layer ? [animate.mock.calls[i]![0]] : [],
     );
-    v.expect([column.y, column.height]).toEqual([8, 800 - 8 - (300 + 8)]);
-    // The safe area still wins when it is larger than the keyboard.
-    updateViewport(
-      {
-        width: 400,
-        height: 800,
-        scale: 1,
-        safeArea: { top: 0, right: 0, bottom: 420, left: 0 },
-        keyboardInset: 300,
-        reducedMotion: false,
-      },
-      null,
-    );
+    v.expect(moves).toEqual([{ y: -(792 + 16 - 500) }]);
+    await animate.mock.results.at(-1)!.value.waitUntilStopped();
+    v.expect(layer.y).toBe(-308);
+    keyboard(0);
+    await animate.mock.results.at(-1)!.value.waitUntilStopped();
+    v.expect(layer.y).toBe(0);
+    // A safe area larger than the keyboard keeps the field clear already.
+    keyboard(300, 420);
     v.expect(column.height).toBe(800 - 8 - (420 + 8));
+    v.expect(layer.y).toBe(0);
+    animate.mockRestore();
   });
 
   v.test('scales a design size: extend fills, contain letterboxes', async () => {
@@ -297,13 +313,18 @@ v.describe('Button and List', () => {
     const label = button.children[0] as lng.ElementNode;
     // What a drawing backend reports once the text is measured.
     label.width = 60;
-    label.height = 30;
+    label.height = 18;
     button.updateLayout();
-    const theme = defineTheme({});
-    v.expect([label.x, label.y]).toEqual([theme.spacing(6), theme.spacing(3)]);
+    const theme = useThemeOutside();
+    // The family's control height, the label centred in it.
+    const height = theme.metrics.controlHeight;
+    v.expect([label.x, label.y]).toEqual([
+      theme.spacing(6),
+      (height - 18) / 2,
+    ]);
     v.expect([button.width, button.height]).toEqual([
       60 + 2 * theme.spacing(6),
-      Math.round(theme.typography.body * 1.25) + 2 * theme.spacing(3),
+      height,
     ]);
     v.expect(sceneSemantics(button)[0]).toMatchObject({
       role: 'button',
