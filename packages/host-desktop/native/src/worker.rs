@@ -18,7 +18,8 @@ pub type Completion = Box<dyn FnOnce(napi_env) + Send>;
 type Job = Box<dyn FnOnce() -> Completion + Send>;
 
 /// Decodes are CPU-bound and a scene loads many images at once, but a pool
-/// as wide as the machine would starve the frame of cores.
+/// as wide as the machine would starve the frame of cores: one core is left
+/// to the JavaScript thread, and no more than this many are taken.
 const MAX_THREADS: usize = 4;
 /// File operations wait on the disk, so they get threads of their own and do
 /// not hold up decodes.
@@ -66,6 +67,7 @@ impl Pool {
     }
 
     fn work(&self) {
+        lower_priority();
         loop {
             let job = {
                 let mut queue = self.queue.lock().unwrap();
@@ -102,11 +104,35 @@ pub unsafe fn wake_through_sdl() {
     WAKE_EVENT.store(SDL_RegisterEvents(1), Ordering::Relaxed);
 }
 
+/// Pool threads yield to the JavaScript thread, which makes the frames, and
+/// to the rest of the system's foreground work. On Linux their nice value is
+/// ten more than that of the thread that started them (the JavaScript
+/// thread), as Android's and Chromium's background threads have: SDL's
+/// "low" there is nice 19, which on a busy machine leaves a decode a sliver
+/// of a core.
+fn lower_priority() {
+    #[cfg(target_os = "linux")]
+    unsafe {
+        // Per thread on Linux; capped at 19.
+        libc::nice(10);
+    }
+    #[cfg(not(target_os = "linux"))]
+    unsafe {
+        SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW);
+    }
+}
+
+/// How many threads decode at once on a machine with `cores`.
+fn compute_width(cores: usize) -> usize {
+    cores.saturating_sub(1).clamp(1, MAX_THREADS)
+}
+
 /// Queues work that computes (a decode) for a pool thread.
 pub fn submit(job: impl FnOnce() -> Completion + Send + 'static) {
-    static CORES: OnceLock<usize> = OnceLock::new();
-    let cores = *CORES.get_or_init(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
-    COMPUTING.submit(Box::new(job), cores.clamp(1, MAX_THREADS));
+    static WIDTH: OnceLock<usize> = OnceLock::new();
+    let width =
+        *WIDTH.get_or_init(|| compute_width(std::thread::available_parallelism().map_or(1, |n| n.get())));
+    COMPUTING.submit(Box::new(job), width);
 }
 
 /// Queues work that waits on the disk for a thread of the file pool.
@@ -160,4 +186,37 @@ pub fn wait_for_completion(timeout: Option<Duration>) {
 /// wakes.
 pub fn take_completions() -> Vec<Completion> {
     std::mem::take(&mut *DONE.lock().unwrap())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_leave_a_core_to_the_frame() {
+        let widths: Vec<usize> = [1, 2, 4, 8, 64].into_iter().map(compute_width).collect();
+        assert_eq!(widths, [1, 1, 3, 4, 4]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn pool_threads_run_below_normal_priority() {
+        let (sender, received) = std::sync::mpsc::channel();
+        let job = |sender: std::sync::mpsc::Sender<i32>| {
+            move || -> Completion {
+                // The nice value of this thread alone.
+                let nice = unsafe { libc::getpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t) };
+                sender.send(nice).unwrap();
+                Box::new(|_| {})
+            }
+        };
+        submit(job(sender.clone()));
+        submit_waiting(job(sender.clone()));
+        submit_request(job(sender));
+        let nice: Vec<i32> = received.iter().take(3).collect();
+        take_completions();
+        // Ten below the thread that started them, this one.
+        let own = unsafe { libc::getpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t) };
+        assert!(nice.iter().all(|&nice| nice > 0 && nice == (own + 10).min(19)), "{nice:?}, this thread {own}");
+    }
 }

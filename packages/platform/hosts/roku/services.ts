@@ -424,6 +424,8 @@ export function rokuServices(
         listeners.forEach((each) => each(now));
       };
       api.setSuspendHandler(() => {
+        // A key held as the app leaves never sends its release here.
+        keys.releaseAll();
         change(false);
         api.completeSuspend();
       });
