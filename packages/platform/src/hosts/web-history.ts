@@ -41,6 +41,11 @@ const rememberDepth = (): number | undefined => {
  * and is dropped. Back between two entries with the same hash raises no
  * `hashchange`, so `popstate` is needed; an engine that raises no `popstate`
  * for a fragment change still gets its `hashchange`.
+ *
+ * Two moves in quick succession (two `back()` in one task) can raise both
+ * `popstate` events before either `hashchange` (Chromium and Firefox do). The
+ * first `hashchange` then names a location the page has already left: a later
+ * move has happened, and has its own event, so it is dropped too.
  */
 export function subscribeLocationMoves(listener: () => void): () => void {
   // Where the last `popstate` landed, until the `hashchange` of that move.
@@ -51,6 +56,7 @@ export function subscribeLocationMoves(listener: () => void): () => void {
   };
   const onHashChange = (event: Event) => {
     const to = (event as HashChangeEvent).newURL ?? window.location.href;
+    if (to !== window.location.href) return;
     const sameMove = to === landed;
     landed = undefined;
     if (!sameMove) listener();

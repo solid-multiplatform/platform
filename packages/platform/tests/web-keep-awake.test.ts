@@ -60,6 +60,9 @@ v.beforeEach(() => {
     value: {
       request: (type: string) => {
         log.push('requested ' + type);
+        // The browser refuses a hidden page.
+        if (hidden)
+          return Promise.reject(new DOMException('hidden', 'NotAllowedError'));
         const sentinel = new FakeSentinel(log);
         sentinels.push(sentinel);
         if (pendingRequests)
@@ -115,6 +118,21 @@ v.test(
     await keepAwake.set(false);
     v.expect(log.at(-1)).toBe('released');
     v.expect(sentinels[1]!.released).toBe(true);
+  },
+);
+
+v.test(
+  'set(true) while the page is hidden: the lock is taken when it is shown',
+  async () => {
+    // Playback starts in the background (the next episode, a cast session).
+    setHidden(true);
+    await keepAwake.set(true);
+    v.expect(log).toEqual([]);
+    setHidden(false);
+    await settle();
+    v.expect(log).toEqual(['requested screen']);
+    await keepAwake.set(false);
+    v.expect(log).toEqual(['requested screen', 'released']);
   },
 );
 

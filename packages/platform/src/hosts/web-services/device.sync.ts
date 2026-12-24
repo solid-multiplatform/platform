@@ -180,8 +180,8 @@ const stopWanting = () => {
 
 /**
  * The screen wake lock, held from `set(true)` to `set(false)`. A browser
- * releases it when the page is hidden; while it is held, it is asked for
- * again when the page is shown.
+ * releases it when the page is hidden and refuses it to a hidden page; while
+ * it is held, it is asked for again when the page is shown.
  */
 export const keepAwake: KeepAwakePort = {
   async set(active) {
@@ -200,10 +200,12 @@ export const keepAwake: KeepAwakePort = {
       document.addEventListener('visibilitychange', reacquireWakeLock);
     }
     if (wakeSentinel) return;
+    // A hidden page is refused the lock: it is taken when the page is shown.
+    if (document.hidden && !wakeRequest) return;
     try {
       await (wakeRequest ?? requestWakeLock(api));
     } catch (error) {
-      // Refused (a hidden page, a permissions policy): nothing is held.
+      // Refused (a permissions policy, no screen): nothing is held.
       stopWanting();
       throw error;
     }

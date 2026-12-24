@@ -135,7 +135,7 @@ What depends on the browser is decided when the host installs, by `browserDevice
 
 - On a browser TV (`tizen`, `webos`, `vizio`, `ps4`): no `haptics`, `orientation` or `systemBars`.
 - `haptics` needs `navigator.vibrate` on a touch screen (`(pointer: coarse)`): Safari has no Vibration API, and a desktop browser can have it without a motor.
-- `keepAwake` needs the Screen Wake Lock API. On Tizen, Samsung's `webapis.appcommon` comes first when the app loads `$WEBAPIS/webapis/webapis.js`: the TV's screen saver is off while keepAwake is held. A browser releases a wake lock when the page is hidden; while the app holds keepAwake the provider asks for it again when the page is shown, with a `visibilitychange` listener that exists only while it is held.
+- `keepAwake` needs the Screen Wake Lock API. On Tizen, Samsung's `webapis.appcommon` comes first when the app loads `$WEBAPIS/webapis/webapis.js`: the TV's screen saver is off while keepAwake is held. A browser releases a wake lock when the page is hidden and refuses one to a hidden page; while the app holds keepAwake (`keepAwake(true)` on a hidden page included) the provider asks for it again when the page is shown, with a `visibilitychange` listener that exists only while it is held.
 
 `tests/webgl/services-web.test.tsx` launches the web host in Chromium, Firefox and WebKit and drives the browser from outside the page (offline, the system colour scheme, the keyboard, a granted permission, a routed request). Each probe also runs against a provider that does nothing, and must fail there.
 

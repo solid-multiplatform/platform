@@ -6,8 +6,11 @@
 // later task. A history that listened to `hashchange` alone missed the first
 // (the router's stack fell out of step with the browser's and the next Back
 // skipped a screen); one that listened to both without telling them apart
-// heard the second twice, the repeat with a delta of 0.
+// heard the second twice, the repeat with a delta of 0. Two Backs in one task
+// can raise both popstate events before either hashchange, so the first
+// hashchange arrives for a location already left.
 import { afterEach, beforeEach, expect, test } from 'vitest';
+import { server } from 'vitest/browser';
 import { createBrowserHistory } from '../../src/hosts/web-history.js';
 import { links } from '../../src/hosts/web-services/device.js';
 
@@ -78,6 +81,42 @@ test('Back and Forward between same-hash and new-hash entries: one call each', a
     expect(source.read().path).toBe('/other');
   } finally {
     stop();
+  }
+});
+
+test('two Backs in one task: one call and one link per move', async () => {
+  const source = createBrowserHistory();
+  const deltas: number[] = [];
+  const seen: string[] = [];
+  const stop = source.subscribe!((delta) => deltas.push(delta));
+  const stopLinks = links.subscribe((link) => seen.push(link));
+  try {
+    source.push('/a', {});
+    source.push('/b', {});
+    source.push('/c', {});
+    position = 3;
+    // Chromium and Firefox raise both popstate events before either
+    // hashchange; the first hashchange names #/b, already left.
+    history.back();
+    history.back();
+    const end = performance.now() + 1000;
+    while (location.hash !== '#/a' && performance.now() < end)
+      await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    for (let i = 0; i < 3; i++)
+      await new Promise<void>((resolve) => setTimeout(resolve, 20));
+    const at = ['#/a', '#/b', '#/c'].indexOf(location.hash) + 1;
+    expect(at).toBeGreaterThan(0);
+    position = at;
+    // However the engine makes the moves (two of -1, one of -2), each is
+    // heard once and reaches where the page is.
+    expect(deltas.reduce((sum, delta) => sum + delta, 0)).toBe(at - 3);
+    expect(deltas).not.toContain(0);
+    expect(seen).toHaveLength(deltas.length);
+    expect(seen.at(-1)).toBe(location.href);
+    if (server.browser !== 'webkit') expect(deltas).toEqual([-1, -1]);
+  } finally {
+    stop();
+    stopLinks();
   }
 });
 
