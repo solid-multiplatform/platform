@@ -252,6 +252,8 @@ export class MotionSystem {
     c.active = false;
     c.truth = false;
     c.value = leg.sentTo;
+    // A pause or resume of the leg still queued has nothing left to act on.
+    c.op = undefined;
     if (lost && !node.destroyed) this.queue(node, c, { action: 'snap', to: leg.sentTo });
     node.setMotionModel(leg.key, leg.to);
     // The flush writes the mapped value if the mapping moved during the run (R10).

@@ -364,6 +364,165 @@ test('R10: a mapping that changes under a run lands when the run ends', async (t
   assert.deepEqual(translation(node), [50, 0]);
 });
 
+test('R5: a pause holds the read and the device together, the app\'s and the renderer\'s; a start held before it went out starts from the JS value', async (t) => {
+  const { renderer, advance } = setup(t);
+  const node = box(renderer);
+  renderer.flush();
+  await turn();
+  const run = node.animate({ x: 1000 }, LINEAR).start();
+  renderer.flush();
+  await turn();
+  advance(300);
+  await turn();
+  run.pause();
+  renderer.flush();
+  await turn();
+  advance(500);
+  await turn();
+  assert.equal(node.x, 300, 'a read moved while paused');
+  assert.equal(translation(node)[0], 300, 'the device moved while paused');
+  run.start();
+  renderer.flush();
+  await turn();
+  advance(200);
+  await turn();
+  assert.equal(node.x, 500);
+  assert.equal(translation(node)[0], 500);
+
+  // The app goes to the background: the renderer holds every run.
+  renderer.pause();
+  renderer.flush();
+  await turn();
+  advance(5000);
+  await turn();
+  await macrotask();
+  assert.equal(run.state, 'running');
+  assert.equal(node.x, 500);
+  assert.equal(translation(node)[0], 500);
+  renderer.resume();
+  renderer.flush();
+  await turn();
+  advance(250);
+  await turn();
+  assert.equal(node.x, 750);
+  assert.equal(translation(node)[0], 750);
+  advance(250);
+  await turn();
+  await macrotask();
+  assert.equal(run.state, 'stopped');
+  assert.equal(node.x, 1000);
+
+  // Paused before its start went out: nothing moves, then it starts from where JS had it.
+  const other = box(renderer, { x: 40 });
+  const held = other.animate({ x: 1040 }, LINEAR).start();
+  held.pause();
+  renderer.flush();
+  await turn();
+  advance(400);
+  await turn();
+  assert.equal(translation(other)[0], 40);
+  assert.equal(other.x, 40);
+  held.start();
+  renderer.flush();
+  await turn();
+  advance(500);
+  await turn();
+  assert.equal(other.x, 540);
+  assert.equal(translation(other)[0], 540);
+});
+
+test('R3: a write made with stop() in the same turn lands, whichever comes first', async (t) => {
+  const { renderer, advance } = setup(t);
+  for (const writeFirst of [false, true]) {
+    const node = box(renderer);
+    renderer.flush();
+    await turn();
+    const run = node.animate({ x: 1000 }, LINEAR).start();
+    renderer.flush();
+    await turn();
+    advance(400);
+    await turn();
+    if (writeFirst) node.x = 77;
+    run.stop();
+    if (!writeFirst) node.x = 77;
+    assert.equal(node.x, 77);
+    renderer.flush();
+    await turn();
+    assert.equal(translation(node)[0], 77, (writeFirst ? 'write, stop' : 'stop, write') + ': the device');
+    advance(1000);
+    await turn();
+    await macrotask();
+    renderer.flush();
+    await turn();
+    assert.equal(translation(node)[0], 77);
+    assert.equal(node.x, 77);
+  }
+});
+
+test('R4: a pause the app asks for as the run ends sends nothing after the end report', async (t) => {
+  const { renderer, advance } = setup(t);
+  const node = box(renderer);
+  renderer.flush();
+  await turn();
+  const log = device.record();
+  const run = node.animate({ x: 100 }, { duration: 100, easing: 'linear' }).start();
+  renderer.flush();
+  await turn();
+  // The device ends the run; its report is on the way when the app pauses.
+  advance(100);
+  run.pause();
+  await turn();
+  await macrotask();
+  assert.equal(run.state, 'stopped');
+  renderer.flush();
+  await turn();
+  await macrotask();
+  assert.deepEqual(
+    requestsIn(log, node, 'xRequest').map((request) => request.action),
+    ['start'],
+    'a request went out for a run that had ended',
+  );
+  assert.equal(node.x, 100);
+  assert.equal(translation(node)[0], 100);
+});
+
+test('absX and absY of a child follow a moving parent, and the world cache once it lands', async (t) => {
+  const { renderer, advance } = setup(t);
+  const parent = box(renderer, { w: 1000, h: 500 });
+  const child = box(renderer, { x: 10, y: 5, parent });
+  renderer.flush();
+  await turn();
+  assert.deepEqual([child.absX, child.absY], [10, 5]);
+  parent.animate({ x: 100, y: 200 }, { duration: 100, easing: 'linear' }).start();
+  renderer.flush();
+  await turn();
+  advance(50);
+  await turn();
+  assert.deepEqual([child.absX, child.absY], [60, 105]);
+  advance(50);
+  await turn();
+  await macrotask();
+  assert.equal(renderer.nativeMotion.attached, 0);
+  assert.deepEqual([child.absX, child.absY], [110, 205]);
+});
+
+test('R8: a node destroyed with its start queued sends nothing, and no channel stays attached', async (t) => {
+  const { renderer } = setup(t);
+  const node = box(renderer);
+  renderer.flush();
+  await turn();
+  const log = device.record();
+  const run = node.animate({ x: 1000, alpha: 0 }, LINEAR).start();
+  const stopped = run.waitUntilStopped();
+  node.destroy();
+  renderer.flush();
+  await turn();
+  await stopped;
+  assert.deepEqual([...requestsIn(log, node, 'xRequest'), ...requestsIn(log, node, 'alphaRequest')], []);
+  assert.equal(renderer.nativeMotion.attached, 0);
+  assert.equal(renderer.nativeMotion.live.size, 0);
+});
+
 test('stats() counts runs started on each clock and arms no timer', async (t) => {
   const renderer = new SceneGraphRenderer({ flushBudgetMs: Infinity }, createElement('group'), { nativeMotion: true });
   t.after(() => {

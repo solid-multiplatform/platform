@@ -10,7 +10,9 @@ import {
   createRenderer,
   setRendererFactory,
 } from '@solid-multiplatform/platform';
+import { createSignal } from 'solid-js';
 import {
+  LayoutTransition,
   Row,
   ScreenTransition,
   SharedElementFlight,
@@ -163,6 +165,95 @@ test("Right then Left inside the Row's scroll settles with the focused item in v
     expect(left + 300).toBeLessThanOrEqual(1920);
   } finally {
     dispose();
+  }
+});
+
+test('Right then Left inside a centring Row whose curves both run natively settles with the focused item centred', async () => {
+  const keys = new Keys();
+  const linear = { x: { duration: 300, easing: 'linear' } };
+  let row!: ElementNode;
+  const dispose = mount(() => {
+    useFocusManager(undefined, keys);
+    return (
+      <Row
+        ref={row}
+        autofocus
+        scroll="center"
+        width={1920}
+        height={200}
+        transitionLeft={linear}
+        transitionRight={linear}
+      >
+        {Array.from({ length: 20 }, () => (
+          <view width={300} height={200} color={0x385f92ff} />
+        ))}
+      </Row>
+    );
+  });
+  try {
+    await sleep(100);
+    for (let i = 0; i < 6; i++) {
+      keys.press('ArrowRight');
+      await sleep(400);
+    }
+    // Back inside the forward run: the target is computed from where the row is.
+    keys.press('ArrowRight');
+    await sleep(60);
+    keys.press('ArrowLeft');
+    await vi.waitFor(
+      () => {
+        expect(row.selected).toBe(6);
+        const item = row.children[6] as ElementNode;
+        const left = shown(row).translation[0] + shown(item).translation[0];
+        expect(left).toBe((1920 - 300) / 2);
+        expect(shown(row).translation[0]).toBe(row.x);
+      },
+      { timeout: 2000 },
+    );
+  } finally {
+    dispose();
+  }
+});
+
+test('a LayoutTransition starts where the content was painted, also when it interrupts itself', async () => {
+  // One clock for the renderer and the render thread, so a read mid-run is what the device shows.
+  const clock = { now: performance.now() };
+  const now = vi.spyOn(performance, 'now').mockImplementation(() => clock.now);
+  device.manual(clock.now);
+  const advance = (ms: number) => {
+    clock.now += ms;
+    device.advance(ms);
+  };
+  const [bounds, setBounds] = createSignal({
+    x: 0,
+    y: 0,
+    width: 200,
+    height: 100,
+  });
+  let probe!: ElementNode;
+  const dispose = mount(() => (
+    <LayoutTransition bounds={bounds()} duration={400} easing="linear">
+      <view ref={probe} width={200} height={100} color={0x385f92ff} />
+    </LayoutTransition>
+  ));
+  try {
+    await commits();
+    const content = probe.parent as ElementNode;
+    setBounds({ x: 500, y: 300, width: 200, height: 100 });
+    await commits();
+    expect(shown(content).translation).toEqual([-500, -300]);
+    advance(200);
+    expect(shown(content).translation).toEqual([-250, -150]);
+    // Painted at 250, 150: the box goes back to 0, 0 from there.
+    setBounds({ x: 0, y: 0, width: 200, height: 100 });
+    await commits();
+    expect(shown(content).translation).toEqual([250, 150]);
+    advance(400);
+    await commits();
+    expect(shown(content).translation).toEqual([0, 0]);
+  } finally {
+    dispose();
+    now.mockRestore();
   }
 });
 
