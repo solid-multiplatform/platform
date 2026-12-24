@@ -8,13 +8,13 @@ import { RouteScroller } from '../../src/shell/RouteScroller';
 import { tabs, type RouteDef } from '../../src/routes';
 import { labs } from '../../src/labs/catalog';
 import { focusIds } from '../../src/automation/snapshot';
-import { mountShell, profiles, until } from './harness';
+import { mountShell, profile, until } from './harness';
 
 v.test(
   'names every control, its role and text, and the focus path',
   async () => {
     const mounted = mountShell(ios, {
-      profile: profiles.phone,
+      profile: profile('phone'),
       initial: '/labs',
     });
     try {
@@ -78,8 +78,8 @@ const table: RouteDef[] = [
 ];
 
 v.test('a node on screen but outside its clip is not visible', async () => {
-  const profile = profiles.phone;
-  const mounted = mountShell(ios, { profile, routes: table });
+  const p = profile('phone');
+  const mounted = mountShell(ios, { profile: p, routes: table });
   try {
     await until(() => mounted.node('tall.row0')?.focused === true);
     const clip = mounted.node('screen:tall')!.rect;
@@ -87,8 +87,7 @@ v.test('a node on screen but outside its clip is not visible', async () => {
       .snap()
       .filter((node) => node.id.startsWith('tall.row'))
       .find(
-        (node) =>
-          node.rect[1] >= clip[1] + clip[3] && node.rect[1] < profile.height,
+        (node) => node.rect[1] >= clip[1] + clip[3] && node.rect[1] < p.height,
       );
     v.expect(
       below,
@@ -103,7 +102,7 @@ v.test('a node on screen but outside its clip is not visible', async () => {
 });
 
 v.test('a node whose alpha is 0 is not visible', async () => {
-  const mounted = mountShell(tv, { profile: profiles.tv1080, tv: true });
+  const mounted = mountShell(tv, { profile: profile('tv-1080') });
   try {
     await until(() => mounted.node('home.labs')?.focused === true);
     v.expect(mounted.node('nav.labels')!.visible).toBe(false);

@@ -66,8 +66,14 @@ v.test('screens and shell read neither the viewport nor the platform', () => {
 });
 
 v.test('only the shell turns scrolling off', () => {
+  // The Screen and the frame inside it hold the chrome and the outlet, both
+  // sized to fit; everything a route shows scrolls (RouteScroller).
   const hits = scan(['.'], /scroll=["{']*none/);
-  v.expect(hits.map((hit) => hit.file)).toEqual(['shell/Shell.tsx']);
+  v.expect(hits.map((hit) => hit.file).sort()).toEqual([
+    'shell/Frame.tsx',
+    'shell/Frame.tsx',
+    'shell/Shell.tsx',
+  ]);
 });
 
 v.test('no file is named after a framework component', () => {

@@ -9,6 +9,7 @@
 import {
   createComponent,
   createContext,
+  createEffect,
   createMemo,
   onCleanup,
   untrack,
@@ -151,6 +152,28 @@ export function RouterProvider(
   });
 }
 
+/**
+ * Selects `node` in each container from it up to `root`, as focus arriving
+ * there would (each Row or Column scrolls to its new selection), without
+ * moving focus. It stops at `root`: the frame above it keeps the selection
+ * of the chrome that has focus.
+ */
+function selectWithin(root: ElementNode, node: ElementNode): void {
+  let child = node;
+  for (let at = node.parent; at !== undefined; at = at.parent) {
+    const last = at.selected;
+    const index = at.children.indexOf(child);
+    if (typeof last === 'number' && index >= 0 && index !== last) {
+      at.selected = index;
+      const changed = (at as { onSelectedChanged?: unknown }).onSelectedChanged;
+      if (typeof changed === 'function')
+        changed.call(at, index, at, child, last);
+    }
+    if (at === root) return;
+    child = at;
+  }
+}
+
 function createRouter(options: RouterOptions): Router {
   const table = options.routes ?? appRoutes;
   const history = createScreenHistory<undefined>({
@@ -165,6 +188,24 @@ function createRouter(options: RouterOptions): Router {
   let focusTarget: string | undefined;
   let keepChromeFocus = false;
   const memory = new Map<TabId, { path: string; focus?: string }>();
+  // The mounted route's root, and the id that last had focus inside it: a
+  // tab switch made in the chrome (a tap or Enter on a destination moves
+  // focus there first) must remember the place in the content, not the
+  // destination. Updated when focus moves, never otherwise.
+  let routeRoot: ElementNode | undefined;
+  let contentFocus: string | undefined;
+  createEffect(() => {
+    const path = focusPath();
+    if (routeRoot === undefined) return;
+    const at = path.indexOf(routeRoot);
+    for (let i = 0; i <= at; i++) {
+      const id = path[i]!.id;
+      if (typeof id === 'string' && id !== '') {
+        contentFocus = id;
+        return;
+      }
+    }
+  });
 
   const current = createMemo(() => matchPath(history.current().path, table));
   // Each entry's depth by its id: the host can move the stack itself (a
@@ -176,12 +217,6 @@ function createRouter(options: RouterOptions): Router {
   const arm = (path: string) => {
     focusTarget = splitPath(path).query['focus'];
     keepChromeFocus = false;
-  };
-  const focusedId = (): string | undefined => {
-    const focused = focusPath()[0];
-    return typeof focused?.id === 'string' && focused.id !== ''
-      ? focused.id
-      : undefined;
   };
   const level = (value: number) => {
     levels.set(history.current().id, value);
@@ -219,7 +254,7 @@ function createRouter(options: RouterOptions): Router {
     tab(id, toRoot) {
       const from = current().def.tab;
       if (from !== undefined)
-        memory.set(from, { path: current().path, focus: focusedId() });
+        memory.set(from, { path: current().path, focus: contentFocus });
       if (toRoot) memory.delete(id);
       const remembered = memory.get(id);
       keepChromeFocus = focusPath().some((node) => node.id === 'nav');
@@ -249,13 +284,20 @@ function createRouter(options: RouterOptions): Router {
       const stay = keepChromeFocus;
       focusTarget = undefined;
       keepChromeFocus = false;
+      routeRoot = root;
+      contentFocus = undefined;
       const node =
         id === undefined
           ? undefined
           : root.id === id
             ? root
             : root.searchChildrenById(id);
-      if (stay) return;
+      if (stay) {
+        // Focus stays on the chrome; the content shows its place, and
+        // moving into it lands there.
+        if (node !== undefined) selectWithin(root, node);
+        return;
+      }
       if (node !== undefined) node.setFocus();
       else root.setFocus();
     },

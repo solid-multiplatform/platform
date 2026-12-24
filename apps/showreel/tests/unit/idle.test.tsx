@@ -10,7 +10,7 @@ import {
   type LinksPort,
 } from '@solid-multiplatform/platform/services';
 import App from '../../src/app';
-import { mount, profiles, until } from './harness';
+import { mount, profile, until } from './harness';
 
 function fakeLinks(initial: string | null) {
   const unsubscribe = v.vi.fn();
@@ -38,7 +38,7 @@ v.test('without automation the app installs nothing', async () => {
   const uninstall = installServices({ links: fake.links });
   const frames = frameListeners();
   const log = v.vi.spyOn(console, 'log');
-  const mounted = mount(() => <App />, { profile: profiles.desktopOdd });
+  const mounted = mount(() => <App />, { profile: profile('desktop-odd') });
   try {
     await until(() => mounted.node('labs.diagnostics')?.focused === true);
     v.expect(globalThis.__showreel).toBeUndefined();
@@ -67,7 +67,7 @@ v.test(
       .mockImplementation((line: unknown) => {
         lines.push(String(line));
       });
-    const mounted = mount(() => <App />, { profile: profiles.desktopOdd });
+    const mounted = mount(() => <App />, { profile: profile('desktop-odd') });
     try {
       await until(() => mounted.node('labs.diagnostics')?.focused === true);
       await until(() => fake.subscribe.mock.calls.length > 0);

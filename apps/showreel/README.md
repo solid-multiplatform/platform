@@ -25,9 +25,9 @@ Every script calls `solid-platform build <target>`; the CLI writes `targets/<tar
 | `Chrome.ios.tsx`      | ios                                        | A tab bar at the bottom, 49 pt                                                             |
 | `Chrome.desktop.tsx`  | desktop                                    | A WinUI navigation pane, 48 wide below 960 and 320 from 960, and the framework's title bar |
 | `Chrome.tv.tsx`       | roku, android-tv, tizen, webos, vizio, ps4 | A focus-expanding rail; Back at a tab root goes to the rail, then to Home, then asks       |
-| `Chrome.apple-tv.tsx` | apple-tv                                   | A tab bar at the top that switches on focus                                                |
+| `Chrome.apple-tv.tsx` | apple-tv                                   | A tab bar at the top, 46 pt from the screen's top, that switches on focus                  |
 
-Every route renders in a `RouteScroller` (`src/shell/RouteScroller.tsx`), the one file that knows how a route scrolls. Screens place things by layout only; `tests/unit/guards.test.ts` checks that no screen uses a literal position or size, the viewport or the platform.
+The chrome and the outlet sit in a `Frame` (`src/shell/Frame.tsx`), a Row or Column that never scrolls. Every route renders in a `RouteScroller` (`src/shell/RouteScroller.tsx`), the one file that knows how a route scrolls. Screens place things by layout only; `tests/unit/guards.test.ts` checks that no screen uses a literal position or size, the viewport or the platform.
 
 ## Routes and ids
 
@@ -94,7 +94,7 @@ Lines are ASCII (other characters are escaped as `\uXXXX`). A line longer than 8
 cd ../../packages/platform && npx vitest run --project showreel
 ```
 
-They mount the shell on the DOM backend in jsdom at the sizes of each family (`tests/unit/harness.tsx`): phones in both orientations, tablets, desktop windows from 480 to 3440 wide, and TVs at 720p, 1080p and 4K.
+They mount the shell on the DOM backend in jsdom at the viewport profiles of `packages/platform/tests/verify/profiles.ts` (phones in both orientations, tablets, desktop windows from 480 to 2560 wide, TVs at 720p, 1080p and 4K), the one profile table. `overflow.test.tsx` audits every route under its target's chrome at every profile. Three cases in `chrome.test.tsx` are expected to fail until the layout track lands core-engine-v04: the shell keeps its first size when the window or the orientation changes.
 
 ## Assets
 

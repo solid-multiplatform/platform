@@ -4,7 +4,9 @@
  *
  * - web and browser TVs: the page URL's query (`?route=%2Fbrowse&automation=1`);
  * - Android and iOS: the launch link (`showreel://open?route=...`);
- * - desktop: the argument vector (`-- showreel://open?route=...`, `--hud`);
+ * - desktop: a link among the arguments (`-- showreel://open?route=...`):
+ *   the host's `initial()` is the first argument that looks like a URL, so
+ *   every parameter goes in that link's query;
  * - Roku: the deep link the firmware passed
  *   (`roku://deeplink?contentId=showreel&mediaType=special&route=...`);
  * - a host that already has key/value pairs: the record itself.

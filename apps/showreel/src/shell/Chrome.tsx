@@ -5,7 +5,8 @@
  * (m3.material.io/components/navigation-bar, /navigation-rail).
  */
 import { Match, Switch, type JSX } from 'solid-js';
-import { Column, Row, useBreakpoint } from '@solid-multiplatform/platform/app';
+import { useBreakpoint } from '@solid-multiplatform/platform/app';
+import { Frame } from './Frame';
 import { NavRail, type NavRailMetrics } from './NavRail';
 import { RouteOutlet } from './RouteOutlet';
 import { TabBar, type TabBarMetrics } from './TabBar';
@@ -35,16 +36,16 @@ export function Chrome(): JSX.Element {
   return (
     <Switch>
       <Match when={width() === 'compact'}>
-        <Column id="frame" gap={0} flexBoundary="fixed">
+        <Frame direction="column">
           <RouteOutlet />
           <TabBar metrics={bar} />
-        </Column>
+        </Frame>
       </Match>
       <Match when={width() !== 'compact'}>
-        <Row id="frame" gap={0} flexBoundary="fixed" flexCrossBoundary="fixed">
+        <Frame direction="row">
           <NavRail metrics={rail} expanded={width() === 'expanded'} />
           <RouteOutlet />
-        </Row>
+        </Frame>
       </Match>
     </Switch>
   );

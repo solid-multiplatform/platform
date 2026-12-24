@@ -7,18 +7,19 @@
 import { createComponent, type JSX } from 'solid-js';
 import * as lng from '@solid-multiplatform/platform';
 import { useFocusManager } from '@solid-multiplatform/platform/focusManager';
-import type { PlatformTarget } from '@solid-multiplatform/platform/capabilities';
 import { renderer } from '../../../../packages/platform/tests/setup';
 import {
   AppScope,
   HostScope,
 } from '../../../../packages/platform/src/app/context';
-import { setCapabilities } from '../../../../packages/platform/src/sdk/capabilities';
-import {
-  updateViewport,
-  zeroInsets,
-} from '../../../../packages/platform/src/sdk/viewport';
+import { updateViewport } from '../../../../packages/platform/src/sdk/viewport';
 import { createMemoryHistory } from '../../../../packages/platform/src/core/history';
+import {
+  applyProfile,
+  profile,
+  safeAreaOf,
+  type Profile,
+} from '../../../../packages/platform/tests/verify/profiles';
 import { ShellFrame } from '../../src/shell/Shell';
 import type { ChromeVariant } from '../../src/shell/nav';
 import type { RouteDef } from '../../src/routes';
@@ -28,71 +29,7 @@ import {
   type SnapNode,
 } from '../../src/automation/snapshot';
 
-export interface Insets {
-  top: number;
-  right: number;
-  bottom: number;
-  left: number;
-}
-
-export interface Profile {
-  name: string;
-  width: number;
-  height: number;
-  target: PlatformTarget;
-  safeArea: Insets;
-}
-
-const none: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
-const p = (
-  name: string,
-  width: number,
-  height: number,
-  target: PlatformTarget,
-  safeArea: Insets = none,
-): Profile => ({ name, width, height, target, safeArea });
-
-/**
- * The sizes of design 4.3, local until app-u03 replaces them with verify's
- * PROFILES. Safe areas are the devices' own: iPhone SE (status bar), iPhone
- * 15 (Dynamic Island and home indicator, in both orientations), a Pixel's
- * status and gesture bars, an iPad's.
- */
-export const profiles = {
-  phoneSe: p('phone-se', 375, 667, 'ios', { ...none, top: 20 }),
-  phone: p('phone', 390, 844, 'ios', {
-    top: 47,
-    right: 0,
-    bottom: 34,
-    left: 0,
-  }),
-  phoneLandscape: p('phone-landscape', 844, 390, 'ios', {
-    top: 0,
-    right: 47,
-    bottom: 21,
-    left: 47,
-  }),
-  tablet: p('tablet', 820, 1180, 'ios', { ...none, top: 24, bottom: 20 }),
-  androidPhone: p('android-phone', 412, 915, 'android', {
-    ...none,
-    top: 24,
-    bottom: 24,
-  }),
-  androidTablet: p('android-tablet', 800, 1280, 'android', {
-    ...none,
-    top: 24,
-    bottom: 24,
-  }),
-  desktopSmall: p('desktop-small', 800, 600, 'desktop'),
-  desktopNarrow: p('desktop-narrow', 480, 900, 'desktop'),
-  desktopOdd: p('desktop-odd', 1003, 631, 'web'),
-  desktop: p('desktop', 1280, 720, 'desktop'),
-  desktopUltrawide: p('desktop-ultrawide', 3440, 1440, 'desktop'),
-  tv720: p('tv-720', 1280, 720, 'roku'),
-  tv1080: p('tv-1080', 1920, 1080, 'tizen'),
-  tv4k: p('tv-4k', 3840, 2160, 'android-tv'),
-  appleTv: p('apple-tv', 1920, 1080, 'apple-tv'),
-} satisfies Record<string, Profile>;
+export { profile, type Profile };
 
 /** TV variants draw in this design space (solid-platform.config.json). */
 export const designSize = { width: 1920, height: 1080 };
@@ -124,34 +61,20 @@ export interface Mounted {
   node(id: string): SnapNode | undefined;
 }
 
-export function applyProfile(profile: Profile, keyboardInset = 0): void {
-  setCapabilities(profile.target);
-  updateViewport(
-    {
-      width: profile.width,
-      height: profile.height,
-      scale: 1,
-      safeArea: profile.safeArea,
-      keyboardInset,
-      reducedMotion: false,
-    },
-    null,
-  );
-}
-
-export function resetProfile(): void {
-  setCapabilities('web');
-  updateViewport(
-    {
-      width: 1920,
-      height: 1080,
-      scale: 1,
-      safeArea: zeroInsets,
-      keyboardInset: 0,
-      reducedMotion: false,
-    },
-    null,
-  );
+/**
+ * Opens (height > 0) or closes the software keyboard on the profile the
+ * scene is shown at, as a host reports it.
+ */
+export function setKeyboard(p: Profile, height: number): void {
+  updateViewport({
+    width: p.width,
+    height: p.height,
+    scale: 1,
+    safeArea: p.safe,
+    insets: p.insets ?? {},
+    keyboard: { height },
+    reducedMotion: false,
+  });
 }
 
 /** Mounts `app` as a host would: focus manager, host scope and app scope. */
@@ -159,11 +82,10 @@ export function mount(
   app: () => JSX.Element,
   options: {
     profile: Profile;
-    tv?: boolean;
     host?: Record<string, unknown>;
   },
 ): Mounted {
-  applyProfile(options.profile);
+  const restore = applyProfile(options.profile);
   const before = lng.rootNode.children.slice();
   const stop = renderer.render(() => {
     useFocusManager();
@@ -177,7 +99,8 @@ export function mount(
         return createComponent(AppScope.Provider, {
           value: {
             plugins: {},
-            designSize: options.tv ? designSize : undefined,
+            designSize:
+              options.profile.family === 'tv' ? designSize : undefined,
           },
           get children() {
             return app();
@@ -195,7 +118,7 @@ export function mount(
         lng.rootNode.removeChild(child);
         if (lng.isElementNode(child)) child.destroy();
       }
-      resetProfile();
+      restore();
     },
     snap,
     node: (id) => snap().find((entry) => entry.id === id),
@@ -207,9 +130,9 @@ export function mountShell(
   variant: ChromeVariant,
   options: {
     profile: Profile;
-    tv?: boolean;
     initial?: string;
     routes?: readonly RouteDef[];
+    host?: Record<string, unknown>;
   },
 ): Mounted {
   return mount(
@@ -234,13 +157,13 @@ export function inside(inner: Rect, outer: Rect): boolean {
   );
 }
 
-/** The viewport less the safe area, in root units. */
-export function safeRect(profile: Profile): Rect {
-  const s = profile.safeArea;
+/** The viewport less the safe area the profile publishes, in root units. */
+export function safeRect(p: Profile): Rect {
+  const s = safeAreaOf(p);
   return [
     s.left,
     s.top,
-    profile.width - s.left - s.right,
-    profile.height - s.top - s.bottom,
+    p.width - s.left - s.right,
+    p.height - s.top - s.bottom,
   ];
 }

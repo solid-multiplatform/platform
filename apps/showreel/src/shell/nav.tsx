@@ -27,13 +27,17 @@ export interface ChromeVariant {
   /**
    * The safe-area edges the shell's Screen keeps clear, when not all four:
    * a bottom bar applies the bottom inset itself, so its surface reaches
-   * the edge of the screen under the home indicator or gesture bar.
+   * the edge of the screen under the home indicator or gesture bar; tvOS's
+   * tab bar sits where the system puts it, inside the top inset.
    */
   safeAreaEdges?: () => readonly Edge[] | undefined;
 }
 
 /** The Screen's edges for a chrome with a bar at the bottom. */
 export const aboveBottomBar: readonly Edge[] = ['top', 'left', 'right'];
+
+/** The Screen's edges for a chrome with a bar at a fixed place at the top. */
+export const belowTopBar: readonly Edge[] = ['left', 'right', 'bottom'];
 
 /** The stable id of a destination in the chrome. */
 export const navId = (tab: TabId): string => 'nav.' + tab;

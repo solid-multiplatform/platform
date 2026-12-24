@@ -9,12 +9,9 @@
  * height as an inset, so `Screen` keeps the content below it.
  */
 import { Show, useContext, type JSX } from 'solid-js';
-import {
-  HostScope,
-  Row,
-  useBreakpoint,
-} from '@solid-multiplatform/platform/app';
+import { HostScope, useBreakpoint } from '@solid-multiplatform/platform/app';
 import { Portal, TitleBar } from '@solid-multiplatform/platform/primitives';
+import { Frame } from './Frame';
 import { NavRail, type NavRailMetrics } from './NavRail';
 import { RouteOutlet } from './RouteOutlet';
 
@@ -37,10 +34,10 @@ export function Chrome(): JSX.Element {
   const chrome = useContext(HostScope)?.chrome;
   return (
     <>
-      <Row id="frame" gap={0} flexBoundary="fixed" flexCrossBoundary="fixed">
+      <Frame direction="row">
         <NavRail metrics={pane} expanded={width() === 'expanded'} />
         <RouteOutlet />
-      </Row>
+      </Frame>
       <Show when={chrome !== undefined && chrome.mode !== 'native'}>
         <Portal>
           <TitleBar title="Showreel" />

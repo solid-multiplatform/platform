@@ -10,7 +10,7 @@ import { pressKey } from '@solid-multiplatform/platform/focusManager';
 import * as ios from '../../src/shell/Chrome.ios';
 import { RouteScroller } from '../../src/shell/RouteScroller';
 import type { RouteDef } from '../../src/routes';
-import { inside, mountShell, profiles, settle, still, until } from './harness';
+import { inside, mountShell, profile, settle, still, until } from './harness';
 
 const ROWS = 18;
 const rows = Array.from({ length: ROWS }, (_, i) => i);
@@ -41,8 +41,8 @@ const down = { key: 'ArrowDown', keyCode: 40, repeat: false };
 v.test(
   'Down reaches the last row of a route three screens tall, and shows it',
   async () => {
-    const profile = profiles.phoneLandscape;
-    const mounted = mountShell(ios, { profile, routes: table });
+    const p = profile('phone-landscape');
+    const mounted = mountShell(ios, { profile: p, routes: table });
     try {
       await until(() => mounted.node('tall.row0')?.focused === true);
       const clip = mounted.node('screen:tall')!;
@@ -50,7 +50,7 @@ v.test(
       const content = mounted.snap().filter((n) => n.id.startsWith('tall.row'));
       const bottom = Math.max(...content.map((n) => n.rect[1] + n.rect[3]));
       // The content is at least three viewport-heights tall.
-      v.expect(bottom - clip.rect[1]).toBeGreaterThan(3 * profile.height - 100);
+      v.expect(bottom - clip.rect[1]).toBeGreaterThan(3 * p.height - 100);
       v.expect(mounted.node(last)!.visible).toBe(false);
 
       for (let i = 1; i < ROWS; i++) {

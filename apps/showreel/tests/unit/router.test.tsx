@@ -1,11 +1,14 @@
 /** The router over the screen history (design 6). */
 import * as v from 'vitest';
 import { Button } from '@solid-multiplatform/platform/app';
+import { activateNode } from '@solid-multiplatform/platform/input';
+import { pressKey } from '@solid-multiplatform/platform/focusManager';
+import { findById } from '../../src/automation/snapshot';
 import * as ios from '../../src/shell/Chrome.ios';
 import { RouteScroller } from '../../src/shell/RouteScroller';
 import { useRouter, type Router } from '../../src/shell/router';
 import type { RouteDef } from '../../src/routes';
-import { mountShell, profiles, settle, until } from './harness';
+import { mountShell, profile, settle, until } from './harness';
 
 let router: Router | undefined;
 const renders: Record<string, number> = {};
@@ -47,7 +50,7 @@ v.test(
   'a deep link builds the shell once and focuses the id it names',
   async () => {
     const mounted = mountShell(ios, {
-      profile: profiles.phone,
+      profile: profile('phone'),
       routes: table,
       initial: '/browse/7?focus=item.two',
     });
@@ -65,7 +68,7 @@ v.test(
 );
 
 v.test('go pushes, back pops, setQuery replaces', async () => {
-  const mounted = mountShell(ios, { profile: profiles.phone, routes: table });
+  const mounted = mountShell(ios, { profile: profile('phone'), routes: table });
   try {
     await until(() => mounted.node('home.one')?.focused === true);
     router!.go('/browse');
@@ -86,7 +89,10 @@ v.test('go pushes, back pops, setQuery replaces', async () => {
 v.test(
   'a tab returns to where it was left, or to its root when asked',
   async () => {
-    const mounted = mountShell(ios, { profile: profiles.phone, routes: table });
+    const mounted = mountShell(ios, {
+      profile: profile('phone'),
+      routes: table,
+    });
     try {
       await until(() => mounted.node('home.one')?.focused === true);
       router!.tab('browse');
@@ -106,6 +112,38 @@ v.test(
       router!.tab('browse', true);
       await until(() => router!.current().def.id === 'browse');
       v.expect(router!.current().path).toBe('/browse');
+    } finally {
+      mounted.dispose();
+    }
+  },
+);
+
+v.test(
+  'a tab chosen in the chrome comes back to the item that had focus in it',
+  async () => {
+    const mounted = mountShell(ios, {
+      profile: profile('phone'),
+      routes: table,
+    });
+    const tap = (id: string) => activateNode(findById(id)!);
+    try {
+      await until(() => mounted.node('home.one')?.focused === true);
+      tap('nav.browse');
+      await until(() => mounted.node('browse.one') !== undefined);
+      tap('browse.two');
+      await until(() => mounted.node('browse.two')?.focused === true);
+      // A tap on a destination moves focus to it before the switch.
+      tap('nav.home');
+      await until(() => router!.current().def.id === 'home');
+      await settle(20);
+      tap('nav.browse');
+      await until(() => mounted.node('screen:browse') !== undefined);
+      await settle(20);
+      // Focus stays on the destination; the content is at its place, and
+      // moving into it lands there.
+      v.expect(mounted.node('nav.browse')!.focused).toBe(true);
+      pressKey('Up', { key: 'ArrowUp', keyCode: 38, repeat: false });
+      await until(() => mounted.node('browse.two')?.focused === true);
     } finally {
       mounted.dispose();
     }

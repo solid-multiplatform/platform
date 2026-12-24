@@ -11,12 +11,13 @@
  * applies), not this file's.
  */
 import { For, createSignal, type JSX } from 'solid-js';
-import { Column, Row, useTheme } from '@solid-multiplatform/platform/app';
+import { Column, useTheme } from '@solid-multiplatform/platform/app';
 import type { ElementNode } from '@solid-multiplatform/platform';
+import { Frame } from './Frame';
 import { NavRail, type NavRailMetrics } from './NavRail';
 import { RouteOutlet } from './RouteOutlet';
 import { useRouter } from './router';
-import { tabs, useNav } from './nav';
+import { navId, tabs, useNav } from './nav';
 
 export const backAtRoot = 'confirm-exit';
 
@@ -49,21 +50,18 @@ export function Chrome(): JSX.Element {
     frame?.children[0]?.setFocus();
     return true;
   };
-  // Back on the rail: Home, then the screen history's root policy.
+  // Back on the rail: Home (its destination takes focus, as the rail's
+  // highlight must name the screen shown), then the screen history's root
+  // policy.
   const railBack = () => {
     if (nav.active() === 'home' && router.depth() === 0) return false;
     router.tab('home', true);
+    frame?.searchChildrenById(navId('home'))?.setFocus();
     return true;
   };
 
   return (
-    <Row
-      id="frame"
-      ref={frame}
-      gap={0}
-      flexBoundary="fixed"
-      flexCrossBoundary="fixed"
-    >
+    <Frame direction="row" ref={(node) => (frame = node)}>
       <NavRail
         metrics={rail}
         expanded={false}
@@ -112,6 +110,6 @@ export function Chrome(): JSX.Element {
           )}
         </For>
       </Column>
-    </Row>
+    </Frame>
   );
 }

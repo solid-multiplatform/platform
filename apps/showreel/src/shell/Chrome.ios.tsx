@@ -4,7 +4,7 @@
  * (primitives-u03).
  */
 import type { JSX } from 'solid-js';
-import { Column } from '@solid-multiplatform/platform/app';
+import { Frame } from './Frame';
 import { RouteOutlet } from './RouteOutlet';
 import { TabBar, type TabBarMetrics } from './TabBar';
 import { aboveBottomBar } from './nav';
@@ -17,9 +17,9 @@ const bar: TabBarMetrics = { height: 49, icon: 25 };
 
 export function Chrome(): JSX.Element {
   return (
-    <Column id="frame" gap={0} flexBoundary="fixed">
+    <Frame direction="column">
       <RouteOutlet />
       <TabBar metrics={bar} />
-    </Column>
+    </Frame>
   );
 }
