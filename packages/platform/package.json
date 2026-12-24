@@ -65,6 +65,7 @@
     "./roku/preset": "./hosts/roku/preset.mjs",
     "./roku/storage": "./hosts/roku/device-storage.ts",
     "./roku/tasks": "./hosts/roku/worker-task.ts",
+    "./web-standard": "./hosts/web-standard/index.ts",
     "./apple-tv": "./hosts/apple-tv/index.mjs",
     "./android-tv": "./hosts/android-tv/index.mjs",
     "./nativescript": "./dist/src/hosts/nativescript/index.js",
@@ -457,7 +458,9 @@
       }
     }
   },
-  "sideEffects": false,
+  "sideEffects": [
+    "./hosts/web-standard/install.ts"
+  ],
   "scripts": {
     "start": "pnpm run watch",
     "bench": "node bench/run.mjs",

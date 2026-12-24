@@ -20,6 +20,20 @@ if any(name.endswith(forbidden) for name in modules):
     raise SystemExit("A browser renderer entered the Roku bundle")
 if not any(name.endswith("/roku/renderer.js") for name in modules):
     raise SystemExit("Missing SceneGraph renderer")
+# The web-standard globals (URL, AbortController, ...) the firmware lacks and
+# shared code relies on: roku/preset.mjs injects their installer, which must
+# run before any other module of each script. Inputs are in output order.
+installer = "/hosts/web-standard/install.ts"
+for script, artifact in metadata["outputs"].items():
+    if not script.endswith(".js"):
+        continue
+    ordered = [name for name, details in artifact["inputs"].items()
+               if details["bytesInOutput"] and not name.startswith("<")]
+    first = next((i for i, name in enumerate(ordered) if name.endswith(installer)), None)
+    if first is None:
+        raise SystemExit("Missing the web-standard installer (hosts/web-standard/install.ts)")
+    if any("/hosts/web-standard/" not in name for name in ordered[:first]):
+        raise SystemExit("The web-standard installer does not run first")
 # assets/smp: the images the SceneGraph renderer draws gradients and shadows with.
 for name in ("manifest", "source/Main.brs", "source/compiled/index.js", "components/BaseAppScene.xml",
              "assets/smp/ramp-v.png", "assets/smp/weight-br.png", "assets/smp/shadow-r16-b16.9.png"):

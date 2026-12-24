@@ -31,7 +31,10 @@ const androidSplash = {
   modernTheme: 'values-v31/solid_platform_launch.xml',
 };
 
-function pick(paths, target) {
+// The file for `target` from an `icons` or `splash` setting: the setting
+// itself when it is one path, else the target's entry, `default`, or the
+// largest `NxN` entry.
+export function pick(paths, target) {
   if (typeof paths === 'string') return paths;
   if (!paths) return undefined;
   const named = paths[target] || paths.default;
