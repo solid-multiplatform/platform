@@ -25,6 +25,8 @@ export function latoFont(fontFamily: string) {
 
 // Read once, at the first text render: set before anything renders.
 Config.fontSettings = { fontFamily: FONT_FAMILY, fontSize: 30 };
+// Tests assert overflow through tests/verify/overflow.ts, not the dev audit.
+Config.overflowAudit = false;
 
 const root = document.createElement('div');
 document.body.appendChild(root);
