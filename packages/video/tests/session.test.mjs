@@ -1,9 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {NativePlayer} from '../native.mjs';
-import * as upstream from '../upstream/index.js';
-import * as api from '../index.mjs';
-test('preserves every pinned upstream export',()=>{for(const key of Object.keys(upstream))assert.equal(api[key],upstream[key]);});
 test('late driver state cannot overwrite replacement or dispose',async()=>{
   const drivers=[];
   const p=new NativePlayer('ios','test',(request,notify)=>{

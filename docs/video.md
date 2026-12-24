@@ -130,7 +130,7 @@ installServices({
 });
 ```
 
-Written as a function, the engine (on the web: hls.js and the browser decoders) is loaded when the first `<Video>` mounts, not at start-up.
+Written as a function, the engine is loaded when the first `<Video>` mounts, not at start-up. On the web, hls.js is loaded later still: with the first HLS source that needs it.
 
 | Target                    | `videoSurface`               | `videoPlayer`                                                                              |
 | ------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------ |
@@ -138,9 +138,20 @@ Written as a function, the engine (on the web: hls.js and the browser decoders) 
 | Android, Android TV       | `runAndroid`, `runAndroidTV` | `androidVideo` from `@solid-multiplatform/video/android` (Media3)                          |
 | Tizen, webOS, Vizio, PS4  | the same host as web         | `webVideo` through the TV browser's `<video>` element (TV hardware preview)                |
 | iOS, tvOS                 | `runIOS`, `runAppleTV`       | `appleVideo` or `appleTVVideo` from `@solid-multiplatform/video/apple` (AVPlayer, preview) |
-| Roku, desktop             | not yet                      | not yet. Use the engine directly, [as below](#get-a-player).                               |
+| Roku                      | not yet                      | not yet. Use the engine directly, [as below](#get-a-player).                               |
+| Desktop                   | not yet                      | no engine yet                                                                              |
 
-Apps that choose a stream on a server can import `deliveryCapabilitiesFor` from `@solid-multiplatform/video/delivery`. The `webos` profile declares a conservative 1080p H.264/AAC envelope for MP4 and HLS. It leaves HEVC and WebCodecs out of the profile. [LG media codecs](https://webostv.developer.lge.com/develop/specifications/video-audio-260), [LG HLS specifications](https://webostv.developer.lge.com/develop/specifications/streaming-protocol-drm).
+### On the web
+
+The browser engine plays every source in one `<video>` element per player, kept from one source to the next:
+
+- A media file (MP4, WebM, an audio file) plays in the element.
+- HLS plays through [hls.js](https://github.com/video-dev/hls.js) over Media Source Extensions. On Safari, iOS, Tizen and webOS the element's own HLS plays it instead. `createWebVideo({ hls: 'mse' })` or `{ hls: 'native' }` decides for every browser. Alternate audio, subtitles and the qualities of the stream are its tracks.
+- DASH plays only where the element has its own; elsewhere `load` rejects with `unsupported-format`.
+- `headers` reach every playlist and segment of an HLS stream through hls.js, but a browser does not let a page set `User-Agent`, which is dropped. The element sends no headers, so a media file with `headers`, or HLS through the element's own player, rejects with `unsupported`.
+- DRM (`loadWebVideo`) is for media files. HLS or DASH with `drm` rejects with `unsupported`.
+- The element has no `crossOrigin`, so a media file plays from a server that sends no CORS headers. hls.js fetches with CORS: an HLS stream it plays needs them.
+- Nothing runs per frame, and a paused HLS stream stops loading and holds no hls.js timer.
 
 ### Limits
 
@@ -160,7 +171,11 @@ import { createAndroidPlayer } from '@solid-multiplatform/video/android';
 const player = adaptPlayer(createAndroidPlayer(host.root));
 ```
 
-The same call takes `createApplePlayer` (`/apple`), `createRokuPlayer` (`/roku`) and `createPlayer` from the package root (web, Tizen, Vizio). The engine belongs to the player from then on: use it and dispose it through the player only.
+The same call takes `createApplePlayer` (`/apple`) and `createRokuPlayer` (`/roku`). The engine belongs to the player from then on: use it and dispose it through the player only.
+
+On the web the service is already a player: `webVideo.create(surface)` (`/web`) returns one.
+
+A new engine implements a `Driver` and gets the contract from `createPlayer` (`/player`): the snapshot, the capability checks, the order of loads, and the errors. The driver reports what changed; what it reports for a source that a later `load`, `stop` or `dispose` replaced is ignored.
 
 ## Play something
 
@@ -342,4 +357,4 @@ import { playerConformance } from '@solid-multiplatform/video/conformance';
 for (const c of playerConformance(harness)) test(c.name, c.run);
 ```
 
-The harness gives a fresh player, a source that plays, one that cannot be loaded, and `elapse(seconds)`: wait that long on a real engine, step the clock on a simulated one. With `scheduled()`, the suite also checks that a paused player holds no timer. In this repository the cases run against the fake player, against `NativePlayer` with a simulated driver (`packages/video/tests/contract.test.mjs`) and against the Roku adapter with a simulated host bridge (`packages/platform/tests/roku-video-contract.test.mjs`).
+The harness gives a fresh player, a source that plays, one that cannot be loaded, and `elapse(seconds)`: wait that long on a real engine, step the clock on a simulated one. With `scheduled()`, the suite also checks that a paused player holds no timer. In this repository the cases run against the fake player, against the browser engine in Chromium and Firefox with a media file and with an HLS stream (`packages/platform/tests/webgl/video.test.tsx`, `video-stream.test.tsx`), against `NativePlayer` with a simulated driver (`packages/video/tests/contract.test.mjs`) and against the Roku adapter with a simulated host bridge (`packages/platform/tests/roku-video-contract.test.mjs`).

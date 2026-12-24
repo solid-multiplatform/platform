@@ -2015,7 +2015,25 @@
             },
             "desktop-linux,desktop-windows,desktop-macos": {
               "status": "unavailable",
-              "note": "`packages/video/desktop.mjs` drives mpv through `node:net` and `node:child_process` and needs `host.window.nativeVideoId`; the Rust + Hermes desktop runtime has none of them, and the package README says it does not run there."
+              "note": "The Rust + Hermes desktop runtime has no playback engine yet. The old Node mpv adapter is removed; a desktop engine implements the driver of `@solid-multiplatform/video/player`."
+            }
+          }
+        },
+        {
+          "id": "video-hls",
+          "feature": "HLS streaming through the player (master playlists, alternate audio, subtitles, live)",
+          "default": {
+            "status": "preview"
+          },
+          "cells": {
+            "web": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/video-stream.test.tsx (test.yml: browser; in Chromium and Firefox hls.js plays the repository's HLS fixtures from a local server: the player conformance suite over two audio renditions, subtitles and the idle-timer case, a master whose playlists sit in sibling directories behind a redirect, an extensionless URL by its type, request headers, audio-only HLS and file, and a paused live stream that requests and schedules nothing)",
+              "note": "Through hls.js. Safari, iOS, Tizen and webOS use their own HLS, which no test runs here."
+            },
+            "desktop-linux,desktop-windows,desktop-macos": {
+              "status": "unavailable",
+              "note": "No playback engine in the desktop runtime yet."
             }
           }
         },
