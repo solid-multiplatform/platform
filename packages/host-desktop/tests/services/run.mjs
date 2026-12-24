@@ -11,6 +11,11 @@
 // start no service, and the stand-in shows nothing. Skips, saying so, where
 // the runtime has no notifications or the machine lacks dbus-daemon or
 // Python's GLib bindings (the stand-in is written with them).
+//
+// In CI, where SOLID_DESKTOP_REQUIRE_DBUS=1 makes a skip a failure, each of
+// these fails the run when it is absent with its service on the bus or
+// misbehaves. scripts/feature-matrix.mjs reads this line.
+// feature-matrix verifies on desktop-linux: notifications, secureStorage, connectivity
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {

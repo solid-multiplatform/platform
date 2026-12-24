@@ -13,9 +13,33 @@ import { resolveUvRect } from '../uvRect.js';
 import { CanvasShaderNode, type CanvasShaderType } from './CanvasShaderNode.js';
 import { normalizeCanvasColor } from '../../lib/colorCache.js';
 
+/**
+ * A node's two-colour (colorTop/colorBottom, colorLeft/colorRight) gradient,
+ * built in the node's own space so that moving the node keeps it.
+ */
+interface CornerGradient {
+  /** The gradient's end point: (0, h) when vertical, (w, 0) when horizontal. */
+  x1: number;
+  y1: number;
+  /** RGBA stop colours, before the node's alpha. */
+  start: number;
+  end: number;
+  gradient: CanvasGradient;
+}
+
 export class CanvasRenderer extends CoreRenderer {
   private context: CanvasRenderingContext2D;
   private canvas: HTMLCanvasElement;
+
+  // The clip rect of the current run of quads (see `addQuad`): one
+  // save/clip for the run, one restore when it ends.
+  private clipActive = false;
+  private clipX = 0;
+  private clipY = 0;
+  private clipW = 0;
+  private clipH = 0;
+
+  private cornerGradients = new WeakMap<CoreNode, CornerGradient>();
 
   private clearColor: string;
   private clearColorAlpha: number;
@@ -44,6 +68,10 @@ export class CanvasRenderer extends CoreRenderer {
     const w = this.canvas.width;
     const h = this.canvas.height;
 
+    // `render` closes the last clip run; a frame that threw before it must
+    // not leave a clip that would limit the clear below.
+    this.endClipRun();
+
     // The frame's save/restore pairs are balanced, so resetting the transform
     // and clearing is equivalent to the `canvas.width = canvas.width` trick
     // without tearing down the backing store every frame.
@@ -59,7 +87,45 @@ export class CanvasRenderer extends CoreRenderer {
   }
 
   render(): void {
-    // noop
+    // Every quad of the frame was drawn as it was added: close the last run.
+    this.endClipRun();
+  }
+
+  /**
+   * Clip what follows to the rect, unless the current run is already clipped
+   * to it: a rail of posters under one clipping parent is clipped once, not
+   * once per poster. A quad's own save/restore nests inside the run's.
+   */
+  private clipTo(rect: { x: number; y: number; w: number; h: number }): void {
+    const { x, y, w, h } = rect;
+    if (this.clipActive === true) {
+      if (
+        x === this.clipX &&
+        y === this.clipY &&
+        w === this.clipW &&
+        h === this.clipH
+      ) {
+        return;
+      }
+      this.context.restore();
+    }
+    const ctx = this.context;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    this.clipActive = true;
+    this.clipX = x;
+    this.clipY = y;
+    this.clipW = w;
+    this.clipH = h;
+  }
+
+  private endClipRun(): void {
+    if (this.clipActive === true) {
+      this.context.restore();
+      this.clipActive = false;
+    }
   }
 
   addQuad(node: CoreNode, renderTexture?: Texture): void {
@@ -107,19 +173,19 @@ export class CanvasRenderer extends CoreRenderer {
     const shader = node.props.shader;
     const hasShader = shader !== null;
 
-    let saveAndRestore = hasTransform === true || hasClipping === true;
+    if (hasClipping === true) {
+      this.clipTo(clippingRect);
+    } else {
+      this.endClipRun();
+    }
+
+    let saveAndRestore = hasTransform;
     if (hasShader === true) {
       saveAndRestore = saveAndRestore || (shader as CanvasShaderNode).applySNR;
     }
 
     if (saveAndRestore) {
       ctx.save();
-    }
-
-    if (hasClipping === true) {
-      ctx.beginPath();
-      ctx.rect(clippingRect.x, clippingRect.y, clippingRect.w, clippingRect.h);
-      ctx.clip();
     }
 
     if (hasTransform === true) {
@@ -237,43 +303,82 @@ export class CanvasRenderer extends CoreRenderer {
       node.premultipliedColorTl !== node.premultipliedColorTr ||
       node.premultipliedColorTl !== node.premultipliedColorBr;
     if (hasGradient === true) {
-      let endX: number = tx;
-      let endY: number = ty;
-      let endColor: number;
-      if (node.premultipliedColorTl === node.premultipliedColorTr) {
-        // vertical
-        endX = tx;
-        endY = ty + height;
-        endColor = node.premultipliedColorBr;
-      } else {
-        // horizontal
-        endX = tx + width;
-        endY = ty;
-        endColor = node.premultipliedColorTr;
-      }
-
-      let startColor = color;
-      const startAlpha = (startColor >>> 24) & 0xff;
-      const endAlpha = (endColor >>> 24) & 0xff;
-
-      // if one of the colors has 0 alpha, we want to match the RGB channels
-      // to the other color to prevent white bleed during zero alpha interpolation.
-      if (startAlpha === 0 && endAlpha > 0) {
-        startColor =
-          ((startColor & 0xff000000) | (endColor & 0x00ffffff)) >>> 0;
-      } else if (endAlpha === 0 && startAlpha > 0) {
-        endColor = ((endColor & 0xff000000) | (startColor & 0x00ffffff)) >>> 0;
-      }
-
-      const gradient = this.context.createLinearGradient(tx, ty, endX, endY);
-      gradient.addColorStop(0, normalizeCanvasColor(startColor));
-      gradient.addColorStop(1, normalizeCanvasColor(endColor));
-      this.context.fillStyle = gradient;
-      this.context.fillRect(tx, ty, width, height);
+      const ctx = this.context;
+      ctx.fillStyle = this.cornerGradient(node, width, height);
+      // The node's alpha is applied here, not baked into the stops, so a fade
+      // keeps the cached gradient too.
+      ctx.globalAlpha = node.worldAlpha;
+      ctx.translate(tx, ty);
+      ctx.fillRect(0, 0, width, height);
+      ctx.translate(-tx, -ty);
+      ctx.globalAlpha = 1;
     } else {
       this.context.fillStyle = normalizeCanvasColor(color);
       this.context.fillRect(tx, ty, width, height);
     }
+  }
+
+  /**
+   * The node's two-colour gradient in its own space, built again only when
+   * its size, direction or colours change.
+   */
+  private cornerGradient(
+    node: CoreNode,
+    width: number,
+    height: number,
+  ): CanvasGradient {
+    // A colour rect with a gradient is never a placeholder (that is one
+    // colour), so its corners are the node's colour props.
+    const props = node.props;
+    let x1 = 0;
+    let y1 = 0;
+    let start = props.colorTl;
+    let end: number;
+    if (node.premultipliedColorTl === node.premultipliedColorTr) {
+      // vertical
+      y1 = height;
+      end = props.colorBr;
+    } else {
+      // horizontal
+      x1 = width;
+      end = props.colorTr;
+    }
+
+    const startAlpha = start & 0xff;
+    const endAlpha = end & 0xff;
+
+    // if one of the colors has 0 alpha, we want to match the RGB channels
+    // to the other color to prevent white bleed during zero alpha interpolation.
+    if (startAlpha === 0 && endAlpha > 0) {
+      start = (end & 0xffffff00) >>> 0;
+    } else if (endAlpha === 0 && startAlpha > 0) {
+      end = (start & 0xffffff00) >>> 0;
+    }
+
+    let cached = this.cornerGradients.get(node);
+    if (
+      cached !== undefined &&
+      cached.x1 === x1 &&
+      cached.y1 === y1 &&
+      cached.start === start &&
+      cached.end === end
+    ) {
+      return cached.gradient;
+    }
+    const gradient = this.context.createLinearGradient(0, 0, x1, y1);
+    gradient.addColorStop(0, normalizeCanvasColor(start, true));
+    gradient.addColorStop(1, normalizeCanvasColor(end, true));
+    if (cached === undefined) {
+      cached = { x1, y1, start, end, gradient };
+      this.cornerGradients.set(node, cached);
+    } else {
+      cached.x1 = x1;
+      cached.y1 = y1;
+      cached.start = start;
+      cached.end = end;
+      cached.gradient = gradient;
+    }
+    return gradient;
   }
 
   /**

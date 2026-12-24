@@ -14,13 +14,19 @@ const suppressKeyUntilRelease =
   vi.fn<(e: KeyboardEvent | string | number, onRelease?: () => void) => void>();
 // Vitest runs files in one worker without isolation, so useHold.ts may already
 // be loaded with the real focus manager: load a fresh copy against the mock.
+// Only the suppression latch is mocked: whether a key is held is the real
+// focus manager's answer (isKeyHeld), fed by its own key listener below.
 vi.resetModules();
-vi.doMock('../src/core/focusManager.ts', () => ({
+vi.doMock('../src/core/focusManager.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/core/focusManager.ts')>()),
   suppressKeyUntilRelease: (...args: unknown[]) =>
     (suppressKeyUntilRelease as (...a: unknown[]) => void)(...args),
 }));
 
 const { useHold } = await import('../src/primitives/useHold.ts');
+// The same fresh copies useHold reads.
+const { useFocusManager } = await import('../src/core/focusManager.ts');
+const { Config } = await import('../src/core/config.ts');
 
 // The mock must not outlive this file: a later file in the same worker would
 // load useHold against it, and its holds would never suppress the key.
@@ -125,8 +131,10 @@ describe('useHold', () => {
   });
 
   describe('holdRequiresRepeat', () => {
-    it('resolves a repeat-less press as a tap by default', () => {
-      const { startHold, onEnter, onHold, dispose } = setup();
+    it('resolves a repeat-less press as a tap when true', () => {
+      const { startHold, onEnter, onHold, dispose } = setup({
+        holdRequiresRepeat: true,
+      });
       startHold(down); // no repeat, no key-up
       vi.advanceTimersByTime(200);
       expect(onEnter).toHaveBeenCalledTimes(1);
@@ -153,6 +161,107 @@ describe('useHold', () => {
       releaseHold();
       expect(onEnter).toHaveBeenCalledTimes(1);
       vi.advanceTimersByTime(200);
+      expect(onHold).not.toHaveBeenCalled();
+      dispose();
+    });
+  });
+
+  // The press goes through the focus manager's key listener, which is what
+  // records a key as held, and then reaches startHold as a handler would.
+  // Enter's repeats are consumed there: startHold never sees one.
+  describe('with the focus manager', () => {
+    type Listener = (event: KeyboardEvent) => void;
+    let listeners: Record<string, Listener[]>;
+    let disposeKeys: () => void;
+    const keyUpReliable = Config.keyUpReliable;
+
+    const fire = (type: 'keydown' | 'keyup', repeat = false) => {
+      const event = { key: 'Enter', keyCode: 13, repeat } as KeyboardEvent;
+      for (const listener of listeners[type]!) listener(event);
+      return event;
+    };
+
+    beforeEach(() => {
+      listeners = { keydown: [], keyup: [] };
+      disposeKeys = createRoot((d) => {
+        useFocusManager(undefined, {
+          addEventListener: (type: string, l: Listener) =>
+            listeners[type]!.push(l),
+          removeEventListener: () => {},
+        } as never);
+        return d;
+      });
+    });
+    afterEach(() => {
+      disposeKeys(); // clears the held keys
+      Config.keyUpReliable = keyUpReliable;
+    });
+
+    it('a held Enter with no repeat and no key-up is a hold where key-up is reliable', () => {
+      Config.keyUpReliable = true;
+      const { startHold, onEnter, onHold, dispose } = setup({
+        holdThreshold: 500,
+      });
+      startHold(fire('keydown'));
+      vi.advanceTimersByTime(600);
+      expect(onHold).toHaveBeenCalledTimes(1);
+      expect(onEnter).not.toHaveBeenCalled();
+      dispose();
+    });
+
+    it('is a tap after the threshold where key-up can go missing (webOS)', () => {
+      Config.keyUpReliable = false;
+      const { startHold, onEnter, onHold, dispose } = setup({
+        holdThreshold: 500,
+      });
+      startHold(fire('keydown'));
+      vi.advanceTimersByTime(499);
+      expect(onEnter).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(onEnter).toHaveBeenCalledTimes(1);
+      expect(onHold).not.toHaveBeenCalled();
+      dispose();
+    });
+
+    it('is a hold once a repeat arrives, though startHold never sees it', () => {
+      Config.keyUpReliable = false;
+      const { startHold, onEnter, onHold, dispose } = setup({
+        holdThreshold: 500,
+      });
+      startHold(fire('keydown'));
+      vi.advanceTimersByTime(400);
+      fire('keydown', true);
+      vi.advanceTimersByTime(100);
+      expect(onHold).toHaveBeenCalledTimes(1);
+      expect(onEnter).not.toHaveBeenCalled();
+      dispose();
+    });
+
+    it('holdRequiresRepeat: true still waits for a repeat', () => {
+      Config.keyUpReliable = true;
+      const { startHold, onEnter, onHold, dispose } = setup({
+        holdRequiresRepeat: true,
+      });
+      startHold(fire('keydown'));
+      vi.advanceTimersByTime(200);
+      expect(onEnter).toHaveBeenCalledTimes(1);
+      expect(onHold).not.toHaveBeenCalled();
+
+      startHold(fire('keydown'));
+      fire('keydown', true);
+      vi.advanceTimersByTime(200);
+      expect(onHold).toHaveBeenCalledTimes(1);
+      dispose();
+    });
+
+    it('a key-up that reaches only the focus manager makes it a tap', () => {
+      Config.keyUpReliable = true;
+      const { startHold, onEnter, onHold, dispose } = setup();
+      startHold(fire('keydown'));
+      // Focus moved: the key-up goes down another path, not to releaseHold.
+      fire('keyup');
+      vi.advanceTimersByTime(200);
+      expect(onEnter).toHaveBeenCalledTimes(1);
       expect(onHold).not.toHaveBeenCalled();
       dispose();
     });

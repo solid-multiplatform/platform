@@ -130,6 +130,38 @@ release.
 
 For press-and-hold, see [useHold](/primitives/useHold.md).
 
+## Held keys
+
+One press is one action, on every host. While a key is held the device sends
+auto-repeat key-downs (`repeat` is `true`); the focus manager decides which
+reach handlers:
+
+- A repeat of a mapped key whose name is in `Config.repeatingKeys` (default
+  `Up`, `Down`, `Left`, `Right`) travels like a press. Lists keep moving while
+  an arrow is held.
+- A repeat of any other mapped key (`Enter`, `Back`, `Space`, `Escape`, a
+  media key) is consumed: no handler hears it, and it counts as handled for
+  `Config.preventDefaultOnHandledKeys`. Holding OK presses a button once, and
+  holding Back goes back once.
+- A repeat of an unmapped key (`PageDown`, a letter) travels.
+- A repeat of an arrow that arrives less than 16 ms after the last key-down
+  of that key that reached handlers (the press or a repeat) is dropped: a
+  stalled thread replays the press and its queued repeats in one frame, and
+  each would move focus again.
+
+`isKeyHeld(event)` says whether the key of a press is still down: no key-up
+has arrived, and either an auto-repeat has arrived (consumed ones count) or
+`Config.keyUpReliable` is `true`. `isKeyHeld(event, true)` asks for an
+auto-repeat. `useHold` uses it.
+
+```ts
+import { isKeyHeld } from '@solid-multiplatform/platform/primitives';
+
+export function heldPastThreshold(event: KeyboardEvent): boolean {
+  return isKeyHeld(event);
+}
+```
+
 ## Throttling
 
 `Config.throttleInput` sets the minimum time in milliseconds between two key
@@ -153,6 +185,11 @@ export const Rail = () => <Row throttleInput={500} />;
 - `Config.inferKeyRepeat` (milliseconds, off by default): mark a key-down as a
   repeat when the same key sent a key-down less than this long ago with no
   key-up in between. Use it on devices that never set `repeat`.
+- `Config.repeatingKeys` (default `['Up', 'Down', 'Left', 'Right']`): the
+  mapped names whose repeats reach handlers. See Held keys.
+- `Config.keyUpReliable` (default `true`): whether every key-down gets its
+  key-up. The webOS host sets it to `false`, since LG's OK button can drop its
+  key-up; a key then counts as held only once it repeats.
 - `Config.keyDebug` (default `false`): log key handling in development builds.
 - `Config.focusHistoryDebug` (default `0`): in development builds, record
   focus changes and print the last _n_ with `console.table` after each change.

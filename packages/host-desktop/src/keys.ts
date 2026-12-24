@@ -1,6 +1,10 @@
 // Keys: the runtime's key events as `KeyboardEvent`s on an event target, for
 // the focus manager (`HostContext.keys`) and the `keyEvents` service alike.
-import { Event, EventTarget, type EventInit } from './web/events.js';
+import {
+  Event,
+  EventTarget,
+  type EventInit,
+} from '@solid-multiplatform/platform/web-standard';
 
 export interface KeyboardEventInit extends EventInit {
   key?: string;

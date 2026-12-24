@@ -1,9 +1,9 @@
 // Apple providers for: settings, secure storage, device info, locale, colour
-// scheme, lifecycle, connectivity, memory, keep-awake, external links, key
-// events, files, the media session and (with the host's delegate hook) deep
-// links; on iOS also clipboard, share sheet, haptics, battery, biometrics,
-// local notifications, location, the store review prompt and (with its
-// delegate hook) orientation.
+// scheme, lifecycle, connectivity, memory, keep-awake, external links, files,
+// the media session, (with the host's key bridge) key events and (with the
+// host's delegate hook) deep links; on iOS also clipboard, share sheet,
+// haptics, battery, biometrics, local notifications, location, the store
+// review prompt and (with its delegate hook) orientation.
 //
 // Installing the map does no work. A lazy entry imports its module on first
 // use. `locale`, `colorScheme`, `memory`, `keyEvents`, `fileSystem`,
@@ -43,6 +43,11 @@ export interface AppleServiceOptions {
    * `orientation` service. Not used on a TV.
    */
   orientation?: OrientationHook;
+  /**
+   * Where the host's key bridge raises `keydown` and `keyup`. Without it
+   * there is no `keyEvents`: iOS feeds no keys yet, so it passes none.
+   */
+  keyTarget?: EventTarget;
 }
 
 /** The services iOS has and tvOS does not. `orientation` also needs its hook. */
@@ -63,6 +68,7 @@ export function appleServices({
   namespace = 'solid',
   links,
   orientation,
+  keyTarget,
 }: AppleServiceOptions): ProviderMap {
   const shared: ProviderMap = {
     settings: () => import('./settings.js').then((m) => m.settings(namespace)),
@@ -80,9 +86,9 @@ export function appleServices({
     locale,
     colorScheme,
     memory,
-    keyEvents,
     mediaSession,
     fileSystem: () => fileSystem(form),
+    ...(keyTarget ? { keyEvents: () => keyEvents(keyTarget) } : {}),
     ...(links ? { links } : {}),
   };
   if (form === 'tv') return shared;

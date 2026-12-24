@@ -3,6 +3,7 @@
 import path from 'node:path';
 import { CliError } from '../context.mjs';
 import { serve } from '../serve.mjs';
+import { packageTV, tizenProfile } from '../tv-package.mjs';
 import {
   buildTarget,
   commonChecks,
@@ -12,17 +13,6 @@ import {
 } from '../target-helpers.mjs';
 
 /** @typedef {import('../types.d.ts').TargetContext} TargetContext */
-
-/** The Tizen security profile: the config first, then the variable builds have always read. */
-export const tizenProfile = (/** @type {TargetContext} */ ctx) => {
-  let configured;
-  try {
-    configured = ctx.config.signing.tizen?.profile;
-  } catch {
-    // Outside an app directory there is no config to read.
-  }
-  return configured || ctx.env.TIZEN_SECURITY_PROFILE;
-};
 
 /**
  * @param {'web' | 'tizen' | 'webos' | 'vizio' | 'ps4'} name
@@ -43,7 +33,7 @@ export function browserTarget(name, summary) {
           checks.push(
             skipped(
               'tizen-cli',
-              'no signing profile, so the build stops at an unsigned app directory; set signing.tizen.profile to make a .wgt',
+              'no signing profile, so `package tizen` stops at an unsigned app directory; set signing.tizen.profile to make a .wgt',
             ),
           );
         else
@@ -91,18 +81,12 @@ export function browserTarget(name, summary) {
       return server;
     };
 
-  // A release build of these two already ends in tv-package.mjs.
+  // `build` makes the app directory; `package` builds it, then writes the
+  // manifest and runs the vendor's packaging tool.
   if (name === 'tizen' || name === 'webos')
     target.package = (ctx, options) => {
       buildTarget(ctx, name, { legacy: options.legacy });
-      const dist = options.legacy ? 'dist-legacy' : 'dist';
-      ctx.out(
-        name === 'webos'
-          ? `Packaged targets/webos/${dist}-package`
-          : tizenProfile(ctx)
-            ? `Packaged a signed .wgt in targets/tizen/${dist}`
-            : `Wrote the unsigned app to targets/tizen/${dist}; set signing.tizen.profile to make a .wgt`,
-      );
+      packageTV(ctx, name, { legacy: options.legacy === true });
     };
   return target;
 }

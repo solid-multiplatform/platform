@@ -144,6 +144,16 @@ export function rokuConfig({
     name: 'solid-multiplatform',
     setup(build) {
       build.initialOptions.conditions = ['roku', 'browser'];
+      // The firmware has no URL, URLSearchParams, TextDecoder, Event,
+      // EventTarget or DOMException, and its AbortController cannot be
+      // constructed: hosts/web-standard defines them. Injected, the installer
+      // runs before every module of the app, the framework and the SDK.
+      // esbuild runs the last file of this list first (the SDK injects its
+      // compat shims here); package-zip.py checks the installer leads.
+      build.initialOptions.inject = [
+        ...(build.initialOptions.inject ?? []),
+        path.join(platform, 'hosts/web-standard/install.ts'),
+      ];
       build.initialOptions.define = {
         ...build.initialOptions.define,
         SOLIDTV_DOM_RENDERING: 'false',

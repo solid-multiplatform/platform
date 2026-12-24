@@ -284,7 +284,7 @@ function parseHost(input: string, opaque: boolean): string | null {
     : input;
   if (NOT_ASCII.test(domain))
     throw new TypeError(
-      `URL: the host "${input}" is not ASCII, and internationalized domain names (IDNA) are not implemented by the desktop host`,
+      `URL: the host "${input}" is not ASCII, and internationalized domain names (IDNA) are not implemented here`,
     );
   if (domain === '' || FORBIDDEN_DOMAIN.test(domain)) return null;
   const ascii = domain.toLowerCase();
@@ -913,15 +913,33 @@ function origin(url: UrlRecord): string {
 
 // --- application/x-www-form-urlencoded --------------------------------------
 
+const SURROGATE = /[\ud800-\udfff]/;
+
 /**
  * A string as the standard's interfaces take one: a surrogate without its
- * pair becomes U+FFFD. (ES2024, which the engine has and the `lib` not yet.)
+ * pair becomes U+FFFD. `String.prototype.toWellFormed` (ES2024) does this
+ * where the engine has it; Roku's does not.
  */
-const scalar = (value: unknown): string =>
-  (String(value) as string & { toWellFormed(): string }).toWellFormed();
+function scalar(value: unknown): string {
+  const text = String(value);
+  if (!SURROGATE.test(text)) return text;
+  let out = '';
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c < 0xd800 || c > 0xdfff) {
+      out += text.charAt(i);
+    } else if (c < 0xdc00 && (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+      out += text.slice(i, i + 2);
+      i++;
+    } else {
+      out += '\ufffd';
+    }
+  }
+  return out;
+}
 
 function formDecode(text: string): string {
-  const spaced = text.includes('+') ? text.replaceAll('+', ' ') : text;
+  const spaced = text.includes('+') ? text.replace(/\+/g, ' ') : text;
   return spaced.includes('%')
     ? decodeUtf8(percentDecode(spaced), false)
     : scalar(spaced);
@@ -952,6 +970,8 @@ type SearchParamsInit =
 
 /** Makes `params` the `searchParams` of a URL: filled from its query. */
 let link: (params: URLSearchParams, url: UrlRecord) => void;
+/** Writes `params` back to the query of its URL, if it has one. */
+let update: (params: URLSearchParams) => void;
 
 export class URLSearchParams {
   #list: [string, string][] = [];
@@ -980,17 +1000,13 @@ export class URLSearchParams {
     }
   }
 
-  #update(): void {
-    if (this.#url !== null) this.#url.query = this.toString() || null;
-  }
-
   get size(): number {
     return this.#list.length;
   }
 
   append(name: string, value: string): void {
     this.#list.push([scalar(name), scalar(value)]);
-    this.#update();
+    update(this);
   }
 
   delete(name: string, value?: string): void {
@@ -999,7 +1015,7 @@ export class URLSearchParams {
     this.#list = this.#list.filter(
       (pair) => pair[0] !== key || (only !== undefined && pair[1] !== only),
     );
-    this.#update();
+    update(this);
   }
 
   get(name: string): string | null {
@@ -1034,13 +1050,13 @@ export class URLSearchParams {
         (pair) => pair === first || pair[0] !== key,
       );
     }
-    this.#update();
+    update(this);
   }
 
   /** By name, in code unit order; equal names keep their order. */
   sort(): void {
     this.#list.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-    this.#update();
+    update(this);
   }
 
   forEach(
@@ -1088,10 +1104,15 @@ export class URLSearchParams {
     return 'URLSearchParams';
   }
 
+  // Module functions rather than private methods: the Roku build lowers
+  // private fields, and has no transform for private methods.
   static {
     link = (params, url) => {
       params.#url = url;
       params.#list = parseForm(url.query ?? '');
+    };
+    update = (params) => {
+      if (params.#url !== null) params.#url.query = params.toString() || null;
     };
   }
 }
@@ -1139,13 +1160,13 @@ export class URL {
 
   static createObjectURL(_object: unknown): string {
     throw new Error(
-      'URL.createObjectURL: object URLs are not implemented by the desktop host',
+      'URL.createObjectURL: object URLs are not implemented here',
     );
   }
 
   static revokeObjectURL(_url: string): void {
     throw new Error(
-      'URL.revokeObjectURL: object URLs are not implemented by the desktop host',
+      'URL.revokeObjectURL: object URLs are not implemented here',
     );
   }
 

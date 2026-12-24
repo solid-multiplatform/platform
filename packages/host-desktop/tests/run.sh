@@ -32,10 +32,9 @@ virtual() {
 virtual node "$here/scene/run.mjs"
 virtual node "$here/host/run.mjs"
 # The scene's title bar: borderless creation, hit-test regions, real drags
-# and resizes under a window manager, insets, and the fallbacks. CI runs it
-# as its own step (SOLID_DESKTOP_SKIP_CHROME=1 here): a hosted runner's
-# window manager and software GL make it slow and occasionally unable to
-# give a borderless window a first state, which must not stop the rest.
+# and resizes under a window manager, insets, and the fallbacks. It needs
+# openbox (or SOLID_DESKTOP_WM) and xprop. CI runs it as its own step
+# (SOLID_DESKTOP_SKIP_CHROME=1 here), so its result shows on its own.
 if [[ "${SOLID_DESKTOP_SKIP_CHROME:-0}" != 1 ]]; then
   virtual node "$here/chrome/run.mjs"
 fi
