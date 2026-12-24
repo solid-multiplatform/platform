@@ -73,13 +73,14 @@ Measured on 2026-11-19 on a physical Android TV at 60 Hz with the SurfaceView de
 
 ## Measure on Roku
 
-Roku OS 16's firmware records real frame timing. A Perfetto trace contains the `render` and `swapBuffers` slices on `RenderThr:Main`; `render + swapBuffers` inside 16.67 ms is the frame budget. The SDK documents the slices and the `rk perfetto enable` / `rk perfetto start` workflow; the endpoints are ECP (`POST /perfetto/enable/<channel>` and a WebSocket at `/perfetto-session`). This is the real source, and the harness measures it by default.
+Roku OS 16's firmware records real frame timing. A Perfetto trace contains the `render` and `swapBuffers` slices on `RenderThr:Main`. A frame is presented when its `swapBuffers` ends, and `swapBuffers` waits for the vsync, so the gate is the time from one swap's end to the next: an interval over 1.5 refresh periods (25 ms) dropped `round(interval / 16.67) - 1` frames. The SDK's per-frame rule, `render + swapBuffers` inside 16.67 ms, counts frames that are on time but padded to the vsync, so it is reported for information only. The SDK documents the slices and the `rk perfetto enable` / `rk perfetto start` workflow; the endpoints are ECP (`POST /perfetto/enable/<channel>` and a WebSocket at `/perfetto-session`). This is the real source, and the harness measures it by default.
 
 `packages/platform/tests/performance/run-pacing.mjs` builds `tests/roku-device/pacing-app.tsx`, sideloads it, presses Home so the tracing configuration is read by a fresh process, enables tracing, records the `/perfetto-session` WebSocket while the workload runs, and analyses the trace with `trace_processor_shell`. It reads the `PACING` lines on the console alongside and restores the app that was on screen.
 
-- The workload: a scrolling rail of 24 poster cards with text (`steady`); that plus a 30-node native `alpha` batch (`animation`); or that plus one deliberate 1000 ms JavaScript block at 10 s (`block`).
-- The real analysis pairs each `render` slice with the following `swapBuffers` slice, reports the sum's p50/p95/p99/worst, counts frames over 16.67 ms and over 17.67 ms (the same 1 ms tolerance the proxy uses), and records the firmware wake slices (`consumeAllTasks`, `observer.callback`). This firmware emits no explicit `idle` slice.
-- `--proxy` disables tracing and measures only the JavaScript-thread cadence: a deadline-corrected 60 Hz `setTimeout` with `performance.now()` timestamps, plus the renderer `idle` event. It is kept for comparison, not as the gate.
+- The workload: a scrolling rail of 24 poster cards with text (`steady`); that plus a 30-node native `alpha` batch (`animation`); that plus one deliberate 1000 ms JavaScript block at 10 s (`block`); or the same scene, still, for 20 s after a 3 s settle (`idle`).
+- The real analysis keeps the measured window: the app prints its wall clock at the start, and the trace's `REALTIME` clock snapshot places it on the trace. It reports the frame rate (swap intervals per second), the dropped frames and the swap-to-swap p50/p95/p99/worst; for information, the `render + swapBuffers` sum's percentiles and its counts over 16.67 ms and 17.67 ms; and the firmware wake slices (`consumeAllTasks`, `observer.callback`). This firmware emits no explicit `idle` slice.
+- The `idle` case counts the `render`, `swapBuffers`, `observer.callback` and `ts_event_dev` slices in its window. A settled scene schedules nothing, so it passes with at most 0.25 of each per second (5 in 20 s, room for a frame the firmware draws on its own) and no renderer `idle` event in the window.
+- While the trace records, the app runs nothing of its own. `--proxy` disables tracing and measures only the JavaScript-thread cadence: a deadline-corrected 60 Hz `setTimeout` with `performance.now()` timestamps and a 1 s sampler, plus the renderer `idle` event. It is kept for comparison, not as the gate.
 - The analyser finds `trace_processor_shell` from `--processor`, `$TRACE_PROCESSOR`, `PATH`, or the Perfetto prebuilt cache (`~/.local/share/perfetto/prebuilts`). This environment already had v59.1; the runner never downloads into the repository. Traces are written under `~/.cache/smp-perfetto/traces/`, outside the repository.
 
 ```sh
@@ -87,11 +88,12 @@ cd packages/platform
 node tests/performance/run-pacing.mjs --case steady --seconds 60 --out <dir>
 node tests/performance/run-pacing.mjs --case animation --seconds 60 --out <dir>
 node tests/performance/run-pacing.mjs --case block --seconds 60 --out <dir>
+node tests/performance/run-pacing.mjs --case idle --out <dir>
 node tests/performance/run-pacing.mjs --case steady --seconds 60 --proxy --out <dir>
 node --test tests/performance/test_roku_pacing.mjs
 ```
 
-`--max-over-budget N` applies to the Perfetto over-16.67 count when a trace was analysed, and to the proxy's over-budget count otherwise; without it a completed measurement exits 0. The analyser tests run on synthetic series and need no device; the `unit` CI job runs them.
+`--max-dropped N` and `--min-fps F` gate the Perfetto dropped frames and frame rate when a trace was analysed (`--max-dropped` gates the proxy's missed-frame estimate otherwise); the `idle` case always gates on its window. Without them a completed measurement exits 0. The analyser tests run on synthetic series and need no device; the `unit` CI job runs them.
 
 ### What the real source measured
 
