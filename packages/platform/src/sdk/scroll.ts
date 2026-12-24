@@ -1,128 +1,4 @@
 import { createSignal, type Accessor } from 'solid-js';
-import type { Point } from './input.js';
-import { viewport } from './viewport.js';
-/**
- * A logical scroll model for layout, focus reveal and virtualization. It owns
- * no scene node. Timed moves step the logical offset for its subscribers.
- * Use a driven `createScrollEngine` to animate a scene node in the renderer.
- */
-export function scrollAxis(initial = 0) {
-  const [offset, setOffset] = createSignal(Math.max(0, initial));
-  let max = Infinity,
-    handle = 0,
-    animation = 0;
-  const clamp = (n: number) => Math.max(0, Math.min(max, n));
-  function stop() {
-    animation++;
-    if (handle) cancelAnimationFrame(handle);
-    handle = 0;
-  }
-  function to(value: number, duration = 0) {
-    stop();
-    const target = clamp(value),
-      start = offset();
-    if (target === start) return;
-    if (
-      duration <= 0 ||
-      viewport().reducedMotion ||
-      typeof requestAnimationFrame === 'undefined'
-    ) {
-      setOffset(target);
-      return;
-    }
-    const token = animation,
-      epoch = performance.now();
-    const step = (now: number) => {
-      if (token !== animation) return;
-      const t = Math.max(0, Math.min(1, (now - epoch) / duration));
-      setOffset(clamp(start + (target - start) * (1 - (1 - t) ** 3)));
-      handle = t < 1 ? requestAnimationFrame(step) : 0;
-    };
-    handle = requestAnimationFrame(step);
-  }
-  return {
-    offset,
-    to,
-    stop,
-    layout(content: number, visible: number) {
-      max = Math.max(0, content - visible);
-      if (offset() > max) to(max);
-    },
-    by(delta: number) {
-      to(offset() + delta);
-    },
-    /** Scroll one page: the visible size along the axis, or `visible`. */
-    page(visible: number, direction: 1 | -1 = 1) {
-      to(offset() + direction * Math.max(0, visible));
-    },
-    reveal(start: number, end: number, visible: number, duration = 0) {
-      if (start < offset()) to(start, duration);
-      else if (end > offset() + visible) to(end - visible, duration);
-    },
-    visibleRange(
-      itemSize: number,
-      visible: number,
-      count: number,
-      overscan = 1,
-    ) {
-      if (!(itemSize > 0)) throw new RangeError('Positive item size required');
-      return {
-        start: Math.min(
-          count,
-          Math.max(0, Math.floor(offset() / itemSize) - overscan),
-        ),
-        end: Math.min(
-          count,
-          Math.ceil((offset() + visible) / itemSize) + overscan,
-        ),
-      };
-    },
-  };
-}
-
-export interface DragScrollOptions {
-  /** Coordinate that moves the content. Defaults to the vertical axis. */
-  axis?: 'x' | 'y';
-  /**
-   * `1` follows a finger/pointer drag (content moves with the pointer), `-1`
-   * inverts it. Defaults to `1`.
-   */
-  direction?: 1 | -1;
-}
-
-/**
- * Adapt a pointer drag to a scroll axis. Pass the result to a node's
- * `onPointerDrag`; a drag that starts on the node or anything inside it then
- * scrolls, on every host with a pointer:
- *
- * ```tsx
- * const scroll = scrollAxis();
- * <view onPointerDrag={dragToScroll(scroll)} ... />
- * ```
- */
-export function dragToScroll(
-  scroll: { by(delta: number): void },
-  options: DragScrollOptions = {},
-): (
-  phase: 'start' | 'move' | 'end' | 'cancel',
-  point: Point,
-  origin: Point,
-) => void {
-  const axis = options.axis ?? 'y';
-  const direction = options.direction ?? 1;
-  let last = 0;
-  return (phase, point) => {
-    const value = axis === 'x' ? point.x : point.y;
-    if (phase === 'start') {
-      last = value;
-      return;
-    }
-    if (phase === 'end' || phase === 'cancel') return;
-    const delta = last - value;
-    last = value;
-    if (delta) scroll.by(delta * direction);
-  };
-}
 
 /**
  * A wheel event's deltas in scene units. `deltaMode` 0 is pixels, 1 is lines
@@ -148,70 +24,118 @@ export function normalizeWheelDelta(
   return { x: event.deltaX, y: event.deltaY };
 }
 
-export interface WheelScrollOptions {
-  /** Wheel delta that moves the content. Defaults to vertical. */
-  axis?: 'x' | 'y';
-  /** Multiplier applied to the delta. Defaults to 1. */
-  direction?: 1 | -1;
+/**
+ * One platform's scroll physics. Every scroll engine and velocity tracker
+ * reads one profile; {@link UIKIT_PHYSICS} is the default on every host.
+ * Rates are per millisecond, velocities in scene units per millisecond.
+ */
+export interface ScrollPhysics {
+  /** Velocity a free deceleration keeps per millisecond. */
+  readonly decelerationRate: number;
+  /** Distance left a glide from rest into a snap slot keeps per millisecond. */
+  readonly glideRate: number;
+  /** Overshoot a bounce keeps per millisecond on its way back to the edge. */
+  readonly bounceRate: number;
+  /** The rubber band's coefficient `c` in `(1 - 1 / (x * c / d + 1)) * d`. */
+  readonly rubberBand: number;
+  /** Least raw 2-D speed of the last sample for a release to fling. */
+  readonly minFlingVelocity: number;
+  /** Largest release speed on each axis. */
+  readonly maxFlingVelocity: number;
+  /** Speed at which a deceleration's projection ends. */
+  readonly velocityFloor: number;
+  /** A pointer that has not moved for longer than this (ms, event time) has stopped: it releases at 0. */
+  readonly stoppedAfterMs: number;
 }
 
-/**
- * Map a wheel event to a scroll axis. Pass the result to a node's
- * `onPointerScroll`. The event shape is structural so native hosts and tests
- * can call it without a DOM WheelEvent.
- */
-export function wheelToScroll(
-  scroll: { by(delta: number): void },
-  options: WheelScrollOptions = {},
-): (event: { deltaX: number; deltaY: number }) => void {
-  const axis = options.axis ?? 'y';
-  const direction = options.direction ?? 1;
-  return (event) => {
-    const delta = axis === 'x' ? event.deltaX : event.deltaY;
-    if (delta) scroll.by(delta * direction);
-  };
-}
+/** UIScrollView's physics. Each value names where it comes from. */
+export const UIKIT_PHYSICS: ScrollPhysics = Object.freeze({
+  // UIScrollViewDecelerationRateNormal, UIKit SDK header UIScrollView.h.
+  decelerationRate: 0.998,
+  // UIScrollViewDecelerationRateFast, same header.
+  glideRate: 0.99,
+  // Telegram-iOS UIKit decode: the ln(0.99) literal in
+  // _getBouncingDecelerationOffset. Trace-pending.
+  bounceRate: 0.99,
+  // Grant Paul's published rubber-band formula; Telegram-iOS UIKit decode
+  // (_rubberBandContentOffsetForOffset).
+  rubberBand: 0.55,
+  // Telegram-iOS UIKit decode §4, on the raw pre-blend 2-D speed.
+  // Trace-pending.
+  minFlingVelocity: 0.25,
+  // AOSP ViewConfiguration.MAXIMUM_FLING_VELOCITY (8000 dp/s), applied as a
+  // sanity cap.
+  maxFlingVelocity: 8,
+  // Telegram-iOS UIKit decode: scrollViewWillEndDragging's projection.
+  velocityFloor: 0.01,
+  // AOSP VelocityTracker ASSUME_POINTER_STOPPED_TIME; Compose
+  // AssumePointerMoveStoppedMilliseconds.
+  stoppedAfterMs: 40,
+});
 
 /**
- * `UIScrollViewDecelerationRateNormal`: velocity keeps this fraction per
- * millisecond. The same constant is the mobile demo's researched reference
- * (`archive/mobile-demo/src/scroller.ts`); see `docs/app-api.md#scrolling`.
+ * Movement, in scene units, before a nested gesture locks to one axis.
+ * Unsourced; the scene pointer's 8-unit slop replaces it with the touch
+ * router (scroll design 2.8).
  */
-export const TOUCH_DECELERATION_RATE = 0.998;
-
-/** UIScrollView's rubber-band coefficient, `__UIScrollViewRubberBandCoefficient`. */
-export const RUBBER_BAND_COEFFICIENT = 0.55;
-
-/** Movement, in scene units, before a nested gesture locks to one axis. */
 export const AXIS_LOCK_SLOP = 10;
 
-const LN_RATE = Math.log(TOUCH_DECELERATION_RATE);
 /**
- * The bounce spring's fixed stiffness, 0.99 per millisecond, from UIKit's
- * `_getBouncingDecelerationOffset`; independent of the deceleration rate.
+ * Samples closer than this, in ms on the gesture's clock, are one instant: the
+ * velocity is measured to the next sample, which keeps their movement.
+ * Engineering guard: one event time per input frame (6a461513; motion-core-14).
  */
-const BOUNCE_RATE = 0.99;
-const LN_BOUNCE = Math.log(BOUNCE_RATE);
-/** Below this release velocity, in units/ms, iOS does not decelerate at all. */
-const FLING_MIN_VELOCITY = 0.25;
-/** UIKit's projection integrates the decay only down to 0.01 units/ms. */
-const VELOCITY_FLOOR = 0.01;
-/** UIPanGestureRecognizer's two-sample blend while dragging. */
-const SAMPLE_BLEND_CURRENT = 0.2;
-/** The guarded low-pass UIKit applies to the release velocity. */
-const RELEASE_BLEND_LATEST = 0.25;
-/** A settle is finished within half a scene unit of its target. */
+const SAME_INSTANT_MS = 1;
+/**
+ * The stop rule's allowance when a gesture's times are dispatch times (the
+ * host gave none): one 60 Hz frame of JS lateness. Engineering
+ * (scroll-physics-01's verifier).
+ */
+const DISPATCH_LATENESS_MS = 16.7;
+/**
+ * UIPanGestureRecognizer's drag blend: `0.2 * current + 0.8 * previous raw
+ * sample`. Telegram-iOS UIKit decode.
+ */
+const DRAG_BLEND_CURRENT = 0.2;
+/**
+ * UIKit's release low-pass, `0.75 * previous blend + 0.25 * latest`, applied
+ * only when the previous blend is not zero. Telegram-iOS UIKit decode §4 and
+ * its 2026-08-10 correction.
+ */
+const RELEASE_BLEND_PREVIOUS = 0.75;
+/**
+ * A settle is finished within half a scene unit of its target. Engineering
+ * tolerance, below one device pixel at scale >= 0.5.
+ */
 const SETTLE_EPSILON = 0.5;
-/** Maximum stretch required to refresh from the leading edge. */
-const PULL_TO_REFRESH_DISTANCE = 64;
-/** A frame longer than this (a background tab) is not allowed to jump. */
-const MAX_FRAME_MS = 64;
 /**
- * A slot settle that starts at rest approaches its target at 0.98 per
- * millisecond: about 265 ms from 100 units, distance-adaptive like a
- * deceleration.
+ * A bounce also needs its speed under this, in units/ms, to rest. Engineering
+ * tolerance; trace-pending.
  */
-const SLOT_SETTLE_RATE = 0.98;
+const BOUNCE_REST_SPEED = 0.05;
+/**
+ * A snap fling travels at least this far, else the release glides into the
+ * slot. Engineering: below it the flight is invisible.
+ */
+const MIN_SNAP_FLIGHT = 1;
+/**
+ * A programmatic glide leaves this fraction of its distance at its duration's
+ * end. Engineering: an iOS-shaped ease-out that is visibly done by then.
+ */
+const GLIDE_REMAINING = 0.001;
+/**
+ * Stretch past the leading edge that refreshes: AndroidX
+ * SwipeRefreshLayout's DEFAULT_CIRCLE_TARGET, 64 dp.
+ */
+const PULL_TO_REFRESH_DISTANCE = 64;
+/**
+ * A driverless engine's largest frame step, in ms. Engineering guard: a
+ * background tab's frame must not jump the content.
+ */
+const MAX_FRAME_MS = 64;
+
+const defaultNow = () =>
+  typeof performance === 'undefined' ? Date.now() : performance.now();
 
 /**
  * The standard rubber-band function from the UIScrollView guides:
@@ -223,7 +147,7 @@ const SLOT_SETTLE_RATE = 0.98;
 export function rubberBandDistance(
   distance: number,
   dimension: number,
-  coefficient = RUBBER_BAND_COEFFICIENT,
+  coefficient = UIKIT_PHYSICS.rubberBand,
 ): number {
   if (distance === 0) return 0;
   const d = Math.max(1, dimension);
@@ -231,15 +155,32 @@ export function rubberBandDistance(
 }
 
 /**
+ * The inverse of {@link rubberBandDistance}: the distance past the edge whose
+ * stretch is `stretch`, `x = f * d / (c * (d - f))`. A stretch the rubber
+ * band cannot reach (a bounce can overshoot further) is taken just inside it.
+ */
+function rubberBandInverse(
+  stretch: number,
+  dimension: number,
+  coefficient: number,
+): number {
+  if (stretch === 0) return 0;
+  const d = Math.max(1, dimension);
+  const f = Math.min(Math.abs(stretch), d - SETTLE_EPSILON);
+  return (Math.sign(stretch) * f * d) / (coefficient * (d - f));
+}
+
+/**
  * UIKit's projection: how far a fling with `velocity` (scene units per
  * millisecond) travels under the exponential decay, integrated down to the
- * 0.01 units/ms floor — `(|v| - 0.01) / |ln(rate)|`.
+ * velocity floor — `(|v| - floor) / |ln(rate)|`.
  */
 export function flingDistance(
   velocity: number,
-  rate = TOUCH_DECELERATION_RATE,
+  rate = UIKIT_PHYSICS.decelerationRate,
+  floor = UIKIT_PHYSICS.velocityFloor,
 ): number {
-  const speed = Math.abs(velocity) - VELOCITY_FLOOR;
+  const speed = Math.abs(velocity) - floor;
   if (speed <= 0) return 0;
   return (Math.sign(velocity) * speed) / -Math.log(rate);
 }
@@ -279,21 +220,196 @@ export function lockDragAxis(
 }
 
 /**
- * How a scroll engine moves its content when something can animate it: the
- * renderer, for a node. With a driver the renderer animates a fling, glide
- * or bounce. Without one the engine steps the offset a frame at a time.
+ * A pointer's release velocity, the way UIKit measures it, with the guards
+ * Android's VelocityTracker adds. One tracker follows one gesture at a time.
+ *
+ * Times are the host's event times, in ms. A gesture started without a time
+ * runs on the tracker's own clock instead (dispatch times, "synthetic"), and
+ * its stop rule allows one frame of lateness. The two clocks never mix within
+ * a gesture.
+ *
+ * - Samples less than 1 ms apart are one instant: the velocity is measured
+ *   to the next sample, so their movement is kept and no burst explodes.
+ * - While dragging, each axis blends `0.2 * sample + 0.8 * previous sample`.
+ * - At release, a pointer that has not moved for over
+ *   {@link ScrollPhysics.stoppedAfterMs} releases at 0. Otherwise each axis
+ *   releases `0.75 * previous blend + 0.25 * latest blend` (the latest alone
+ *   when the previous is 0), capped at {@link ScrollPhysics.maxFlingVelocity}.
+ * - The release flings only if the pointer had not stopped and the last
+ *   sample's raw 2-D speed reaches {@link ScrollPhysics.minFlingVelocity}.
+ */
+export interface VelocityTracker {
+  /**
+   * A gesture begins at (`x`, `y`). Pass the event's `time` to run it on the
+   * host's clock; leave it out and the tracker reads its own clock for every
+   * sample of the gesture. `synthetic` marks given times as dispatch times.
+   */
+  start(x: number, y: number, time?: number, synthetic?: boolean): void;
+  /** The pointer is at (`x`, `y`) at `time`. */
+  move(x: number, y: number, time?: number): void;
+  /**
+   * The pointer lifted at (`x`, `y`) at `time`. A lift away from the last
+   * sample is a sample; one at the same place adds nothing (Android's
+   * VelocityTracker skips ACTION_UP the same way).
+   */
+  end(x: number, y: number, time?: number): void;
+  /**
+   * Velocity on `axis` in units/ms, positive where the coordinate grows.
+   * While tracking, the release the blends give now; after `end`, the
+   * release velocity.
+   */
+  velocity(axis: 'x' | 'y'): number;
+  /** After `end`: the release is a fling. */
+  flings(): boolean;
+}
+
+/**
+ * Creates the framework's {@link VelocityTracker}. `now` is the clock of a
+ * gesture started without times; it defaults to `performance.now`.
+ */
+export function createVelocityTracker(
+  physics: Partial<ScrollPhysics> = {},
+  now: () => number = defaultNow,
+): VelocityTracker {
+  const stoppedAfter = physics.stoppedAfterMs ?? UIKIT_PHYSICS.stoppedAfterMs;
+  const maxFling = physics.maxFlingVelocity ?? UIKIT_PHYSICS.maxFlingVelocity;
+  const minFling = physics.minFlingVelocity ?? UIKIT_PHYSICS.minFlingVelocity;
+  // The clock: this gesture reads `now()` itself, or takes the given times;
+  // `lateness` is the stop rule's allowance for dispatch times.
+  let ownClock = false;
+  let lateness = 0;
+  // The anchor: the last sample a velocity was measured to.
+  let anchorX = 0;
+  let anchorY = 0;
+  let anchorTime = 0;
+  // The latest position and time seen, a merged sample included.
+  let lastX = 0;
+  let lastY = 0;
+  let lastTime = 0;
+  let movedAt = 0;
+  let samples = 0;
+  let rawX = 0;
+  let rawY = 0;
+  let blendX = 0;
+  let blendY = 0;
+  let previousX = 0;
+  let previousY = 0;
+  let ended = false;
+  let releaseX = 0;
+  let releaseY = 0;
+  let fling = false;
+
+  const clock = (time: number | undefined) =>
+    ownClock ? now() : (time ?? lastTime);
+
+  function sample(x: number, y: number, t: number) {
+    if (x !== lastX || y !== lastY) movedAt = t;
+    lastX = x;
+    lastY = y;
+    lastTime = t;
+    const dt = t - anchorTime;
+    if (dt < SAME_INSTANT_MS) return;
+    const vx = (x - anchorX) / dt;
+    const vy = (y - anchorY) / dt;
+    previousX = blendX;
+    previousY = blendY;
+    if (samples === 0) {
+      blendX = vx;
+      blendY = vy;
+    } else {
+      blendX = DRAG_BLEND_CURRENT * vx + (1 - DRAG_BLEND_CURRENT) * rawX;
+      blendY = DRAG_BLEND_CURRENT * vy + (1 - DRAG_BLEND_CURRENT) * rawY;
+    }
+    rawX = vx;
+    rawY = vy;
+    anchorX = x;
+    anchorY = y;
+    anchorTime = t;
+    samples++;
+  }
+
+  const lowPass = (previous: number, latest: number) =>
+    previous !== 0
+      ? RELEASE_BLEND_PREVIOUS * previous +
+        (1 - RELEASE_BLEND_PREVIOUS) * latest
+      : latest;
+
+  const cap = (v: number) => Math.max(-maxFling, Math.min(maxFling, v));
+
+  return {
+    start(x, y, time, synthetic) {
+      ownClock = time === undefined;
+      lateness = ownClock || synthetic === true ? DISPATCH_LATENESS_MS : 0;
+      const t = ownClock ? now() : time!;
+      anchorX = lastX = x;
+      anchorY = lastY = y;
+      anchorTime = lastTime = movedAt = t;
+      samples = 0;
+      rawX = rawY = blendX = blendY = previousX = previousY = 0;
+      ended = fling = false;
+      releaseX = releaseY = 0;
+    },
+    move(x, y, time) {
+      if (!ended) sample(x, y, clock(time));
+    },
+    end(x, y, time) {
+      if (ended) return;
+      const t = clock(time);
+      if (x !== lastX || y !== lastY) sample(x, y, t);
+      ended = true;
+      const stopped = samples === 0 || t - movedAt > stoppedAfter + lateness;
+      releaseX = stopped ? 0 : cap(lowPass(previousX, blendX));
+      releaseY = stopped ? 0 : cap(lowPass(previousY, blendY));
+      fling = !stopped && Math.hypot(rawX, rawY) >= minFling;
+    },
+    velocity(axis) {
+      if (ended) return axis === 'x' ? releaseX : releaseY;
+      return axis === 'x'
+        ? cap(lowPass(previousX, blendX))
+        : cap(lowPass(previousY, blendY));
+    },
+    flings: () => fling,
+  };
+}
+
+/**
+ * A pointer sample for {@link ScrollEngine.drag}: where, and when on the
+ * gesture's clock. A scene pointer's `ScenePoint` is one.
+ */
+export interface DragSample {
+  readonly x: number;
+  readonly y: number;
+  /** The host's event time in ms; see {@link VelocityTracker}. */
+  readonly time?: number;
+  /** `time` is a dispatch time, not the host's event time. */
+  readonly synthetic?: boolean;
+}
+
+/**
+ * What a run moves the content for, in motion's terms: a `gesture` run
+ * continues the user's own gesture (fling, bounce, snap glide) and keeps its
+ * motion under Reduced Motion, as UIKit and Android do; a `scroll` run is a
+ * programmatic scroll and follows the motion policy.
+ */
+export type ScrollRunRole = 'gesture' | 'scroll';
+
+/**
+ * How a scroll engine moves its content in the renderer. With a driver the
+ * renderer animates a fling, glide or bounce; without one the engine steps
+ * the offset on `requestAnimationFrame`, which only tests and pages use.
  */
 export interface ScrollDriver {
   /**
    * Moves the content to `offset` over `duration` ms, along `easing`, and
-   * returns the run's controller, started.
+   * returns the run's controller, started. `role` says what the run is for.
    */
   animate(
     offset: number,
     duration: number,
     easing: (progress: number) => number,
+    role: ScrollRunRole,
   ): { stop(): unknown; waitUntilStopped(): Promise<void> };
-  /** Where the content is now, as an offset. */
+  /** Where the content is drawn now, as an offset. */
   read(): number;
 }
 
@@ -301,13 +417,8 @@ export interface ScrollEngineOptions {
   axis: 'x' | 'y';
   /** Animates the content in the renderer; see {@link ScrollDriver}. */
   driver?: ScrollDriver;
-  /**
-   * Velocity fraction kept per millisecond after release. Defaults to
-   * {@link TOUCH_DECELERATION_RATE} (0.998).
-   */
-  decelerationRate?: number;
-  /** Rubber-band coefficient. Defaults to {@link RUBBER_BAND_COEFFICIENT}. */
-  rubberBand?: number;
+  /** The physics; unset values come from {@link UIKIT_PHYSICS}. */
+  physics?: Partial<ScrollPhysics>;
   /**
    * Snap slots in scene units, or a getter when the slot follows the items
    * (a `Row` snaps to item width + gap). `0` or `undefined` scrolls
@@ -331,16 +442,15 @@ export interface ScrollEngineOptions {
 /**
  * A pointer-driven scroll model: content follows a drag, stretches with a
  * rubber band past either edge, flings with exponential deceleration and
- * optionally snaps to a slot. It exposes one offset signal and schedules
- * `requestAnimationFrame` only while it is moving — a resting engine has no
- * frame, timer or listener.
+ * optionally snaps to a slot. It exposes one offset signal. A resting engine
+ * has no frame, timer or listener.
  *
  * ```ts
- * const engine = createScrollEngine({ axis: 'x', snap: 220 });
+ * const engine = createScrollEngine({ axis: 'x', snap: 220, driver });
  * engine.layout(contentWidth, viewportWidth);
- * engine.dragAxis('start', point.x);
- * engine.dragAxis('move', point.x);
- * engine.dragAxis('end', point.x);
+ * engine.drag('start', point); // point: { x, y, time }
+ * engine.drag('move', point);
+ * engine.drag('end', point);
  * ```
  */
 export interface ScrollEngine {
@@ -348,7 +458,7 @@ export interface ScrollEngine {
   readonly offset: Accessor<number>;
   /** Largest offset for the current content and viewport. */
   readonly max: Accessor<number>;
-  /** True when no drag, fling, snap or return is running. */
+  /** True when no drag, fling, snap, return or catch is under way. */
   readonly settled: Accessor<boolean>;
   /**
    * Update the content and viewport lengths, plus the inset of the content
@@ -361,39 +471,64 @@ export interface ScrollEngine {
   reveal(start: number, end: number, visible: number, duration?: number): void;
   /** Stop every frame and leave the offset where it is. */
   stop(): void;
+  /**
+   * A finger landed on the content. If it is moving (a fling, bounce or
+   * glide), it stops where it is drawn, in bounds or not, and is held there
+   * until a drag takes it or {@link release} lets it go. True when the
+   * content was moving or is held: that press is a catch, not a tap.
+   */
+  catch(): boolean;
+  /**
+   * The finger that caught the content lifted without dragging it: the
+   * content settles as a drag released at rest does (back inside the bounds,
+   * into a snap slot, or where it is). Does nothing unless held.
+   */
+  release(): void;
   /** Set the offset without animating, for a writer outside the engine. */
   sync(value: number): void;
   /** Follow a pointer: `start`, `move`, `end` or `cancel`. */
-  drag(phase: 'start' | 'move' | 'end' | 'cancel', point: Point): void;
-  /** Follow one axis of a pointer, after an axis lock decided it. */
-  dragAxis(phase: 'start' | 'move' | 'end' | 'cancel', value: number): void;
-  /** The recognizer's guarded low-pass velocity, in units per millisecond. */
+  drag(phase: 'start' | 'move' | 'end' | 'cancel', point: DragSample): void;
+  /**
+   * Follow one axis of a pointer, after an axis lock decided it. `time` is
+   * the event's time, as for {@link drag}.
+   */
+  dragAxis(
+    phase: 'start' | 'move' | 'end' | 'cancel',
+    value: number,
+    time?: number,
+  ): void;
+  /** The release velocity in units per millisecond, in offset space. */
   velocity(): number;
 }
 
-type Mode = 'idle' | 'dragging' | 'decel' | 'bounce' | 'glide';
+type Mode = 'idle' | 'dragging' | 'held' | 'decel' | 'bounce' | 'glide';
 
-/**
- * The framework's touch scroller. One module and no new dependency; the
- * physics follow the researched reference in `archive/mobile-demo/src/scroller.ts`.
- */
+/** The framework's touch scroller. One module and no new dependency. */
 export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
   const axis = options.axis;
-  const now =
-    options.now ??
-    (() =>
-      typeof performance === 'undefined' ? Date.now() : performance.now());
-  const cancelRaf =
-    options.cancelRaf ??
-    (typeof cancelAnimationFrame === 'function'
-      ? cancelAnimationFrame
-      : (handle: number) => clearTimeout(handle));
-  const raf =
-    options.raf ??
-    (typeof requestAnimationFrame === 'function'
-      ? (callback: () => void) => requestAnimationFrame(callback)
-      : (callback: () => void) =>
-          setTimeout(callback, 16) as unknown as number);
+  const physics: ScrollPhysics = { ...UIKIT_PHYSICS, ...options.physics };
+  const RATE = physics.decelerationRate;
+  const LN_RATE = Math.log(RATE);
+  const LN_BOUNCE = Math.log(physics.bounceRate);
+  const FLOOR = physics.velocityFloor;
+  const now = options.now ?? defaultNow;
+  const driver = options.driver;
+  let raf = options.raf;
+  let cancelRaf = options.cancelRaf;
+  if (driver === undefined && raf === undefined) {
+    // A driverless engine steps on the display's frames. A host without them
+    // (Roku) must give the engine a driver: stepping on a timer ran every
+    // flight in JS.
+    if (typeof requestAnimationFrame !== 'function')
+      throw new Error(
+        'createScrollEngine: no requestAnimationFrame here; pass a `driver` that animates the content in the renderer',
+      );
+    raf = (callback) => requestAnimationFrame(callback);
+  }
+  if (cancelRaf === undefined && typeof cancelAnimationFrame === 'function')
+    cancelRaf = (handle) => cancelAnimationFrame(handle);
+
+  const tracker = createVelocityTracker(physics, now);
 
   const [offset, setOffset] = createSignal(0);
   const [max, setMax] = createSignal(0);
@@ -404,27 +539,21 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
   let mode: Mode = 'idle';
   let lastTime = 0;
 
-  // Drag state: the anchor pair and the recognizer's velocity-sample chain.
+  // Drag state: the raw offset and pointer value the drag is measured from.
   let startOffset = 0;
   let startPointer = 0;
-  let lastSample = { p: 0, t: 0 };
-  let sampleVelocity = 0;
-  let blendPrevious = 0;
-  let blendCurrent = 0;
-  let moveCount = 0;
 
   // Flight state: the active velocity, the exponential curve, its snap
   // target in decel/glide, and the edge a bounce settles on.
   let velocity = 0;
-  let flightRate = TOUCH_DECELERATION_RATE;
+  let flightRate = RATE;
   let flightTarget: number | null = null;
   let bounceEdge = 0;
   let glideTarget = 0;
-  let glideRate = SLOT_SETTLE_RATE;
+  let glideRate = physics.glideRate;
 
   // A flight the driver runs: its controller, a token that outlives a
   // cancelled one, and the decay it follows, for `velocity()`.
-  const driver = options.driver;
   let flight: { stop(): unknown } | null = null;
   let flightRun = 0;
   let flightStart = 0;
@@ -443,7 +572,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
 
   function stopFrames() {
     if (frame !== 0) {
-      cancelRaf(frame);
+      cancelRaf?.(frame);
       frame = 0;
     }
     if (flight !== null) {
@@ -460,6 +589,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     target: number,
     duration: number,
     easing: (progress: number) => number,
+    role: ScrollRunRole,
     startVelocity: number,
     velocityLn: number,
     then: () => void,
@@ -473,7 +603,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     flightStart = now();
     flightVelocity = startVelocity;
     flightLn = velocityLn;
-    const controller = driver!.animate(target, duration, easing);
+    const controller = driver!.animate(target, duration, easing, role);
     flight = controller;
     void controller.waitUntilStopped().then(() => {
       if (run !== flightRun) return;
@@ -487,6 +617,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     target: number,
     duration: number,
     rate: number,
+    role: ScrollRunRole,
     startVelocity: number,
     then: () => void,
   ) {
@@ -496,6 +627,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
       target,
       duration,
       (p) => Math.expm1(p * duration * ln) / span,
+      role,
       startVelocity,
       ln,
       then,
@@ -503,7 +635,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
   }
 
   /**
-   * Starts the deceleration `release()` set up (`velocity`, `flightRate`,
+   * Starts the deceleration a release set up (`velocity`, `flightRate`,
    * `flightTarget`). With a driver its path is
    * known ahead: `x(t) = x0 + v * rate / (1 - rate) * (1 - rate^t)`, the sum
    * of the steps `decelStep` takes, until the velocity is under its floor or
@@ -521,7 +653,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     const rate = flightRate;
     const ln = Math.log(rate);
     const reach = (velocity * rate) / (1 - rate);
-    const duration = Math.log(VELOCITY_FLOOR / Math.abs(velocity)) / ln;
+    const duration = Math.log(FLOOR / Math.abs(velocity)) / ln;
     const landing = from + reach * (1 - Math.exp(duration * ln));
     if (velocity < 0 ? landing < 0 : landing > maxV) {
       // The edge comes first: fly to it, then the bounce takes the speed
@@ -529,7 +661,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
       const edge = landing < 0 ? 0 : maxV;
       const untilEdge = Math.log(1 - (edge - from) / reach) / ln;
       const speed = velocity * Math.exp(untilEdge * ln);
-      fly(edge, untilEdge, rate, velocity, () => {
+      fly(edge, untilEdge, rate, 'gesture', velocity, () => {
         velocity = speed;
         apply(edge);
         startBounce(edge);
@@ -539,8 +671,8 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     if (landing < 0 || landing > maxV) {
       // An inward release from overscroll can run out of speed outside the
       // edge. Decelerate there before starting the return.
-      const speed = Math.sign(velocity) * VELOCITY_FLOOR;
-      fly(landing, duration, rate, velocity, () => {
+      const speed = Math.sign(velocity) * FLOOR;
+      fly(landing, duration, rate, 'gesture', velocity, () => {
         velocity = speed;
         apply(landing);
         startBounce(landing < 0 ? 0 : maxV);
@@ -551,7 +683,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     const target = clamp(
       flightTarget !== null ? flightTarget : Math.round(landing),
     );
-    fly(target, duration, rate, velocity, () => {
+    fly(target, duration, rate, 'gesture', velocity, () => {
       flightTarget = null;
       apply(target);
       settleDone();
@@ -570,8 +702,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     const over = offset() - edge;
     const speed = velocity;
     const decayLn = LN_RATE + LN_BOUNCE;
-    const carry =
-      (speed * TOUCH_DECELERATION_RATE) / (1 - TOUCH_DECELERATION_RATE);
+    const carry = (speed * RATE) / (1 - RATE);
     // Successive bounceStep updates compose into this distance at time t.
     const at = (t: number) =>
       Math.exp(t * LN_BOUNCE) * (over - carry * Math.expm1(t * LN_RATE));
@@ -592,7 +723,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
       let low = Math.max(
         t,
         goesOut ? peakTime : 0,
-        Math.log(0.05 / Math.abs(speed)) / decayLn,
+        Math.log(BOUNCE_REST_SPEED / Math.abs(speed)) / decayLn,
       );
       let high = Math.max(
         low,
@@ -612,6 +743,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
           edge,
           duration,
           (p) => (p === 1 ? 1 : 1 - at(t + p * duration) / from),
+          'gesture',
           speed * Math.exp(t * decayLn),
           decayLn,
           finish,
@@ -626,6 +758,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
         edge + peak,
         peakTime,
         (p) => (at(p * peakTime) - over) / (peak - over),
+        'gesture',
         speed,
         decayLn,
         () => returnToEdge(peakTime, peak),
@@ -642,7 +775,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
 
   function startFrames() {
     lastTime = now();
-    if (frame === 0) frame = raf(step);
+    if (frame === 0) frame = raf!(step);
   }
 
   function step() {
@@ -654,9 +787,10 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
       else if (mode === 'bounce') bounceStep(dt);
       else if (mode === 'glide') glideStep(dt);
     }
-    // A finishing mode called `settleDone` itself; a drag that started
-    // mid-frame owns the scroller now. Either way, no next frame.
-    if (mode !== 'idle' && mode !== 'dragging') frame = raf(step);
+    // A finishing mode called `settleDone` itself; a drag or a catch that
+    // started mid-frame owns the scroller now. Either way, no next frame.
+    if (mode === 'decel' || mode === 'bounce' || mode === 'glide')
+      frame = raf!(step);
     else frame = 0;
   }
 
@@ -688,7 +822,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     }
     apply(next);
     velocity *= decay;
-    if (Math.abs(velocity) < VELOCITY_FLOOR) {
+    if (Math.abs(velocity) < FLOOR) {
       if (offset() < 0 || offset() > maxV) {
         bounceEdge = offset() < 0 ? 0 : maxV;
         mode = 'bounce';
@@ -704,7 +838,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     }
   }
 
-  /** The bounce: the overshoot contracts at 0.99/ms with the carried velocity. */
+  /** The bounce: the overshoot contracts at the bounce rate with the carried velocity. */
   function bounceStep(dt: number) {
     const springK = Math.exp(dt * LN_BOUNCE);
     const decay = Math.exp(dt * LN_RATE);
@@ -713,8 +847,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     const next =
       edge +
       over * springK +
-      (velocity * TOUCH_DECELERATION_RATE * springK * (1 - decay)) /
-        (1 - TOUCH_DECELERATION_RATE);
+      (velocity * RATE * springK * (1 - decay)) / (1 - RATE);
     velocity *= decay * springK;
     // A bounce carrying the content back across its edge hands off to a
     // free deceleration, as a fling released from an overscroll does.
@@ -724,11 +857,14 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     ) {
       apply(next);
       mode = 'decel';
-      flightRate = TOUCH_DECELERATION_RATE;
+      flightRate = RATE;
       return;
     }
     apply(next);
-    if (Math.abs(next - edge) < SETTLE_EPSILON && Math.abs(velocity) < 0.05) {
+    if (
+      Math.abs(next - edge) < SETTLE_EPSILON &&
+      Math.abs(velocity) < BOUNCE_REST_SPEED
+    ) {
       apply(edge);
       settleDone();
     }
@@ -746,7 +882,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     }
   }
 
-  function glideTo(target: number, rate: number) {
+  function glideTo(target: number, rate: number, role: ScrollRunRole) {
     // A glide that takes a flight over starts where the content is.
     if (flight !== null) stopFrames();
     glideTarget = clamp(target);
@@ -769,6 +905,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
       glideTarget,
       Math.log(SETTLE_EPSILON / left) / Math.log(rate),
       rate,
+      role,
       0,
       () => {
         apply(glideTarget);
@@ -780,45 +917,22 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
   /** The rubber-band offset for a raw dragged position. */
   function rubber(raw: number): number {
     const maxV = max();
-    if (raw < 0) {
-      const x = -raw;
-      const d = visible;
-      return -d * (1 - 1 / ((x * RUBBER_BAND_COEFFICIENT) / d + 1));
-    }
-    if (raw > maxV) {
-      const x = raw - maxV;
-      const d = visible;
-      return maxV + d * (1 - 1 / ((x * RUBBER_BAND_COEFFICIENT) / d + 1));
-    }
+    if (raw < 0) return -rubberBandDistance(-raw, visible, physics.rubberBand);
+    if (raw > maxV)
+      return maxV + rubberBandDistance(raw - maxV, visible, physics.rubberBand);
     return raw;
   }
 
-  function pushSample(p: number, t: number) {
-    const dt = t - lastSample.t;
-    if (dt > 0) {
-      // The sample velocity is in offset space: a finger moving +p scrolls
-      // the content the other way.
-      const sample = (lastSample.p - p) / dt;
-      blendPrevious = blendCurrent;
-      blendCurrent =
-        moveCount === 0
-          ? sample
-          : SAMPLE_BLEND_CURRENT * sample +
-            (1 - SAMPLE_BLEND_CURRENT) * sampleVelocity;
-      sampleVelocity = sample;
-      moveCount++;
-    }
-    lastSample = { p, t };
-  }
-
-  /** The guarded low-pass over the recognizer blends, as UIKit releases it. */
-  function releaseVelocity(): number {
-    if (moveCount === 0) return 0;
-    if (moveCount === 1) return blendCurrent;
-    return (
-      (1 - RELEASE_BLEND_LATEST) * blendPrevious +
-      RELEASE_BLEND_LATEST * blendCurrent
-    );
+  /** The raw dragged position whose rubber band is `value`: no jump on a catch. */
+  function unrubber(value: number): number {
+    const maxV = max();
+    if (value < 0)
+      return -rubberBandInverse(-value, visible, physics.rubberBand);
+    if (value > maxV)
+      return (
+        maxV + rubberBandInverse(value - maxV, visible, physics.rubberBand)
+      );
+    return value;
   }
 
   function snapSize(): number {
@@ -844,25 +958,20 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     return best;
   }
 
-  function release() {
-    const v = releaseVelocity();
+  /**
+   * The finger left the content with velocity `v` (offset space). `flings`
+   * is the tracker's verdict; a velocity at or under the floor has nothing
+   * to project.
+   */
+  function settleFrom(v: number, flings: boolean) {
+    const fling = flings && Math.abs(v) > FLOOR;
     const maxV = max();
     const out = offset() < 0 || offset() > maxV;
     const inward = (offset() < 0 && v > 0) || (offset() > maxV && v < 0);
     const slot = snapSize();
 
-    if (viewport().reducedMotion) {
-      // Motion is optional: no fling, no settle. A snap still lands on a
-      // slot, instantly; continuous scrolling stops where the finger did.
-      if (out) apply(clamp(offset()));
-      else if (slot > 0) apply(clamp(nearestSnap(offset(), slot)));
-      else apply(clamp(Math.round(offset())));
-      settleDone();
-      return;
-    }
-
     // Released past an edge: the bounce owns it, before any snap.
-    if (out && !(Math.abs(v) >= FLING_MIN_VELOCITY && inward)) {
+    if (out && !(fling && inward)) {
       flightTarget = null;
       velocity = inward ? 0 : v;
       startBounce(offset() < 0 ? 0 : maxV);
@@ -870,13 +979,13 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     }
 
     if (slot > 0) {
-      const landing = offset() + flingDistance(v);
+      const landing = offset() + flingDistance(v, RATE, FLOOR);
       const target = nearestSnap(landing, slot);
       const distance = target - offset();
       if (
-        Math.abs(v) >= FLING_MIN_VELOCITY &&
+        fling &&
         Math.sign(distance) === Math.sign(v) &&
-        Math.abs(distance) > 1
+        Math.abs(distance) > MIN_SNAP_FLIGHT
       ) {
         // A fling: decay at the rate that lands exactly on the slot, the
         // same exponential curve UIKit's paging uses to reach its page.
@@ -887,13 +996,13 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
         return;
       }
       // Released slow or at rest: settle into the nearest slot.
-      glideTo(target, SLOT_SETTLE_RATE);
+      glideTo(target, physics.glideRate, 'gesture');
       return;
     }
 
-    if (Math.abs(v) >= FLING_MIN_VELOCITY) {
+    if (fling) {
       flightTarget = null;
-      flightRate = TOUCH_DECELERATION_RATE;
+      flightRate = RATE;
       velocity = v;
       startDecel();
       return;
@@ -904,7 +1013,7 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
   }
 
   function to(value: number, duration = 0) {
-    if (duration <= 0 || viewport().reducedMotion) {
+    if (duration <= 0) {
       stopFrames();
       mode = 'idle';
       velocity = 0;
@@ -912,9 +1021,9 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
       settleDone();
       return;
     }
-    // An exponential approach that covers 99.9% of the distance in
-    // `duration` ms: an iOS-shaped ease for programmatic scrolls.
-    glideTo(value, Math.exp(Math.log(0.001) / duration));
+    // An exponential approach that covers all but GLIDE_REMAINING of the
+    // distance in `duration` ms: an iOS-shaped ease for programmatic scrolls.
+    glideTo(value, Math.exp(Math.log(GLIDE_REMAINING) / duration), 'scroll');
   }
 
   function reveal(
@@ -937,39 +1046,43 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     setSettled(true);
   }
 
-  function dragAxis(phase: 'start' | 'move' | 'end' | 'cancel', value: number) {
+  /** The tracker measures the pointer; the content moves the other way. */
+  const dragVelocity = () => 0 - tracker.velocity(axis);
+
+  function dragAt(
+    phase: 'start' | 'move' | 'end' | 'cancel',
+    x: number,
+    y: number,
+    time: number | undefined,
+    synthetic: boolean | undefined,
+  ) {
+    const value = axis === 'x' ? x : y;
     if (phase === 'start') {
       stopFrames();
       mode = 'dragging';
       flightTarget = null;
+      velocity = 0;
       setSettled(false);
-      startOffset = offset();
+      // From where the content is drawn: past an edge, the raw position
+      // whose rubber band is there, so a caught bounce does not jump.
+      startOffset = unrubber(offset());
       startPointer = value;
-      lastSample = { p: value, t: now() };
-      sampleVelocity = 0;
-      blendPrevious = 0;
-      blendCurrent = 0;
-      moveCount = 0;
-      return;
-    }
-    if (phase === 'move') {
-      if (mode !== 'dragging') return;
-      pushSample(value, now());
-      apply(rubber(startOffset - (value - startPointer)));
+      tracker.start(x, y, time, synthetic);
       return;
     }
     if (mode !== 'dragging') return;
+    if (phase === 'move') {
+      tracker.move(x, y, time);
+      apply(rubber(startOffset - (value - startPointer)));
+      return;
+    }
     mode = 'idle';
-    pushSample(value, now());
     apply(rubber(startOffset - (value - startPointer)));
     if (phase === 'cancel') {
       // The platform took the gesture away: iOS animates back in bounds.
       const maxV = max();
       velocity = 0;
-      if (
-        !viewport().reducedMotion &&
-        (offset() < -SETTLE_EPSILON || offset() > maxV + SETTLE_EPSILON)
-      ) {
+      if (offset() < -SETTLE_EPSILON || offset() > maxV + SETTLE_EPSILON) {
         startBounce(offset() < 0 ? 0 : maxV);
       } else {
         apply(clamp(offset()));
@@ -977,17 +1090,14 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
       }
       return;
     }
+    tracker.end(x, y, time);
     const refresh =
       axis === 'y' &&
       offset() <= -Math.min(PULL_TO_REFRESH_DISTANCE, visible / 4)
         ? options.onPullToRefresh
         : undefined;
-    release();
+    settleFrom(dragVelocity(), tracker.flings());
     refresh?.();
-  }
-
-  function drag(phase: 'start' | 'move' | 'end' | 'cancel', point: Point) {
-    dragAxis(phase, axis === 'x' ? point.x : point.y);
   }
 
   return {
@@ -1010,6 +1120,22 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     to,
     reveal,
     stop,
+    catch() {
+      if (mode === 'held') return true;
+      if (mode !== 'decel' && mode !== 'bounce' && mode !== 'glide')
+        return false;
+      // Where it is drawn, in bounds or not; not settled until let go.
+      stopFrames();
+      mode = 'held';
+      velocity = 0;
+      flightTarget = null;
+      return true;
+    },
+    release() {
+      if (mode !== 'held') return;
+      mode = 'idle';
+      settleFrom(0, false);
+    },
     sync(value) {
       stopFrames();
       mode = 'idle';
@@ -1017,10 +1143,15 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
       apply(clamp(value));
       setSettled(true);
     },
-    drag,
-    dragAxis,
+    drag(phase, point) {
+      dragAt(phase, point.x, point.y, point.time, point.synthetic);
+    },
+    dragAxis(phase, value, time) {
+      if (axis === 'x') dragAt(phase, value, 0, time, undefined);
+      else dragAt(phase, 0, value, time, undefined);
+    },
     velocity() {
-      if (mode === 'dragging') return releaseVelocity();
+      if (mode === 'dragging') return dragVelocity();
       // A flight in the renderer follows a decay the engine knows.
       return flight !== null
         ? flightVelocity * Math.exp((now() - flightStart) * flightLn)

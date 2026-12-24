@@ -13,6 +13,7 @@ import {
   AXIS_LOCK_SLOP,
   createScrollEngine,
   lockDragAxis,
+  type DragSample,
   type ScrollEngine,
 } from '../../sdk/scroll.js';
 import type { ElementNode } from '../../core/elementNode.js';
@@ -31,11 +32,11 @@ export interface TouchScrollOptions {
 export interface TouchScrollBinding {
   readonly axis: 'x' | 'y';
   readonly engine: ScrollEngine;
-  /** A pointer drag from the scene's gesture recogniser. */
+  /** A pointer drag from the scene's gesture recogniser, with event times. */
   drag(
     phase: 'start' | 'move' | 'end' | 'cancel',
-    point: { x: number; y: number },
-    origin: { x: number; y: number },
+    point: DragSample,
+    origin: DragSample,
   ): void;
   /** Re-read the content and viewport sizes after a layout pass. */
   layout(): void;
@@ -43,19 +44,27 @@ export interface TouchScrollBinding {
   reveal(child: ElementNode | undefined, duration?: number): void;
   /** Stop any fling or settle. */
   stop(): void;
+  /**
+   * A press landed inside the scroller (`onPointerDownCapture`): moving
+   * content stops where it is drawn and is held. True when the press caught
+   * it, so it is not a tap.
+   */
+  catch(): boolean;
+  /** The press that caught the content ended (`onPointerUpCapture`). */
+  release(): void;
   /** Move the content by a wheel delta (scene units, already normalised). */
   wheel(delta: number): void;
-  /** Move the content by a wheel delta (scene units, already normalised). */
-  wheel(delta: number): void;
-  /** Adopt a position written by something else, before a drag claims it. */
+  /**
+   * Adopt a position written by something else, before a drag claims it.
+   * Does nothing while the engine is moving or holding the content: it knows
+   * where the content is, in bounds or not.
+   */
   sync(): void;
   dispose(): void;
 }
 
-interface Point {
-  x: number;
-  y: number;
-}
+/** A pointer sample from the scene pointer: a `ScenePoint`. */
+type Point = DragSample;
 
 const bindings = new WeakMap<ElementNode, TouchScrollBinding>();
 /** The scrollers a finger is driving now. */
@@ -134,15 +143,21 @@ export function bindTouchScroll(
     },
     // The renderer moves the node during a fling, glide or bounce. Direct
     // manipulation and changes to the logical offset use onOffset.
+    // `role` tells Reduced Motion apart: a gesture's continuation keeps
+    // moving, a programmatic scroll follows the motion policy.
     driver: {
-      animate: (offset, duration, easing) =>
-        node.animate({ [axis]: base - offset }, { duration, easing }).start(),
+      animate: (offset, duration, easing, role) =>
+        node
+          .animate({ [axis]: base - offset }, { duration, easing, role })
+          .start(),
       read: () => base - (node[axis] || 0),
     },
   });
 
   function sync() {
-    if (ready) engine.sync(base - (node[axis] || 0));
+    // A clamping sync during a flight or a catch would jump the content to
+    // the edge (scroll-physics-08).
+    if (ready && engine.settled()) engine.sync(base - (node[axis] || 0));
   }
 
   function layout() {
@@ -191,10 +206,6 @@ export function bindTouchScroll(
   let origin: Point | undefined;
   let decided = false;
 
-  function valueOf(target: TouchScrollBinding, point: Point): number {
-    return target.axis === 'x' ? point.x : point.y;
-  }
-
   function chainFrom(start: ElementNode): TouchScrollBinding[] {
     const chain: TouchScrollBinding[] = [];
     let current: ElementNode | undefined = start;
@@ -233,7 +244,7 @@ export function bindTouchScroll(
     // Take the current position from the view: focus scrolling may have
     // moved it since the engine last wrote it.
     active.sync();
-    active.engine.dragAxis('start', valueOf(active, point));
+    active.engine.drag('start', point);
   }
 
   function drag(
@@ -250,12 +261,10 @@ export function bindTouchScroll(
     }
     if (phase === 'move') {
       if (!decided) decide(point);
-      if (active !== undefined)
-        active.engine.dragAxis('move', valueOf(active, point));
+      if (active !== undefined) active.engine.drag('move', point);
       return;
     }
-    if (active !== undefined)
-      active.engine.dragAxis(phase, valueOf(active, point));
+    if (active !== undefined) active.engine.drag(phase, point);
     release();
     decided = false;
     origin = undefined;
@@ -274,6 +283,8 @@ export function bindTouchScroll(
     layout,
     reveal,
     stop: () => engine.stop(),
+    catch: () => engine.catch(),
+    release: () => engine.release(),
     wheel(delta) {
       if (delta === 0) return;
       // A wheel is direct manipulation, like a finger: the content moves at

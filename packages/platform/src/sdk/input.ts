@@ -26,6 +26,16 @@
  * The children of a flex container that is still waiting for a text to be
  * measured have no place yet and are not hit.
  *
+ * A press first calls every `onPointerDownCapture` from the outermost
+ * ancestor of the pressed node in; one returning true catches the press (a
+ * scroller whose content was moving): it shows no pressed state, holds
+ * nothing and activates nothing, a drag from it still routes, and when it
+ * ends the same nodes' `onPointerUpCapture` run.
+ *
+ * Each press keeps one clock: the host's event times (`Point.time`) when its
+ * down carried one, else the times the scene received its events, marked
+ * `synthetic` on the `ScenePoint`.
+ *
  * Nothing here runs unless the host calls in: no listeners, no frame work and
  * no polling. The one timer is the hold timeout, set while a press is down on
  * a node with `onPointerHold`. A pointer move allocates nothing.
@@ -34,7 +44,7 @@ import { getOwner, runWithOwner } from 'solid-js';
 import { activeElement } from '../core/activeElement.js';
 
 import { Config } from '../core/config.js';
-import type { ElementNode } from '../core/elementNode.js';
+import type { ElementNode, ScenePoint } from '../core/elementNode.js';
 import {
   currentFocusTrap,
   focusPath,
@@ -77,6 +87,14 @@ export interface Rect {
 export interface Point {
   x: number;
   y: number;
+  /**
+   * When the pointer was here: the host's event time in ms (a DOM event's
+   * `timeStamp`, Android's `getEventTime()`, `UITouch.timestamp` in ms).
+   * A press whose down carries none runs on the scene's receipt times.
+   */
+  time?: number;
+  /** What the pointer is; `undefined` when the host does not say. */
+  pointerType?: 'mouse' | 'touch' | 'pen';
 }
 
 /** What a host calls with pointer input. Points are in scene coordinates. */
@@ -177,8 +195,13 @@ interface Press {
    */
   waiting: boolean;
   held: boolean;
-  origin: Point;
-  point: Point;
+  /**
+   * An `onPointerDownCapture` around the node caught the press (it stopped
+   * moving content): no pressed state, no hold, no click.
+   */
+  caught: boolean;
+  origin: ScenePoint;
+  point: ScenePoint;
   timer: ReturnType<typeof setTimeout> | undefined;
 }
 
@@ -508,10 +531,49 @@ export function createScenePointer(
       dragged.onPointerDrag!('cancel', press.point, press.origin, dragged);
       unbindEscape();
     }
+    if (press.caught) captureUp(press.node, press.point, press.node);
+  }
+
+  /**
+   * Calls every `onPointerDownCapture` from the outermost ancestor of
+   * `target` in to `target`: true when any caught the press. All of them run
+   * (an outer and an inner flinging list both stop). The recursion is the
+   * walk's only cost: no allocation.
+   */
+  function captureDown(
+    at: ElementNode | undefined,
+    point: ScenePoint,
+    target: ElementNode,
+  ): boolean {
+    if (at === undefined) return false;
+    const outer = captureDown(at.parent, point, target);
+    const hook = at.onPointerDownCapture;
+    return (isFunction(hook) && hook.call(at, point, target) === true) || outer;
+  }
+
+  /** The caught press ended: every `onPointerUpCapture` on the same chain. */
+  function captureUp(
+    at: ElementNode | undefined,
+    point: ScenePoint,
+    target: ElementNode,
+  ) {
+    if (at === undefined) return;
+    captureUp(at.parent, point, target);
+    const hook = at.onPointerUpCapture;
+    if (isFunction(hook)) hook.call(at, point, target);
+  }
+
+  /** The press's clock: host times if its down had one, else receipt times. */
+  function stamp(point: ScenePoint) {
+    point.time = point.synthetic ? performance.now() : (argTime ?? point.time);
   }
 
   function begin(id: number, node: ElementNode, x: number, y: number) {
     cancel(id);
+    // One clock per press, chosen at its down. Android's event times are
+    // uptime, not performance.now(): the two never mix within a press.
+    const synthetic = argTime === undefined;
+    const time = synthetic ? performance.now() : argTime;
     const press: Press = {
       node,
       shown: stateOwner(node),
@@ -519,11 +581,19 @@ export function createScenePointer(
       fixed: false,
       waiting: false,
       held: false,
-      origin: { x, y },
-      point: { x, y },
+      caught: false,
+      origin: { x, y, time, synthetic, pointerType: argPointerType },
+      point: { x, y, time, synthetic, pointerType: argPointerType },
       timer: undefined,
     };
     presses.set(id, press);
+    // Touching moving content stops it where it is drawn, and that press is
+    // not a tap (UIScrollView; RecyclerView in SCROLL_STATE_SETTLING). A
+    // drag from it still routes.
+    if (captureDown(node, press.point, node)) {
+      press.caught = true;
+      return;
+    }
     press.shown.states.add(pressedState);
     if (isFunction(node.onPointerHold)) {
       press.timer = setTimeout(() => {
@@ -572,6 +642,8 @@ export function createScenePointer(
   let argId = 0;
   let argX = 0;
   let argY = 0;
+  let argTime: number | undefined;
+  let argPointerType: Point['pointerType'];
   let argHover = true;
   let argDeltaX = 0;
   let argDeltaY = 0;
@@ -595,6 +667,7 @@ export function createScenePointer(
     }
     press.point.x = argX;
     press.point.y = argY;
+    stamp(press.point);
     if (press.node.ariaDisabled === true) {
       cancel(argId);
       return;
@@ -625,6 +698,7 @@ export function createScenePointer(
             // travelled while it was ignored.
             press.origin.x = argX;
             press.origin.y = argY;
+            press.origin.time = press.point.time;
           }
           // The press is a drag now: no hold, no pressed look, no click.
           release(press);
@@ -647,6 +721,7 @@ export function createScenePointer(
     release(press);
     press.point.x = argX;
     press.point.y = argY;
+    stamp(press.point);
     const node = press.node;
     const dragged = press.dragged;
     if (dragged !== undefined) {
@@ -654,6 +729,7 @@ export function createScenePointer(
       dragged.onPointerDrag!('end', press.point, press.origin, dragged);
       unbindEscape();
     } else if (
+      !press.caught &&
       !press.held &&
       !press.waiting &&
       // What a finger is dragging moves under this one: a tap on it, or on
@@ -668,6 +744,7 @@ export function createScenePointer(
         activateNode(node);
       }
     }
+    if (press.caught) captureUp(node, press.point, node);
   };
 
   const onWheel = () => {
@@ -732,6 +809,8 @@ export function createScenePointer(
       argId = id;
       argX = point.x;
       argY = point.y;
+      argTime = point.time;
+      argPointerType = point.pointerType;
       runWithOwner(owner, onDown);
       return result;
     },
@@ -739,6 +818,7 @@ export function createScenePointer(
       argId = id;
       argX = point.x;
       argY = point.y;
+      argTime = point.time;
       argHover = canHover;
       runWithOwner(owner, onMove);
     },
@@ -746,6 +826,7 @@ export function createScenePointer(
       argId = id;
       argX = point.x;
       argY = point.y;
+      argTime = point.time;
       runWithOwner(owner, onUp);
     },
     cancel(id) {

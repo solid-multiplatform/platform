@@ -26,6 +26,8 @@ secondary click. Nodes opt in with props:
 | `onPointerContext`                  | A secondary click (right click, Control-click, a trackpad's secondary click) on the node or inside it |
 | `cursorStyle`                       | While the node is hovered, the host shows this cursor                                                 |
 | `onPointerDrag` / `onPointerScroll` | As before; see [useMouse](/primitives/useMouse.md)                                                    |
+| `onPointerDownCapture`              | Every press on the node or inside it, before anything else, outermost first; `true` catches the press |
+| `onPointerUpCapture`                | A caught press ended (lifted, cancelled, or its drag ended)                                           |
 
 Hover itself (the `$hover` state) needs no handler; a style is enough.
 [Pointing devices](https://developer.apple.com/design/human-interface-guidelines/pointing-devices)
@@ -170,6 +172,21 @@ the finger that started it:
 - `Row` and `Column` with `scroll="touch"` apply the same rule to the
   scroller a drag is routed to: two rails in one page, both dragged along the
   page, move the page with the first finger only.
+
+A press on content that is still moving (a fling, a bounce, a snap) catches
+it, as on iOS and Android: `Row` and `Column` with `scroll="touch"` stop where
+the content is drawn, and the press shows no `$pressed` state, holds nothing
+and activates nothing. A drag from it scrolls on from there; lifting without
+a drag lets the content settle (back inside its bounds, or into a snap slot).
+Every scroller on the press's way out stops, so a rail flinging inside a
+flinging page stops with the page.
+
+Each point a handler receives (`ScenePoint`) carries the press's `time`: the
+host's event time when the host gives one (the web host passes
+`PointerEvent.timeStamp` and every sample of `getCoalescedEvents()`), else the
+time the scene received the event, with `synthetic: true`. One press never
+mixes the two. `pointerType` is `'mouse'`, `'touch'` or `'pen'` when the host
+says.
 
 ## What is not done yet
 

@@ -240,30 +240,46 @@ scrolling are unchanged: wheel events still step focus or reach an app
 handler, and the arrow keys keep their page/line semantics.
 
 The engine is `createScrollEngine` in `@solid-multiplatform/platform/scroll`.
-Its model and constants, kept in one module with no new dependency:
+Its physics are one object, `UIKIT_PHYSICS` (a `ScrollPhysics`), which every
+host uses; pass `physics` to change part of it. Each value comes from a
+named source:
 
-| Part             | Value / rule                                                                                                                                                                                                                  |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Release velocity | UIPanGestureRecognizer's chain: per-event finite differences, blended `0.2·current + 0.8·previous`, then `0.75·previous + 0.25·latest` at release. A drag that stops flings nowhere.                                          |
-| Deceleration     | `UIScrollViewDecelerationRateNormal` retains `0.998` of the velocity per millisecond. UIKit projects travel down to the `0.01` units/ms floor with `(abs(v) - 0.01) / abs(ln(0.998))`.                                        |
-| Minimum fling    | Below `0.25` units/ms a release does not decelerate, as on iOS.                                                                                                                                                               |
-| Rubber band      | `f(x, d, c) = (x · d · c) / (d + c · x)` with `c = 0.55` and `d` the viewport length; content never goes more than one viewport past an edge.                                                                                 |
-| Bounce           | The overshoot contracts at `0.99` per millisecond with the carried velocity (`_getBouncingDecelerationOffset`), settling within 0.5 units of the bound.                                                                       |
-| Snap             | A fling decays at the rate that lands exactly on the nearest slot (the content end is a slot too); a slow release glides into it at `0.98` per millisecond.                                                                   |
-| Axis lock        | Horizontal or vertical, decided once the gesture passes 10 scene units; ties go horizontal.                                                                                                                                   |
-| Idle             | On `Row` and `Column`, the renderer animates flings, snaps, glides and bounces. A bounce starting at the edge animates to its peak and back in two runs. A drag follows pointer events. A resting scroller schedules nothing. |
+| Part                   | Value / rule                                                                                                                                                                                | Source                                                                                               |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Deceleration           | `0.998` of the velocity kept per millisecond; a fling travels `(abs(v) - 0.01) / abs(ln(0.998))`                                                                                            | `UIScrollViewDecelerationRateNormal` (UIKit `UIScrollView.h`)                                        |
+| Glide into a snap slot | `0.99` of the distance left kept per millisecond                                                                                                                                            | `UIScrollViewDecelerationRateFast` (same header)                                                     |
+| Rubber band            | `(1 - 1 / (x · c / d + 1)) · d` with `c = 0.55` and `d` the viewport length                                                                                                                 | Grant Paul's formula; Telegram-iOS UIKit decode (`_rubberBandContentOffsetForOffset`)                |
+| Bounce                 | The overshoot contracts at `0.99` per millisecond with the carried velocity, and rests within 0.5 units                                                                                     | Telegram-iOS UIKit decode (`_getBouncingDecelerationOffset`); trace-pending                          |
+| Minimum fling          | The last sample's raw 2-D speed must reach `0.25` units/ms                                                                                                                                  | Telegram-iOS UIKit decode §4; trace-pending                                                          |
+| Projection floor       | `0.01` units/ms                                                                                                                                                                             | Telegram-iOS UIKit decode (`scrollViewWillEndDragging`)                                              |
+| Drag velocity          | Per sample, blended `0.2 · current + 0.8 · previous`                                                                                                                                        | Telegram-iOS UIKit decode (UIPanGestureRecognizer)                                                   |
+| Release velocity       | `0.75 · previous blend + 0.25 · latest`, or the latest alone when the previous is 0                                                                                                         | Telegram-iOS UIKit decode §4 and its correction                                                      |
+| Stopped pointer        | No movement for over `40` ms (event time) releases at 0: a drag that stops flings nowhere                                                                                                   | AOSP `VelocityTracker` `ASSUME_POINTER_STOPPED_TIME`; Compose `AssumePointerMoveStoppedMilliseconds` |
+| Dispatch-time lateness | `+16.7` ms on that rule when the host gave no event times                                                                                                                                   | One 60 Hz frame of JS lateness                                                                       |
+| Maximum fling          | `8` units/ms on each axis                                                                                                                                                                   | AOSP `ViewConfiguration.MAXIMUM_FLING_VELOCITY` (8000 dp/s), as a sanity cap                         |
+| Same-instant samples   | Samples under 1 ms apart merge into the next one: the movement is kept, the velocity is measured over the longer span                                                                       | One event time per input frame                                                                       |
+| Catch                  | A touch on moving content stops it where it is drawn, in bounds or not, and is not a tap: no pressed state, no hold, no `onEnter`. A drag from there follows the rubber band without a jump | UIScrollView; `RecyclerView` in `SCROLL_STATE_SETTLING`                                              |
+| Reduced Motion         | Flings, bounces and snap glides keep their motion; they continue the user's own gesture                                                                                                     | UIKit and Android keep scroll momentum (HIG: keep motion that tracks a gesture)                      |
+| Axis lock              | Horizontal or vertical, decided once the gesture passes 10 scene units; ties go horizontal                                                                                                  | Unsourced; the scene pointer's 8-unit slop replaces it                                               |
+| Idle                   | On `Row` and `Column`, the renderer animates flings, snaps, glides and bounces. A drag follows pointer events. A resting scroller schedules nothing                                         | Rule 5 of this repository                                                                            |
 
-An engine you make yourself with `createScrollEngine` steps its offset on
-`requestAnimationFrame`, as before, unless you give it a `driver`: an object
-with `animate(offset, duration, easing)`, which moves your content and returns
-the controller of that run, and `read()`, which says where the content is. The
-touch binding of `Row` and `Column` passes one that calls the node's
-`animate`.
+Release velocity is measured on the host's event times: `Point.time` from
+the host (`PointerEvent.timeStamp` on the web, including every sample of
+`getCoalescedEvents()`), carried on each `ScenePoint`. A press whose host
+gives no time runs on the times the scene received its events. The same
+estimator is exported as `createVelocityTracker` for other gestures.
 
-`scrollAxis()` models a logical offset for layout, focus reveal or virtualization.
-Its timed moves update the offset signal for callers that need intermediate
-values. To animate a scene node through the renderer, give `createScrollEngine`
-a driver or use the touch-scrolling primitives.
+`createScrollEngine` needs a `driver` where the host has no
+`requestAnimationFrame` (Roku): an object with
+`animate(offset, duration, easing, role)`, which moves your content and returns
+the controller of that run, and `read()`, which says where the content is
+drawn. `role` is `'gesture'` for a fling, bounce or snap glide and `'scroll'`
+for a programmatic `to()`; pass it on to `animate` so Reduced Motion keeps the
+gesture's motion. Without a driver the engine steps its offset on
+`requestAnimationFrame`. The touch binding of `Row` and `Column` passes a
+driver that calls the node's `animate`. To catch moving content, call
+`engine.catch()` from the scroller's `onPointerDownCapture` and
+`engine.release()` from its `onPointerUpCapture`.
 
 Use `onPullToRefresh` on a `Column` with `scroll="touch"` to reload content.
 The callback runs on release once the content stretches 64 scene units or a
@@ -277,10 +293,8 @@ same-orientation nesting; scroll automatically only as far as needed),
 [Motion](https://developer.apple.com/design/human-interface-guidelines/motion)
 (short, purposeful motion that can be cancelled) and the
 [UIScrollView](https://developer.apple.com/documentation/uikit/uiscrollview)
-reference (`decelerationRate`, bouncing). The instruction-level constants
-come from the mobile demo's researched scroller
-(`archive/mobile-demo/src/scroller.ts`, whose README records its sources);
-`src/sdk/scroll.ts` keeps the same constants.
+reference (`decelerationRate`, bouncing). `src/sdk/scroll.ts` names the
+source of every constant in the table above.
 
 ## Enter and exit transitions
 

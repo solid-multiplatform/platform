@@ -24,6 +24,8 @@ import * as services from '@solid-multiplatform/platform/services';
 import * as webServices from '@solid-multiplatform/platform/services/web';
 import * as app from '@solid-multiplatform/platform/app';
 import * as appEntryModule from '@solid-multiplatform/platform/app/entry';
+// `./scroll` maps to dist only; its names are the source module's.
+import * as scroll from '../src/sdk/scroll.js';
 
 const names = (mod: object) => Object.keys(mod).sort();
 
@@ -575,6 +577,27 @@ v.describe('Exports: runtime export names of every entry point', () => {
         'setFocusPath',
         'suppressKeyUntilRelease',
         'useFocusManager',
+      ]);
+    },
+  );
+
+  // scroll-u02: one physics profile and one velocity tracker. `scrollAxis`,
+  // `dragToScroll`, `wheelToScroll` and the loose constants
+  // `TOUCH_DECELERATION_RATE` and `RUBBER_BAND_COEFFICIENT` (now
+  // `UIKIT_PHYSICS`) were removed on purpose.
+  v.test(
+    '@solid-multiplatform/platform/scroll (src/sdk/scroll.ts): 9 names',
+    () => {
+      v.expect(names(scroll)).toEqual([
+        'AXIS_LOCK_SLOP',
+        'UIKIT_PHYSICS',
+        'chooseDragAxis',
+        'createScrollEngine',
+        'createVelocityTracker',
+        'flingDistance',
+        'lockDragAxis',
+        'normalizeWheelDelta',
+        'rubberBandDistance',
       ]);
     },
   );
