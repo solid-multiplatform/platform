@@ -1,11 +1,10 @@
 /**
- * The controller of one native run: the props of one `animate()` or
- * `animateProp()` that the render thread plays (motion/channel.ts has the
- * rules). It implements the scene contract's controller, and is returned as
- * it is when every prop of the call runs natively; when some run on the
- * JavaScript clock, the Animator's AnimationController holds it as one entry
- * (start, resume, replay, stop, pause, restore, retarget, remove; 'finish' and
- * 'stop' events).
+ * One native run: a prop of an `animate()` or `animateProp()` that the render
+ * thread plays (motion/channel.ts has the rules). The Animator makes one per
+ * native prop, and the call's AnimationController holds it as an entry, as it
+ * holds a JavaScript-clock Animation (start, resume, replay, stop, pause,
+ * restore, retarget, remove; 'finish' and 'stop' events), and takes the prop
+ * from the run that drove it at its first start().
  */
 import { Events } from '../events.js';
 import { nativeCurve } from '../compositor-animation.js';
@@ -157,13 +156,9 @@ export class RokuMotionController extends Events implements FlightRun {
     if (!this.over) this.end('stop');
   }
 
-  /** Another run of `key` replaced this one's (Animator): this run lets go of that prop. */
-  release(key?: MotionKey): void {
-    for (let i = 0; i < this.legs.length; i++) {
-      const leg = this.legs[i]!;
-      if (key === undefined || leg.key === key) this.system.detach(leg);
-    }
-    if (key !== undefined && !this.over && !this.attachedLegs()) this.end('stop');
+  /** Lets go of every channel it has, keeping what is presented (R3). */
+  private release(): void {
+    for (let i = 0; i < this.legs.length; i++) this.system.detach(this.legs[i]!);
   }
 
   /** Nothing steps it: the render thread plays it. */
@@ -250,7 +245,7 @@ export class RokuMotionController extends Events implements FlightRun {
     if (!(this.duration > 0)) {
       for (const { key, to } of this.targets) {
         const c = this.node.motion?.[key];
-        if (c?.leg !== undefined) c.leg.run.release(key);
+        if (c?.leg !== undefined) c.leg.run.stop();
         this.node[key] = to;
       }
       return this.end('finish');
