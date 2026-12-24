@@ -204,8 +204,13 @@ export class DesktopPlatform extends Platform {
     cancelAnimationFrame(handle);
   }
 
-  override setTimeout(callback: () => void, ms: number): void {
-    setTimeout(callback, ms);
+  override setTimeout(callback: () => void, ms: number): unknown {
+    return setTimeout(callback, ms);
+  }
+
+  /** The loop takes back the wake it armed for an animation's delay. */
+  override clearTimeout(handle: unknown): void {
+    clearTimeout(handle as ReturnType<typeof setTimeout>);
   }
 
   override now(): number {

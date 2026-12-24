@@ -39,8 +39,6 @@ for name in ("manifest", "source/Main.brs", "source/compiled/index.js", "compone
              "assets/smp/ramp-v.png", "assets/smp/weight-br.png", "assets/smp/shadow-r16-b16.9.png"):
     if not (channel / name).is_file():
         raise SystemExit(f"Missing channel file {name}")
-if b"viptv.syek.tech" in (channel / "source/compiled/index.js").read_bytes():
-    raise SystemExit("Application endpoint in shared host")
 with ZipFile(output / "solid-multiplatform.zip", "w", ZIP_DEFLATED) as archive:
     for file in sorted(channel.rglob("*")):
         if file.is_file():

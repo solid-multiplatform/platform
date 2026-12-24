@@ -2,13 +2,6 @@
 ' SPDX-License-Identifier: MIT
 
 sub init()
-    print "BaseAppScene init"
-
-    di = CreateObject("roDeviceInfo")
-    uiResolution = di.GetUIResolution()
-
-    print "uiResolution: "; uiResolution.name
-
     ' Set a simple background color for the scene
     m.top.backgroundColor = "0x000000FF"
 
@@ -18,6 +11,8 @@ sub init()
 
     m.video = m.top.findNode("videoLayer")
     m.solidApp = m.top.findNode("solidApp")
+    ' tests/roku-device/run-video.mjs reads this line: the Video layer must be
+    ' the Scene child under the app surface.
     if m.top.getChildCount() >= 2
         print "VIDEOBS order first="; m.top.getChild(0).id; "/"; m.top.getChild(0).subtype(); " second="; m.top.getChild(1).id; "/"; m.top.getChild(1).subtype()
     end if
@@ -41,14 +36,11 @@ sub init()
     end if
 
     if m.solidApp <> invalid
-        print "SolidApp component found and initialized"
         m.solidApp.setFocus(true) ' Set initial focus to the SolidApp component
         ' The app sets exitApp when Back was pressed and nothing handled it.
         m.solidApp.observeField("exitApp", "onExitApp")
         ' The app's video adapter sends one JSON command per change.
         m.solidApp.observeField("videocommand", "onVideoCommand")
-    else
-        print "ERROR: SolidApp component (id solidApp) not found; initial focus not set"
     end if
 end sub
 
@@ -222,7 +214,6 @@ sub openVideo(cmd as object)
     if cmd.textTrack <> invalid and cmd.textTrack <> "" then m.video.subtitleTrack = cmd.textTrack
     if cmd.trickPlay = true and m.video.hasField("enableTrickPlay") then m.video.enableTrickPlay = true
     if m.video.hasField("swappingEnabled") then m.video.swappingEnabled = false
-    if m.video.hasField("enableScreenSaver") then m.video.enableScreenSaver = false
     m.video.notificationInterval = 1
     m.startAt = 0
     m.openPaused = (cmd.paused = true)
