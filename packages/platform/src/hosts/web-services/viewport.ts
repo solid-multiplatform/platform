@@ -1,6 +1,7 @@
 import { updateViewport, type KeyboardAnimation } from '../../sdk/viewport.js';
 import { bindColorScheme } from '../../sdk/theme.jsx';
 import { setCapabilities } from '../../sdk/capabilities.js';
+import type { SoftKeyboardPort } from '../../sdk/keyboard.js';
 
 /**
  * How the keyboard moves on Android, where Chromium has the VirtualKeyboard
@@ -20,6 +21,22 @@ interface VirtualKeyboard extends EventTarget {
   overlaysContent: boolean;
   readonly boundingRect: DOMRectReadOnly;
 }
+
+/**
+ * Ends editing in the page: the focused input or textarea (the scene's
+ * editor) loses focus, which closes the browser's keyboard and fires the
+ * editor's blur.
+ */
+export const softKeyboard: SoftKeyboardPort = {
+  dismiss() {
+    const field = document.activeElement;
+    if (
+      field instanceof HTMLInputElement ||
+      field instanceof HTMLTextAreaElement
+    )
+      field.blur();
+  },
+};
 
 export function bindBrowserViewport(root: HTMLElement) {
   setCapabilities('web');

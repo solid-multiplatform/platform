@@ -9,11 +9,13 @@ import { notificationsThrough } from './device.sync.js';
 export { openMicrophoneStream } from './media.sync.js';
 import { mediaServices } from './media.manifest.js';
 import { sensorsServices } from './sensors.manifest.js';
+import { softKeyboard } from './viewport.js';
 
 export const webServices: ProviderMap = {
   ...deviceServices,
   ...mediaServices,
   ...sensorsServices,
+  softKeyboard,
 };
 
 /**
