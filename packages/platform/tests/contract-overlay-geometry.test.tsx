@@ -236,6 +236,47 @@ v.describe('sceneRect', () => {
   });
 });
 
+v.describe('sceneRect, nested', () => {
+  // The same tree and the same numbers as tests/webgl/overlay-menu, where
+  // the renderer's own world bounds give them: the walk here composes as
+  // the renderer does.
+  v.it('composes scales about pivots through two ancestors', async () => {
+    let leaf!: lng.ElementNode;
+    const dispose = renderer.render(() => (
+      <view x={100} y={50} width={1000} height={800} scale={2}>
+        <view
+          x={200}
+          y={100}
+          width={400}
+          height={200}
+          scaleX={0.5}
+          scaleY={0.5}
+          pivotX={0}
+          pivotY={0}
+        >
+          <view
+            ref={(node) => (leaf = node)}
+            x={50}
+            y={20}
+            width={100}
+            height={40}
+            mountX={0.5}
+            mountY={1}
+          />
+        </view>
+      </view>
+    ));
+    restore = dispose;
+    await waitForUpdate();
+    v.expect(lng.sceneRect(leaf)).toEqual({
+      x: 0,
+      y: -170,
+      width: 100,
+      height: 40,
+    });
+  });
+});
+
 v.describe('reproductions', () => {
   v.it('(a) a TV menu is as wide as its rows', async () => {
     useTarget('roku', FHD);
@@ -564,6 +605,162 @@ v.describe('the keyboard', () => {
     expectMenuFits(room);
     expectInside(boxOf(only('tooltip')), room, 'tooltip');
   });
+});
+
+v.describe('a viewport change while open', () => {
+  v.it('a menu and a popover re-fit after a turn and a keyboard', async () => {
+    useTarget('android', PORTRAIT);
+    let inner!: lng.ElementNode;
+    const anchor = { x: 200, y: 300, width: 160, height: 48 };
+    const dispose = renderer.render(() => (
+      <>
+        <Menu visible anchor={anchor} items={items(20)} />
+        <Popover visible anchor={anchor} label="Panel">
+          <view ref={(node) => (inner = node)} width={100} height={40} />
+        </Popover>
+      </>
+    ));
+    restore = dispose;
+    await waitForUpdate();
+    expectMenuFits(roomOf(PORTRAIT));
+    expectInside(boxOf(inner.parent!), roomOf(PORTRAIT), 'popover');
+    for (const keyboard of [0, 200]) {
+      setViewport(LANDSCAPE, keyboard);
+      await waitForUpdate();
+      const room = roomOf(LANDSCAPE, keyboard);
+      const { box, clip } = expectMenuFits(room);
+      v.expect(box.height).toBe(clip.height + 16);
+      expectInside(boxOf(inner.parent!), room, 'popover');
+    }
+  });
+});
+
+// The TV scroll mode places the list by arithmetic (no render state), so
+// jsdom can assert it. Every host that moves by focus is covered, the PS4's
+// pointer-only console too: its wheel and its Select move the same way.
+v.describe('a long menu on a focus host', () => {
+  const TV_TARGETS: PlatformTarget[] = [
+    'roku',
+    'android-tv',
+    'apple-tv',
+    'tizen',
+    'webos',
+    'vizio',
+    'ps4',
+  ];
+  let animations = true;
+  v.beforeEach(() => {
+    animations = lng.Config.animationsEnabled;
+    lng.Config.animationsEnabled = false;
+  });
+  v.afterEach(() => {
+    lng.Config.animationsEnabled = animations;
+  });
+
+  /** Where row `index` lies inside the clip window, in window units. */
+  const inWindow = (index: number) => {
+    const row = byRole('menuitem')[index]!;
+    const clip = nearestClip(row)!;
+    const top = (row.absY ?? 0) - (clip.absY ?? 0);
+    return { top, bottom: top + row.height, window: clip.height };
+  };
+  const expectShown = (index: number, what: string) => {
+    v.expect(lng.activeElement(), what).toBe(byRole('menuitem')[index]);
+    const { top, bottom, window } = inWindow(index);
+    v.expect(top, `${what}: row ${index} top`).toBeGreaterThanOrEqual(-0.001);
+    v.expect(bottom, `${what}: row ${index} bottom`).toBeLessThanOrEqual(
+      window + 0.001,
+    );
+  };
+
+  for (const target of TV_TARGETS) {
+    v.it(`(${target}) focus never leaves the window`, async () => {
+      useTarget(target, FHD);
+      // Anchored high (the panel opens below) and low (it flips above).
+      for (const y of [40, FHD.height - 80]) {
+        const anchor = { x: 400, y, width: 160, height: 48 };
+        const { target: keys, dispose } = await mount(() => (
+          <Menu visible anchor={anchor} items={items(20)} />
+        ));
+        try {
+          await flush();
+          await waitForUpdate();
+          expectMenuFits(roomOf(FHD));
+          expectShown(0, `anchor y ${y}, opened`);
+          for (let i = 1; i < 20; i++) {
+            keys.down('ArrowDown');
+            keys.up('ArrowDown');
+            await flush();
+            await waitForUpdate();
+            expectShown(i, `anchor y ${y}, Down`);
+          }
+          for (let i = 18; i >= 0; i--) {
+            keys.down('ArrowUp');
+            keys.up('ArrowUp');
+            await flush();
+            await waitForUpdate();
+            expectShown(i, `anchor y ${y}, Up`);
+          }
+        } finally {
+          dispose();
+        }
+      }
+    });
+
+    // A pointer remote focuses what it hovers. Were a hovered row scrolled to
+    // the centre line, the next move would land on another row and the list
+    // would run away under a still hand.
+    v.it(`(${target}) a hovered row is focused where it is`, async () => {
+      useTarget(target, FHD);
+      const { dispose } = await mount(() => (
+        <Menu
+          visible
+          anchor={{ x: 400, y: 40, width: 160, height: 48 }}
+          items={items(20)}
+        />
+      ));
+      const pointer = createScenePointer(lng.rootNode, { hoverFocus: true });
+      restore = () => {
+        pointer.dispose();
+        dispose();
+      };
+      await flush();
+      await waitForUpdate();
+      const rows = byRole('menuitem');
+      const clip = nearestClip(rows[0]!)!;
+      const list = rows[0]!.parent!;
+      const at = {
+        x: (clip.absX ?? 0) + 40,
+        y: (clip.absY ?? 0) + clip.height - 20,
+      };
+      const hovered = rows.findIndex(
+        (row) => (row.absY ?? 0) <= at.y && at.y < (row.absY ?? 0) + row.height,
+      );
+      for (let i = 0; i < 6; i++) {
+        pointer.move(1, { x: at.x, y: at.y + (i % 2) }, true);
+        await flush();
+        await waitForUpdate();
+        v.expect(lng.activeElement()).toBe(rows[hovered]);
+        v.expect(list.y).toBe(0);
+      }
+    });
+
+    v.it(`(${target}) a menu opened on a late row shows it`, async () => {
+      useTarget(target, FHD);
+      const { dispose } = await mount(() => (
+        <Menu
+          visible
+          selected={15}
+          anchor={{ x: 400, y: 40, width: 160, height: 48 }}
+          items={items(20)}
+        />
+      ));
+      restore = dispose;
+      await flush();
+      await waitForUpdate();
+      expectShown(15, 'opened on row 15');
+    });
+  }
 });
 
 v.describe('a long menu on a phone', () => {

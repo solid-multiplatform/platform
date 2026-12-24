@@ -180,6 +180,51 @@ v.describe('Modal', () => {
     );
   }
 
+  v.it(
+    'a dialog closed and reopened in one tick traps once and releases',
+    async () => {
+      const [open, setOpen] = createSignal(false);
+      let outside!: lng.ElementNode;
+      let inner!: lng.ElementNode;
+      const dispose = renderer.render(() => {
+        useFocusManager();
+        return (
+          <>
+            <view ref={(node) => (outside = node)} width={100} height={40} />
+            <Modal visible={open} label="Again">
+              <view ref={(node) => (inner = node)} width={320} height={200} />
+            </Modal>
+          </>
+        );
+      });
+      try {
+        await waitForUpdate();
+        outside.setFocus();
+        await flush();
+        setOpen(true);
+        setOpen(false);
+        setOpen(true);
+        await flush();
+        await waitForUpdate();
+        const trap = currentFocusTrap();
+        v.expect(trap).toBeDefined();
+        v.expect(trap!.destroyed).not.toBe(true);
+        v.expect(lng.activeElement()).toBe(inner);
+        // Focus cannot leave while it is open.
+        outside.setFocus();
+        await flush();
+        v.expect(lng.activeElement()).toBe(inner);
+        setOpen(false);
+        await flush();
+        await waitForUpdate();
+        v.expect(currentFocusTrap()).toBeUndefined();
+        v.expect(lng.activeElement()).toBe(outside);
+      } finally {
+        dispose();
+      }
+    },
+  );
+
   v.it('a destroyed trap root is dropped, not kept', async () => {
     let root!: lng.ElementNode;
     let other!: lng.ElementNode;

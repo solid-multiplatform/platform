@@ -105,9 +105,18 @@ function publish(host: Host, reducedMotion = true) {
   });
 }
 
-async function openMenu(host: Host, selected?: number) {
+// The PS4 moves by focus (its wheel and its pointer) and sizes its menu for
+// ten feet, as a remote's TV does.
+const PS4: Host = {
+  target: 'ps4',
+  width: 1920,
+  height: 1080,
+  safeArea: zeroInsets,
+};
+
+async function openMenu(host: Host, selected?: number, reducedMotion = true) {
   registerDefaultShaders(renderer);
-  publish(host);
+  publish(host, reducedMotion);
   const keys = new Keys();
   const dispose = render(() => {
     useFocusManager(undefined, keys);
@@ -149,7 +158,7 @@ function expectFocusedShown(
   expect(window.y + window.height).toBeLessThanOrEqual(p.y + p.height);
 }
 
-for (const host of [PHONE, TV]) {
+for (const host of [PHONE, TV, PS4]) {
   test(`${host.target}: Down 15 times scrolls a 20-item menu inside its panel`, async () => {
     const animations = Config.animationsEnabled;
     Config.animationsEnabled = false;
@@ -204,6 +213,43 @@ for (const host of [PHONE, TV]) {
   });
 }
 
+// The slides are timed (the scroll engine's reveal is 180 ms, a Column's
+// step 300 ms), and `settle` can return between a key's layout and the
+// reveal it starts: wait out the longest slide, then settle.
+async function settleMotion() {
+  await settle();
+  await new Promise((resolve) => setTimeout(resolve, 800));
+  await settle();
+}
+
+// Rapid presses while the list is still moving, with motion on: the list
+// ends where the last press puts it, the focused row inside the window.
+for (const host of [PHONE, TV, PS4]) {
+  test(`${host.target}: rapid Downs with motion on end with the row shown`, async () => {
+    const { keys, dispose, panel, rows, clip } = await openMenu(
+      host,
+      undefined,
+      false,
+    );
+    try {
+      for (let i = 1; i <= 15; i++) {
+        keys.press('ArrowDown');
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      await settleMotion();
+      expectFocusedShown(panel, clip, rows, 15);
+      for (let i = 0; i < 6; i++) {
+        keys.press('ArrowUp');
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      await settleMotion();
+      expectFocusedShown(panel, clip, rows, 9);
+    } finally {
+      dispose();
+    }
+  });
+}
+
 // What a Select anchors to: the drawn box, the renderer's world bounds here.
 test('sceneRect is the drawn box under a scaled parent', async () => {
   let inner!: ElementNode;
@@ -229,6 +275,44 @@ test('sceneRect is the drawn box under a scaled parent', async () => {
       width: 200,
       height: 50,
     });
+  } finally {
+    dispose();
+  }
+});
+
+// The renderer's world bounds for the tree contract-overlay-geometry walks
+// by hand: both give the same box.
+test('sceneRect composes scales about pivots through two ancestors', async () => {
+  let leaf!: ElementNode;
+  const dispose = render(() => (
+    <view x={100} y={50} width={1000} height={800} scale={2} color={0x00000001}>
+      <view
+        x={200}
+        y={100}
+        width={400}
+        height={200}
+        scaleX={0.5}
+        scaleY={0.5}
+        pivotX={0}
+        pivotY={0}
+        color={0x00000001}
+      >
+        <view
+          ref={(node) => (leaf = node)}
+          x={50}
+          y={20}
+          width={100}
+          height={40}
+          mountX={0.5}
+          mountY={1}
+          color={0xffffffff}
+        />
+      </view>
+    </view>
+  ));
+  try {
+    await settle();
+    expect(sceneRect(leaf)).toEqual({ x: 0, y: -170, width: 100, height: 40 });
   } finally {
     dispose();
   }

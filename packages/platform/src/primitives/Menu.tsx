@@ -1,7 +1,6 @@
 import { createMemo, For, type JSX } from 'solid-js';
 import type { ElementNode } from '../core/elementNode.js';
 import type { NodeStyles } from '../core/intrinsicTypes.js';
-import { supports } from '../sdk/capabilities.js';
 import { useTheme } from '../sdk/theme.jsx';
 import type { Rect } from '../sdk/input.js';
 import { Column } from './Column.jsx';
@@ -52,8 +51,10 @@ export function Menu(props: MenuProps): JSX.Element {
   });
   const disabledStyle: NodeStyles = { color: 0x00000000 };
   // A ten-foot menu is larger than a pointer menu; the box, rows and type
-  // scale together so the same items stay readable across the room.
-  const tv = supports('remote');
+  // scale together so the same items stay readable across the room. Every
+  // host that moves by focus rather than direct manipulation is ten-foot,
+  // the PS4's pointer-only console as much as a remote's TV.
+  const tv = !supportsTouchScroll();
   const rowHeight = tv ? 72 : 56;
   const fontSize = tv ? 30 : 22;
   const maxPanel = tv ? 640 : 480;
@@ -85,11 +86,13 @@ export function Menu(props: MenuProps): JSX.Element {
   // and reveals the focused row in the window (the scroll engine measures
   // the window, the clipping view). A TV keeps the focused row on the
   // screen's centre line, clamped at both ends of the list, as Android TV's
-  // Leanback lists do. A scrolling TV menu's window is eight rows, more than
-  // half the screen, so it holds that line. The position does not depend on
-  // which rows the renderer reports as on screen, nor on stepping one row at
-  // a time from the top: a select opens on its current value.
-  const scroll = supportsTouchScroll() ? 'touch' : 'center';
+  // Leanback lists do. That line is the screen's, not the window's: it holds
+  // because a scrolling TV menu's window is eight 72-unit rows (576), which
+  // always contains the centre row of a 720- or 1080-unit screen. The
+  // position does not depend on which rows the renderer reports as on
+  // screen, nor on stepping one row at a time from the top: a select opens
+  // on its current value.
+  const scroll = tv ? 'center' : 'touch';
   let list: ElementNode | undefined;
   return (
     <Popover
