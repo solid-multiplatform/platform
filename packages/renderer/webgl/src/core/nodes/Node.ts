@@ -782,20 +782,31 @@ export class Node extends EventEmitter {
     // "unused", documented as `null`, not `undefined`).
     if (v === undefined) v = null;
     const id = this.id;
+    if (id === NULL) {
+      return;
+    }
     const s = this.renderer.nodes;
-    if (id === NULL || s.srcs[id] === v) {
+    const state = s.u32[id * I_STRIDE + I_STATE]!;
+    const clear = v === null || v === '';
+    // Scene contract R1 (1.10's precedence): whichever of `src` and
+    // `texture` was written last is what the node shows, so an equal src is
+    // no write only while it is shown, not while a later texture shadows it;
+    // and clearing `src` (null or '') clears the texture with it.
+    if (
+      s.srcs[id] === v &&
+      (clear ? s.textureRefs[id] === null : (state & ST_SRC) !== 0)
+    ) {
       return;
     }
     s.srcs[id] = v;
-    // 1.10 precedence: whichever of `src` and `texture` was written last is
-    // what the node shows, and clearing `src` (null or '') cleared the
-    // texture with it.
-    if (v === null || v === '') {
+    if (clear) {
       s.textureRefs[id] = null;
-      s.u32[id * I_STRIDE + I_STATE] =
-        s.u32[id * I_STRIDE + I_STATE]! & ~ST_SRC;
+      s.u32[id * I_STRIDE + I_STATE] = state & ~ST_SRC;
+      // R1: its records and wants go now, not at a resolve that a node out
+      // of bounds or hidden may not reach for long.
+      this.renderer.textureNodes.release(id);
     } else {
-      s.u32[id * I_STRIDE + I_STATE] = s.u32[id * I_STRIDE + I_STATE]! | ST_SRC;
+      s.u32[id * I_STRIDE + I_STATE] = state | ST_SRC;
     }
     textureDirty(this, id, DIRTY_TEXTURE);
   }
@@ -827,6 +838,10 @@ export class Node extends EventEmitter {
     }
     s.textureRefs[id] = v;
     s.u32[id * I_STRIDE + I_STATE] = state & ~ST_SRC;
+    if (v === null) {
+      // Nothing to show: its records go now, as for `src = null` (R1).
+      this.renderer.textureNodes.release(id);
+    }
     textureDirty(this, id, DIRTY_TEXTURE);
   }
   get textureOptions(): TextureOptions {
@@ -1134,8 +1149,9 @@ export class Node extends EventEmitter {
    *   cleanup frees the pixels nobody wants (they load again when wanted).
    *
    * It follows the source as written, at once: a new `src` reads its own
-   * image's state (`'loading'` until it is there), though the node keeps
-   * drawing the old one until the new one is uploaded (spec 9.4).
+   * image's state (`'loading'` until it is there), also while a node with
+   * `textureOptions.keepPrevious` keeps drawing the old one until the new
+   * one is uploaded (spec 9.4).
    */
   get imageState(): NodeImageState {
     const id = this.id;

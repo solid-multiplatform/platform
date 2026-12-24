@@ -1,4 +1,7 @@
-import type { SceneCapabilities } from '../../../contracts.js';
+import type {
+  SceneCapabilities,
+  SceneImageCapabilities,
+} from '../../../contracts.js';
 import {
   EFFECT_KINDS,
   NO_COMPOSITOR_PROPS,
@@ -108,6 +111,23 @@ export type FlushHandler = (stream: VertexStream, ops: OpList) => void;
  * case, and there is nothing to allocate per call.
  */
 function noop(): void {}
+
+/**
+ * What WebGL does of the image contract today: `loaded` reports source
+ * pixels (images decode at their source size). A flag turns true once
+ * WebGL implements its member.
+ */
+const IMAGE_CAPABILITIES: SceneImageCapabilities = Object.freeze({
+  placeholderSrc: false,
+  fallbackSrc: false,
+  placeholderHash: false,
+  fade: false,
+  decodeToSize: false,
+  cancel: false,
+  prefetch: false,
+  trim: false,
+  intrinsicSize: true,
+});
 
 /**
  * The headless renderer: stores, root, scene pass, animations. Phase 2's
@@ -500,6 +520,7 @@ export class RendererCore
     return {
       effects: EFFECT_KINDS.filter((kind) => shaders.has(kind)),
       compositorProps: NO_COMPOSITOR_PROPS,
+      images: IMAGE_CAPABILITIES,
     };
   }
 

@@ -13,6 +13,7 @@
 // Not here: app review and secure storage (a browser has neither); settings,
 // push and background jobs, which need the application's namespace or its
 // service worker (`webAppServices` in ./index.ts).
+import type { PlatformTarget } from '../../sdk/capabilities.js';
 import type { ProviderMap } from '../../sdk/registry.js';
 import {
   clipboard,
@@ -26,6 +27,9 @@ import {
   orientation,
   share,
   systemBars,
+  tizenAppCommon,
+  tizenKeepAwake,
+  wakeLockApi,
 } from './device.sync.js';
 
 const load = () => import('./device.js');
@@ -53,3 +57,40 @@ export const deviceServices: ProviderMap = {
   links: () => load().then((m) => m.links),
   request: () => load().then((m) => m.request),
 };
+
+/** A vibration motor: the Vibration API on a touch screen. */
+const vibrates = (): boolean =>
+  typeof navigator.vibrate === 'function' &&
+  typeof matchMedia === 'function' &&
+  matchMedia('(pointer: coarse)').matches;
+
+/**
+ * The entries of `deviceServices` that depend on the browser, decided when a
+ * host installs them: property reads and one media query, nothing loaded,
+ * constructed or subscribed. Spread over `deviceServices`. A service set to
+ * `undefined` is not installed, so the SDK reports it `unavailable` rather
+ * than doing nothing.
+ *
+ * - A TV's browser has no vibration motor, does not rotate and has no system
+ *   bars.
+ * - `haptics` needs `navigator.vibrate` on a touch screen: a desktop browser
+ *   can have the API and no motor.
+ * - `keepAwake` needs the Screen Wake Lock API, or on Tizen the TV's screen
+ *   saver switch (`webapis.appcommon`), which is used first there.
+ */
+export function browserDeviceServices(
+  target: Extract<PlatformTarget, 'web' | 'tizen' | 'webos' | 'vizio' | 'ps4'>,
+): ProviderMap {
+  const tv = target !== 'web';
+  const tizen = target === 'tizen' ? tizenAppCommon() : undefined;
+  return {
+    haptics: !tv && vibrates() ? deviceServices.haptics : undefined,
+    orientation: tv ? undefined : orientation,
+    systemBars: tv ? undefined : systemBars,
+    keepAwake: tizen
+      ? () => tizenKeepAwake(tizen)
+      : wakeLockApi()
+        ? keepAwake
+        : undefined,
+  };
+}

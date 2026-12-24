@@ -1114,8 +1114,9 @@ export class CoreNode extends EventEmitter {
     // a render to ensure the texture is rendered.
     this.stage.requestRender();
 
-    // ignore 1x1 pixel textures
-    if (dimensions.w > 1 && dimensions.h > 1) {
+    // Any image reports, 1 px too (scene contract R4); a colour texture, a
+    // generated 1 x 1 with no load, does not.
+    if (this.texture?.type !== TextureType.color) {
       this.emit('loaded', {
         type: 'texture',
         dimensions,
