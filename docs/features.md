@@ -16,9 +16,9 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 220   |
+| tested      | 221   |
 | device      | 27    |
-| preview     | 549   |
+| preview     | 548   |
 | in progress | 12    |
 | no          | 466   |
 
@@ -30,7 +30,7 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `vizio`           | 5      | 0      | 59      | 0           | 34  |
 | `ps4`             | 6      | 0      | 59      | 0           | 33  |
 | `roku`            | 5      | 16     | 21      | 0           | 56  |
-| `android`         | 42     | 6      | 31      | 0           | 19  |
+| `android`         | 43     | 6      | 30      | 0           | 19  |
 | `android-tv`      | 26     | 5      | 33      | 0           | 34  |
 | `ios`             | 30     | 0      | 38      | 0           | 30  |
 | `apple-tv`        | 19     | 0      | 31      | 0           | 48  |
@@ -165,7 +165,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlaye
 | `notifications` (`src/sdk/services.ts`)            | preview | preview | preview | preview | preview | no      | tested  | no         | tested  | no       | tested        | no              | no            |
 | `push` (`src/sdk/services.ts`)                     | preview | preview | preview | preview | preview | no      | no      | no         | preview | no       | no            | no              | no            |
 | `jobs` (`src/sdk/services.ts`)                     | preview | preview | preview | preview | preview | no      | tested  | tested     | preview | no       | no            | no              | no            |
-| `request` (`src/sdk/services.ts`)                  | tested  | preview | preview | preview | preview | device  | preview | tested     | no      | no       | tested        | preview         | preview       |
+| `request` (`src/sdk/services.ts`)                  | tested  | preview | preview | preview | preview | device  | tested  | tested     | no      | no       | tested        | preview         | preview       |
 | `clipboard` (`src/sdk/device.ts`)                  | tested  | preview | preview | preview | preview | no      | tested  | tested     | tested  | no       | tested        | preview         | preview       |
 | `share` (`src/sdk/device.ts`)                      | preview | preview | preview | preview | preview | no      | tested  | tested     | preview | no       | no            | no              | no            |
 | `haptics` (`src/sdk/device.ts`)                    | preview | no      | no      | no      | no      | no      | tested  | no         | tested  | no       | no            | no              | no            |
@@ -225,7 +225,7 @@ Notes:
 - `jobs` (`src/sdk/services.ts`), ios: The app installs `appleJobs` with its background task identifiers. Not probed on the simulator.
 - `request` (`src/sdk/services.ts`), web: The deadline, abort, redirect and header rules are also tested on every host's provider with its platform faked: packages/platform/tests/request-conformance.test.ts.
 - `request` (`src/sdk/services.ts`), roku: The firmware's request cannot be cancelled: after a deadline or an abort its answer is dropped. It has no redirect option, so `redirect: 'manual'` and `'error'` reject with TypeError. Also tested on a faked firmware: packages/platform/tests/request-conformance.test.ts.
-- `request` (`src/sdk/services.ts`), android: HttpURLConnection on NativeScript's pool with the shared HTTP cache (`HttpResponseCache`, 64 MiB). Tested with NativeScript and the Java classes faked (packages/platform/tests/request-conformance.test.ts) and on a TV emulator (the android-tv cell); the phone job runs the same check, not yet run on a phone emulator.
+- `request` (`src/sdk/services.ts`), android: HttpURLConnection on NativeScript's pool with the shared HTTP cache (`HttpResponseCache`, 64 MiB). First run on 2026-12-24, on an API 36 phone emulator: TimeoutError after 2008 ms for timeoutMs 2000, AbortError at once after the abort. Also tested with the Java classes faked: packages/platform/tests/request-conformance.test.ts.
 - `request` (`src/sdk/services.ts`), android-tv: HttpURLConnection on NativeScript's pool with the shared HTTP cache (`HttpResponseCache`, 64 MiB). First run on 2026-12-24: TimeoutError after 2004 ms for timeoutMs 2000, AbortError 1 ms after the abort. Also tested with the Java classes faked: packages/platform/tests/request-conformance.test.ts.
 - `clipboard` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `share` (`src/sdk/device.ts`), web: No automated test: it opens the system share sheet.
@@ -470,6 +470,7 @@ Notes:
 - `jobs` (`src/sdk/services.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: scheduled an hour out, ran when forced)
 - `jobs` (`src/sdk/services.ts`), android-tv: packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks jobs on an API 36 TV emulator)
 - `request` (`src/sdk/services.ts`), web: packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; a routed GET gives its status, headers and body; a 404 resolves; a response held 3 s rejects with TimeoutError at timeoutMs 300 and with AbortError at once on abort)
+- `request` (`src/sdk/services.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: TimeoutError at its deadline, AbortError at once, a response kept 600 s reaches the server once for two requests, and a poster once for two renderer loads across a restart)
 - `request` (`src/sdk/services.ts`), android-tv: packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks request on an API 36 TV emulator: TimeoutError at its deadline, AbortError at once, a response kept 600 s reaches the server once for two requests, and a poster once for two renderer loads across a restart)
 - `request` (`src/sdk/services.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a fetch over the host's request service, including its deadline and abort)
 - `clipboard` (`src/sdk/device.ts`), web: packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; text written is read back with the clipboard permissions granted, in Chromium)

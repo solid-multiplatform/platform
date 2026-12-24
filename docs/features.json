@@ -1003,8 +1003,9 @@
               "status": "preview"
             },
             "android": {
-              "status": "preview",
-              "note": "HttpURLConnection on NativeScript's pool with the shared HTTP cache (`HttpResponseCache`, 64 MiB). Tested with NativeScript and the Java classes faked (packages/platform/tests/request-conformance.test.ts) and on a TV emulator (the android-tv cell); the phone job runs the same check, not yet run on a phone emulator."
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: TimeoutError at its deadline, AbortError at once, a response kept 600 s reaches the server once for two requests, and a poster once for two renderer loads across a restart)",
+              "note": "HttpURLConnection on NativeScript's pool with the shared HTTP cache (`HttpResponseCache`, 64 MiB). First run on 2026-12-24, on an API 36 phone emulator: TimeoutError after 2008 ms for timeoutMs 2000, AbortError at once after the abort. Also tested with the Java classes faked: packages/platform/tests/request-conformance.test.ts."
             },
             "android-tv": {
               "status": "tested",

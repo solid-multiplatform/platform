@@ -38,7 +38,7 @@
 // feature-matrix verifies on android: battery, geolocation, sensors, haptics, orientation
 // feature-matrix verifies on android: systemBars, notifications, fullscreen, maps
 // feature-matrix verifies on android: contacts, calendar
-// feature-matrix verifies on android-tv: request
+// feature-matrix verifies on android, android-tv: request
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   cpSync,
