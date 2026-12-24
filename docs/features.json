@@ -1004,7 +1004,7 @@
             "roku": {
               "status": "device",
               "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a public HTTPS page returns 200 and a missing host fails; HOST RESULT passed=48 failed=0)",
-              "note": "Since that run, an abort or a `timeoutMs` deadline rejects at once and the firmware's later answer is dropped (the firmware's fetch takes no signal), and headers may be a `Headers` object or pairs. An abort while the firmware's fetch was on its way rejected with `AbortError` on the TV (docs/evidence/2026-12-24-roku-host-capabilities.md); the deadline and the header forms are unit-tested only."
+              "note": "Since that run, an abort or a `timeoutMs` deadline rejects at once and the firmware's later answer is dropped (the firmware's fetch takes no signal), headers may be a `Headers` object or pairs, and the input may be a `URL` object (sent as its address) or the firmware's own `Request` (sent as is when the call adds nothing to it). An abort while the firmware's fetch was on its way rejected with `AbortError` on the TV (docs/evidence/2026-12-24-roku-host-capabilities.md); the deadline, the input and header forms are unit-tested only."
             },
             "desktop-linux": {
               "status": "tested",

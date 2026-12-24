@@ -190,6 +190,16 @@ v.describe('Roku request', () => {
     v.expect(device.requests).toEqual(['https://x.test/a']);
   });
 
+  v.it('takes a null init as none', async () => {
+    const device = firmware();
+    const answered = services()
+      .request()
+      .fetch('https://x.test/a', null as unknown as undefined);
+    device.answer('response');
+    v.expect(await answered).toBe('response');
+    v.expect(device.requests).toEqual(['https://x.test/a']);
+  });
+
   v.it('rejects at once when the signal is already aborted', async () => {
     const device = firmware();
     const controller = new AbortController();
@@ -272,6 +282,82 @@ v.describe('Roku request', () => {
       v.expect(await answered).toBe('response');
     },
   );
+
+  v.it('clears the deadline when the signal aborts first', async () => {
+    vi.useFakeTimers();
+    firmware();
+    const controller = new AbortController();
+    const settled = outcome(
+      services().request().fetch('https://x.test/a', {
+        signal: controller.signal,
+        timeoutMs: 500,
+      }),
+    );
+    v.expect(vi.getTimerCount()).toBe(1);
+    controller.abort();
+    v.expect(await settled).toEqual({ error: 'AbortError' });
+    v.expect(vi.getTimerCount()).toBe(0);
+  });
+
+  v.it('takes a deadline that is not finite as none', async () => {
+    vi.useFakeTimers();
+    const device = firmware();
+    const answered = outcome(
+      services().request().fetch('https://x.test/a', { timeoutMs: Infinity }),
+    );
+    v.expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(10);
+    device.answer('response');
+    v.expect(await answered).toEqual({ value: 'response' });
+  });
+
+  v.it('sends a URL object as its address', async () => {
+    const device = firmware();
+    const answered = services()
+      .request()
+      .fetch(new URL('https://x.test/a?b=1') as unknown as string, {
+        method: 'POST',
+      });
+    device.answer('ok');
+    await answered;
+    const bare = services()
+      .request()
+      .fetch(new URL('https://x.test/c') as unknown as string);
+    device.answer('ok');
+    await bare;
+    v.expect(device.requests).toEqual([
+      { url: 'https://x.test/a?b=1', init: { method: 'POST' } },
+      'https://x.test/c',
+    ]);
+  });
+
+  v.it('passes a firmware Request through when nothing is added', async () => {
+    const device = firmware();
+    const made = { url: 'https://x.test/a', method: 'POST', body: 'x' };
+    const controller = new AbortController();
+    const answered = services()
+      .request()
+      .fetch(made as unknown as string, { signal: controller.signal });
+    device.answer('ok');
+    await answered;
+    v.expect(device.requests).toEqual([made]);
+  });
+
+  v.it('rejects when the firmware throws and leaves no listener', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', () => {
+      throw new Error('bad request');
+    });
+    const controller = new AbortController();
+    const add = vi.spyOn(controller.signal, 'addEventListener');
+    const result = await services()
+      .request()
+      .fetch('https://x.test/a', { signal: controller.signal, timeoutMs: 500 })
+      .catch((error: Error) => error.message);
+    v.expect(result).toBe('bad request');
+    v.expect(add).not.toHaveBeenCalled();
+    v.expect(vi.getTimerCount()).toBe(0);
+  });
 
   v.it('passes a firmware failure through', async () => {
     const device = firmware();

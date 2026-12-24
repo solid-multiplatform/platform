@@ -91,7 +91,7 @@ interface RokuRequestInit {
   headers?: unknown;
   body?: string;
   signal?: AbortSignal | null;
-  /** Rejects with a `TimeoutError` after this many milliseconds. */
+  /** Rejects with a `TimeoutError` after this many milliseconds; not finite, never. */
   timeoutMs?: number;
 }
 interface RokuRuntime {
@@ -224,13 +224,18 @@ function headerRecord(headers: unknown): Record<string, string> {
  * request settles.
  */
 function rokuFetch(
-  input: string | { url: string },
-  init: RokuRequestInit = {},
+  input: string | URL | { url: string },
+  given?: RokuRequestInit | null,
 ): Promise<unknown> {
+  const init = given ?? {};
   const { signal, timeoutMs } = init;
   if (signal?.aborted) return Promise.reject(signal.reason);
   return new Promise((resolve, reject) => {
-    const url = typeof input === 'string' ? input : input.url;
+    // A firmware Request carries its address; a URL object is one.
+    const made =
+      typeof input === 'object' &&
+      typeof (input as { url?: unknown }).url === 'string';
+    const url = made ? (input as { url: string }).url : String(input);
     const scope = globalThis as unknown as {
       fetch(request: unknown): Promise<unknown>;
       Request(url: string, init: FirmwareRequestInit): unknown;
@@ -242,7 +247,7 @@ function rokuFetch(
     if (init.body !== undefined) request.body = init.body;
     const answer = Object.keys(request).length
       ? scope.fetch(scope.Request(url, request))
-      : scope.fetch(url);
+      : scope.fetch(made ? input : url);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const settle = () => {
       signal?.removeEventListener('abort', abort);
@@ -253,7 +258,7 @@ function rokuFetch(
       reject(signal!.reason);
     };
     signal?.addEventListener('abort', abort);
-    if (timeoutMs !== undefined)
+    if (Number.isFinite(timeoutMs))
       timer = setTimeout(() => {
         settle();
         reject(new DOMException('The operation timed out', 'TimeoutError'));
