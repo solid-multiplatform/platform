@@ -163,6 +163,28 @@ test('with webOS among the targets, the id follows LG rules', () => {
     assert.equal(validateConfig({ ...webos, id }).id, id);
 });
 
+test('with Tizen among the targets, the version fits a widget version', () => {
+  const tizen = { name: 'my-app', targets: ['web', 'tizen'] };
+  for (const version of ['256.0.0', '0.256.0', '1.0.65536'])
+    throwsMessage(
+      () => validateConfig({ ...tizen, version }, 'app.json'),
+      /^app\.json: version: a Tizen version is at most 255\.255\.65535$/,
+    );
+  for (const version of ['255.255.65535', '0.0.0', '1.2.3-beta.4'])
+    assert.equal(validateConfig({ ...tizen, version }).version, version);
+  // The other targets take any three numbers.
+  assert.equal(
+    validateConfig({ ...tizen, targets: ['web'], version: '256.0.70000' })
+      .version,
+    '256.0.70000',
+  );
+  assert.deepEqual(
+    validateConfig({ ...tizen, tizen: { access: ['http://localhost:65535'] } })
+      .tizen.access,
+    ['http://localhost:65535'],
+  );
+});
+
 test('each mistake is reported with the file and the key path', () => {
   const cases = [
     [null, /^app\.json: expected an object$/],
@@ -310,6 +332,22 @@ test('each mistake is reported with the file and the key path', () => {
       { ...good, webos: { title: 'x' } },
       /^app\.json: webos\.title: unknown key \(known: vendor\)$/,
     ],
+    // A control character or an XML noncharacter breaks config.xml.
+    ...['A\u0001B', 'Two\nlines', 'Tab\tbed', 'x\uFFFE'].map((name) => [
+      { ...good, displayName: name },
+      /^app\.json: displayName: expected text without control characters$/,
+    ]),
+    [
+      { ...good, webos: { vendor: 'Example\u0000Inc.' } },
+      /^app\.json: webos\.vendor: expected text without control characters$/,
+    ],
+    [
+      { ...good, tizen: { access: ['https://example.com:65536'] } },
+      /^app\.json: tizen\.access\[0\]: /,
+    ],
+    // ares-package rejects a leading zero.
+    [{ ...good, version: '01.2.3' }, /^app\.json: version: expected a version/],
+    [{ ...good, version: '1.2.03-rc.1' }, /^app\.json: version: /],
   ];
   for (const [raw, expected] of cases)
     throwsMessage(() => validateConfig(raw, 'app.json'), expected);

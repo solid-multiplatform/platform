@@ -489,27 +489,30 @@ export function mount(host = { target: '${target}' }) {
       ],
     );
   else {
+    // The launcher icon the Tizen and webOS manifests name: the app's own,
+    // else the template's that Vite copies from public/. Checked before the
+    // build so a wrong setting fails fast.
+    const icon =
+      (target === 'tizen' || target === 'webos') &&
+      pick(project(root).icons, target);
+    if (
+      icon &&
+      !(/\.png$/i.test(icon) && existsSync(path.resolve(root, icon)))
+    )
+      throw new Error(
+        `${project(root).source}: icons: the ${target} launcher icon must be a PNG file in the app: ${icon}`,
+      );
     buildWithPhoneBranding(
       root,
       dir,
       target,
       ['pnpm', dev ? 'dev' : 'build', ...(legacy ? ['--mode', 'legacy'] : [])],
     );
-    // The launcher icon the Tizen and webOS manifests name: the app's own,
-    // else the template's that Vite copied from public/.
-    const icon =
-      (target === 'tizen' || target === 'webos') &&
-      pick(project(root).icons, target);
-    if (icon) {
-      if (!/\.png$/i.test(icon))
-        throw new Error(
-          `${project(root).source}: icons: the ${target} launcher icon must be a PNG file: ${icon}`,
-        );
+    if (icon)
       copy(
         path.resolve(root, icon),
         path.join(dir, legacy ? 'dist-legacy' : 'dist', 'icon.png'),
       );
-    }
   }
 }
 

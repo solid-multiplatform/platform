@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { validateConfig } from '../../../cli/config.mjs';
 import {
   buildFloors,
   packageTV,
@@ -142,6 +145,39 @@ test('the display name is escaped in config.xml and is the webOS title', () => {
   assert.equal(webosAppInfo(livingRoom).title, 'living-room');
 });
 
+test('every display name the config accepts makes a well-formed config.xml', () => {
+  const app = {
+    id: 'com.example.livingroom',
+    name: 'living-room',
+    targets: ['tizen', 'webos'],
+  };
+  for (const displayName of [
+    'Living Room 📺',
+    ']]> & <!-- -->',
+    `<?xml ?>'"`,
+    'Ünïcødé – 日本語',
+  ]) {
+    const config = validateConfig({ ...app, displayName });
+    assert.deepEqual(checkTizenConfig(tizenConfigXml(config, 85)), []);
+    assert.equal(webosAppInfo(config).title, displayName);
+  }
+  // What the config refuses, the validator would have caught in the XML.
+  const xml = tizenConfigXml({ ...livingRoom, displayName: 'A\u0001B' }, 85);
+  assert.match(checkTizenConfig(xml).join(), /U\+0001, which XML forbids/);
+  assert.throws(() => validateConfig({ ...app, displayName: 'A\u0001B' }));
+});
+
+test('the floors are the ones the TV Vite template builds for', () => {
+  const template = readFileSync(
+    fileURLToPath(
+      new URL('../../../cli/templates/web/tv-vite.config.mjs', import.meta.url),
+    ),
+    'utf8',
+  );
+  assert.match(template, new RegExp(`'chrome${buildFloors.modern}'`));
+  assert.match(template, new RegExp(`'Chrome >= ${buildFloors.legacy}'`));
+});
+
 test('appinfo.json hands Back to the app and carries the vendor', () => {
   const app = { id: 'com.example.livingroom', name: 'living-room' };
   const info = webosAppInfo({
@@ -212,6 +248,14 @@ test('the validator catches what the old manifests got wrong', () => {
       /^id /,
     );
   assert.match(checkWebosAppInfo({ type: 'web' }).join(), /title is required/);
+  // ares-package refuses a leading zero.
+  assert.match(
+    checkWebosAppInfo({
+      ...webosAppInfo(livingRoom),
+      version: '01.2.3',
+    }).join(),
+    /version 01\.2\.3 is not x\.y\.z without leading zeros/,
+  );
 });
 
 test('an empty profile setting is unset, in doctor and in packaging alike', () => {

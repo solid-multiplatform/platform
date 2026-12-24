@@ -31,6 +31,13 @@ function parseXml(xml, problems) {
     /&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);)/gi,
   ))
     problems.push(`an unescaped "&" at offset ${match.index}`);
+  // XML 1.0's Char production.
+  for (const match of xml.matchAll(
+    /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu,
+  ))
+    problems.push(
+      `U+${match[0].codePointAt(0)?.toString(16).toUpperCase().padStart(4, '0')}, which XML forbids, at offset ${match.index}`,
+    );
   const body = xml.replace(/^\uFEFF?<\?xml[^?]*\?>\s*/, '');
   const token =
     /<\/([\w:.-]+)\s*>|<([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*"[^"<]*")*)\s*(\/?)>|([^<]+)/y;
@@ -201,8 +208,12 @@ export function checkWebosAppInfo(info) {
       problems.push(`${key} is required`);
   if (typeof app.id === 'string' && webosIdProblem(app.id))
     problems.push(`id ${app.id} ${webosIdProblem(app.id)}`);
-  if (typeof app.version === 'string' && !/^\d+\.\d+\.\d+$/.test(app.version))
-    problems.push(`version ${app.version} is not x.y.z`);
+  // ares-package's rule: three numbers of up to nine digits, no leading zeros.
+  if (
+    typeof app.version === 'string' &&
+    !/^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/.test(app.version)
+  )
+    problems.push(`version ${app.version} is not x.y.z without leading zeros`);
   if (app.type !== undefined && app.type !== 'web')
     problems.push(`type ${JSON.stringify(app.type)} is not web`);
   // The framework handles Back (keyCode 461) itself.

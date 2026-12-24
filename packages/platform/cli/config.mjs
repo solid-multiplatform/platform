@@ -37,9 +37,12 @@ const tizenKeys = ['packageId', 'access', 'privileges'];
 // label such as localhost.
 const label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
 const origin = new RegExp(
-  `^[a-z][a-z0-9+.-]*://(?:\\*\\.)?${label}(?:\\.${label})*(?::\\d{1,5})?$`,
+  `^[a-z][a-z0-9+.-]*://(?:\\*\\.)?${label}(?:\\.${label})*(?::(\\d{1,5}))?$`,
   'i',
 );
+// Control characters, and the noncharacters XML cannot hold: a launcher name
+// or vendor with one breaks config.xml or shows as garbage.
+const unprintable = /[\p{Cc}\uFFFE\uFFFF]/u;
 const themes = ['system', 'light', 'dark'];
 // A value under one of these keys would be a credential written into the
 // project. Signing settings name environment variables instead.
@@ -112,17 +115,30 @@ export function validateConfig(raw, source = 'config', allowed = available) {
         );
     }
   }
-  if (
-    config.displayName !== undefined &&
-    (typeof config.displayName !== 'string' || !config.displayName.trim())
-  )
-    fail('displayName', 'expected a non-empty string');
+  /** @type {(key: string, value: unknown) => void} */
+  const text = (key, value) => {
+    if (value === undefined) return;
+    if (typeof value !== 'string' || !value.trim())
+      fail(key, 'expected a non-empty string');
+    if (unprintable.test(value))
+      fail(key, 'expected text without control characters');
+  };
+  text('displayName', config.displayName);
   if (config.version !== undefined) {
+    // Numbers without leading zeros: ares-package rejects 01.2.3.
+    const core =
+      typeof config.version === 'string' &&
+      /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$/.exec(
+        config.version,
+      );
+    if (!core) fail('version', 'expected a version such as 1.2.3');
     if (
-      typeof config.version !== 'string' ||
-      !/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(config.version)
+      config.targets.includes('tizen') &&
+      (Number(core[1]) > 255 ||
+        Number(core[2]) > 255 ||
+        Number(core[3]) > 65535)
     )
-      fail('version', 'expected a version such as 1.2.3');
+      fail('version', 'a Tizen version is at most 255.255.65535');
   }
 
   /** @type {(key: string, value: unknown) => void} */
@@ -234,7 +250,8 @@ export function validateConfig(raw, source = 'config', allowed = available) {
   if (tizen.access !== undefined && !access.length)
     fail('tizen.access', 'expected at least one origin');
   access.forEach((value, i) => {
-    if (value !== '*' && !origin.test(value))
+    const match = origin.exec(value);
+    if (value !== '*' && (!match || Number(match[1] ?? 0) > 65535))
       fail(
         `tizen.access[${i}]`,
         'expected "*" or an origin such as https://api.example.com, https://*.example.com or http://192.0.2.1:8080',
@@ -252,11 +269,7 @@ export function validateConfig(raw, source = 'config', allowed = available) {
   if (!isObject(webos)) fail('webos', 'expected { vendor }');
   for (const key of Object.keys(webos))
     if (key !== 'vendor') fail('webos.' + key, 'unknown key (known: vendor)');
-  if (
-    webos.vendor !== undefined &&
-    (typeof webos.vendor !== 'string' || !webos.vendor.trim())
-  )
-    fail('webos.vendor', 'expected a non-empty string');
+  text('webos.vendor', webos.vendor);
 
   const app = config.app ?? {};
   if (!isObject(app)) fail('app', 'expected { fonts, designSize, theme }');

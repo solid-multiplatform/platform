@@ -127,10 +127,14 @@ export interface SolidPlatformConfig {
   name: string;
   /**
    * The name people see: the Tizen and webOS launchers and the web app
-   * manifest. Defaults to `name`.
+   * manifest. Defaults to `name`. No control characters.
    */
   displayName?: string;
-  /** `major.minor.patch`, written into Tizen and webOS package manifests. */
+  /**
+   * `major.minor.patch` without leading zeros, written into Tizen and webOS
+   * package manifests. When `tizen` is a target it is at most
+   * `255.255.65535`.
+   */
   version?: string;
   /** The targets this app builds. Each has a directory under `targets/`. */
   targets: TargetName[];

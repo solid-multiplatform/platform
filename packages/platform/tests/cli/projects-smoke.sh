@@ -84,6 +84,18 @@ node --input-type=module -e '
   });
   writeFileSync("solid-platform.config.json", JSON.stringify(config, null, 2));
 '
+# A TV launcher icon that is not a PNG in the app fails before Vite runs.
+cp solid-platform.config.json "$scratch/config.json"
+node --input-type=module -e '
+  import {readFileSync, writeFileSync} from "node:fs";
+  const config = JSON.parse(readFileSync("solid-platform.config.json"));
+  config.icons.tizen = "assets/tv-icon.svg";
+  writeFileSync("solid-platform.config.json", JSON.stringify(config, null, 2));
+'
+if corepack pnpm build tizen >"$scratch/icon.log" 2>&1; then exit 1; fi
+grep -Fq 'the tizen launcher icon must be a PNG file in the app: assets/tv-icon.svg' "$scratch/icon.log"
+test ! -e targets/tizen/dist
+cp "$scratch/config.json" solid-platform.config.json
 tv_check=$framework/tests/cli/tv-manifest-check.mjs
 corepack pnpm build web
 node "$framework/tests/cli/browser-smoke.mjs" targets/web/dist
