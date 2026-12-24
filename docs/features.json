@@ -2073,7 +2073,7 @@
             },
             "desktop-linux,desktop-windows,desktop-macos": {
               "status": "in-progress",
-              "note": "PR #154 embeds libmpv in the Rust desktop runtime and plays through `<Video>`. Until it lands the desktop runtime has no engine: the Node mpv adapter (`packages/video/desktop.mjs`), which needed `node:net` and `node:child_process`, is removed."
+              "note": "PR #154 embeds libmpv in the Rust desktop runtime and plays through `<Video>`. Until it lands the desktop runtime has no playback engine; the old Node mpv adapter is removed."
             }
           }
         },
