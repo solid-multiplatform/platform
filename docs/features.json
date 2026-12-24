@@ -262,7 +262,7 @@
             },
             "android": {
               "status": "preview",
-              "note": "Hardware keys (keyboard, D-pad, gamepad) reach the scene through the canvas's key listener (`hosts/android-tv/input.mjs`, shared with Android TV), with Android's own repeats and modifiers; the canvas takes view focus with the first navigation key. `tests/native/input.test.mjs` checks it in Node with fakes; no device run yet."
+              "note": "Hardware keys (keyboard, D-pad, gamepad) reach the scene through the canvas's key listener (`hosts/android-tv/input.mjs`, shared with Android TV), with Android's own repeats and modifiers; the canvas takes view focus with the first navigation key. `tests/native/input.test.mjs` checks it in Node with fakes, and the probe's `keyEvents` row checks on a phone emulator that the keys and their repeats reach the host's key bridge; no test checks focus moving on a phone."
             },
             "ios": {
               "status": "preview",
@@ -1502,12 +1502,12 @@
               "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; the keyEvents service raises ArrowRight on keyup; HOST RESULT passed=48 failed=0)"
             },
             "android": {
-              "status": "preview",
-              "note": "Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES`). `runAndroid` passes its key bridge, which hardware keys feed (`tests/native/input.test.mjs`, Node with fakes). `android-probe.mjs verify --form phone --only keyEvents` has not run on an emulator yet."
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: DPAD_DOWN raises ArrowDown on the key target and fires a `createShortcuts` handler, a digit and a colour key arrive by name, a key held on a USB keyboard (uhid) repeats with Android's own repeats and stops at its keyup, a held key is released when another activity takes the window, and nothing arrives after dispose)"
             },
             "android-tv": {
-              "status": "preview",
-              "note": "Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES`). In jsdom a `createShortcuts` handler fires on the host's key bridge (`tests/android-services.test.ts`); on the TV emulator the ArrowDown shortcut did not fire though the keydown arrived. It leaves preview once `android-probe.mjs verify --form tv --only keyEvents` passes on a TV emulator."
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); `verify --form tv` on an API 36 TV emulator: the same keyEvents checks as the phone's)"
             },
             "ios": {
               "status": "unavailable",

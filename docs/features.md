@@ -16,9 +16,9 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 206   |
+| tested      | 208   |
 | device      | 27    |
-| preview     | 562   |
+| preview     | 560   |
 | in progress | 12    |
 | no          | 467   |
 
@@ -30,8 +30,8 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `vizio`           | 5      | 0      | 59      | 0           | 34  |
 | `ps4`             | 6      | 0      | 59      | 0           | 33  |
 | `roku`            | 5      | 16     | 21      | 0           | 56  |
-| `android`         | 42     | 6      | 31      | 0           | 19  |
-| `android-tv`      | 25     | 5      | 33      | 0           | 35  |
+| `android`         | 43     | 6      | 30      | 0           | 19  |
+| `android-tv`      | 26     | 5      | 32      | 0           | 35  |
 | `ios`             | 30     | 0      | 38      | 0           | 30  |
 | `apple-tv`        | 19     | 0      | 31      | 0           | 48  |
 | `desktop-linux`   | 34     | 0      | 22      | 4           | 38  |
@@ -94,7 +94,7 @@ Notes:
 - Text selection and copy (`<Text selectable>`), desktop-linux: The same WebGL backend and pointer sink as web, but no desktop-runtime test drives a selection.
 - Focus and key handling, tizen: `tests/cli/browser-smoke.mjs --tv` (test.yml: projects) presses Enter on the focused row of the generated Tizen build, but in desktop Chromium. No test runs on a Tizen TV or with its remote.
 - Focus and key handling, roku: The host test also checks that the keyEvents service raises the key. Held arrows repeat from the host (`tests/host-roku/keys.test.ts`, fake timers); no TV run has checked that yet, as the recorded run predates it.
-- Focus and key handling, android: Hardware keys (keyboard, D-pad, gamepad) reach the scene through the canvas's key listener (`hosts/android-tv/input.mjs`, shared with Android TV), with Android's own repeats and modifiers; the canvas takes view focus with the first navigation key. `tests/native/input.test.mjs` checks it in Node with fakes; no device run yet.
+- Focus and key handling, android: Hardware keys (keyboard, D-pad, gamepad) reach the scene through the canvas's key listener (`hosts/android-tv/input.mjs`, shared with Android TV), with Android's own repeats and modifiers; the canvas takes view focus with the first navigation key. `tests/native/input.test.mjs` checks it in Node with fakes, and the probe's `keyEvents` row checks on a phone emulator that the keys and their repeats reach the host's key bridge; no test checks focus moving on a phone.
 - Focus and key handling, ios: Keys are injected from JavaScript (`host.keys.tap`); no hardware key path yet (input track).
 - Focus visibility policy (`focusVisibility`), tizen, webos, vizio, roku, android-tv, apple-tv: The policy is `always`: the ring is drawn for every focus, as the existing TV focus tests assert.
 - Focus visibility policy (`focusVisibility`), desktop-linux: The policy is tested in jsdom and in the showcase in a browser; no test in the desktop runtime checks it.
@@ -181,7 +181,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlaye
 | `appReview` (`src/sdk/device.ts`)                  | no      | no      | no      | no      | no      | no      | preview | no         | tested  | no       | no            | no              | no            |
 | `locale` (`src/sdk/i18n.ts`)                       | preview | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `colorScheme` (`src/sdk/theme.tsx`)                | preview | preview | preview | preview | preview | no      | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
-| `keyEvents` (`src/sdk/shortcuts.ts`)               | preview | preview | preview | preview | preview | device  | preview | preview    | no      | tested   | tested        | preview         | preview       |
+| `keyEvents` (`src/sdk/shortcuts.ts`)               | preview | preview | preview | preview | preview | device  | tested  | tested     | no      | tested   | tested        | preview         | preview       |
 | `audio` (`src/sdk/audio.ts`)                       | preview | preview | preview | preview | preview | no      | tested  | tested     | no      | no       | no            | no              | no            |
 | `mediaSession` (`src/sdk/media.ts`)                | preview | preview | preview | preview | preview | preview | tested  | tested     | tested  | tested   | no            | no              | no            |
 | `fullscreen` (`src/sdk/media.ts`)                  | preview | preview | preview | preview | preview | no      | tested  | no         | no      | no       | no            | no              | no            |
@@ -262,8 +262,6 @@ Notes:
 - `colorScheme` (`src/sdk/theme.tsx`), apple-tv: The service answers. A simulator appearance change was not reported, so live updates stay unverified on tvOS.
 - `colorScheme` (`src/sdk/theme.tsx`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `keyEvents` (`src/sdk/shortcuts.ts`), web: Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02.
-- `keyEvents` (`src/sdk/shortcuts.ts`), android: Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES`). `runAndroid` passes its key bridge, which hardware keys feed (`tests/native/input.test.mjs`, Node with fakes). `android-probe.mjs verify --form phone --only keyEvents` has not run on an emulator yet.
-- `keyEvents` (`src/sdk/shortcuts.ts`), android-tv: Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES`). In jsdom a `createShortcuts` handler fires on the host's key bridge (`tests/android-services.test.ts`); on the TV emulator the ArrowDown shortcut did not fire though the keydown arrived. It leaves preview once `android-probe.mjs verify --form tv --only keyEvents` passes on a TV emulator.
 - `keyEvents` (`src/sdk/shortcuts.ts`), ios: iOS has no key input until a hardware-keyboard binding exists, so the host installs no `keyEvents` (the services probe requires it absent).
 - `keyEvents` (`src/sdk/shortcuts.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `audio` (`src/sdk/audio.ts`), web: The showcase probe reports unverified: it plays sound.
@@ -521,6 +519,8 @@ Notes:
 - `colorScheme` (`src/sdk/theme.tsx`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the simulator reported a light/dark change through the service)
 - `colorScheme` (`src/sdk/theme.tsx`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe reads and subscribes in a simulator)
 - `colorScheme` (`src/sdk/theme.tsx`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a theme change reaches subscribers until they stop)
+- `keyEvents` (`src/sdk/shortcuts.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: DPAD_DOWN raises ArrowDown on the key target and fires a `createShortcuts` handler, a digit and a colour key arrive by name, a key held on a USB keyboard (uhid) repeats with Android's own repeats and stops at its keyup, a held key is released when another activity takes the window, and nothing arrives after dispose)
+- `keyEvents` (`src/sdk/shortcuts.ts`), android-tv: packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); `verify --form tv` on an API 36 TV emulator: the same keyEvents checks as the phone's)
 - `keyEvents` (`src/sdk/shortcuts.ts`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the services probe requires the key target to be the host key bridge, then a MediaPlayPause tapped on the bridge reaches `bindMediaKeys` and an ArrowUp reaches `createShortcuts` in a simulator)
 - `keyEvents` (`src/sdk/shortcuts.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a shortcut with the system modifier is raised)
 - `audio` (`src/sdk/audio.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: audio focus held while playing, released on stop)
