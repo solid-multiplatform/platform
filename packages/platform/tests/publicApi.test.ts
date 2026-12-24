@@ -28,7 +28,7 @@ import * as appEntryModule from '@solid-multiplatform/platform/app/entry';
 const names = (mod: object) => Object.keys(mod).sort();
 
 v.describe('Exports: runtime export names of every entry point', () => {
-  v.test('@solid-multiplatform/platform (src/index.ts): 296 names', () => {
+  v.test('@solid-multiplatform/platform (src/index.ts): 303 names', () => {
     v.expect(names(main)).toEqual([
       'Config',
       'DOMNode',
@@ -39,6 +39,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'ErrorBoundary',
       'For',
       'Index',
+      'InsetScope',
       'MIN_TOUCH_TARGET',
       'Match',
       'NodeType',
@@ -82,6 +83,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'configureLogging',
       'configureMediaSession',
       'contactsAvailable',
+      'contentRect',
       'convertToShader',
       'createAudioPlayer',
       'createBackDispatcher',
@@ -146,6 +148,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'fileExists',
       'findMenuItem',
       'flattenSections',
+      'focusRing',
       'focusVisibility',
       'formatDate',
       'formatDisplayName',
@@ -174,6 +177,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'impact',
       'insert',
       'insertNode',
+      'insets',
       'invalidateQueries',
       'isArray',
       'isDev',
@@ -193,6 +197,8 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'isTextNode',
       'keepAwake',
       'keyExists',
+      'keyboard',
+      'keyboardAnimation',
       'keyboardAwareBounds',
       'layoutRichText',
       'lightTheme',
@@ -312,6 +318,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'useCursor',
       'useHighContrast',
       'useI18n',
+      'useInsets',
       'useKeyboard',
       'useLogger',
       'useTextScale',
@@ -321,6 +328,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'visibleSectionRows',
       'watchPosition',
       'watchSensor',
+      'windowSize',
       'withSpan',
       'writeClipboard',
       'writeFileBytes',
@@ -329,7 +337,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
   });
 
   v.test(
-    '@solid-multiplatform/platform/primitives (src/primitives/index.ts): 115 names',
+    '@solid-multiplatform/platform/primitives (src/primitives/index.ts): 113 names',
     () => {
       v.expect(names(primitives)).toEqual([
         'ALPHA_FULL',
@@ -338,7 +346,6 @@ v.describe('Exports: runtime export names of every entry point', () => {
         'AnimatedNumber',
         'Announcer',
         'AppErrorBoundary',
-        'BorderBoxStyle',
         'ChatMessage',
         'Checkbox',
         'ChevronIcon',
@@ -393,7 +400,6 @@ v.describe('Exports: runtime export names of every entry point', () => {
         'activeElement',
         'addCustomStateToElement',
         'applyNavigationTransition',
-        'borderBox',
         'chainFunctions',
         'chainRefs',
         'charIndexAt',

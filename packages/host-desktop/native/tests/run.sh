@@ -41,6 +41,18 @@ expect() {
 "$bin" --headless "$here/timers.js"
 "$bin" --headless "$here/images.js"
 
+# Memory handed to JavaScript is memory the collector counts or frees at
+# once: loops of large buffers stay near one buffer's worth. It reads the
+# process's resident size from /proc.
+case "$system" in
+  Linux*)
+    head -c 16777216 /dev/urandom >"$scratch/16mb.bin"
+    "$bin" --headless "$here/memory.js" read "$scratch/16mb.bin"
+    "$bin" --headless "$here/memory.js" decode
+    "$bin" --headless "$here/memory.js" copy
+    ;;
+esac
+
 # Errors a running script makes are reported with their stacks and do not
 # end it; output goes to the stream it belongs on.
 "$bin" --headless "$here/errors.js" >"$scratch/out" 2>"$scratch/err"

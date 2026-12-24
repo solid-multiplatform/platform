@@ -172,12 +172,12 @@ unsafe fn entry_object(env: napi_env, entry: &Entry) -> napi_value {
     object
 }
 
-unsafe fn to_js(env: napi_env, value: Value) -> napi_value {
-    match value {
+unsafe fn to_js(env: napi_env, value: Value) -> Result<napi_value, String> {
+    Ok(match value {
         Value::Nothing => undefined(env),
         Value::Null => null(env),
         Value::Text(text) => string(env, text.trim_start_matches('\u{feff}')),
-        Value::Bytes(bytes) => adopt_bytes(env, bytes),
+        Value::Bytes(bytes) => copy_bytes(env, &bytes)?,
         Value::Entry(entry) => entry_object(env, &entry),
         Value::Entries(entries) => {
             let mut array = ptr::null_mut();
@@ -187,7 +187,7 @@ unsafe fn to_js(env: napi_env, value: Value) -> napi_value {
             }
             array
         }
-    }
+    })
 }
 
 /// Runs `job` on a worker and calls `done(error)` or `done(null, result)`.
@@ -203,8 +203,8 @@ unsafe fn run(env: napi_env, done: napi_value, job: impl FnOnce() -> Result<Valu
         Box::new(move |env| {
             let done = done;
             let function = dereference(env, done.0);
-            match result {
-                Ok(value) => invoke(env, function, &[null(env), to_js(env, value)]),
+            match result.and_then(|value| to_js(env, value)) {
+                Ok(value) => invoke(env, function, &[null(env), value]),
                 Err(message) => invoke(env, function, &[error(env, &message)]),
             }
             napi_delete_reference(env, done.0);

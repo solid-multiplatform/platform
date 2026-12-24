@@ -15,7 +15,7 @@ import type { HostDefinition } from '@solid-multiplatform/platform/host';
 import { createAnchor, type RokuHostOptions, type RokuSurface } from './anchor';
 
 export type { RokuHostOptions, RokuSurface } from './anchor';
-export { rokuKeyMap } from './keys';
+export { rokuKeyMap, type RokuKeyRepeat } from './keys';
 export type { RokuDeviceInfo } from './services';
 
 export function rokuHost(

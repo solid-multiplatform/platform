@@ -4,7 +4,7 @@ The components below are exported by `@solid-multiplatform/platform/primitives`.
 
 ## Choices and dates
 
-`Checkbox` reads its value from `checked` and sends the next value to `onChange`. A `Radio` row takes `selected` and `onSelect`. Use `RadioGroup` for mutually exclusive options. The group takes the current `value`, an array of labelled options, and an `onChange` callback. Each row's whole hit area is interactive.
+`Checkbox` reads its value from `checked` and sends the next value to `onChange`. A `Radio` row takes `selected` and `onSelect`. Use `RadioGroup` for mutually exclusive options. The group takes the current `value`, an array of labelled options, and an `onChange` callback. Each row's whole hit area is interactive: a tap focuses the row and toggles or selects it once, as Enter does. Focus is drawn as a ring only when the host shows focus, so a phone draws none after a tap.
 
 ```tsx
 import { createSignal } from 'solid-js';
@@ -38,7 +38,7 @@ function PlaybackPreferences() {
 - `FocusGroup` takes element refs in `items`, in Tab order. An accessor can omit hidden or unmounted fields. Traversal wraps by default. Set `wrap={false}` to stop at the ends.
 - `SafeArea` insets all four edges by default. Set `edges` to a subset when an outer layout already accounts for the other edges. In padding mode its background reaches the window edges and an inner box holds the children. In margin mode the whole box sits inside the safe area.
 - `KeyboardAvoidingView` supports `behavior="padding"`, `"height"` and `"position"`. Choose which box should reserve bottom space, shrink or move when the keyboard opens. A screen already using keyboard avoidance can pass `enabled={false}` to an inner view.
-- `GestureAlternatives` draws visible actions for interactions such as a swipe. Each action supplies an `id`, a human-readable `label` and a `run` callback. The same action can be reached with a remote, a keyboard or a tap.
+- `GestureAlternatives` draws visible actions for interactions such as a swipe. Each action supplies an `id`, a human-readable `label` and a `run` callback. The buttons are a column (or, with `direction="row"`, a row): the arrows move between them, and the same action can be reached with a remote, a keyboard or a tap.
 
 ## Loading, empty and error states
 
