@@ -1,7 +1,7 @@
 // Packs the workspace renderer into vendor/ so `solid-platform init` can copy it
 // into a new app. Runs from prepack (the published platform archive carries the
-// renderer archive) and on demand from init in a source checkout. In a packed
-// platform archive there is no workspace sibling and vendor/ is used as is.
+// renderer archive) and on demand from init in a source checkout. An installed
+// platform uses its vendor/ as is.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
@@ -18,7 +18,12 @@ export function rendererArchive({ refresh = false } = {}) {
     existsSync(vendor)
       ? readdirSync(vendor).filter((f) => f.startsWith(prefix) && f.endsWith('.tgz'))
       : [];
-  if (existsSync(path.join(renderer, 'package.json')) && (refresh || packed().length === 0)) {
+  // An installed platform has a renderer beside it too, in node_modules: not
+  // a workspace, and not to be written to. Its release archive is used.
+  const workspace =
+    existsSync(path.join(renderer, 'package.json')) &&
+    !framework.split(path.sep).includes('node_modules');
+  if (workspace && (refresh || packed().length === 0)) {
     if (!existsSync(path.join(renderer, 'dist/webgl/exports/index.js')))
       throw new Error('Build the renderer package before packing it (pnpm build).');
     for (const file of packed()) rmSync(path.join(vendor, file));
