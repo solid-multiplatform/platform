@@ -1,16 +1,8 @@
-export async function getAppMemoryMonitor() {
-  return null;
-}
-/** A Roku that draws the Effect node: Roku OS 16 on OpenGL. */
-export function getDeviceInfo() {
-  return { osVersion: { major: '16', minor: '0' }, graphicsPlatform: 'opengl' };
-}
-export function getFontMeasure() {
-  return {
-    getOneLineWidth: (_ref: unknown, text: string) => text.length * 16,
-    getOneLineHeight: () => 32,
-    getAscent: () => 24,
-    getDescent: () => 8,
-  };
-}
-export async function whenFontReady() {}
+// `@roku-sdk/rsg-ts/runtime` for the SceneGraph tests: the renderer package's
+// Roku SDK fake (a Roku that draws the Effect node: Roku OS 16 on OpenGL).
+export {
+  getAppMemoryMonitor,
+  getDeviceInfo,
+  getFontMeasure,
+  whenFontReady,
+} from '../../../../renderer/tests/fakes/roku-sdk.mjs';

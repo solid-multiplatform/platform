@@ -8,6 +8,11 @@
  * What the vendored shape has no word for (rate, picture-in-picture,
  * background audio) a target passes as `features`: the calls that do it on
  * that target. A feature that is passed is a capability the player has.
+ *
+ * The vendored shape reports no seekable window and no live edge: a live
+ * source is reported with neither, and cannot seek; a source that is not
+ * live seeks from 0 to its duration. `positionAt` is the time the engine's
+ * position reached the player.
  */
 import { CapabilityError, IDLE_SNAPSHOT, PlayerError } from './contract.mjs';
 
@@ -48,6 +53,12 @@ const FORMAT = {
 };
 
 const LOADED = ['playing', 'paused', 'buffering', 'ended'];
+const PLAYING = ['playing', 'buffering'];
+
+const now =
+  typeof performance === 'object' && typeof performance.now === 'function'
+    ? () => performance.now()
+    : () => Date.now();
 
 const track = ({ id, label, language }) =>
   language === undefined ? { id, label } : { id, label, language };
@@ -104,6 +115,8 @@ export function adaptPlayer(engine, features = {}) {
   let errorFrom, error;
   // A load the engine refused before it changed its own state.
   let refused = null;
+  // The source in place, or the last one: what `retry` loads again.
+  let last = null;
 
   const read = (s) => {
     const state = disposed ? 'disposed' : (STATE[s.state] ?? 'idle');
@@ -131,15 +144,28 @@ export function adaptPlayer(engine, features = {}) {
         message: s.error.message,
       };
     }
-    const duration = s.time.durationSeconds;
+    const live = s.kind === 'live';
+    const duration = live ? null : s.time.durationSeconds;
+    const end = s.time.seekable !== false && duration > 0 ? duration : null;
+    const position = s.time.positionSeconds;
     return {
       ...IDLE_SNAPSHOT,
       state,
-      position: s.time.positionSeconds,
+      position,
+      positionAt:
+        position === snapshot.position && state === snapshot.state
+          ? snapshot.positionAt
+          : now(),
       duration,
       buffered: s.time.bufferedEndSeconds ?? null,
-      seekable: s.time.seekable ?? (duration !== null || !!s.time.liveWindow),
-      live: s.kind === 'live',
+      seekableRange:
+        end === null
+          ? null
+          : snapshot.seekableRange?.end === end
+            ? snapshot.seekableRange
+            : Object.freeze({ start: 0, end }),
+      seekable: end !== null,
+      live,
       ...sound,
       audioTracks,
       textTracks,
@@ -159,6 +185,8 @@ export function adaptPlayer(engine, features = {}) {
     let changed = false;
     for (const key in next) if (next[key] !== snapshot[key]) changed = true;
     if (!changed) return;
+    if (next.state === 'error' && snapshot.state !== 'error' && last)
+      last.interrupted = PLAYING.includes(snapshot.state);
     snapshot = Object.freeze(next);
     for (const listener of Array.from(listeners)) listener(snapshot);
   };
@@ -224,6 +252,76 @@ export function adaptPlayer(engine, features = {}) {
       throw new PlayerError('unsupported', 'The source has no ' + id);
   };
 
+  // `kept`: what a retry restores, for the next retry should this load
+  // fail.
+  async function load(source, options, kept = null) {
+    const headers = source.headers;
+    const withHeaders = headers !== undefined && Object.keys(headers).length;
+    if (withHeaders) need('headers');
+    const system = capabilities.drm.find((name) => source.drm?.[name]);
+    if (source.drm && !system) throw new CapabilityError('drm');
+    alive();
+    const started = ++generation;
+    const before = engine.snapshot;
+    const autoplay = options?.play === true;
+    // The engine plays at once unless the sound has to be set first.
+    const sound =
+      (capabilities.volume && volume !== 1) || (capabilities.mute && muted);
+    refused = null;
+    last = { source, opened: false, interrupted: false, kept };
+    try {
+      await run(started, () =>
+        engine.open({
+          url: source.src,
+          kind: source.live ? 'live' : 'vod',
+          paused: !autoplay || sound,
+          startAtSeconds: source.startAt,
+          deliveryFormat: FORMAT[source.type] ?? source.type,
+          // The source is the media itself, not a server's rolling window:
+          // the engine's own duration is the title's.
+          adoptEngineDuration: true,
+          authorization: withHeaders ? { headers } : undefined,
+          ...(source.metadata && { metadata: source.metadata }),
+          ...(system && { drm: { system, license: source.drm[system] } }),
+        }),
+      );
+    } catch (failure) {
+      if (started === generation)
+        last.interrupted = autoplay || kept?.resume === true;
+      // An engine may refuse a source before it touches its state, and so
+      // keep playing the one before. The contract releases that one and
+      // reports the failure.
+      if (
+        failure.code !== 'aborted' &&
+        started === generation &&
+        (engine.snapshot === before || engine.snapshot.state !== 'error')
+      ) {
+        await engine.stop().catch(() => {});
+        if (started === generation) {
+          refused = { code: failure.code, message: failure.message };
+          publish(engine.snapshot);
+        }
+      }
+      throw failure;
+    }
+    // Some engines resolve an overtaken open instead of rejecting it.
+    if (started !== generation) throw aborted();
+    last.opened = true;
+    // A native engine makes a new driver for each source.
+    if (capabilities.volume && volume !== 1)
+      await run(started, () => engine.setVolume(volume));
+    if (capabilities.mute && muted)
+      await run(started, () => engine.setMuted(true));
+    if (autoplay && sound) await run(started, () => engine.play());
+  }
+
+  async function play() {
+    loaded();
+    const started = generation;
+    if (snapshot.state === 'ended') await run(started, () => engine.seek(0));
+    await run(started, () => engine.play());
+  }
+
   return {
     capabilities,
     get snapshot() {
@@ -234,63 +332,53 @@ export function adaptPlayer(engine, features = {}) {
       return () => listeners.delete(listener);
     },
 
-    async load(source) {
-      const headers = source.headers;
-      const withHeaders = headers !== undefined && Object.keys(headers).length;
-      if (withHeaders) need('headers');
-      const system = capabilities.drm.find((name) => source.drm?.[name]);
-      if (source.drm && !system) throw new CapabilityError('drm');
+    load: (source, options) => load(source, options),
+    async retry() {
       alive();
-      const started = ++generation;
-      const before = engine.snapshot;
-      refused = null;
-      try {
-        await run(started, () =>
-          engine.open({
-            url: source.src,
-            kind: source.live ? 'live' : 'vod',
-            paused: true,
-            startAtSeconds: source.startAt,
-            deliveryFormat: FORMAT[source.type] ?? source.type,
-            // The source is the media itself, not a server's rolling window:
-            // the engine's own duration is the title's.
-            adoptEngineDuration: true,
-            authorization: withHeaders ? { headers } : undefined,
-            ...(source.metadata && { metadata: source.metadata }),
-            ...(system && { drm: { system, license: source.drm[system] } }),
-          }),
-        );
-      } catch (failure) {
-        // An engine may refuse a source before it touches its state, and so
-        // keep playing the one before. The contract releases that one and
-        // reports the failure.
-        if (
-          failure.code !== 'aborted' &&
-          started === generation &&
-          (engine.snapshot === before || engine.snapshot.state !== 'error')
-        ) {
-          await engine.stop().catch(() => {});
-          if (started === generation) {
-            refused = { code: failure.code, message: failure.message };
-            publish(engine.snapshot);
-          }
-        }
-        throw failure;
-      }
-      // Some engines resolve an overtaken open instead of rejecting it.
-      if (started !== generation) throw aborted();
-      // A native engine makes a new driver for each source.
-      if (capabilities.volume && volume !== 1)
-        await run(started, () => engine.setVolume(volume));
-      if (capabilities.mute && muted)
-        await run(started, () => engine.setMuted(true));
-    },
-    async play() {
-      loaded();
+      const was = snapshot;
+      if (!last || !(was.state === 'error' || LOADED.includes(was.state)))
+        throw invalid('No source to load again');
+      const { source, opened, interrupted, kept: before } = last;
+      const resume =
+        was.state === 'error' ? interrupted : PLAYING.includes(was.state);
+      // The tracks as they were; a load that failed again lost them.
+      const kept = opened
+        ? { resume, audioTrack: was.audioTrack, textTrack: was.textTrack }
+        : { ...before, resume };
+      // A live stream starts at its live edge; anything else where it was.
+      await load(
+        was.live
+          ? { ...source, startAt: undefined, live: true }
+          : { ...source, startAt: opened ? was.position : source.startAt },
+        undefined,
+        kept,
+      );
       const started = generation;
-      if (snapshot.state === 'ended') await run(started, () => engine.seek(0));
-      await run(started, () => engine.play());
+      const select = async (capability, field, items, call) => {
+        const id = kept[field];
+        if (
+          id === undefined ||
+          !capabilities[capability] ||
+          snapshot[field] === id ||
+          (id === null
+            ? field === 'audioTrack' || !from.canDisableTextTrack
+            : !snapshot[items].some((item) => item.id === id))
+        )
+          return;
+        if (started !== generation) throw aborted();
+        await run(started, () => engine[call](id));
+      };
+      await select(
+        'audioTracks',
+        'audioTrack',
+        'audioTracks',
+        'selectAudioTrack',
+      );
+      await select('textTracks', 'textTrack', 'textTracks', 'selectTextTrack');
+      if (started !== generation) throw aborted();
+      if (resume) await play();
     },
+    play,
     async pause() {
       loaded();
       await run(generation, () => engine.pause());
@@ -299,13 +387,21 @@ export function adaptPlayer(engine, features = {}) {
       loaded();
       if (!Number.isFinite(seconds))
         throw new PlayerError('seek-failed', 'Not a position: ' + seconds);
-      if (!snapshot.seekable)
+      const range = snapshot.seekableRange;
+      if (!range)
         throw new PlayerError('unsupported', 'The source is not seekable');
-      const target = Math.max(
-        0,
-        Math.min(seconds, snapshot.duration ?? Infinity),
-      );
+      const target = Math.max(range.start, Math.min(seconds, range.end));
       await run(generation, () => engine.seek(target));
+    },
+    async seekToLive() {
+      loaded();
+      // The vendored shape reports no live edge.
+      throw new PlayerError(
+        'unsupported',
+        snapshot.live
+          ? 'This engine reports no live edge'
+          : 'The source is not live',
+      );
     },
     async stop() {
       alive();

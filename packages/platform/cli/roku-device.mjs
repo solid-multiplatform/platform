@@ -1,6 +1,7 @@
-// Talks to a Roku in developer mode: install a ZIP, launch, send keys, read
-// the debug console and take screenshots. Uses the device's own developer
-// installer and External Control Protocol, so it needs no extra tools.
+// Talks to a Roku in developer mode: install a ZIP, sign it, launch, send
+// keys, read the debug console and take screenshots. Uses the device's own
+// developer installer and External Control Protocol, so it needs no extra
+// tools.
 //
 // The device is named by ROKU_DEV_IP, ROKU_DEV_USERNAME (default rokudev) and
 // ROKU_DEV_PASSWORD. Nothing here prints them.
@@ -152,6 +153,66 @@ export async function sideload(device, zipFile) {
     /(Install Failure[^<"\\]*|Compilation Failed[^<"\\]*)/.exec(page)?.[1] ??
     `HTTP ${response.status}`;
   throw new Error('Sideload failed: ' + reason);
+}
+
+/**
+ * Signs the app in the developer slot with the key the device was keyed with
+ * and returns the signed package (.pkg) as bytes. `password` is that key's
+ * password: it goes only into the request, never into an error. The form and
+ * the answers it reads are those of the SDK's `rk device package sign`.
+ */
+export async function signPackage(device, { appName, password }) {
+  if (!password) throw new Error('Signing needs the signing key password.');
+  const hide = (text) => text.split(password).join('[hidden]');
+  const form = new FormData();
+  form.set('mysubmit', 'Package');
+  form.set('app_name', appName);
+  form.set('passwd', password);
+  form.set('pkg_time', String(Date.now()));
+  const response = await digestFetch(
+    device,
+    `http://${device.ip}/plugin_package`,
+    { method: 'POST', body: form },
+  );
+  const page = await response.text();
+  const lower = page.toLowerCase();
+  // The page explains most failures, also under a non-200 status.
+  if (/no dev channel|dev channel is not installed/.test(lower))
+    throw new Error('No developer app is installed on the Roku.');
+  if (lower.includes('invalid password'))
+    throw new Error('The Roku did not accept the signing password.');
+  if (
+    /no signing key|no private key/.test(lower) ||
+    (lower.includes('signing') &&
+      lower.includes('key') &&
+      lower.includes('missing'))
+  )
+    throw new Error(
+      'The Roku has no signing key. Key it first (genkey, or rekey with your key package).',
+    );
+  if (response.status === 401)
+    throw new Error('The Roku rejected the developer user name or password.');
+  if (!response.ok)
+    throw new Error(`The Roku answered HTTP ${response.status}.`);
+  const failed = /<font[^>]*>\s*Fail(?:ed|ure):\s*([^<]+)<\/font>/i.exec(page);
+  if (failed) throw new Error('The Roku reported: ' + hide(failed[1].trim()));
+  const named =
+    /"pkgPath"\s*:\s*"([^"]+)"/i.exec(page)?.[1] ??
+    /<a href="([^"]+\.pkg)">/i.exec(page)?.[1];
+  // `pkgs/P<hash>.pkg`, or with two slashes (roku-deploy's pattern takes
+  // `pkgs//` too); fetched as the device gave it.
+  const file = named?.replaceAll('\\/', '/').replace(/^\/+/, '');
+  if (!file || !/^pkgs\/+[\w.-]+\.pkg$/.test(file))
+    throw new Error('The Roku did not name a signed package.');
+  const download = await digestFetch(device, `http://${device.ip}/${file}`);
+  if (!download.ok)
+    throw new Error(
+      `Downloading the signed package failed: HTTP ${download.status}.`,
+    );
+  const bytes = Buffer.from(await download.arrayBuffer());
+  if (!bytes.length)
+    throw new Error('The signed package the Roku sent is empty.');
+  return bytes;
 }
 
 /** A PNG of what the developer app is showing. */

@@ -7,7 +7,7 @@ import type {
 } from './contract.mjs';
 
 export interface FakePlayerOptions {
-  /** The length of every source, in seconds. Default 10. */
+  /** The length of every source that is not live, in seconds. Default 10. */
   duration?: number;
   audioTracks?: readonly Track[];
   textTracks?: readonly Track[];
@@ -16,11 +16,25 @@ export interface FakePlayerOptions {
   capabilities?: Partial<PlayerCapabilities>;
   /** Sources that fail to load: `src` to the error code. */
   failures?: Readonly<Record<string, PlayerErrorCode>>;
+  /**
+   * Live sources: `src` to the length of the window, in seconds, that can be
+   * seeked in. A source loaded with `live: true` and not listed is live
+   * with no window.
+   */
+  live?: Readonly<Record<string, number>>;
 }
 
 export interface FakePlayer extends Player {
-  /** Lets `seconds` of playback pass. Does nothing unless playing. */
+  /**
+   * Lets `seconds` pass. Playback moves on while playing; a live window
+   * moves on in any loaded state.
+   */
   advance(seconds: number): void;
+  /**
+   * Takes the connection down, or brings it back. While it is down, loads
+   * fail and playback fails at the next `advance`, both with `network`.
+   */
+  outage(down: boolean): void;
 }
 
 /**

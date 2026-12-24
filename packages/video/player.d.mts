@@ -7,6 +7,7 @@ import type {
   PlayerState,
   Quality,
   SourceMetadata,
+  TimeRange,
   Track,
 } from './contract.mjs';
 
@@ -27,16 +28,25 @@ export interface LoadRequest {
     readonly system: DrmSystem;
     readonly license: DrmLicense;
   } | null;
-  /** Seconds; 0 for the start. */
+  /** Seconds; 0 for the start. A live stream starts at its live edge. */
   readonly startAt: number;
+  /** `Source.live`: a hint, before the engine knows. */
   readonly live: boolean;
   readonly metadata: SourceMetadata | null;
+  /**
+   * Play once the source can, in the same engine command, rather than pause
+   * there; `load` resolves once it plays.
+   */
+  readonly play: boolean;
 }
 
 /**
  * What the engine says about the source in place, in the snapshot's words.
- * Only the fields that changed need to be given. A list is compared item by
- * item, so a driver may build a new one each time.
+ * Only the fields that changed need to be given. A list and the range are
+ * compared item by item, so a driver may build new ones each time.
+ *
+ * The core stamps `positionAt` when a patch has `position` or a new state:
+ * a driver reports the position with a change of state.
  */
 export interface SourcePatch {
   /** Not `idle` or `disposed`: those are the player's. */
@@ -44,8 +54,10 @@ export interface SourcePatch {
   position?: number;
   duration?: number | null;
   buffered?: number | null;
-  seekable?: boolean;
+  /** `seekable` follows: true when the range has some length. */
+  seekableRange?: TimeRange | null;
   live?: boolean;
+  liveEdge?: number | null;
   audioTracks?: readonly Track[];
   textTracks?: readonly Track[];
   qualities?: readonly Quality[];
@@ -78,9 +90,12 @@ export interface Driver {
   connect?(report: (patch: { pip?: boolean }) => void): void;
   /**
    * Releases the source in place, even when it then refuses this one, and
-   * opens `request`: resolves once it can play, paused at `startAt`.
-   * `report` belongs to this source until the next load, stop or dispose;
-   * after that, and once `signal` aborts, the core ignores it.
+   * opens `request`: resolves once it can play, paused at `startAt`, or
+   * once it plays with `request.play`. A source that opened but may not
+   * start without a gesture is reported `paused`, and the load rejects with
+   * `autoplay-blocked`. `report` belongs to this source until the next
+   * load, stop or dispose; after that, and once `signal` aborts, the core
+   * ignores it.
    */
   load(
     request: LoadRequest,
@@ -89,8 +104,17 @@ export interface Driver {
   ): Result;
   play(): Result;
   pause(): Result;
-  /** `seconds` is already held inside the source. */
+  /**
+   * `seconds` is already held inside the seekable range (without the
+   * driver's own `seekToLive`, a seek to the live edge is one of these).
+   */
   seek(seconds: number): Result;
+  /**
+   * Moves a live source to its live edge as the engine knows it now. The
+   * snapshot's `liveEdge` is as old as the latest report: while paused, as
+   * old as the pause. Without it, the core seeks to `snapshot.liveEdge`.
+   */
+  seekToLive?(): Result;
   /** Releases the source; the engine stays for the next one. */
   stop(): Result;
   dispose(): Result;
