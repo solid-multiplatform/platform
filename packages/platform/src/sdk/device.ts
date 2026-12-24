@@ -157,6 +157,14 @@ export interface BatteryPort {
 
 export interface MemoryPort {
   get(): DeviceMemoryInfo;
+  /**
+   * Calls `listener` when the system asks the app to free memory:
+   * `critical` when it will end the app otherwise (iOS's memory warning),
+   * `moderate` for an earlier request. Registered with the system only while
+   * subscribed; returns the function that stops listening. A host whose
+   * system sends no such event leaves this out.
+   */
+  subscribe?(listener: (level: 'moderate' | 'critical') => void): () => void;
 }
 
 export interface KeepAwakePort {

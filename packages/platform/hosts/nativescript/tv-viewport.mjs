@@ -18,8 +18,9 @@ import { tvBackingScale } from '../android-tv/scale.mjs';
  * binding's observer does.
  *
  * Registered: the root's `layoutChanged` event, and on tvOS the safe-area
- * observer view. Both fire on layout only; nothing runs while the scene is
- * idle.
+ * observer view and the Reduce Motion notification, which a settings change
+ * posts without a layout. They fire on layout or that change only; nothing
+ * runs while the scene is idle.
  */
 export function bindTVViewport(root, target, settings, observe) {
   const update = () => {
@@ -72,12 +73,29 @@ export function bindTVViewport(root, target, settings, observe) {
       fixedScene: true,
     });
   };
-  const release = target === 'apple-tv' ? observe(root.ios, update) : () => {};
+  const release =
+    target === 'apple-tv' ? observeApple(root.ios, update, observe) : () => {};
   root.on('layoutChanged', update);
   update();
   return () => {
     root.off('layoutChanged', update);
     release();
+  };
+}
+
+/** tvOS: `observe`'s safe-area observer, and Reduce Motion changes. */
+function observeApple(view, update, observe) {
+  const stopSafeArea = observe(view, update);
+  const center = NSNotificationCenter.defaultCenter;
+  const token = center.addObserverForNameObjectQueueUsingBlock(
+    UIAccessibilityReduceMotionStatusDidChangeNotification,
+    null,
+    NSOperationQueue.mainQueue,
+    () => update(),
+  );
+  return () => {
+    center.removeObserver(token);
+    stopSafeArea();
   };
 }
 

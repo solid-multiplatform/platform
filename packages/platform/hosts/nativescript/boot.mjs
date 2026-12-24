@@ -132,7 +132,9 @@ export function runNativeApp(
       bindCanvas(canvas);
       platform.Config.preventDefaultOnHandledKeys = true;
       platform.setCapabilities(target);
-      const bridge = new KeyBridge();
+      // Android repeats a held key itself: the host raises those repeats
+      // (input.mjs), and the bridge runs no repeat timer of its own.
+      const bridge = new KeyBridge(android ? { repeatDelay: 0 } : undefined);
       const history = suppliedHistory ?? createMemoryHistory();
       const exit = android
         ? () => {

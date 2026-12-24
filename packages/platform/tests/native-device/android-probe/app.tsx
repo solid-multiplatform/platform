@@ -203,7 +203,7 @@ export function mount(
           delayMs: 3600000,
         },
       },
-      keyTarget: form === 'tv' ? host?.keys : undefined,
+      keyTarget: host?.keys,
       preview: true,
     }),
   );
@@ -399,8 +399,9 @@ export function mount(
       const target = peekService('keyEvents')!.target();
       const record = recorder(id);
       const listener = (event: any) =>
-        record({ type: event.type, key: event.key });
+        record({ type: event.type, key: event.key, repeat: event.repeat });
       target.addEventListener('keydown', listener);
+      target.addEventListener('keyup', listener);
       const layer = createShortcuts([
         {
           combo: 'ArrowDown',
@@ -409,6 +410,7 @@ export function mount(
       ]);
       subscriptions.set('keys', () => {
         target.removeEventListener('keydown', listener);
+        target.removeEventListener('keyup', listener);
         layer.dispose();
       });
       return RECORDING;
