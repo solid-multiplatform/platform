@@ -84,43 +84,37 @@ test('a mouse drag flings a Row, snaps it and stops', async () => {
     });
     await vi.waitFor(() => expect(idle).toBe(true), { timeout: 5_000 });
     const at = pointerAt(surface);
+    // The web host times each sample by its event's `timeStamp`, and events
+    // made in one synchronous loop all carry the same instant. Give the drag
+    // a fixed 16 ms cadence on that clock, as a 60 Hz digitizer would.
+    let sampleTime = performance.now();
     // Keep the scene point in the source object so the events read naturally.
     const send = (type: string, x: number, y: number) => {
       const point = at(x, y);
-      surface.dispatchEvent(
-        new PointerEvent(type, {
-          ...point,
-          pointerId: 1,
-          pointerType: 'mouse',
-          button: 0,
-          buttons: type === 'pointerup' ? 0 : 1,
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
+      const event = new PointerEvent(type, {
+        ...point,
+        pointerId: 1,
+        pointerType: 'mouse',
+        button: 0,
+        buttons: type === 'pointerup' ? 0 : 1,
+        bubbles: true,
+        cancelable: true,
+      });
+      Object.defineProperty(event, 'timeStamp', { value: sampleTime });
+      surface.dispatchEvent(event);
     };
 
-    // Give the synthetic drag a fixed cadence. Timer delays in a busy browser
-    // can otherwise leave the same pointer positions with too little velocity
-    // to fling. Release and the renderer use the real clock.
-    let sampleTime = performance.now() - 224;
-    const clock = vi
-      .spyOn(performance, 'now')
-      .mockImplementation(() => sampleTime);
-    try {
-      send('pointerdown', 500, 100);
-      for (let x = 470; x >= 110; x -= 30) {
-        sampleTime += 16;
-        send('pointermove', x, 100);
-      }
-    } finally {
-      clock.mockRestore();
+    send('pointerdown', 500, 100);
+    for (let x = 470; x >= 110; x -= 30) {
+      sampleTime += 16;
+      send('pointermove', x, 100);
     }
     // The rail followed the pointer.
     const dragged = -row.x;
     expect(dragged).toBeGreaterThan(300);
     const animate = vi.spyOn(row, 'animate');
     const beforeRelease = frames;
+    sampleTime += 16;
     send('pointerup', 100, 100);
 
     // The controller and the renderer report when the flight and the
