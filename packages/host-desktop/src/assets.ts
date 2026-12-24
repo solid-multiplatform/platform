@@ -1,7 +1,7 @@
 // The app's files: fonts, images and data that ship next to its script, or
 // that it names by an http(s) URL.
 import { httpBytes } from './services/request.js';
-import { decodeUtf8 } from './web/encoding.js';
+import { decodeUtf8 } from '@solid-multiplatform/platform/web-standard';
 
 const remote = (url: string): boolean => /^https?:\/\//i.test(url);
 
