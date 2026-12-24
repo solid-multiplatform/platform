@@ -86,6 +86,7 @@ export interface TextureData {
     | SubTextureProps
     | CompressedData
     | HTMLImageElement
+    | HTMLCanvasElement
     | Uint8Array
     | null;
   /**

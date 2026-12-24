@@ -1539,6 +1539,22 @@ export class Stage {
   }
 
   /**
+   * Canvas text is rasterized at the pixel ratio in effect when it was laid
+   * out: after the ratio changes, lay out every canvas text under `node`
+   * again so it is drawn at the new one. Runs once per change, never per
+   * frame; a text out of bounds is generated when it comes into bounds.
+   */
+  pixelRatioChanged(node: CoreNode = this.root): void {
+    if (node instanceof CoreTextNode) {
+      node.pixelRatioChanged();
+    }
+    const children = node.children;
+    for (let i = 0, n = children.length; i < n; i++) {
+      this.pixelRatioChanged(children[i]!);
+    }
+  }
+
+  /**
    * add node to timedNodes array
    *
    * @remarks
