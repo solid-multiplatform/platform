@@ -46,8 +46,9 @@ export interface AppleServiceOptions {
    */
   orientation?: OrientationHook;
   /**
-   * Where the host's key bridge raises `keydown` and `keyup`. Without it
-   * there is no `keyEvents`: iOS feeds no keys yet, so it passes none.
+   * Where the host's key bridge raises `keydown` and `keyup`: the Siri
+   * Remote's on tvOS, a hardware keyboard's on iOS. Without it there is no
+   * `keyEvents`.
    */
   keyTarget?: EventTarget;
   /**

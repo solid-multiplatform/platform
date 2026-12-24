@@ -472,12 +472,8 @@ test('services with no Apple provider are reported, and need nothing', () => {
     ],
   });
   const phone = appleConfigPlist(starter.ios, 'ios', settings);
-  assert.deepEqual(phone.unavailable, [
-    'calendar',
-    'contacts',
-    'sensors',
-    'keyEvents',
-  ]);
+  // keyEvents is the key bridge on both: a hardware keyboard on iOS.
+  assert.deepEqual(phone.unavailable, ['calendar', 'contacts', 'sensors']);
   assert.deepEqual(phone.missing, []);
   const tv = appleConfigPlist(starter['apple-tv'], 'apple-tv', settings);
   assert.deepEqual(tv.unavailable, [
