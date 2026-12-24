@@ -1,5 +1,5 @@
 import { EventEmitter } from '../../common/EventEmitter.js';
-import { Animation } from '../animation/Animation.js';
+import { Animation, motionOf } from '../animation/Animation.js';
 import type {
   AnimationSettings,
   IAnimationController,
@@ -180,11 +180,6 @@ export interface INodeProps {
    * group. Inert without the setting.
    */
   atlasGroup?: string;
-}
-
-export interface AnimationSlot {
-  controller: Animation;
-  settings: Partial<AnimationSettings>;
 }
 
 /** Store prop `field` (an F_* offset) and mark `bits`, when it changed. */
@@ -1187,54 +1182,19 @@ export class Node extends EventEmitter {
 
   /**
    * Solid's transition path: one controller per prop name, reused while the
-   * same settings object is passed; a different settings object stops the
-   * previous controller and starts a new one.
+   * same settings object is passed (a new leg from where the prop is). A
+   * prop has one run: a new controller takes the prop from the run that
+   * drives it, which stops when it is left with none.
    */
   animateProp(
     name: string,
     value: number,
     settings: Partial<AnimationSettings> = {},
   ): IAnimationController {
-    const id = this.id;
-    const s = this.renderer.nodes;
-    let map = (id === NULL ? null : s.animations[id]) as Record<
-      string,
-      AnimationSlot
-    > | null;
-    if (map === null) {
-      map = {};
-      if (id !== NULL) {
-        s.animations[id] = map;
-      }
-    }
-    const existing = map[name];
-    // A spring goes on at the speed the prop has; its own `velocity` is for
-    // a prop at rest.
-    let carried = 0;
-    if (existing !== undefined) {
-      carried = existing.controller.velocity;
-      if (existing.settings === settings) {
-        const c = existing.controller;
-        c.retarget(value);
-        c.progress = 0;
-        if (settings.spring !== undefined) {
-          c.springVelocity =
-            carried !== 0 ? carried : (settings.spring.velocity ?? 0);
-        }
-        // A spring's duration is its own.
-        if (settings.adaptiveDuration === true && settings.spring === undefined) {
-          const now = this.renderer.animationManager.clock();
-          const rawElapsed = now - c.lastRunTime;
-          // A clock reset (or a first call with a stale lastRunTime) must
-          // never hand back a negative duration.
-          const elapsed = rawElapsed < 0 ? 0 : rawElapsed;
-          c.lastRunTime = now;
-          const duration = settings.duration ?? c.duration;
-          c.duration = elapsed < duration ? elapsed : duration;
-        }
-        return c.start();
-      }
-      existing.controller.stop();
+    const motion = motionOf(this);
+    const slot = motion === null ? undefined : motion.slots?.get(name);
+    if (slot !== undefined && slot.settings === settings) {
+      return slot.retarget(value);
     }
     const controller = new Animation(
       this.renderer.animationManager,
@@ -1242,10 +1202,9 @@ export class Node extends EventEmitter {
       { [name]: value },
       settings,
     );
-    if (carried !== 0) {
-      controller.springVelocity = carried;
+    if (motion !== null) {
+      (motion.slots ??= new Map()).set(name, controller);
     }
-    map[name] = { controller, settings };
     return controller.start();
   }
 

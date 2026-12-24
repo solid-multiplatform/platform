@@ -68,11 +68,15 @@ export function springSettings(element: ElementNode) {
     delay: 100,
   };
   const standard: AnimationSettings = { spring: {} };
-  // @ts-expect-error -- a spring has stiffness, damping, mass and velocity
+  const swiftUI: AnimationSettings = { spring: { duration: 400, bounce: 0.2 } };
+  const response: AnimationSettings = {
+    spring: { response: 300, dampingFraction: 0.7 },
+  };
+  // @ts-expect-error -- a bounce needs the duration it bounces over
   const bad: AnimationSettings = { spring: { bounce: 1 } };
   const controller = element.animate({ x: 40 }, { spring: {} });
   const inJsx = <view transition={{ y: { spring: { damping: 20 } } }} />;
-  return [spring, standard, bad, controller, inJsx];
+  return [spring, standard, swiftUI, response, bad, controller, inJsx];
 }
 
 export function immediateProps(element: ElementNode) {

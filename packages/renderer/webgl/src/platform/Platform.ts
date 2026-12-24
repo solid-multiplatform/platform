@@ -107,9 +107,9 @@ export abstract class Platform {
   present(_canvas: HTMLCanvasElement): void {}
 
   /**
-   * Monotonic ms on the animation frames' clock. Read for adaptiveDuration,
-   * texture grace periods and the idle upload budget, never per node: the
-   * loop runs on the frame timestamps.
+   * Monotonic ms on the animation frames' clock. Read for texture grace
+   * periods and the idle upload budget, never per node: the loop runs on
+   * the frame timestamps.
    */
   abstract now(): number;
 

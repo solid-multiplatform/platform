@@ -2874,58 +2874,25 @@ export class CoreNode extends EventEmitter {
     return createAnimation(this.stage.animationManager, this, props, settings);
   }
 
+  /**
+   * One prop, started. The controller is kept per prop name and reused,
+   * on a new leg, while the same settings object is passed. A prop has one
+   * run: a new controller takes the prop from the run that drives it, which
+   * stops when it is left with none.
+   */
   animateProp(
     name: string,
     value: number,
     settings: Partial<AnimationSettings>,
   ): IAnimationController {
     let animations = this._animations;
-    // The speed of the animation this one replaces, for a spring to go on at.
-    let carried = 0;
-    if (animations !== null) {
-      const existing = animations[name];
-
-      if (existing && existing.settings === settings) {
-        const controller = existing.controller;
-        const values = controller.props ? controller.props[name] : null;
-
-        if (values) {
-          // A spring goes on at the speed the prop has; its own `velocity`
-          // is for a prop at rest.
-          const carried = controller.velocity;
-          values.start = (this as any)[name] ?? 0;
-          values.target = value;
-          controller.progress = 0;
-          controller.eased = 0;
-          if (controller.spring !== null) {
-            controller.spring.sample(0);
-            controller.springVelocity =
-              carried !== 0 ? carried : (settings.spring?.velocity ?? 0);
-          }
-
-          // A spring's duration is its own.
-          if (
-            settings.adaptiveDuration === true &&
-            settings.spring === undefined
-          ) {
-            const now = performance.now();
-            const elapsed = now - controller.lastRunTime;
-            controller.lastRunTime = now;
-            const duration = settings.duration ?? controller.duration;
-            controller.duration = elapsed < duration ? elapsed : duration;
-          }
-
-          return controller.start();
-        }
-      }
-      if (existing) {
-        carried = existing.controller.velocity;
-        existing.controller.stop();
-      }
-    } else {
+    if (animations === null) {
       animations = this._animations = {};
     }
-
+    const existing = animations[name];
+    if (existing && existing.settings === settings) {
+      return existing.controller.retarget(value);
+    }
     const animationProps: Partial<CoreNodeAnimateProps> = { [name]: value };
     const controller = createAnimation(
       this.stage.animationManager,
@@ -2933,9 +2900,6 @@ export class CoreNode extends EventEmitter {
       animationProps,
       settings,
     );
-    if (carried !== 0) {
-      controller.springVelocity = carried;
-    }
     animations[name] = { controller, settings };
     return controller.start();
   }
