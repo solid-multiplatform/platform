@@ -10,6 +10,7 @@ import {
   runWithOwner,
 } from 'solid-js';
 import { WindowInsets } from '../sdk/insets.js';
+import { WindowUnits } from '../sdk/themeScope.js';
 
 export function Portal(props: { mount?: string; children: JSX.Element }) {
   let content: undefined | (() => JSX.Element);
@@ -25,11 +26,16 @@ export function Portal(props: { mount?: string; children: JSX.Element }) {
     const [clean, setClean] = createSignal(false);
     const cleanup = () => setClean(true);
     // The content runs with the declaring owner, so it inherits its context;
-    // drawn at the root, it starts again from the window's insets.
+    // drawn at the root, it starts again from the window's insets, and the
+    // theme it reads is in window units.
     content =
       content ||
       runWithOwner(owner, () =>
-        createMemo(() => <WindowInsets>{props.children}</WindowInsets>),
+        createMemo(() => (
+          <WindowInsets>
+            <WindowUnits>{props.children}</WindowUnits>
+          </WindowInsets>
+        )),
       );
     createRoot((dispose) =>
       insert(mount(), () => (!clean() ? content!() : dispose()), null),

@@ -61,4 +61,8 @@ plus:
 The container node has a `cursor` property with the selected index in the full
 list. `selected` on the node is the index inside the rendered window.
 
+A click, Tab or `setFocus()` on a rendered item moves the cursor to that item
+without moving the window, and calls `onSelectedChanged` with its window
+index. The next arrow moves on from it.
+
 A ref has `scrollToIndex(index)`, which takes an index in the full list.

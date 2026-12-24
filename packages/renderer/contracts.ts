@@ -163,22 +163,71 @@ export type SceneAnimatableProps = Partial<
 
 /**
  * A mass on a damped spring pulls the prop to its target. Every backend
- * samples the one solver in `common/spring.ts`.
+ * samples the one solver in `common/spring.ts`, which takes three
+ * equivalent forms. Times are in ms.
+ *
+ * - Physics: `stiffness` (force per unit of displacement), `damping` (force
+ *   per unit of velocity) and `mass` (default 1).
+ * - SwiftUI's `Spring(duration:bounce:)`: `duration` is the period, `bounce`
+ *   0 does not overshoot (default), up to 1 bounces more, below 0 creeps.
+ * - SwiftUI's `.spring(response:dampingFraction:)`: `response` is the
+ *   period, `dampingFraction` the damping ratio (default 0.825).
+ *
+ * With mass 1 and `w = 2 * pi / (duration / 1000)`, stiffness is `w^2` and
+ * damping `2 * zeta * w`, where `zeta` is `1 - bounce` for a bounce of 0 or
+ * more and `1 / (1 + bounce)` below 0; `response` is `duration` and
+ * `dampingFraction` is `zeta`. `{}` is SwiftUI's `.smooth`: `{duration:
+ * 500, bounce: 0}`, stiffness 157.91 and damping 25.13; a physics field
+ * left out takes its value from it.
+ *
+ * `velocity` is the starting speed, in the prop's units per second, of a
+ * prop at rest; a run that takes a moving prop over starts at the prop's
+ * own speed instead.
  */
-export interface SceneSpring {
-  /** Force per unit of displacement. Higher is faster. Default 170. */
-  stiffness: number;
-  /** Force per unit of velocity. Lower bounces more. Default 26. */
-  damping: number;
-  /** Default 1. */
-  mass: number;
-  /** The starting velocity, in the prop's units per second. Default 0. */
-  velocity: number;
-}
+export type SceneSpring =
+  | {
+      stiffness?: number;
+      damping?: number;
+      mass?: number;
+      velocity?: number;
+    }
+  | { duration: number; bounce?: number; velocity?: number }
+  | { response: number; dampingFraction?: number; velocity?: number };
 
 /**
  * Every backend runs these the same way; the conformance suite holds each
  * to it. Times are in ms.
+ *
+ * A prop has one run, whichever of `animate` and `animateProp` started
+ * it. A leg (`animate(...).start()`, `animateProp`, and `animateProp`
+ * reusing its controller) takes each of its props from the run that drives
+ * it: when that run is under way (past its delay), the prop goes on from
+ * its value now and at its speed now, and the run that lost it goes on with
+ * its other props, or stops (and its `waitUntilStopped()` resolves) when it
+ * has none left. A run that has ended drives nothing: the next leg starts
+ * from where it ended, at rest. A `start()` that plays a run again begins
+ * at the values it began at and carries no speed.
+ *
+ * Every run writes a prop as `to + (from - to) * a(t) + v * b(t)`, `v` its
+ * starting speed in units per second. An eased leg from rest has
+ * `a = 1 - E(p)` and `b = 0`, `E` the easing and `p` the share of
+ * `duration` gone by. An eased leg that takes a moving prop over carries
+ * its speed (common/carry.ts): `a = 1 - E(p) + c * H(p)`,
+ * `b = (duration / 1000) * H(p)`, `H(p) = p (1 - p)^2`, where `c` is as
+ * much of the curve's start slope as keeps it from ever stepping back; it
+ * leaves `from` at the carried speed and ends as the curve does. A speed
+ * toward the target is capped at `(c + k) * |to - from| * 1000 /
+ * duration`, `k` the least `E'(p) / -H'(p)` past p = 1/3 (and never more
+ * than the least `(1 - E(p)) / H(p)`), so the prop goes on to its target
+ * without turning back short of it or passing it; a speed away from it
+ * carries in full and the prop turns round. Loops, repeats, `stopMethod: 'reverse'`, a `delay` and step
+ * easings carry nothing, and a colour carries no speed.
+ *
+ * A spring writes the same form from its solver, and rests when every prop
+ * is within a fixed distance of its target, in the prop's own units, for
+ * good: half a unit of length, 0.002 of alpha and of a colour's blend,
+ * 0.0005 of scale, rotation, mount and pivot (`restDelta` in
+ * common/spring.ts), and at most 10 s.
  */
 export interface SceneAnimationSettings {
   /** The length of one play. */
@@ -186,7 +235,9 @@ export interface SceneAnimationSettings {
   /**
    * The wait before the first play, before every lap of a `loop`, and
    * before the way back of `stopMethod: 'reverse'`. Not the wait between the
-   * plays of a `repeat`: that is `repeatDelay`.
+   * plays of a `repeat`: that is `repeatDelay`. No wait draws or schedules a
+   * frame: a backend sleeps through it and wakes near its end. A renderer
+   * pause holds it where it is.
    */
   delay: number;
   /**
@@ -216,7 +267,7 @@ export interface SceneAnimationSettings {
    * it eases: `duration` and `easing` are not used. `{}` is the default
    * spring, which does not overshoot.
    */
-  spring: Partial<SceneSpring>;
+  spring: SceneSpring;
 }
 
 /**
@@ -254,9 +305,11 @@ export interface SceneAnimationController {
   readonly progress: number;
   /**
    * The speed of the animated prop now, in its units per second, signed;
-   * 0 unless the run is under way. For an `animate()` of several props, the
-   * first one given. A gesture reads it to take a moving node over, and a
-   * spring that replaces a moving animation starts with it.
+   * 0 unless the run is under way (not before `start()`, while paused or in
+   * its delay, or after the run). For an `animate()` of several props, the
+   * first one given that this run still drives. A run not yet stepped has
+   * the speed it starts with. A gesture reads it to take a moving node
+   * over; a run that takes a prop over reads each prop's own.
    */
   readonly velocity: number;
 }
@@ -293,16 +346,20 @@ export interface SceneNode extends SceneNodeProps {
    * `before` is null. A child that is already a child is moved.
    */
   insertBefore(child: SceneNode, before: SceneNode | null): void;
-  /** A controller that animates `props` from where they are once started. */
+  /**
+   * A controller that animates `props` once started, taking each from the
+   * run that drives it (see `SceneAnimationSettings`).
+   */
   animate(
     props: SceneAnimatableProps,
     settings: Partial<SceneAnimationSettings>,
   ): SceneAnimationController;
   /**
-   * Animates one numeric prop, started. A running animation of that prop is
-   * replaced: the prop goes on from where it is, and the controller of the
-   * replaced one is this one or is stopped. A spring goes on at the speed
-   * the prop had too; its `velocity` setting is for a prop at rest.
+   * Animates one numeric prop, started, taking it from the run that drives
+   * it: the prop goes on from where it is at the speed it has (see
+   * `SceneAnimationSettings`). Called again with the same settings object,
+   * it returns the same controller on a new leg; the controller of a run it
+   * took the prop from is stopped once it drives nothing.
    */
   animateProp(
     name: string,

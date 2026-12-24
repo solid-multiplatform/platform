@@ -63,8 +63,8 @@ export interface JobsPort {
 export interface RequestOptions extends RequestInit {
   /**
    * The most the whole request may take, body included, in milliseconds.
-   * Default 30 000. Past it the request rejects with an error named
-   * `TimeoutError`.
+   * Default 30 000; `Infinity` sets none. Past it the request rejects with
+   * an error named `TimeoutError`.
    */
   timeoutMs?: number;
 }

@@ -455,7 +455,8 @@ v.describe('Grid: a tap is activation', () => {
           v.expect(grid.y).toBe(0);
           await press('ArrowRight');
           v.expect(focusedId()).toBe('g8');
-          v.expect(changes).toEqual([8]);
+          // The tap is a move as a key's is: reported once, as a Row does.
+          v.expect(changes).toEqual([7, 8]);
           await press('ArrowUp');
           v.expect(focusedId()).toBe('g5');
           v.expect(entered).toEqual([7]);

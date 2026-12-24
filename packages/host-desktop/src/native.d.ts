@@ -379,6 +379,12 @@ interface SolidNative {
       x: number,
       y: number,
     ): void;
+    /**
+     * An event of the window or the system, by name: `close`, `quit`,
+     * `focus`, `blur`, `leave`, `minimized`, `restored`, `hidden`, `shown`,
+     * `occluded`, `exposed`, `display-changed`, `theme`, `locale`. Only the
+     * event: SDL's window flags stay as they are.
+     */
     window(kind: string): void;
     drop(kind: 'file' | 'text', data: string, x: number, y: number): void;
     setScale(scale: number): void;
@@ -414,7 +420,17 @@ interface SolidNative {
     done: (error: Error | null, image?: SolidDecodedImage) => void,
   ): void;
   exit(code: number): void;
-  stats(): { wakeups: number; frames: number; presents: number };
+  /**
+   * The loop's counters, for tests, and how it paces frames now: the
+   * display's period, and whether the buffer swap is taken to wait for it.
+   */
+  stats(): {
+    wakeups: number;
+    frames: number;
+    presents: number;
+    periodMs: number;
+    vsync: boolean;
+  };
   write(stream: 1 | 2, text: string): void;
 }
 

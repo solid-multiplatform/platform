@@ -299,6 +299,101 @@ jobs:
           path: solid-desktop-linux-x64.tar.gz
           if-no-files-found: error
 
+  # The Linux suites again on Wayland, which SDL tries before X11 on a modern
+  # desktop and which the job above never starts. The compositor is a
+  # headless Weston with the pixman renderer (the runner has no GPU); the
+  # runtime draws with Mesa's software GL into shared memory. xdotool drives
+  # X11 only, so input is the runtime's own test events. It runs the runtime
+  # the linux job built with SDL linked in, the one that ships.
+  linux-wayland:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SOLID_DESKTOP_VIDEO_DRIVER: wayland
+      SDL_VIDEODRIVER: wayland
+      WAYLAND_DISPLAY: wayland-solid
+      LIBGL_ALWAYS_SOFTWARE: 1
+      SOLID_DESKTOP_XDOTOOL: 0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+      - name: System packages
+        run: |
+          set -euo pipefail
+          # The compositor; what SDL's Wayland driver opens at run time;
+          # Mesa's EGL, GLES and software rasterizer.
+          packages="weston libwayland-client0 libwayland-cursor0 libwayland-egl1
+            libxkbcommon0 libdecor-0-0 libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri"
+          # As in the linux job: the mirrors over HTTPS, and another mirror
+          # when the downloads stall.
+          sudo sed -i -E 's|http://([^ ]*ubuntu\.com/ubuntu)|https://\1|g' \
+            /etc/apt/sources.list.d/ubuntu.sources
+          fetch() {
+            sudo timeout 60 apt-get update &&
+              sudo timeout 90 apt-get install -y --download-only --no-install-recommends $packages
+          }
+          if ! fetch; then
+            for mirror in $APT_MIRRORS; do
+              echo "::warning::The package mirror did not deliver in time: using $mirror"
+              sudo sed -i -E "s|https?://[^ ]*ubuntu\.com/ubuntu/?|$mirror|g" \
+                /etc/apt/sources.list.d/ubuntu.sources
+              if fetch; then break; fi
+            done
+          fi
+          sudo timeout 600 env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 \
+            apt-get install -y --no-install-recommends $packages
+          weston --version
+      - uses: actions/download-artifact@v4
+        with:
+          name: solid-desktop-linux-x64
+      - name: The runtime
+        run: |
+          set -euo pipefail
+          # Where the suites look for this checkout's build.
+          mkdir -p packages/host-desktop/native/target/release
+          tar -xzf solid-desktop-linux-x64.tar.gz -C packages/host-desktop/native/target/release
+          packages/host-desktop/native/target/release/solid-desktop --version
+      - run: pnpm install --frozen-lockfile
+      - name: Chromium
+        working-directory: packages/platform
+        run: |
+          set -euo pipefail
+          sudo timeout 240 env "PATH=$PATH" ./node_modules/.bin/playwright install-deps chromium
+          pnpm exec playwright install chromium
+      - name: Weston
+        run: |
+          set -euo pipefail
+          runtime_dir="$RUNNER_TEMP/xdg"
+          mkdir -p -m 0700 "$runtime_dir"
+          echo "XDG_RUNTIME_DIR=$runtime_dir" >> "$GITHUB_ENV"
+          # 1280 x 720 like the X11 jobs' display. No idle timeout: an idle
+          # output stops the frame callbacks that pace a swap.
+          XDG_RUNTIME_DIR="$runtime_dir" nohup weston --backend=headless --renderer=pixman \
+            --width=1280 --height=720 --socket="$WAYLAND_DISPLAY" --idle-time=0 --no-config \
+            >"$RUNNER_TEMP/weston.log" 2>&1 &
+          for _ in $(seq 100); do
+            [[ -S "$runtime_dir/$WAYLAND_DISPLAY" ]] && break
+            sleep 0.1
+          done
+          [[ -S "$runtime_dir/$WAYLAND_DISPLAY" ]] || { cat "$RUNNER_TEMP/weston.log"; exit 1; }
+          env -u DISPLAY packages/host-desktop/native/target/release/solid-desktop --diagnostics
+      - name: The runtime's own tests
+        run: env -u DISPLAY bash packages/host-desktop/native/tests/run.sh
+      - name: Scene, host and pacing
+        working-directory: packages/host-desktop
+        run: |
+          set -euo pipefail
+          env -u DISPLAY node tests/scene/run.mjs
+          env -u DISPLAY node tests/host/run.mjs
+          env -u DISPLAY node tests/perf/run.mjs
+      - name: Weston's log
+        if: always()
+        run: cat "$RUNNER_TEMP/weston.log" || true
+
   # macOS arm64. The runner has Xcode's clang, CMake and Ninja, and
   # `static-sdl` builds SDL (Cocoa, OpenGL through EGL) from source, so
   # the runtime carries no SDL dependency. Windowed tests load ANGLE from

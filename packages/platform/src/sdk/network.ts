@@ -7,8 +7,9 @@
  * Roku firmware's fetch, the desktop runtime's HTTP client). The wrapper is
  * what makes them alike (docs/services.md, "Network requests"):
  *
- * - A deadline over the whole request, `timeoutMs` (default 30 000): past it
- *   the promise rejects with an error named `TimeoutError`.
+ * - A deadline over the whole request, `timeoutMs` (default 30 000,
+ *   `Infinity` for none): past it the promise rejects with an error named
+ *   `TimeoutError`.
  * - `signal`: an abort rejects at once with the signal's reason (an
  *   `AbortError` unless the caller gave another), and a signal aborted
  *   before the call rejects without starting the transport.
@@ -75,8 +76,8 @@ function transportController(): AbortController | undefined {
 export function boundedFetch(
   transport: RequestTransport,
 ): RequestPort['fetch'] {
-  return (input, init = {}) => {
-    const { timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, ...options } = init;
+  return (input, init) => {
+    const { timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, ...options } = init ?? {};
     // A Request carries its own signal and redirect mode.
     const given =
       typeof input === 'object' && 'signal' in input ? input : undefined;
@@ -94,7 +95,7 @@ export function boundedFetch(
       const settle = (finish: () => void): void => {
         if (settled) return;
         settled = true;
-        clearTimeout(timer);
+        if (timer !== undefined) clearTimeout(timer);
         signal?.removeEventListener('abort', onAbort);
         finish();
       };
@@ -104,16 +105,19 @@ export function boundedFetch(
           reject(reason);
         });
       const onAbort = (): void => stop(reasonOf(signal!));
-      const timer = setTimeout(
-        () =>
-          stop(
-            named(
-              'TimeoutError',
-              `The request took longer than ${timeoutMs} ms`,
-            ),
-          ),
-        Math.min(timeoutMs, LONGEST_DELAY),
-      );
+      // An infinite deadline arms no timer.
+      const timer = Number.isFinite(timeoutMs)
+        ? setTimeout(
+            () =>
+              stop(
+                named(
+                  'TimeoutError',
+                  `The request took longer than ${timeoutMs} ms`,
+                ),
+              ),
+            Math.min(timeoutMs, LONGEST_DELAY),
+          )
+        : undefined;
       signal?.addEventListener('abort', onAbort);
 
       let sent: Promise<Response>;

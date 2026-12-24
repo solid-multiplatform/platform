@@ -531,6 +531,21 @@ describe.each(hosts)('request on %s', (_name, make) => {
     expect(response.headers.get('location')).toBe('/elsewhere');
   });
 
+  test('an infinite deadline arms no timer; a null init is none', async () => {
+    const pending = port.fetch(URL_, {
+      timeoutMs: Infinity,
+      signal: caller.signal,
+    });
+    await settle();
+    expect(vi.getTimerCount()).toBe(0);
+    host.sent[0]!.answer({ status: 200, body: 'in time' });
+    expect(await (await pending).text()).toBe('in time');
+    const bare = port.fetch(URL_, null as unknown as undefined);
+    await settle();
+    host.sent[1]!.answer({ status: 204 });
+    expect((await bare).status).toBe(204);
+  });
+
   test('a timeoutMs that is not a positive number is refused', async () => {
     await expect(port.fetch(URL_, { timeoutMs: 0 })).rejects.toBeInstanceOf(
       TypeError,

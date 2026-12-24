@@ -40,14 +40,14 @@ export function runAndroid(loadApp, options = {}) {
         videoSurface: videoSurface(root, canvas),
       });
       Utils.android.setDarkModeHandler({ handler: lightBarGlyphs });
-      const stopViewport = bindMobileViewport(root, 'android');
+      const viewport = bindMobileViewport(root, 'android');
       const touch = bindSceneTouch(canvas, 'android');
       return {
         input: touch.input,
         dispose() {
           stopBack();
           touch.dispose();
-          stopViewport();
+          viewport.dispose();
           unbindDisplay();
           removeServices();
         },

@@ -28,7 +28,7 @@ import * as appEntryModule from '@solid-multiplatform/platform/app/entry';
 const names = (mod: object) => Object.keys(mod).sort();
 
 v.describe('Exports: runtime export names of every entry point', () => {
-  v.test('@solid-multiplatform/platform (src/index.ts): 305 names', () => {
+  v.test('@solid-multiplatform/platform (src/index.ts): 308 names', () => {
     v.expect(names(main)).toEqual([
       'Config',
       'DOMNode',
@@ -325,13 +325,16 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'useLogger',
       'useTextScale',
       'useTheme',
+      'useThemeAccessor',
       'useTransition',
+      'useUiFamily',
       'vibrate',
       'visibleSectionRows',
       'watchPosition',
       'watchSensor',
       'windowSize',
       'withSpan',
+      'withoutTransitions',
       'writeClipboard',
       'writeFileBytes',
       'writeFileText',
@@ -553,13 +556,15 @@ v.describe('Exports: runtime export names of every entry point', () => {
   );
 
   v.test(
-    '@solid-multiplatform/platform/focusManager (src/core/focusManager.ts): 17 names',
+    '@solid-multiplatform/platform/focusManager (src/core/focusManager.ts): 18 names',
     () => {
       v.expect(names(focusManager)).toEqual([
         'currentFocusTrap',
         'focusNearestLiveAncestor',
         'focusPath',
         'focusVisible',
+        'followFocus',
+        'followingFocus',
         'getFocusHistory',
         'hideFocusVisible',
         'isKeyHeld',
@@ -571,7 +576,6 @@ v.describe('Exports: runtime export names of every entry point', () => {
         'setActiveElementCore',
         'setFocusPath',
         'suppressKeyUntilRelease',
-        'syncSelectedAncestors',
         'useFocusManager',
       ]);
     },
@@ -580,7 +584,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
   // The authoring surface: what an app imports. A name here is a promise to
   // every app; add one only with an example in docs/app-api.md.
   // src/app/index.ts and src/app/entry.ts.
-  v.test('@solid-multiplatform/platform/app: 65 names', () => {
+  v.test('@solid-multiplatform/platform/app: 66 names', () => {
     v.expect(names(app)).toEqual([
       'Alert',
       'AnimatedNumber',
@@ -646,6 +650,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'usePlugin',
       'usePlugins',
       'useTheme',
+      'useUiFamily',
       'useViewport',
       'writeClipboard',
     ]);
@@ -785,7 +790,6 @@ v.describe('package.json exports', () => {
       './package.json',
       './roku',
       './roku/preset',
-      './roku/storage',
       './roku/tasks',
       './web-standard',
       './apple-tv',
