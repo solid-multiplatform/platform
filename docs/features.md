@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1287 cells: 99 features on 13 targets.
+1300 cells: 100 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
 | tested      | 220   |
 | device      | 28    |
-| preview     | 559   |
+| preview     | 561   |
 | in progress | 12    |
-| no          | 468   |
+| no          | 479   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 42     | 0      | 35      | 0           | 22  |
-| `tizen`           | 5      | 0      | 61      | 0           | 33  |
-| `webos`           | 6      | 0      | 60      | 0           | 33  |
-| `vizio`           | 5      | 0      | 60      | 0           | 34  |
-| `ps4`             | 6      | 0      | 60      | 0           | 33  |
-| `roku`            | 6      | 17     | 20      | 0           | 56  |
-| `android`         | 42     | 6      | 31      | 0           | 20  |
-| `android-tv`      | 25     | 5      | 34      | 0           | 35  |
-| `ios`             | 30     | 0      | 39      | 0           | 30  |
-| `apple-tv`        | 19     | 0      | 32      | 0           | 48  |
-| `desktop-linux`   | 34     | 0      | 23      | 4           | 38  |
-| `desktop-windows` | 0      | 0      | 52      | 4           | 43  |
-| `desktop-macos`   | 0      | 0      | 52      | 4           | 43  |
+| `web`             | 42     | 0      | 35      | 0           | 23  |
+| `tizen`           | 5      | 0      | 61      | 0           | 34  |
+| `webos`           | 6      | 0      | 60      | 0           | 34  |
+| `vizio`           | 5      | 0      | 60      | 0           | 35  |
+| `ps4`             | 6      | 0      | 60      | 0           | 34  |
+| `roku`            | 6      | 17     | 20      | 0           | 57  |
+| `android`         | 42     | 6      | 31      | 0           | 21  |
+| `android-tv`      | 25     | 5      | 34      | 0           | 36  |
+| `ios`             | 30     | 0      | 40      | 0           | 30  |
+| `apple-tv`        | 19     | 0      | 33      | 0           | 48  |
+| `desktop-linux`   | 34     | 0      | 23      | 4           | 39  |
+| `desktop-windows` | 0      | 0      | 52      | 4           | 44  |
+| `desktop-macos`   | 0      | 0      | 52      | 4           | 44  |
 
 ## Rendering backends
 
@@ -80,6 +80,7 @@ Notes:
 | Animation (`animateProp`, transitions)                                                        | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Spring animations (`spring` in the animation settings)                                        | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Reduced motion (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`)        | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
+| System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`)        | no      | no      | no      | no      | no      | no      | no      | no         | preview | preview  | no            | no              | no            |
 
 Notes:
 
@@ -132,6 +133,9 @@ Notes:
 - Animation (`animateProp`, transitions), roku: x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and an easing with no SceneGraph curve near it fall back to the JavaScript clock. Frame pacing during animation has not been measured. Since that run the JavaScript clock's `repeat`, `repeatDelay` (the prop rests at the end value), the `delay` before each lap of a loop, `stopMethod`, `restore`, `start()` on a finished animation (it plays again; on the render thread the request now says where from) and easing names were changed to match the other backends, and `ease` maps to `outQuad` on the render thread; those are tested on a fake of the Roku SDK and have not run on a device.
 - Spring animations (`spring` in the animation settings), roku: Runs on the JavaScript clock, not on the render thread. Tested on a fake of the Roku SDK only (`packages/platform/tests/webgl/conformance-roku.test.tsx`); it has not run on a device.
 - Reduced motion (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`), web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: Decided in core, in one place, and covered by `packages/platform/tests/contract-reduced-motion.test.tsx` in jsdom; no test turns the preference on on a target.
+- System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`), web, tizen, webos, vizio, ps4, roku, android, android-tv, desktop-linux, desktop-windows, desktop-macos: No host reads the system's text size or contrast setting; an app can call `setTextScale` and `setHighContrast` itself.
+- System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`), ios: Dynamic Type (UIKit's own scale for body text) and Increase Contrast, applied at launch and on every change (`hosts/nativescript/providers/apple/accessibility.ts`). The services probe's `textScale` and `highContrast` checks (`packages/platform/tests/cli/apple-smoke.sh`) have not run in CI yet. Bold Text is read but has no SDK signal.
+- System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`), apple-tv: The same provider as iOS. On tvOS the services probe only reports whether the text size and contrast settings are followed (a simulator may not honour them), and fails unless the default text size gives a scale of 1. It has not run in CI yet. Bold Text is read but has no SDK signal.
 
 ## App authoring surface
 
@@ -234,6 +238,7 @@ Notes:
 - `deviceInfo` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `battery` (`src/sdk/device.ts`), android-tv: Offered on a TV only with `preview: true` (`ANDROID_TV_PREVIEW_SERVICES` in `providers/android/manifest.ts`); the TV emulator could not check it.
 - `battery` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
+- `memory` (`src/sdk/device.ts`), ios, apple-tv: `subscribe` reports UIKit's memory warning as `critical`. The services probe's `memoryWarning` check has not run in CI yet, and nothing in the SDK frees memory on it yet.
 - `memory` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `display` (`src/sdk/display.ts`), android, android-tv: Android provider: `getMode().getRefreshRate()`, every mode's rate, and a `DisplayManager.DisplayListener` for changes; the host asks the window for the panel's highest mode at start-up, again after a mode switch, and again when the SurfaceView (re)creates its Surface, and pins the exact mode through `preferredDisplayModeId` at the current resolution. Unit tests: packages/platform/tests/display-service.test.ts and packages/renderer/tests/frame-loop.test.mjs (unit job). Measured on a phone emulator with the guest vsync at 120 Hz: 8.33 ms p50 frame deltas; at 60 Hz: 16.67 ms; an idle scene drew 0 frames. A multi-mode panel switch was not reproduced: the emulator exposes one mode. On a Pixel 7 Pro the start-up-only request left the app at 60 fps while the panel touch-boosted to 120 Hz; the surface and mode requests above are the fix, and the FPS meter now reports the display rate and the frame's own cost so the next device run distinguishes a rate request from a slow frame.
 - `keepAwake` (`src/sdk/device.ts`), web: Installed only where the Screen Wake Lock API exists. `tests/web-keep-awake.test.ts` checks against a fake API that the lock is asked for again after the browser releases it on hide; headless Chromium refuses a real lock.
