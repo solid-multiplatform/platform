@@ -21,6 +21,30 @@ export const rendererSources = Object.entries(rendererExports).map(
   }),
 );
 
+// The same for this package's subpaths that name only the built file
+// (`./input`, `./semantics`): an app test that imports one must get the
+// module the source condition gives everything else, not a second copy of
+// the focus manager from dist.
+const platformExports = JSON.parse(
+  readFileSync(new URL('package.json', import.meta.url), 'utf8'),
+).exports as Record<string, unknown>;
+const platformSources = Object.entries(platformExports).flatMap(
+  ([subpath, target]) =>
+    typeof target === 'string' && /^\.\/dist\/src\/.*\.js$/.test(target)
+      ? [
+          {
+            find: new RegExp(
+              `^@solid-multiplatform/platform${subpath.slice(1)}$`,
+            ),
+            replacement: new URL(
+              target.replace(/^\.\/dist\//, './').replace(/\.js$/, '.ts'),
+              import.meta.url,
+            ).pathname,
+          },
+        ]
+      : [],
+);
+
 const shared = [
   ...configDefaults.exclude,
   // Real-renderer tests run in a browser: vitest.webgl.config.ts.
@@ -62,6 +86,20 @@ export default defineConfig(() => ({
           // One renderer for every file in a worker: tests/setup.ts.
           isolate: false,
           // Shared scene state is put back after every file.
+          setupFiles: ['./tests/reset.ts'],
+        },
+      },
+      {
+        extends: true,
+        // The reference app's own tests (apps/showreel/tests/unit), so every
+        // landing runs them. Each file is isolated: the app mounts a whole
+        // shell, and this project must not share the unit project's scene.
+        resolve: { alias: platformSources },
+        test: {
+          name: 'showreel',
+          dir: new URL('../../apps/showreel', import.meta.url).pathname,
+          include: ['tests/unit/**/*.test.{ts,tsx}'],
+          isolate: true,
           setupFiles: ['./tests/reset.ts'],
         },
       },
