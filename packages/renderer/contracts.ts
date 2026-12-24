@@ -88,7 +88,7 @@ export interface SceneNodeProps<Self = SceneNode> {
    */
   placeholderSrc?: string | null;
   /**
-   * Drawn after `src` failed for good, from the frame after `failed` (R6).
+   * Drawn after `src` failed for good, in the placeholder's place (R6).
    * Emits no event. `capabilities.images.fallbackSrc` says whether the
    * backend draws it.
    */
@@ -441,8 +441,10 @@ export interface SceneTexture {
 //     given up (after its retries). It may be followed by `loaded` for the
 //     same src if the backend recovers later; the fallback then gives way to
 //     the image.
-// R6  `fallbackSrc` is drawn from the frame after `failed`; until then the
-//     placeholder stays.
+// R6  `fallbackSrc` is drawn from the frame after `failed` once it is
+//     ready (at once when it is in memory); until `failed` the placeholder
+//     stays, and from `failed` until the fallback is ready the node draws
+//     `placeholderColor`. Without `fallbackSrc` the placeholder stays.
 // R7  Fit: no `resizeMode` stretches; `cover` fills the box and crops
 //     around `clipX`/`clipY`; `contain` fits inside the box, centred.
 //     Autosize takes the source size. The placeholder is fitted by its own
@@ -536,16 +538,20 @@ export interface SceneLoadedPayload {
 export interface SceneFailedPayload {
   type: 'texture' | 'text';
   /**
-   * An image's failure is a {@link SceneImageError} on every backend that
-   * can tell why (`capabilities.images` present); the DOM test backend's
-   * `<img>` cannot, and gives a plain Error.
+   * An image's failure is a {@link SceneImageError} on the backends that
+   * can tell why (WebGL); Canvas, Roku and the DOM test backend's `<img>`
+   * cannot yet, and give a plain Error.
    */
   error: SceneImageError | Error;
 }
 
 /**
  * What a backend does of the image contract. Each flag is true only once
- * the backend implements it (and a test holds it to it).
+ * the backend implements it (and a test holds it to it). Today WebGL sets
+ * `placeholderSrc`, `fallbackSrc` and `intrinsicSize`; Canvas sets
+ * `fallbackSrc` and `intrinsicSize` (it decodes at source size); the DOM
+ * test backend stores `placeholderSrc` and `fallbackSrc` and sets no flag;
+ * Roku has no `capabilities.images` yet, which reads as every flag false.
  */
 export interface SceneImageCapabilities {
   /** `placeholderSrc` is drawn while `src` loads. */

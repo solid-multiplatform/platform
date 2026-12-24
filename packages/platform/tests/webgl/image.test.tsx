@@ -455,6 +455,52 @@ test('a placeholder shared by many tiles stays loaded while one tile gets its im
   }
 });
 
+test('a tile created after its placeholder loaded draws it in its first frames', async () => {
+  const placeholder = named(squareFixture);
+  const first = named(imageFixtures.wide);
+  const second = named(imageFixtures.pixel);
+  platform.hold(first);
+  platform.hold(second);
+  const [late, setLate] = createSignal(false);
+  const dispose = render(() => (
+    <view width={100} height={100}>
+      <Image
+        x={0}
+        width={50}
+        height={100}
+        src={first}
+        placeholder={placeholder}
+      />
+      <Show when={late()}>
+        <Image
+          x={50}
+          width={50}
+          height={100}
+          src={second}
+          placeholder={placeholder}
+        />
+      </Show>
+    </view>
+  ));
+  try {
+    await until(
+      () => pixel(25, 50).join() === GREEN.join(),
+      'the first tile on its placeholder',
+    );
+    setLate(true);
+    await frame();
+    await frame();
+    expect(pixel(75, 50), 'the late tile, on the loaded placeholder').toEqual(
+      GREEN,
+    );
+    expect(platform.fetched(placeholder)).toBe(1);
+  } finally {
+    platform.release(first);
+    platform.release(second);
+    dispose();
+  }
+});
+
 test('imageStats() reads the renderer memory, pending included', async () => {
   const { imageStats } = await import('@solid-multiplatform/platform');
   const stats = imageStats();
