@@ -8,15 +8,17 @@
 //
 // `--app` is the generated app; `--build` creates it when it does not exist
 // (pack, init, install, as tests/cli/android-smoke.sh does) and builds two
-// APKs: the starter as generated, and the same file with one effect that
-// logs the count. Without `--build` both APKs are expected from an earlier
-// run. Checked: no error in the app's log (uncaught ones: a production build
-// has no console calls left to report the others), the themed background with a
-// title and a button in a screenshot, three presses (remote Enter on a TV, a
-// tap on a phone) change the button and the logged count, BACK leaves the app
-// on a TV, and on a phone the content stays below the status bar in both
-// orientations. The package is uninstalled afterwards. Only emulators are
-// accepted.
+// APKs: the starter as generated, and the same file logging the count and
+// each time its scene goes idle. Without `--build` both APKs are expected
+// from an earlier run. Checked: no error in the app's log (uncaught ones: a
+// production build has no console calls left to report the others), the
+// themed background with a title and a button in a screenshot, three presses
+// (remote Enter on a TV, a tap on a phone) change the button and the logged
+// count, the scene idle after them wakes its main thread under twice a
+// second and presents nothing (./android-idle.mjs; the `idle` screenshot
+// shows the last frame), BACK leaves the app on a TV, and on a phone the
+// content stays below the status bar in both orientations. The package is
+// uninstalled afterwards. Only emulators are accepted.
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   copyFileSync,
@@ -28,6 +30,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { describeIdle, measureIdle } from './android-idle.mjs';
 
 const framework = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -63,9 +66,10 @@ function run(command, args, cwd) {
 }
 
 /**
- * The starter with one effect that logs the count; nothing else changes. It
- * logs through android.util.Log: the build is a production build, whose
- * minifier removes every console call.
+ * The starter with one effect that logs the count and the idle gate's marker
+ * (./android-idle.mjs), logged each time the scene goes idle; nothing else
+ * changes. It logs through android.util.Log: the build is a production
+ * build, whose minifier removes every console call.
  */
 export function countingVariant(source) {
   const name = '  createSignal,\n';
@@ -77,18 +81,22 @@ export function countingVariant(source) {
     source.split(anchor).length !== 2
   )
     throw new Error('src/app.tsx is not the generated starter');
-  return source
-    .replace(name, name + '  createEffect,\n')
-    .replace(
-      start,
-      'declare const android: {\n  util: { Log: { i(tag: string, message: string): number } };\n};\n' +
+  return (
+    "import { getRenderer } from '@solid-multiplatform/platform';\n" +
+    source
+      .replace(name, name + '  createEffect,\n')
+      .replace(
         start,
-    )
-    .replace(
-      anchor,
-      "  createEffect(() => android.util.Log.i('STARTER', 'count ' + count()));\n" +
+        'declare const android: {\n  util: { Log: { i(tag: string, message: string): number } };\n};\nlet idles = 0;\n' +
+          start,
+      )
+      .replace(
         anchor,
-    );
+        "  createEffect(() => android.util.Log.i('STARTER', 'count ' + count()));\n" +
+          "  getRenderer().on('idle', () =>\n    android.util.Log.i('SolidScene', 'idle ' + ++idles),\n  );\n" +
+          anchor,
+      )
+  );
 }
 
 const apkOf = (app, form, variant) =>
@@ -419,6 +427,15 @@ async function drive({ serial, form, app, out }) {
       },
     );
     assert(true, 'three presses counted: STARTER: count 3');
+    // Idle after the presses: the main thread sleeps and nothing is
+    // presented. The screenshot after it shows the last frame drawn.
+    const idle = await measureIdle({ serial, pkg: id });
+    console.log(describeIdle(idle).replace(/^/gm, '     '));
+    save('idle');
+    assert(
+      idle.pass,
+      `idle scene: main thread under ${idle.limit} wakes/s, no scene buffer presented in ${idle.seconds.toFixed(1)} s`,
+    );
     const late = errors();
     assert(late.length === 0, ['no error in the log', ...late].join('\n'));
   } finally {
@@ -433,21 +450,25 @@ async function drive({ serial, form, app, out }) {
   }
 }
 
-const given = options(process.argv.slice(2));
-if (!TARGETS[given.form] || !given.app || !given.serial) {
-  console.error(
-    'Usage: android-starter.mjs --serial emulator-<port> --form tv|phone --app <directory> [--build] [--out <directory>]',
-  );
-  process.exit(2);
+async function main(given) {
+  if (!TARGETS[given.form] || !given.app || !given.serial) {
+    console.error(
+      'Usage: android-starter.mjs --serial emulator-<port> --form tv|phone --app <directory> [--build] [--out <directory>]',
+    );
+    process.exit(2);
+  }
+  given.app = path.resolve(given.app);
+  given.out = path.resolve(given.out ?? path.join(given.app, 'evidence'));
+  try {
+    device(given.serial);
+    if (given.build) build(given.app, given.form);
+    await drive(given);
+    console.log(`PASS starter on ${given.form} (${given.serial})`);
+  } catch (error) {
+    console.error('FAIL ' + (error.stack ?? error));
+    process.exit(1);
+  }
 }
-given.app = path.resolve(given.app);
-given.out = path.resolve(given.out ?? path.join(given.app, 'evidence'));
-try {
-  device(given.serial);
-  if (given.build) build(given.app, given.form);
-  await drive(given);
-  console.log(`PASS starter on ${given.form} (${given.serial})`);
-} catch (error) {
-  console.error('FAIL ' + (error.stack ?? error));
-  process.exit(1);
-}
+
+if (process.argv[1] === fileURLToPath(import.meta.url))
+  await main(options(process.argv.slice(2)));

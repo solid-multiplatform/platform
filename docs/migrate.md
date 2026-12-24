@@ -173,3 +173,24 @@ can read the controller's `progress` when driving a custom animation with
 - **Roku: between two plays of a `repeat` the prop rests at the end value.** It used to jump back to the start value at once and wait there.
 - **Roku: a `loop` waits `delay` before every lap**, not `repeatDelay`, and `stopMethod: 'reverse'` waits `delay` before the way back. For a pause between the laps of a loop, set `delay`.
 - **Roku: `start()` on an animation that has ended plays it again.** It used to do nothing.
+
+## Insets: one value per kind, applied once
+
+`viewport()` still works and keeps its shape, but it is one value: anything that reads it runs again when any part of it changes, the keyboard included. Read the part you need instead (all from `@solid-multiplatform/platform`):
+
+| Before                                                     | After                                                                                   |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `viewport().width`, `.height`, `.scale`                    | `windowSize()`                                                                          |
+| `viewport().safeArea`, `viewport().insets.safeArea`        | `insets('safeArea')`, or `useInsets().safeArea()` inside a container                    |
+| `viewport().insets.systemBars`                             | `insets('systemBars')`, or one kind: `insets('statusBars')`, `insets('navigationBars')` |
+| `viewport().insets.displayCutout`                          | `insets('displayCutout')`                                                               |
+| `viewport().keyboardInset`, `viewport().insets.ime.bottom` | `keyboard().height`; `keyboardAnimation()` for the host's timing                        |
+
+`breakpoint()` now changes only when the window class does.
+
+Also changed:
+
+- **A `SafeArea` inside a `Screen` or another `SafeArea` no longer applies the safe area twice.** A container that keeps its content clear of an edge consumes it: `useInsets().safeArea()` inside it is 0 on that edge, and a `SafeArea` there pads only what is left. Content in a `Portal` (`Modal`, `Toast`, `Tooltip`) starts again from the window's insets. Remove an `edges` subset you added only to undo the double inset.
+- **`Screen` takes `safeAreaEdges`.** The default is all four edges. An edge left out is not applied by the screen; its children read it from `useInsets()` (a tab bar that draws under the home indicator and pads only its labels).
+- **Web: the keyboard is reported when the page is zoomed.** It was 0 whenever `visualViewport.scale` was not 1. Where the browser has the VirtualKeyboard API (Chromium), the page sets `navigator.virtualKeyboard.overlaysContent`, so the browser no longer resizes or pans the page for the keyboard: the keyboard is read from `geometrychange`, with Android's keyboard timing.
+- **Hosts publish `keyboard` and `insets`.** `ViewportInput.keyboardInset`, `ime`, `systemBars` and `displayCutout` are deprecated and still read: `keyboard: { height, animation }` replaces the first two, `insets: { statusBars, navigationBars, displayCutout, … }` the others.
