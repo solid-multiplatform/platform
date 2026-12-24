@@ -142,12 +142,12 @@ controls, a text field, Marquee, long text, focus moved by a key, a screen
 pushed with `ScreenTransition`, a `Presence` toggled, and a touch Row after a
 fling. It is held idle on four backends:
 
-| File (in `packages/platform/tests/`)      | Backend                                                     | Entries | Wall time on the lab host |
-| ----------------------------------------- | ----------------------------------------------------------- | ------- | ------------------------- |
-| `verify/scene-idle-dom.test.tsx`          | the DOM test backend in jsdom (the form a unit test copies) | 3       | about 1 s                 |
-| `webgl/verify/scene-idle-webgl.test.tsx`  | WebGL in Chromium                                           | 24      | about 11 s                |
-| `webgl/verify/scene-idle-canvas.test.tsx` | Canvas 2D in Chromium                                       | 24      | about 11 s                |
-| `webgl/verify/scene-idle-roku.test.tsx`   | `rokuLikeProduction()` on the in-browser SceneGraph fake    | 24      | about 12 s                |
+| File (in `packages/platform/tests/`)      | Backend                                                     | Entries | Test time (wall with vitest and Chromium) |
+| ----------------------------------------- | ----------------------------------------------------------- | ------- | ----------------------------------------- |
+| `verify/scene-idle-dom.test.tsx`          | the DOM test backend in jsdom (the form a unit test copies) | 3       | about 1 s                                 |
+| `webgl/verify/scene-idle-webgl.test.tsx`  | WebGL in Chromium                                           | 24      | about 10 s (13 to 15 s)                   |
+| `webgl/verify/scene-idle-canvas.test.tsx` | Canvas 2D in Chromium                                       | 24      | about 10 s (13 to 15 s)                   |
+| `webgl/verify/scene-idle-roku.test.tsx`   | `rokuLikeProduction()` on the in-browser SceneGraph fake    | 24      | about 12 s (14 to 15 s)                   |
 
 ```sh
 cd packages/platform
@@ -178,6 +178,10 @@ Pitfalls:
   timeout in an idle test as a microtask loop.
 - jsdom's `requestAnimationFrame` arms its own interval; the probe records the
   frame request and drops jsdom's interval.
+- Timers, frames and idle callbacks are tracked by handle in separate maps: a
+  browser numbers each from 1, so a timeout and a frame often share a number.
+  An interval is armed once; each run of it while recording is reported as an
+  `interval tick` from where it was armed.
 - Never list a failure the test causes: a toast with a countdown is waiting to
   dismiss, not looping, so the corpus shows it with `duration={0}`.
 
@@ -194,8 +198,9 @@ the Roku host changes.
 `expectNoJsClock(during, { maxCallbacks: 4, maxPerSite: 2 })` records what
 JavaScript schedules while `during` runs an animation: at most 4 callbacks for
 the whole run (the flushes that send the requests and a deadline timer) and no
-site more than twice. A JS-stepped animation re-arms its timer every frame and
-fails, naming the site. `measureJsClock` returns the offenders instead of
+site more than twice. A JS-stepped animation re-arms its timer every frame (or
+ticks an interval: each tick counts, even for an interval armed before the
+run) and fails, naming the site. `measureJsClock` returns the offenders instead of
 throwing.
 
 `packages/platform/tests/webgl/verify/native-motion-roku.test.tsx` makes each
@@ -209,7 +214,10 @@ pass. Keys are `<scenario>.<move>@roku:js-clock:<site>`.
   both ways, a screen push and pop, `Presence` fades and slides in and out.
 - Reported in a printed table, not gated: Modal open and close, Toast,
   SharedElementFlight, a VirtualRow shift, a focus scale and a default spring.
-  The roku and motion tracks gate them once they are native.
+  The roku and motion tracks gate them once they are native. Vitest's default
+  reporter hides a passing file's log; print the table (every scenario's
+  callbacks, ms until idle and verdict) with
+  `npx vitest run --config=vitest.webgl.config.ts --project=chromium tests/webgl/verify/native-motion-roku.test.tsx --reporter=verbose`.
 - The control: a test-only scenario that writes `x` from a
   `requestAnimationFrame` loop must fail `expectNoJsClock`.
 

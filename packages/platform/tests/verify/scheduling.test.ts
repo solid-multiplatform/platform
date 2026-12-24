@@ -188,6 +188,49 @@ describe('the probe', () => {
     expect(next.take()).toMatchObject([{ kind: 'timeout', delay: 9 }]);
   });
 
+  test('a timer and a frame with the same handle stay armed apart', async () => {
+    // A browser numbers timers and frames from 1 each (Chromium: a timeout
+    // and a frame both 8): stand-ins that hand out colliding handles.
+    const real = {
+      setTimeout: g.setTimeout,
+      clearTimeout: g.clearTimeout,
+      requestAnimationFrame: g.requestAnimationFrame,
+      cancelAnimationFrame: g.cancelAnimationFrame,
+    };
+    cleanups.push(() => Object.assign(g, real));
+    const timers = new Map<number, unknown>();
+    const frames = new Map<number, unknown>();
+    g.setTimeout = (fn: () => void, ms?: number) => {
+      const id = timers.size + 1;
+      timers.set(id, real.setTimeout(fn, ms));
+      return id;
+    };
+    g.clearTimeout = (id: number) => real.clearTimeout(timers.get(id));
+    g.requestAnimationFrame = (fn: FrameRequestCallback) => {
+      const id = frames.size + 1;
+      frames.set(id, real.requestAnimationFrame(fn));
+      return id;
+    };
+    g.cancelAnimationFrame = (id: number) =>
+      real.cancelAnimationFrame(frames.get(id));
+
+    install();
+    const long = setTimeout(noop, 60_000);
+    cleanups.push(() => clearTimeout(long));
+    // Frame 1 runs, and must not take timer 1 with it.
+    await new Promise<void>((resolve) =>
+      expect(requestAnimationFrame(() => resolve())).toBe(long),
+    );
+    const result = await checkSceneIdle({ windowMs: 30, tries: 1 });
+    expect(result.idle).toBe(false);
+    expect(result.tries[0]).toMatchObject([
+      { kind: 'timeout', delay: 60_000, site: HERE, armedBefore: true },
+    ]);
+    // And cancelling frame 1 leaves timer 1 armed.
+    cancelAnimationFrame(1);
+    expect((await checkSceneIdle({ windowMs: 30, tries: 1 })).idle).toBe(false);
+  });
+
   test('installing twice returns the same probe; the last uninstall restores', () => {
     const before = g.setTimeout;
     const a = install();
@@ -218,6 +261,29 @@ describe('expectNoJsClock', () => {
     expect(error.scheduled.length).toBeGreaterThan(4);
     expect(error.message).toContain('ran on the JavaScript clock');
     await probe.sleep(20);
+  });
+
+  test('fails an animation stepped by an interval: each tick counts', async () => {
+    const probe = install();
+    const error = await rejection(
+      expectNoJsClock(async () => {
+        const interval = setInterval(noop, 16);
+        await probe.sleep(200);
+        clearInterval(interval);
+      }),
+    );
+    expect(sitesOf(error.scheduled)).toEqual([HERE]);
+    expect(error.scheduled.filter((s) => s.tick).length).toBeGreaterThan(4);
+    expect(error.message).toMatch(/interval tick \(16 ms\)/);
+  });
+
+  test('counts the ticks of an interval armed before the run', async () => {
+    const probe = install();
+    const interval = setInterval(noop, 16);
+    cleanups.push(() => clearInterval(interval));
+    await probe.sleep(40);
+    const error = await rejection(expectNoJsClock(() => probe.sleep(200)));
+    expect(error.scheduled.every((s) => s.tick && s.site === HERE)).toBe(true);
   });
 
   test('passes a run that schedules a request and one deadline', async () => {

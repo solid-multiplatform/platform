@@ -27,7 +27,10 @@
  * does is dropped. A timer, interval or frame captures its (unformatted)
  * stack whenever the probe is installed, so one armed before a window can be
  * reported; a microtask or message only while recording. Stacks are
- * formatted only for what is reported.
+ * formatted only for what is reported. Timers, frames and idle callbacks are
+ * tracked by handle in separate maps (a browser numbers each from 1). Each
+ * run of an interval while recording is a `tick`: a clock built on one calls
+ * setInterval once.
  *
  * A self-sustaining promise chain cannot be counted, but it cannot hide
  * either: it starves the event loop, the window's own sleep never returns,
@@ -55,6 +58,11 @@ export interface Scheduled {
    * interval or frame that wakes the scene during or after the window.
    */
   armedBefore?: boolean;
+  /**
+   * An interval's callback ran (`at` is when): an interval is armed once and
+   * then runs on its own, so a JS clock built on one shows only as ticks.
+   */
+  tick?: boolean;
 }
 
 export interface SchedulingProbe {
@@ -83,7 +91,18 @@ interface Call {
   at: number;
   error: Error;
   armedBefore?: boolean;
+  tick?: boolean;
 }
+
+/**
+ * Handle spaces. A browser numbers timers, frames and idle callbacks apart,
+ * from 1 each, so a timeout and a frame often share a handle; clearTimeout
+ * and clearInterval share theirs.
+ */
+type Family = 'timer' | 'frame' | 'idle';
+
+const familyOf = (kind: ScheduleKind): Family =>
+  kind === 'raf' ? 'frame' : kind === 'idle-callback' ? 'idle' : 'timer';
 
 type AnyFn = (...args: any[]) => any;
 
@@ -216,7 +235,8 @@ function siteOfCall(error: Error): string | null {
 interface Installed {
   probe: SchedulingProbe;
   users: number;
-  pending: Map<unknown, Pending>;
+  /** What is armed: timers, frames and idle callbacks, each by its handle. */
+  armed(): Pending[];
 }
 
 let installed: Installed | undefined;
@@ -231,7 +251,11 @@ export function installSchedulingProbe(): SchedulingProbe {
     installed.users++;
     return installed.probe;
   }
-  const pending = new Map<unknown, Pending>();
+  const pending: Record<Family, Map<unknown, Pending>> = {
+    timer: new Map(),
+    frame: new Map(),
+    idle: new Map(),
+  };
   let recording = false;
   let calls: Call[] = [];
   let enabled = true;
@@ -258,7 +282,7 @@ export function installSchedulingProbe(): SchedulingProbe {
     delay?: number,
   ) {
     const at = now();
-    pending.set(handle, {
+    pending[familyOf(kind)].set(handle, {
       kind,
       delay,
       at,
@@ -287,10 +311,11 @@ export function installSchedulingProbe(): SchedulingProbe {
           delayAt === undefined ? undefined : delayOf(args[delayAt]);
         const error = note(kind, delay);
         const callback = args[callbackAt];
+        const armed = pending[familyOf(kind)];
         let handle: unknown;
         if (typeof callback === 'function') {
           args[callbackAt] = function (this: unknown, ...inner: any[]) {
-            pending.delete(handle);
+            armed.delete(handle);
             return callback.apply(this, inner);
           };
         }
@@ -300,11 +325,12 @@ export function installSchedulingProbe(): SchedulingProbe {
       };
   }
 
-  function cancel(original: AnyFn) {
-    return function (this: unknown, handle: unknown) {
-      pending.delete(handle);
-      return original.call(this, handle);
-    };
+  function cancel(family: Family) {
+    return (original: AnyFn) =>
+      function (this: unknown, handle: unknown) {
+        pending[family].delete(handle);
+        return original.call(this, handle);
+      };
   }
 
   patch('setTimeout', oneOff('timeout', 0, 1));
@@ -317,15 +343,30 @@ export function installSchedulingProbe(): SchedulingProbe {
         if (!enabled) return original.apply(this, args);
         const delay = delayOf(args[1]);
         const error = note('interval', delay);
+        const callback = args[0];
+        if (typeof callback === 'function') {
+          // Each run while recording is a tick from where it was armed.
+          args[0] = function (this: unknown, ...inner: any[]) {
+            if (enabled && recording)
+              calls.push({
+                kind: 'interval',
+                delay,
+                at: now(),
+                error,
+                tick: true,
+              });
+            return callback.apply(this, inner);
+          };
+        }
         const handle = original.apply(this, args);
         arm('interval', handle, error, delay);
         return handle;
       },
   );
-  patch('clearTimeout', cancel);
-  patch('clearInterval', cancel);
-  patch('cancelAnimationFrame', cancel);
-  patch('cancelIdleCallback', cancel);
+  patch('clearTimeout', cancel('timer'));
+  patch('clearInterval', cancel('timer'));
+  patch('cancelAnimationFrame', cancel('frame'));
+  patch('cancelIdleCallback', cancel('idle'));
   // A microtask or a message is over at once: its stack is read only while
   // recording.
   patch(
@@ -344,12 +385,18 @@ export function installSchedulingProbe(): SchedulingProbe {
     port.postMessage = postPatch;
   }
 
+  const armed = () => [
+    ...pending.timer.values(),
+    ...pending.frame.values(),
+    ...pending.idle.values(),
+  ];
+
   const probe: SchedulingProbe = {
     record() {
       calls = [];
       recording = true;
       // What is armed now wakes the scene during or after the window.
-      for (const p of pending.values())
+      for (const p of armed())
         calls.push({
           kind: p.kind,
           delay: p.delay,
@@ -369,6 +416,7 @@ export function installSchedulingProbe(): SchedulingProbe {
         const s: Scheduled = { kind: c.kind, site, at: c.at };
         if (c.delay !== undefined) s.delay = c.delay;
         if (c.armedBefore) s.armedBefore = true;
+        if (c.tick) s.tick = true;
         out.push(s);
       }
       return out;
@@ -382,7 +430,7 @@ export function installSchedulingProbe(): SchedulingProbe {
       installed = undefined;
       recording = false;
       calls = [];
-      pending.clear();
+      for (const family of Object.values(pending)) family.clear();
       for (const name of Object.keys(patches)) {
         // Someone patched over the probe: leave theirs and pass through.
         if (g[name] === patches[name]) g[name] = originals[name];
@@ -392,7 +440,7 @@ export function installSchedulingProbe(): SchedulingProbe {
       enabled = false;
     },
   };
-  installed = { probe, users: 1, pending };
+  installed = { probe, users: 1, armed };
   return probe;
 }
 
@@ -419,7 +467,7 @@ const QUIET_MS = 20;
  * idle check reports.
  */
 export async function settleScene(o: { maxMs?: number } = {}): Promise<void> {
-  const { probe, pending } = active();
+  const { probe, armed } = active();
   const deadline = now() + (o.maxMs ?? 2000);
   while (now() < deadline) {
     probe.record();
@@ -427,7 +475,7 @@ export async function settleScene(o: { maxMs?: number } = {}): Promise<void> {
     const scheduled = probe.take().filter((s) => !s.armedBefore);
     if (scheduled.length > 0) continue;
     let waiting = false;
-    for (const p of pending.values())
+    for (const p of armed())
       if (p.due <= deadline && siteOfCall(p.error) !== null) waiting = true;
     if (!waiting) return;
   }
@@ -439,6 +487,7 @@ export function formatScheduled(scheduled: readonly Scheduled[]): string {
   for (const s of scheduled) {
     const kind =
       s.kind +
+      (s.tick ? ' tick' : '') +
       (s.delay !== undefined && s.delay > 0
         ? ` (${Math.round(s.delay)} ms)`
         : '') +
@@ -549,7 +598,7 @@ export async function expectSceneIdle(
 export interface JsClockOptions {
   /** Callbacks allowed for the whole run. Default 4: the flushes that send the requests and one deadline timer. */
   maxCallbacks?: number;
-  /** Calls allowed from one site. Default 2: a JS-stepped animation re-arms its timer every frame. */
+  /** Calls allowed from one site. Default 2: a JS-stepped animation re-arms its timer every frame, or ticks an interval. */
   maxPerSite?: number;
 }
 
@@ -562,7 +611,8 @@ export interface JsClockResult {
 
 /**
  * Records what JavaScript schedules while `during` runs an animation (and
- * waits out its duration). Timers armed before `during` are not counted.
+ * waits out its duration). Timers armed before `during` are not counted; the
+ * ticks of an interval armed before it are.
  */
 export async function measureJsClock(
   during: () => Promise<void>,

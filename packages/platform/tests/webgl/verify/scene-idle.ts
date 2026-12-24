@@ -9,6 +9,7 @@ import {
   scheduleKeys,
   settleScene,
   sitesOf,
+  type SchedulingProbe,
 } from '../../verify/scheduling';
 import { browserBurnDownIo } from './browser-io';
 
@@ -28,12 +29,14 @@ export async function runSceneIdle(
   backend: string,
   cleanup: (stop: () => void) => void,
 ): Promise<void> {
-  const probe = installSchedulingProbe();
+  let probe: SchedulingProbe | undefined = installSchedulingProbe();
   let dispose: (() => void) | undefined;
+  // Runs in `finally` and again from afterEach: one uninstall per install.
   const stop = () => {
     dispose?.();
     dispose = undefined;
-    probe.uninstall();
+    probe?.uninstall();
+    probe = undefined;
   };
   cleanup(stop);
   try {
