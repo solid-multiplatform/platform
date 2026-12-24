@@ -7,61 +7,60 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import * as lib from '../lib/desktop.mjs';
+import desktop from '../targets/desktop.mjs';
+import windows from '../targets/windows.mjs';
 
-test('options: values, lists, flags, positionals and --', () => {
-  const parsed = lib.options(
-    [
-      'a',
-      '--size',
-      '800x600',
-      '--arg=x',
-      '--arg',
-      'y',
-      '--root',
-      '-3',
-      '--',
-      '--z',
-    ],
-    { values: ['size'], lists: ['arg'] },
-  );
-  assert.deepEqual(parsed, {
-    _: ['a', '-3', '--z'],
-    size: '800x600',
-    arg: ['x', 'y'],
-    root: true,
-  });
-  assert.throws(() => lib.options(['--size'], { values: ['size'] }), {
-    exitCode: 2,
-  });
-});
-
-test('parseSize and integer reject what is not a size or a number', () => {
+test('parseSize rejects what is not a size', () => {
   assert.deepEqual(lib.parseSize('1920x1080'), { width: 1920, height: 1080 });
   for (const bad of ['1920', '10x10', '1920x1080x2', 'axb']) {
     assert.throws(() => lib.parseSize(bad), { exitCode: 2 });
   }
-  assert.equal(lib.integer('-4', 'dy'), -4);
-  assert.throws(() => lib.integer('4.5', 'x'), /x must be a whole number/);
-  assert.throws(() => lib.integer(undefined, 'y'), { exitCode: 2 });
 });
 
-test('integers needs every positional without a default; seconds is positive', () => {
-  assert.deepEqual(
-    lib.integers(['1', '2', '3', '4'], ['x1', 'y1', 'x2', 'y2', 'ms'], {
-      ms: '300',
-    }),
-    [1, 2, 3, 4, 300],
-  );
-  // swipe 1 2 3: y2 is missing, not NaN.
-  assert.throws(() => lib.integers(['1', '2', '3'], ['x1', 'y1', 'x2', 'y2']), {
-    exitCode: 2,
-    message: /y2 must be a whole number/,
-  });
-  assert.equal(lib.seconds(undefined, 'seconds', 5), 5);
-  assert.equal(lib.seconds('0.5', 'seconds', 5), 0.5);
-  for (const bad of ['abc', '0', '-1', 'Infinity']) {
-    assert.throws(() => lib.seconds(bad, 'seconds', 5), { exitCode: 2 });
-  }
+test('argument errors are exit 2 before a display or the VM is asked', async () => {
+  // No display and no VM here: a verb that got past its arguments would
+  // fail with exit 1 (no session, VM not running), not 2.
+  const ctx = { agent: 'test', scratch: '/nonexistent-scratch', env: {} };
+  const cases = [
+    [desktop, 'up', ['--size', '10x10']],
+    [desktop, 'up', ['--scale', '9']],
+    [desktop, 'up', ['--bogus']],
+    [desktop, 'key', []],
+    [desktop, 'key', ['down', '--gap', 'x']],
+    [desktop, 'tap', ['1']],
+    [desktop, 'tap', ['1', '2', '3']],
+    [desktop, 'swipe', ['1', '2', '3']],
+    [desktop, 'wheel', ['1', '2', 'x']],
+    [desktop, 'text', []],
+    [desktop, 'resize', ['10', '10']],
+    [desktop, 'perf', ['--seconds', 'abc']],
+    [desktop, 'perf', ['--gap', '1.5']],
+    [desktop, 'idle', ['--seconds', '0']],
+    [desktop, 'idle', ['--settle', '-1']],
+    [desktop, 'logs', ['--since', 'yesterday']],
+    [desktop, 'tree', ['--bogus']],
+    [desktop, 'record', ['--seconds', '-5']],
+    [desktop, 'build', []],
+    [windows, 'key', []],
+    [windows, 'key', ['nosuchkey+x']],
+    [windows, 'text', ['\u00e9']],
+    [windows, 'tap', ['1']],
+    [windows, 'swipe', ['1', '2', '3']],
+    [windows, 'idle', ['--seconds', 'x']],
+    [windows, 'build', []],
+  ];
+  for (const [target, verb, argv] of cases)
+    await assert.rejects(
+      target.verbs[verb].run(ctx, argv),
+      (error) => error.exitCode === 2,
+      `${target.name} ${verb} ${argv.join(' ')}`,
+    );
+});
+
+test('desktop is one device per agent; windows one VM', () => {
+  assert.equal(desktop.device({}, 'agent-a'), 'desktop-agent-a');
+  assert.notEqual(desktop.device({}, 'agent-a'), desktop.device({}, 'b'));
+  assert.equal(windows.device, 'windows-vm');
 });
 
 test('idleVerdict fails a loop that wakes without drawing', () => {
@@ -200,15 +199,6 @@ test('perfResult: frames are presents, frame time is the interval', () => {
   assert.equal(still.fps, 0);
 });
 
-test('pngSize reads the header and refuses what is not a PNG', () => {
-  const header = Buffer.alloc(24);
-  Buffer.from('89504e470d0a1a0a', 'hex').copy(header);
-  header.writeUInt32BE(1280, 16);
-  header.writeUInt32BE(720, 20);
-  assert.deepEqual(lib.pngSize(header), { width: 1280, height: 720 });
-  assert.equal(lib.pngSize(Buffer.from('P6\n1280 720\n')), undefined);
-});
-
 test('freeDisplay skips displays with a lock or a socket', () => {
   const taken = new Set(['/tmp/.X90-lock', '/tmp/.X11-unix/X91']);
   assert.equal(
@@ -290,13 +280,6 @@ test("desktopBuildScript reads the app's build:desktop command", () => {
   );
   assert.equal(lib.desktopBuildScript('vite build'), undefined);
   assert.equal(lib.desktopBuildScript(undefined), undefined);
-});
-
-test('exec reports a missing program as 127 and passes input', async () => {
-  assert.equal((await lib.exec('/nonexistent/program', [])).code, 127);
-  const echoed = await lib.exec('cat', [], { input: 'through stdin' });
-  assert.deepEqual([echoed.code, echoed.stdout], [0, 'through stdin']);
-  await assert.rejects(lib.must('sh', ['-c', 'echo bad >&2; exit 3']), /bad/);
 });
 
 test('overflow lists visible boxed nodes outside the viewport, by side', () => {

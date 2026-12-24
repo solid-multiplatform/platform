@@ -2,33 +2,93 @@
 
 One command to put an app on a device, drive it and measure it, shared safely
 between agents. In this file `lab` means `node scripts/lab/lab.mjs`, run from the
-repository root with Node 24.
+repository root with Node 24 (`export PATH="$HOME/.local/opt/node24/bin:$PATH"`).
+
+| Target    | Device (lease)    | What it is                                                   | Detail                                 |
+| --------- | ----------------- | ------------------------------------------------------------ | -------------------------------------- |
+| `roku`    | `roku`            | The owner's Roku TV, developer slot                          | this file                              |
+| `phone`   | `emulator-5600`   | Android 16 phone emulator `smp-phone-36`, headless           | [README-android.md](README-android.md) |
+| `tv`      | `emulator-5602`   | Android 16 TV emulator `smp-tv-36`, headless                 | [README-android.md](README-android.md) |
+| `desktop` | `desktop-<agent>` | `solid-desktop` on a private Xvfb per agent, software GL     | [README-desktop.md](README-desktop.md) |
+| `windows` | `windows-vm`      | The CI Windows runtime in the `tauri-video-win11` libvirt VM | [README-desktop.md](README-desktop.md) |
 
 ```sh
-lab doctor                      # tools, device file, each target's status
+lab doctor                      # every toolchain the targets need, then each device
 lab devices                     # who holds which device
-lab roku build <appDir>         # solid-platform build + a lab-stamped ZIP
-lab roku install <zip>          # then launch, key, shot, tree, perf, idle, mem, logs
+lab <target> help               # that target's verbs, its own extras included
 ```
 
-From nothing to an app on the Roku and back (about a minute; the build
-installs the app's dependencies the first time):
+## From nothing, per target
+
+Set your agent name once; leases, scratch directories
+(`/var/tmp/smp-lab/<agent>/<target>/`) and the desktop display are keyed by it.
+Take a lease for a session and release it as soon as you are done. Times are
+from the runs on 2026-12-24.
 
 ```sh
-export LAB_AGENT=<your-name>    # once per agent: leases and scratch are keyed by it
-node packages/platform/cli/main.mjs init /var/tmp/smp-lab/$LAB_AGENT/starter --targets roku
+export LAB_AGENT=<your-name>
+```
+
+**Roku** (about a minute; the build installs the app's dependencies the first
+time; `roku build` takes an app `solid-platform init` made):
+
+```sh
+node packages/platform/cli/main.mjs init /var/tmp/smp-lab/$LAB_AGENT/starter --targets roku   # 1.7 s
 lab lease acquire roku --ttl 30m
-lab roku build /var/tmp/smp-lab/$LAB_AGENT/starter     # prints artifact: <zip>
-lab roku install /var/tmp/smp-lab/$LAB_AGENT/roku/starter-lab.zip
-lab roku launch && lab roku key Select && lab roku shot
-lab roku down                   # leave the app; standby again if the lab woke the TV
+lab roku up                                  # wakes the TV from standby and remembers it
+lab roku build /var/tmp/smp-lab/$LAB_AGENT/starter    # 16.5 s; prints artifact: <zip>
+lab roku install /var/tmp/smp-lab/$LAB_AGENT/roku/starter-lab.zip   # 1.5 s
+lab roku launch                              # 8.4 s until app-ui answers
+lab roku key Up Select && lab roku shot      # 0.6 s, 1.6 s
+lab roku tree --overflow                     # exit 1 lists cut nodes
+lab roku perf --seconds 6 --keys "Up Select wait:500 Select"   # Perfetto, relaunches the app; 20 s
+lab roku idle --seconds 8 && lab roku mem && lab roku logs --seconds 4
+lab roku down                                # Home, and standby again if the lab woke it
 lab lease release roku
+```
+
+**Android phone** (`up` 20 s, `build` 2.5 min without a Gradle daemon):
+
+```sh
+lab lease acquire phone --ttl 45m
+lab phone up && lab phone build apps/gallery && lab phone install && lab phone launch
+lab phone shot --settle 3                    # seconds to wait for a stable, non-black frame
+lab phone tap 756 2227                       # device pixels; also key, swipe, text
+lab phone tree --overflow
+lab phone perf --seconds 4 --input "swipe 900 1550 200 1550 300; sleep 800; swipe 200 1550 900 1550 300"
+lab phone idle --seconds 5 && lab phone mem
+lab phone insets && lab phone ime show 540 551 && lab phone rotate landscape && lab phone cutout none
+lab phone down && lab lease release phone
+```
+
+**Android TV**: the same with `tv` (`lab tv key Right Right Select` to move;
+no `rotate`, `cutout`, `nav`).
+
+**Desktop** (Linux; `up` 0.4 s, `build` 54 s with a cold cargo build):
+
+```sh
+lab desktop up && lab desktop build apps/gallery && lab desktop launch
+lab desktop key down down select && lab desktop shot --settle
+lab desktop resize 800 600 && lab desktop tree --overflow
+lab desktop tap 16 254 && lab desktop perf --seconds 4      # the gallery's Performance screen
+lab desktop idle --seconds 5 && lab desktop mem
+lab desktop down
+```
+
+**Windows VM** (`up` 35 s from shut off; `down` is an ACPI shutdown):
+
+```sh
+lab lease acquire windows --ttl 45m
+lab windows up && lab windows build apps/gallery && lab windows install && lab windows launch
+lab windows shot && lab windows key down down
+lab windows idle --seconds 4 --settle 10 && lab windows mem
+lab windows stop && lab windows down && lab lease release windows
 ```
 
 Every result is printed as `key: value` lines, or as one JSON object with
 `--json`. Files a verb writes (screenshots, traces, raw dumps, logs) go to the
 agent's scratch directory, `/var/tmp/smp-lab/<agent>/<target>/`, and their paths
-are in the result.
+are in the result. Progress goes to stderr.
 
 Exit codes: `0` ok, `1` failed (a check failed, the device refused, `tree --overflow`
 found cut nodes, `idle` did not pass), `2` usage, `3` verb unsupported by the
@@ -95,6 +155,10 @@ file values are secrets: everything the lab prints or writes is passed through
 Roku target adds the identifying `device-info` fields (serial, device id, MACs,
 network and device names) to the secrets when it connects.
 
+`ctx.toolEnv` is the caller's environment with the same tools and without the
+device file (and without `ANDROID_SERIAL`): targets give it to builds,
+emulators, X programs, ssh and virsh, none of which needs a device secret.
+
 `ANDROID_SERIAL` from the device file names the owner's physical TV, so the lab
 renames it to `SMP_PHYSICAL_ANDROID_SERIAL`; nothing picks it up by default.
 
@@ -104,35 +168,52 @@ renames it to `SMP_PHYSICAL_ANDROID_SERIAL`; nothing picks it up by default.
 
 ```text
 $ lab doctor
-ok      node            Node 24.24.0
-ok      pnpm            pnpm 10.33.4 through Corepack
-ok      flock           /usr/bin/flock
-ok      lab home        /var/tmp/smp-lab
-ok      device env      loaded; Roku configured
-ok      jdk 21          /usr/lib/jvm/java-21-openjdk
-ok      adb             ~/Android/Sdk/platform-tools/adb
-ok      emulator        ~/Android/Sdk/emulator/emulator
-ok      trace_processor Perfetto v59.1-1e9c61e98 (1e9c61e9844affd7dccd3d42d9ea9f3a3d10cf6d)
-ok      python3         /usr/bin/python3
-ok      Xvfb            /usr/bin/Xvfb
-ok      xdotool         /usr/bin/xdotool
-ok      magick          /usr/bin/magick
-ok      virsh           /usr/bin/virsh
+ok      node              Node 24.24.0
+ok      pnpm              pnpm 10.33.4 through Corepack
+ok      flock             /usr/bin/flock
+ok      lab home          /var/tmp/smp-lab
+ok      device env        loaded
 
-roku     roku            TCL 50S435, 16.1.4 build 1213, 1080p, PowerOn
-phone    -               not in this checkout
-...
-(exit 0)
+roku (roku): tools ready; model TCL 50S435, os 16.1.4 build 1213, uiResolution 1080p, powerMode Ready, developerMode true
+  ok      device file       ROKU_DEV_IP and ROKU_DEV_PASSWORD set
+  ok      trace_processor   Perfetto v59.1-1e9c61e98 (...)
+
+phone (emulator-5600): tools ready; target phone, avd smp-phone-36, serial emulator-5600, running false, booted false
+  ok      jdk 21            /usr/lib/jvm/java-21-openjdk/bin/java
+  ok      adb               ~/Android/Sdk/platform-tools/adb
+  ok      emulator          ~/Android/Sdk/emulator/emulator
+  ok      avdmanager        ~/Android/Sdk/cmdline-tools/latest/bin/avdmanager
+  ok      aapt2             ~/Android/Sdk/build-tools/36.0.0/aapt2
+  ok      system image      ~/Android/Sdk/system-images/android-36/google_apis/x86_64
+  ok      kvm               /dev/kvm
+  ok      avd               smp-phone-36 in ~/.local/share/smp-lab/avd
+  ok      trace_processor   Perfetto v59.1-1e9c61e98 (...)
+
+tv (emulator-5602): ... (the same, with the android-tv image)
+
+desktop (desktop-lab): tools ready; up false, agent lab
+  ok      Xvfb, openbox, xdotool, xprop, import, cargo, hermes source, hermes build
+  ok      ffmpeg, dbus-daemon, busctl, at-spi          (warn when missing: record, tree)
+
+windows (windows-vm): tools ready; domain tauri-video-win11, state shut off
+  ok      virsh, domain, ssh, scp, gh, curl, unzip, tar, magick
+(exit 0, 1.5 s)
 ```
 
-`doctor` runs each target's `status` without waiting (a held device shows
-`roku is busy: held by ...`); `--no-devices` skips that. It exits 1 only when
-something every target needs (pnpm, flock, the lab home) is missing.
+(The desktop and windows lines are folded here; doctor prints one check per
+line.) Each target's `doctor(probe)` lists what it needs: `missing` makes the
+target `not ready` (its verbs would fail), `warn` marks what only some verbs
+use. `doctor` then runs each target's `status` without waiting (a held device
+shows `roku is busy: held by ...`); `--no-devices` skips that. It exits 1 only
+when something every target needs (pnpm, flock, the lab home) is missing.
 
 ```text
 $ lab devices
 roku     roku            free
-phone    -               not in this checkout
+phone    emulator-5600   free
+tv       emulator-5602   free
+desktop  desktop-lab     free
+windows  windows-vm      free
 ```
 
 ## Writing a target
@@ -142,8 +223,9 @@ phone    -               not in this checkout
 ```js
 export default {
   name: 'roku',
-  device: 'roku', // or (env) => 'desktop:99'; the lease is per device
+  device: 'roku', // or (env, agent) => `desktop-${agent}`; the lease is per device
   summary: '...',
+  doctor: (probe) => [probe.tool('ffmpeg', 'record', 'warn')], // [{status, name, detail}]
   verbs: {
     shot: {
       summary: '...',
@@ -154,9 +236,9 @@ export default {
 };
 ```
 
-`ctx` is `{ target, device, agent, scratch, env, repoRoot, json, home, log(msg),
-redact(str), secret(value), sh(cmd, args, opts) -> {code, stdout, stderr},
-state, lease }`:
+`ctx` is `{ target, device, agent, scratch, env, toolEnv, repoRoot, json, home,
+log(msg), redact(str), secret(value), sh(cmd, args, opts) -> {code, stdout,
+stderr}, state, lease }`:
 
 - `log` writes to stderr, redacted. stdout is the result only.
 - `secret(value)` adds a value to the redaction set for this run.
@@ -166,19 +248,35 @@ state, lease }`:
   memory across runs (what `up` changed, what `install` replaced, baselines).
 - `lease` is the lease the verb runs under (`token`, `since`, `reentrant`).
 
+`lib/cli.mjs` has what every target shares: `options(argv, spec)` (types
+`string`, `boolean`, `number`, `duration`, `list`; unknown options are usage
+errors), `integer`, `integers`, `number(value, name, min, max)`, `fail`, `EXIT`,
+`sleep`, `tail`, and `exec(command, args, {env, timeout, input, binary,
+logFile})`, an async spawn that never rejects (`code` 127 when the command is
+missing, 124 on its timeout) with `must` as the throwing form. `lib/png.mjs`
+reads PNG sizes. Check every argument before touching the device, so a usage
+error is exit 2 even when the device is off. `doctor`'s `probe` is `{env,
+toolEnv, repoRoot, which(cmd), exists(path), tool(cmd, purpose, missing),
+file(name, path, purpose, missing)}`.
+
+`lab <target> help` lists the standard verbs below in order (those a target
+leaves out as `unsupported`), then the target's own verbs under
+`<target> also:`.
+
 A verb returns a plain object. `result.exitCode` sets the exit code with the
 result still printed; `throw` an Error with `.exitCode` (and optionally
 `.result`) to fail; `lib/cli.mjs` `fail(message, code, result)` builds one. A
 verb with `lease: false` (a host-only build) runs without the device. Verbs a
 target leaves out exit 3. Shared result shapes:
 
-| verb   | result                                                                                                    |
-| ------ | --------------------------------------------------------------------------------------------------------- |
-| `shot` | `{path, width, height}`                                                                                   |
-| `tree` | `{viewport, safeArea, nodes: [{id, type, text?, x, y, width, height, clipped, visible, parent?}]}`        |
-| `perf` | `{seconds, frames, fps, frameTimeMs: {p50, p90, p99, max}, missedFrames, source}`, raw capture in scratch |
-| `idle` | `{seconds, framesDrawn or wakeups, baseline, pass}`                                                       |
-| `mem`  | `{totalBytes?, textureBytes?, jsHeapBytes?, raw}`                                                         |
+| verb             | result                                                                                                    |
+| ---------------- | --------------------------------------------------------------------------------------------------------- |
+| `shot`           | `{path, width, height}`                                                                                   |
+| `tree`           | `{viewport, safeArea, nodes: [{id, type, text?, x, y, width, height, clipped, visible, parent?}]}`        |
+| `perf`           | `{seconds, frames, fps, frameTimeMs: {p50, p90, p99, max}, missedFrames, source}`, raw capture in scratch |
+| `perf` (Android) | adds `contentFps`, `missedContentFrames` (frames lost at the content's own rate)                          |
+| `idle`           | `{seconds, framesDrawn or wakeups, baseline, pass}`                                                       |
+| `mem`            | `{totalBytes?, textureBytes?, jsHeapBytes?, raw}`                                                         |
 
 `tree --overflow` adds `overflow` (the nodes cut by a clip or the screen) and
 exits 1 when it is not empty.
@@ -418,7 +516,11 @@ vsyncs (16.67 ms) each frame overran. `intervalMs` is the time between frames,
 leaving out idle gaps over 250 ms. `traceWindow` is where the window lies in the
 trace (seconds from its start), for the Perfetto UI. Without
 `trace_processor_shell` (or with `--source ecp`) it samples ECP
-`graphics-frame-rate` on the running app instead and has no frame times. Both
+`graphics-frame-rate` on the running app instead and has no frame times. When
+the TV refuses Perfetto (the enable request fails) or the trace session fails
+after perf has left the app, it relaunches the app, waits for it to settle and
+samples ECP, with a `note` saying so; `--source perfetto` turns that into an
+error (exit 1), the app back in front. Both
 report the channel's CPU time (`chanperf`) and SceneGraph rendezvous count
 (`sgrendezvous`) over the window. `seconds` is the window measured, which
 includes reading those counters at its end (about a second on this TV).
@@ -595,8 +697,12 @@ Not supported on Roku (exit 3): `tap`, `swipe`, `record`.
 node --test scripts/lab/tests/*.test.mjs
 ```
 
-`core-lease` runs real child processes against one lease (waiting, FIFO order,
-a killed holder reclaimed, TTL expiry, `--wait 0`, reentry). `core-cli` runs
-`lab.mjs` end to end without a device; `roku` covers the app-ui geometry, ECP
-and debug-shell parsing, the request queue, key scripts, the manifest stamp, the
-ZIP writer and frame statistics on fixtures.
+CI runs them in the unit job (`.github/workflows/test.yml`); they need no
+device, only util-linux `flock`. `core-lease` runs real child processes against
+one lease (waiting, FIFO order, a killed holder reclaimed, TTL expiry,
+`--wait 0`, reentry). `core-cli` runs `lab.mjs` end to end without a device
+(help per target with its extra verbs, `doctor --no-devices`, the shared option
+parser and `exec`); `roku` covers the app-ui geometry, ECP and debug-shell
+parsing, the request queue, key scripts, the manifest stamp, the ZIP writer,
+frame statistics on fixtures and the Perfetto-refused fallback against a fake
+TV; `android` and `desktop` are described in their READMEs.

@@ -22,12 +22,32 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import {
+  EXIT,
+  exec,
+  fail,
+  integer,
+  integers,
+  must,
+  number,
+  options,
+  sleep,
+  tail,
+} from '../lib/cli.mjs';
 import * as lib from '../lib/desktop.mjs';
+import { toolEnv } from '../lib/env.mjs';
+import { pngSize } from '../lib/png.mjs';
 
-const agent = process.env.LAB_AGENT ?? String(process.ppid);
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // Hermes (static_h at the CI commit), built: HERMES_SRC and HERMES_BUILD win.
 const HERMES = '/mnt/ALPH/code/solid-multiplatform/sources';
+const hermes = (env, name, fallback) =>
+  env[name] ?? path.join(HERMES, fallback);
+// What every program here starts from: the tools, none of the device file.
+const BASE = toolEnv(process.env);
+const usage = (message) => fail(message, EXIT.usage);
+/** Seconds from an option: a positive number (default `fallback`). */
+const seconds = (value, name, fallback) =>
+  number(value ?? fallback, `--${name}`, 0.001);
 
 const paths = (ctx) => ({
   session: path.join(ctx.scratch, 'session.json'),
@@ -47,17 +67,15 @@ function readJson(file) {
   }
 }
 
-const { exec, fail, must } = lib;
-
 /** The environment X tools run in: the lab display only. */
-const xenv = (session) => lib.displayEnvironment(process.env, session.display);
+const xenv = (session) => lib.displayEnvironment(BASE, session.display);
 
 /** The live session, or an error that says how to get one. */
 function requireSession(ctx) {
   const session = readJson(paths(ctx).session);
   if (!session || !lib.alive(session.xvfb, 'Xvfb')) {
     throw fail(
-      `no lab display for agent "${agent}": run "lab desktop up" first, with the same LAB_AGENT for every verb`,
+      `no lab display for agent "${ctx.agent}": run "lab desktop up" first, with the same LAB_AGENT for every verb`,
     );
   }
   return session;
@@ -224,7 +242,7 @@ async function startDisplay(ctx, size) {
     if (!exited) child.kill();
   }
   throw fail(
-    `Xvfb did not start: ${lib.tail(readFileSync(paths(ctx).xLog, 'utf8'))}`,
+    `Xvfb did not start: ${tail(readFileSync(paths(ctx).xLog, 'utf8'))}`,
   );
 }
 
@@ -232,7 +250,7 @@ async function startWindowManager(ctx, display) {
   const files = paths(ctx);
   writeFileSync(files.rc, OPENBOX_RC);
   mkdirSync(path.join(files.home, 'config'), { recursive: true });
-  const env = lib.displayEnvironment(process.env, display, {
+  const env = lib.displayEnvironment(BASE, display, {
     HOME: files.home,
     XDG_CONFIG_HOME: path.join(files.home, 'config'),
   });
@@ -254,7 +272,7 @@ async function startWindowManager(ctx, display) {
     await sleep(100);
   }
   throw fail(
-    `openbox did not start: ${lib.tail(readFileSync(files.wmLog, 'utf8'))}`,
+    `openbox did not start: ${tail(readFileSync(files.wmLog, 'utf8'))}`,
   );
 }
 
@@ -283,11 +301,11 @@ const REGISTRY = [
 
 /** busctl on one bus, JSON out. */
 async function busctl(address, ...args) {
-  const out = await must('busctl', [
-    `--address=${address}`,
-    '--json=short',
-    ...args,
-  ]);
+  const out = await must(
+    'busctl',
+    [`--address=${address}`, '--json=short', ...args],
+    { env: BASE, timeout: 20_000 },
+  );
   return out ? JSON.parse(out) : null;
 }
 
@@ -302,7 +320,8 @@ async function startBuses(ctx, session) {
   const display = session.display;
   if (!LAUNCHER || !REGISTRY) return;
   for (const tool of ['dbus-daemon', 'busctl']) {
-    if ((await exec('sh', ['-c', `command -v ${tool}`])).code !== 0) return;
+    if ((await exec('sh', ['-c', `command -v ${tool}`], { env: BASE })).code)
+      return;
   }
   const dir = path.join(ctx.scratch, 'bus');
   const services = path.join(dir, 'services');
@@ -333,7 +352,7 @@ async function startBuses(ctx, session) {
 </busconfig>
 `,
   );
-  const env = lib.displayEnvironment(process.env, display, {
+  const env = lib.displayEnvironment(BASE, display, {
     HOME: paths(ctx).home,
     XDG_RUNTIME_DIR: runtimeDir,
     DBUS_SESSION_BUS_ADDRESS: address,
@@ -354,7 +373,7 @@ async function startBuses(ctx, session) {
     if (existsSync(`${dir}/session`)) break;
     if (!lib.alive(daemon.pid, 'dbus-daemon')) {
       throw fail(
-        `dbus-daemon did not start: ${lib.tail(readFileSync(path.join(dir, 'bus.log'), 'utf8'))}`,
+        `dbus-daemon did not start: ${tail(readFileSync(path.join(dir, 'bus.log'), 'utf8'))}`,
       );
     }
     await sleep(50);
@@ -456,11 +475,11 @@ async function status(ctx) {
   const session = readJson(paths(ctx).session);
   const installed = readJson(paths(ctx).installed);
   if (!session || !lib.alive(session.xvfb, 'Xvfb')) {
-    return { up: false, agent, installed };
+    return { up: false, agent: ctx.agent, installed };
   }
   const result = {
     up: true,
-    agent,
+    agent: ctx.agent,
     display: `:${session.display}`,
     width: session.width,
     height: session.height,
@@ -480,12 +499,16 @@ async function status(ctx) {
 }
 
 async function up(ctx, argv) {
-  const o = lib.options(argv, { values: ['size', 'scale'] });
+  const { opts: o, rest } = options(argv, {
+    size: 'string',
+    scale: 'string',
+    'no-a11y': 'boolean',
+  });
+  if (rest.length) throw usage('up [--size WxH] [--scale N] [--no-a11y]');
   const size = lib.parseSize(o.size ?? '1280x720');
-  const scale = Number(o.scale ?? 1);
-  if (!(scale >= 1 && scale <= 4)) throw lib.usageError('--scale is 1 to 4');
+  const scale = number(o.scale ?? 1, '--scale', 1, 4);
   for (const tool of ['Xvfb', 'openbox', 'xdotool', 'xprop', 'import']) {
-    if ((await exec('sh', ['-c', `command -v ${tool}`])).code !== 0) {
+    if ((await exec('sh', ['-c', `command -v ${tool}`], { env: BASE })).code) {
       throw fail(`${tool} is not installed`);
     }
   }
@@ -505,7 +528,7 @@ async function up(ctx, argv) {
   if (existing) await down(ctx);
   const x = await startDisplay(ctx, size);
   const session = {
-    agent,
+    agent: ctx.agent,
     display: x.display,
     width: size.width,
     height: size.height,
@@ -533,31 +556,35 @@ const builtRuntime = (ctx) =>
   );
 
 async function build(ctx, argv) {
-  const o = lib.options(argv, { values: ['entry'], lists: ['assets'] });
-  const appDir = path.resolve(o._[0] ?? '');
-  if (!o._[0] || !existsSync(path.join(appDir, 'package.json'))) {
-    throw lib.usageError('build <appDir>: a directory with a package.json');
+  const { opts: o, rest } = options(argv, {
+    entry: 'string',
+    assets: 'list',
+    bytecode: 'boolean',
+    'no-runtime': 'boolean',
+  });
+  const appDir = path.resolve(rest[0] ?? '');
+  if (!rest[0] || !existsSync(path.join(appDir, 'package.json'))) {
+    throw usage('build <appDir>: a directory with a package.json');
   }
   const result = { appDir };
   if (!o['no-runtime']) {
     const started = Date.now();
     ctx.log('building the runtime (cargo build --release --locked)');
-    const named = (name, fallback) =>
-      ctx.env?.[name] ?? process.env[name] ?? path.join(HERMES, fallback);
     const cargo = await exec('cargo', ['build', '--release', '--locked'], {
       cwd: path.join(ctx.repoRoot, 'packages/host-desktop/native'),
       env: {
-        ...process.env,
-        HERMES_SRC: named('HERMES_SRC', 'hermes'),
-        HERMES_BUILD: named('HERMES_BUILD', 'hermes-build'),
+        ...BASE,
+        HERMES_SRC: hermes(ctx.env, 'HERMES_SRC', 'hermes'),
+        HERMES_BUILD: hermes(ctx.env, 'HERMES_BUILD', 'hermes-build'),
       },
+      timeout: 30 * 60_000,
     });
     writeFileSync(
       path.join(ctx.scratch, 'cargo.log'),
       cargo.stdout + cargo.stderr,
     );
     if (cargo.code !== 0) {
-      throw fail(`cargo build failed: ${lib.tail(cargo.stderr)}`);
+      throw fail(`cargo build failed: ${tail(cargo.stderr)}`);
     }
     result.runtimeSeconds = Number(((Date.now() - started) / 1000).toFixed(1));
   }
@@ -578,6 +605,7 @@ async function build(ctx, argv) {
     assets: o.assets,
     bytecode: o.bytecode === true,
     runtime,
+    env: BASE,
   });
   result.bundleSeconds = Number(((Date.now() - started) / 1000).toFixed(1));
   writeFileSync(
@@ -588,10 +616,10 @@ async function build(ctx, argv) {
 }
 
 async function install(ctx, argv) {
-  const o = lib.options(argv, { values: ['runtime'] });
-  const artifact = o._[0] && path.resolve(o._[0]);
+  const { opts: o, rest } = options(argv, { runtime: 'string' });
+  const artifact = rest[0] && path.resolve(rest[0]);
   if (!artifact || !existsSync(artifact)) {
-    throw lib.usageError('install <app.js | app.hbc | bundle directory>');
+    throw usage('install <app.js | app.hbc | bundle directory>');
   }
   const script = statSync(artifact).isDirectory()
     ? ['app.hbc', 'app.js']
@@ -609,7 +637,14 @@ async function install(ctx, argv) {
 }
 
 async function launch(ctx, argv) {
-  const o = lib.options(argv, { values: ['title-bar'], lists: ['arg'] });
+  const { opts: o, rest } = options(argv, {
+    'title-bar': 'string',
+    arg: 'list',
+    'no-fit': 'boolean',
+  });
+  if (rest.length)
+    throw usage('launch [--arg value]... [--title-bar=...] [--no-fit]');
+  o.arg ??= [];
   const session = requireSession(ctx);
   if (session.app) await stopApp(ctx, session);
   const installed = readJson(paths(ctx).installed);
@@ -626,7 +661,7 @@ async function launch(ctx, argv) {
   }
   mkdirSync(runtimeDir, { recursive: true });
   chmodSync(runtimeDir, 0o700);
-  const env = lib.displayEnvironment(process.env, session.display, {
+  const env = lib.displayEnvironment(BASE, session.display, {
     HOME: home,
     XDG_DATA_HOME: path.join(home, 'data'),
     XDG_CONFIG_HOME: path.join(home, 'config'),
@@ -664,7 +699,7 @@ async function launch(ctx, argv) {
   for (let waited = 0; waited < 20000 && !window; waited += 100) {
     if (!lib.alive(pid, 'solid-desktop')) {
       throw fail(
-        `the app ended as it started: ${lib.tail(readFileSync(files.appLog, 'utf8'))}`,
+        `the app ended as it started: ${tail(readFileSync(files.appLog, 'utf8'))}`,
       );
     }
     const found = await exec(
@@ -742,22 +777,23 @@ async function stop(ctx) {
 }
 
 async function key(ctx, argv) {
-  const o = lib.options(argv, { values: ['gap'] });
-  if (o._.length === 0) throw lib.usageError('key <name...>');
+  const { opts: o, rest } = options(argv, { gap: 'string' });
+  if (rest.length === 0) throw usage('key <name...> [--gap ms]');
+  const gap = integer(o.gap ?? '120', '--gap');
   const session = requireApp(ctx);
-  const keys = o._.map(lib.xkey);
+  const keys = rest.map(lib.xkey);
   await focus(session);
   await must(
     'xdotool',
-    ['key', '--clearmodifiers', '--delay', o.gap ?? '120', ...keys],
+    ['key', '--clearmodifiers', '--delay', String(gap), ...keys],
     { env: xenv(session) },
   );
   return { keys };
 }
 
 async function text(ctx, argv) {
-  const string = argv.join(' ');
-  if (!string) throw lib.usageError('text <string>');
+  const string = options(argv, {}).rest.join(' ');
+  if (!string) throw usage('text <string> (text -- --dashes types dashes)');
   const session = requireApp(ctx);
   await focus(session);
   await must(
@@ -769,7 +805,7 @@ async function text(ctx, argv) {
 }
 
 async function tap(ctx, argv) {
-  const [x, y] = lib.integers(argv, ['x', 'y']);
+  const [x, y] = integers(options(argv, {}).rest, ['x', 'y']);
   const session = requireApp(ctx);
   // Held 60 ms, as a hand does: a press and release in the same turn of
   // the runtime's loop arrive twice (see README-desktop.md).
@@ -794,8 +830,8 @@ async function tap(ctx, argv) {
 }
 
 async function swipe(ctx, argv) {
-  const [x1, y1, x2, y2, ms] = lib.integers(
-    argv,
+  const [x1, y1, x2, y2, ms] = integers(
+    options(argv, {}).rest,
     ['x1', 'y1', 'x2', 'y2', 'ms'],
     { ms: '300' },
   );
@@ -807,9 +843,11 @@ async function swipe(ctx, argv) {
 }
 
 async function wheel(ctx, argv) {
-  const [x, y, dy, dx] = lib.integers(argv, ['x', 'y', 'dy', 'dx'], {
-    dx: '0',
-  });
+  const [x, y, dy, dx] = integers(
+    options(argv, {}).rest,
+    ['x', 'y', 'dy', 'dx'],
+    { dx: '0' },
+  );
   const session = requireApp(ctx);
   await must('xdotool', lib.wheelArgs(session.app.window, x, y, dy, dx), {
     env: xenv(session),
@@ -818,9 +856,12 @@ async function wheel(ctx, argv) {
 }
 
 async function shot(ctx, argv) {
-  const o = lib.options(argv);
+  const { opts: o, rest } = options(argv, {
+    root: 'boolean',
+    settle: 'boolean',
+  });
   const out = path.resolve(
-    o._[0] ?? path.join(ctx.scratch, `shot-${Date.now()}.png`),
+    rest[0] ?? path.join(ctx.scratch, `shot-${Date.now()}.png`),
   );
   const session = requireSession(ctx);
   const app = session.app && lib.alive(session.app.pid, 'solid-desktop');
@@ -830,16 +871,16 @@ async function shot(ctx, argv) {
   await must('import', ['-silent', '-window', target, `png:${out}`], {
     env: xenv(session),
   });
-  const size = lib.pngSize(readFileSync(out));
-  if (!size) throw fail(`${out} is not a PNG`);
+  const size = pngSize(readFileSync(out));
   return { path: out, ...size, window: target === 'root' ? 'root' : 'app' };
 }
 
 async function resize(ctx, argv) {
-  const [width, height] = lib.integers(argv, ['width', 'height']);
+  const [width, height] = integers(options(argv, {}).rest, ['width', 'height']);
+  if (width < 64 || height < 64) throw usage('resize: at least 64x64');
   const session = requireApp(ctx);
   if (width > session.width || height > session.height) {
-    throw lib.usageError(
+    throw usage(
       `${width}x${height} is larger than the display (${session.width}x${session.height}): "up --size" a larger one`,
     );
   }
@@ -847,13 +888,18 @@ async function resize(ctx, argv) {
 }
 
 async function perf(ctx, argv) {
-  const o = lib.options(argv, { values: ['seconds', 'out', 'keys', 'gap'] });
-  const seconds = lib.seconds(o.seconds, 'seconds', 5);
-  const session = requireApp(ctx);
+  const { opts: o } = options(argv, {
+    seconds: 'string',
+    out: 'string',
+    keys: 'string',
+    gap: 'string',
+  });
+  const window = seconds(o.seconds, 'seconds', 5);
   const keys = o.keys ? o.keys.split(',').map(lib.xkey) : [];
-  const gap = Number(o.gap ?? 250);
+  const gap = integer(o.gap ?? '250', '--gap');
+  const session = requireApp(ctx);
   await stats(ctx, session);
-  const until = Date.now() + seconds * 1000;
+  const until = Date.now() + window * 1000;
   if (keys.length) await focus(session);
   for (let i = 0; keys.length && Date.now() + gap < until; i++) {
     await exec('xdotool', ['key', keys[i % keys.length]], {
@@ -866,6 +912,7 @@ async function perf(ctx, argv) {
   const file = path.resolve(
     o.out ?? path.join(ctx.scratch, `perf-${Date.now()}.json`),
   );
+  mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, JSON.stringify(raw, null, 2));
   return {
     ...lib.perfResult(raw),
@@ -877,9 +924,9 @@ async function perf(ctx, argv) {
 }
 
 async function idle(ctx, argv) {
-  const o = lib.options(argv, { values: ['seconds', 'settle'] });
-  const seconds = lib.seconds(o.seconds, 'seconds', 5);
-  const settleSeconds = lib.seconds(o.settle, 'settle', 5);
+  const { opts: o } = options(argv, { seconds: 'string', settle: 'string' });
+  const window = seconds(o.seconds, 'seconds', 5);
+  const settleSeconds = seconds(o.settle, 'settle', 5);
   const session = requireApp(ctx);
   // Until neither a frame nor a wake of the loop for 300 ms, at most
   // --settle seconds; then the window is measured either way.
@@ -889,28 +936,27 @@ async function idle(ctx, argv) {
   });
   await stats(ctx, session);
   const before = lib.threadSwitches(session.app.pid);
-  await sleep(seconds * 1000);
+  await sleep(window * 1000);
   const after = lib.threadSwitches(session.app.pid);
-  const window = await stats(ctx, session);
+  const measured = await stats(ctx, session);
   const woken = lib.wokenThreads(before, after);
   const result = {
-    seconds: Number((window.ms / 1000).toFixed(2)),
-    framesDrawn: window.presents,
-    framesRun: window.frames,
-    wakeups: window.wakeups,
+    seconds: Number((measured.ms / 1000).toFixed(2)),
+    framesDrawn: measured.presents,
+    framesRun: measured.frames,
+    wakeups: measured.wakeups,
     threadWakeups: Object.fromEntries(
       woken.map(([thread, count]) => [thread.replace(/ \d+$/, ''), count]),
     ),
     settled: settled.settled,
     settleMs: settled.waitedMs,
-    ...lib.idleVerdict(window),
+    ...lib.idleVerdict(measured),
   };
   if (!result.pass) {
-    throw Object.assign(
-      fail(
-        `not idle: ${window.frames} frames run, ${window.presents} drawn, ${window.wakeups} loop wakeups in ${result.seconds} s`,
-      ),
-      { result },
+    throw fail(
+      `not idle: ${measured.frames} frames run, ${measured.presents} drawn, ${measured.wakeups} loop wakeups in ${result.seconds} s`,
+      EXIT.failed,
+      result,
     );
   }
   return result;
@@ -932,7 +978,15 @@ async function mem(ctx) {
 }
 
 async function logs(ctx, argv) {
-  const o = lib.options(argv, { values: ['since', 'tail'] });
+  const { opts: o } = options(argv, {
+    since: 'string',
+    tail: 'string',
+    follow: 'boolean',
+    stats: 'boolean',
+  });
+  if (o.since !== undefined && !['last', 'launch'].includes(o.since))
+    throw usage('logs --since last|launch');
+  const count = integer(o.tail ?? '200', '--tail');
   const session = requireSession(ctx);
   const file = paths(ctx).appLog;
   if (!existsSync(file)) throw fail('no app has been launched');
@@ -956,7 +1010,6 @@ async function logs(ctx, argv) {
     .redact(text)
     .split('\n')
     .filter((line) => line && (o.stats || !line.startsWith('SOLID_STATS ')));
-  const count = lib.integer(o.tail ?? '200', '--tail');
   return { path: file, lines: lines.slice(-count), total: lines.length };
 }
 
@@ -993,7 +1046,7 @@ const ROLES = {
  * pixels. Nodes without semantics are not in it.
  */
 async function tree(ctx, argv) {
-  const o = lib.options(argv);
+  const { opts: o } = options(argv, { overflow: 'boolean' });
   const session = requireApp(ctx);
   if (!session.bus) {
     throw fail(
@@ -1070,20 +1123,16 @@ async function tree(ctx, argv) {
   };
   if (!o.overflow) return result;
   result.overflow = lib.overflow(nodes, result.viewport);
-  if (result.overflow.length > 0) {
-    throw Object.assign(
-      fail(`${result.overflow.length} visible nodes leave the window`),
-      { result },
-    );
-  }
+  result.exitCode = result.overflow.length ? EXIT.failed : 0;
   return result;
 }
 
 async function record(ctx, argv) {
-  const o = lib.options(argv, { values: ['seconds'] });
-  const out = o._[0] && path.resolve(o._[0]);
-  if (!out) throw lib.usageError('record <out.mp4> --seconds N');
-  const seconds = lib.seconds(o.seconds, 'seconds', 5);
+  const { opts: o, rest } = options(argv, { seconds: 'string' });
+  const out = path.resolve(
+    rest[0] ?? path.join(ctx.scratch, `record-${Date.now()}.mp4`),
+  );
+  const length = seconds(o.seconds, 'seconds', 5);
   const session = requireSession(ctx);
   await must(
     'ffmpeg',
@@ -1100,16 +1149,16 @@ async function record(ctx, argv) {
       '-i',
       `:${session.display}`,
       '-t',
-      `${seconds}`,
+      `${length}`,
       '-pix_fmt',
       'yuv420p',
       out,
     ],
-    { env: xenv(session), timeout: (seconds + 20) * 1000 },
+    { env: xenv(session), timeout: (length + 20) * 1000 },
   );
   return {
     path: out,
-    seconds,
+    seconds: length,
     width: session.width,
     height: session.height,
     bytes: statSync(out).size,
@@ -1118,10 +1167,37 @@ async function record(ctx, argv) {
 
 const verb = (summary, usage, run) => ({ summary, usage, run });
 
+/** What `lab doctor` checks: the display tools, AT-SPI, cargo and Hermes. */
+function doctor(probe) {
+  const src = hermes(probe.env, 'HERMES_SRC', 'hermes');
+  const built = hermes(probe.env, 'HERMES_BUILD', 'hermes-build');
+  return [
+    ...['Xvfb', 'openbox', 'xdotool', 'xprop'].map((tool) =>
+      probe.tool(tool, 'up'),
+    ),
+    probe.tool('import', 'up and shot: ImageMagick'),
+    probe.tool('cargo', 'build compiles the runtime'),
+    probe.file('hermes source', src, 'build: set HERMES_SRC'),
+    probe.file('hermes build', built, 'build: set HERMES_BUILD'),
+    probe.tool('ffmpeg', 'record', 'warn'),
+    probe.tool('dbus-daemon', 'tree', 'warn'),
+    probe.tool('busctl', 'tree', 'warn'),
+    {
+      name: 'at-spi',
+      status: LAUNCHER && REGISTRY ? 'ok' : 'warn',
+      detail:
+        LAUNCHER && REGISTRY
+          ? `${LAUNCHER}, ${REGISTRY}`
+          : 'at-spi-bus-launcher or at-spi2-registryd missing (tree)',
+    },
+  ];
+}
+
 export default {
   name: 'desktop',
   // One private display per agent: agents never wait for each other here.
-  device: `desktop-${agent}`,
+  device: (env, agent) => `desktop-${agent}`,
+  doctor,
   summary:
     'Linux desktop runtime (solid-desktop) on a private Xvfb display with openbox; Mesa software GL',
   verbs: {

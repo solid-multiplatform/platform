@@ -1,88 +1,21 @@
-// Helpers of the desktop and Windows targets: option parsing, key names,
-// input sequences, the runtime's SOLID_STATS line, PNG sizes, /proc
-// readings, the environment an app runs in, running a program and bundling
-// an app. The targets (../targets/desktop.mjs, ../targets/windows.mjs) hold
-// the sessions.
+// Helpers of the desktop and Windows targets: key names, input sequences,
+// the runtime's SOLID_STATS line, /proc readings, the environment an app runs
+// in and bundling an app. Options, numbers, errors and child processes are
+// lib/cli.mjs's; the targets (../targets/desktop.mjs, ../targets/windows.mjs)
+// hold the sessions.
 import path from 'node:path';
-import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-
-/**
- * `--name value`, `--name=value`, repeatable values and bare flags.
- * `spec.values` and `spec.lists` name options that take a value; anything
- * else that starts with `--` is a flag. Returns `{ _: positionals, ... }`.
- */
-export function options(argv, spec = {}) {
-  const values = new Set(spec.values ?? []);
-  const lists = new Set(spec.lists ?? []);
-  const out = { _: [] };
-  for (const name of lists) out[name] = [];
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === '--') {
-      out._.push(...argv.slice(i + 1));
-      break;
-    }
-    if (!arg.startsWith('--')) {
-      out._.push(arg);
-      continue;
-    }
-    const eq = arg.indexOf('=');
-    const name = arg.slice(2, eq === -1 ? undefined : eq);
-    if (values.has(name) || lists.has(name)) {
-      const value = eq === -1 ? argv[++i] : arg.slice(eq + 1);
-      if (value === undefined) throw usageError(`--${name} needs a value`);
-      if (lists.has(name)) out[name].push(value);
-      else out[name] = value;
-    } else {
-      out[name] = eq === -1 ? true : arg.slice(eq + 1);
-    }
-  }
-  return out;
-}
-
-export function usageError(message) {
-  return Object.assign(new Error(message), { exitCode: 2 });
-}
+import { EXIT, exec, fail, options, tail } from './cli.mjs';
 
 /** `1280x720` → `{ width: 1280, height: 720 }`. */
 export function parseSize(text) {
   const match = /^(\d+)x(\d+)$/.exec(String(text));
-  if (!match) throw usageError(`size "${text}" is not WIDTHxHEIGHT`);
+  if (!match) throw fail(`size "${text}" is not WIDTHxHEIGHT`, EXIT.usage);
   const [width, height] = [Number(match[1]), Number(match[2])];
   if (width < 64 || height < 64 || width > 8192 || height > 8192) {
-    throw usageError(`size ${text} is outside 64..8192`);
+    throw fail(`size ${text} is outside 64..8192`, EXIT.usage);
   }
   return { width, height };
-}
-
-/** A whole number from an argument, or a usage error naming it. */
-export function integer(value, name) {
-  const number = Number(value);
-  if (value === undefined || !Number.isInteger(number)) {
-    throw usageError(`${name} must be a whole number, not "${value}"`);
-  }
-  return number;
-}
-
-/**
- * Whole-number positionals by name: `integers(['1', '2'], ['x', 'y'])` →
- * `[1, 2]`. A name in `defaults` may be left out; any other missing one is
- * a usage error.
- */
-export function integers(argv, names, defaults = {}) {
-  return names.map((name, i) => integer(argv[i] ?? defaults[name], name));
-}
-
-/** A positive number of seconds from an option, or a usage error. */
-export function seconds(value, name, fallback) {
-  const number = Number(value ?? fallback);
-  if (!(number > 0) || !Number.isFinite(number)) {
-    throw usageError(
-      `--${name} must be a positive number of seconds, not "${value}"`,
-    );
-  }
-  return number;
 }
 
 /**
@@ -204,7 +137,7 @@ export function qemuChord(name) {
     if (known) return known;
     if (/^[a-z0-9]$/i.test(part)) return `KEY_${part.toUpperCase()}`;
     if (/^KEY_[A-Z0-9_]+$/.test(part)) return part;
-    throw usageError(`no QEMU key for "${part}"`);
+    throw fail(`no QEMU key for "${part}"`, EXIT.usage);
   });
 }
 
@@ -254,7 +187,10 @@ export function qemuKeysFor(char) {
   if (/^[A-Z]$/.test(char)) return ['KEY_LEFTSHIFT', `KEY_${char}`];
   if (PLAIN[char]) return [`KEY_${PLAIN[char]}`];
   if (SHIFTED[char]) return ['KEY_LEFTSHIFT', `KEY_${SHIFTED[char]}`];
-  throw usageError(`cannot type ${JSON.stringify(char)} with a US layout`);
+  throw fail(
+    `cannot type ${JSON.stringify(char)} with a US layout`,
+    EXIT.usage,
+  );
 }
 
 /**
@@ -320,14 +256,6 @@ export function perfResult(stats) {
     periodMs: stats.periodMs,
     wakeups: stats.wakeups,
   };
-}
-
-/** Width and height from a PNG's header, or undefined if it is not one. */
-export function pngSize(buffer) {
-  const signature = '89504e470d0a1a0a';
-  if (buffer.length < 24 || buffer.subarray(0, 8).toString('hex') !== signature)
-    return undefined;
-  return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
 }
 
 /** Whether `pid` is a live process whose command line contains `name`. */
@@ -434,61 +362,22 @@ export function desktopBuildScript(script) {
   const words = script.trim().split(/\s+/);
   const at = words.findIndex((w) => /host-desktop\/cli\/index\.mjs$/.test(w));
   if (at === -1 || words[at + 1] !== 'build') return undefined;
-  const parsed = options(words.slice(at + 2), {
-    values: ['out'],
-    lists: ['assets'],
-  });
-  return {
-    entry: parsed._[0],
-    assets: parsed.assets,
-    bytecode: parsed.bytecode === true,
-  };
-}
-
-/** The last `lines` lines of a text, for error messages. */
-export function tail(text, lines = 15) {
-  return text.split('\n').slice(-lines).join('\n');
-}
-
-export function fail(message, exitCode = 1) {
-  return Object.assign(new Error(message), { exitCode });
-}
-
-/**
- * Runs a program to its end: `{ code, stdout, stderr }`, never throws.
- * `options.input` is written to its standard input.
- */
-export function exec(command, args, { input, ...options } = {}) {
-  return new Promise((resolve) => {
-    const child = execFile(
-      command,
-      args,
-      { encoding: 'utf8', maxBuffer: 64 << 20, ...options },
-      (error, stdout, stderr) => {
-        const code = !error
-          ? 0
-          : error.code === 'ENOENT'
-            ? 127
-            : typeof error.code === 'number'
-              ? error.code
-              : 1;
-        resolve({ code, stdout, stderr: stderr || error?.message || '' });
-      },
-    );
-    child.stdin?.on('error', () => {});
-    child.stdin?.end(input);
-  });
-}
-
-/** `exec` that throws, with the end of the program's output, unless it succeeded. */
-export async function must(command, args, options) {
-  const result = await exec(command, args, options);
-  if (result.code !== 0) {
-    throw fail(
-      `${command} ${args.slice(0, 3).join(' ')} failed (${result.code}): ${tail(result.stderr || result.stdout, 8)}`,
-    );
+  let parsed;
+  try {
+    parsed = options(words.slice(at + 2), {
+      out: 'string',
+      assets: 'list',
+      bytecode: 'boolean',
+      minify: 'boolean',
+    });
+  } catch {
+    return undefined;
   }
-  return result.stdout;
+  return {
+    entry: parsed.rest[0],
+    assets: parsed.opts.assets ?? [],
+    bytecode: parsed.opts.bytecode === true,
+  };
 }
 
 /**
@@ -504,19 +393,21 @@ export async function bundleApp({
   assets = [],
   bytecode,
   runtime,
+  env = process.env,
 }) {
   let pkg;
   try {
     pkg = JSON.parse(readFileSync(path.join(appDir, 'package.json'), 'utf8'));
   } catch {
-    throw usageError(`${appDir} has no package.json`);
+    throw fail(`${appDir} has no package.json`, EXIT.usage);
   }
   const script = desktopBuildScript(pkg.scripts?.['build:desktop']);
   entry ??= script?.entry ?? 'src/main.desktop.tsx';
   if (assets.length === 0) assets = script?.assets ?? [];
   rmSync(out, { recursive: true, force: true });
+  // Node 24 from the tools' PATH, whatever node runs the lab.
   const built = await exec(
-    process.execPath,
+    'node',
     [
       path.join(repoRoot, 'packages/host-desktop/cli/index.mjs'),
       'build',
@@ -529,9 +420,10 @@ export async function bundleApp({
     {
       cwd: appDir,
       env: {
-        ...process.env,
+        ...env,
         ...(runtime ? { SOLID_DESKTOP_RUNTIME: runtime } : {}),
       },
+      timeout: 600_000,
     },
   );
   if (built.code !== 0) {

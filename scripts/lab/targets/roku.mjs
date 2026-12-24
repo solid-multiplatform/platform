@@ -146,6 +146,8 @@ let connection;
  * identifying values become secrets before anything is printed).
  */
 async function connect(ctx) {
+  // A test passes its own device as ctx.roku.
+  if (ctx.roku) return ctx.roku;
   if (connection) return connection;
   let device;
   try {
@@ -1065,16 +1067,32 @@ export function frameStats(rows, fromNs, windowMs) {
   };
 }
 
+/**
+ * Launches the dev app and waits for app-ui and a quiet screen: what perf
+ * measures from. `{ settle: { settled, ms } }`.
+ */
+async function relaunch(roku, params, settleSeconds) {
+  await roku.call('ecp', 'Launch', (device) =>
+    rokuDevice.launch(device, 'dev', params),
+  );
+  const ready = await waitFor(async () => Boolean(await appUi(roku)), 30_000);
+  if (!ready) throw fail('The dev app did not answer app-ui after launch.');
+  return { settle: await settleFrames(roku, settleSeconds * 1000) };
+}
+
 async function perfettoPerf(ctx, roku, opts, steps, params) {
-  const processor = findTraceProcessor();
+  const processor = ctx.traceProcessor ?? findTraceProcessor();
   if (!processor) return { skipped: 'no trace_processor_shell found' };
   // Tracing is read when the channel starts: leave it, enable, relaunch.
   await ensureOn(ctx, roku);
+  // Whether the app was in front: a refusal from here on relaunches it, so
+  // the ECP fallback has the app to sample.
+  let left = false;
   if ((await activeApp(roku)).id === 'dev') {
     await roku.call('key', 'Home', (device) =>
       rokuDevice.keypress(device, 'Home'),
     );
-    const left = await waitFor(
+    left = await waitFor(
       async () => (await activeApp(roku)).id !== 'dev',
       10_000,
     );
@@ -1083,14 +1101,14 @@ async function perfettoPerf(ctx, roku, opts, steps, params) {
   try {
     await roku.ecp('perfetto/enable/dev', { method: 'POST' });
   } catch (error) {
-    return { skipped: `Perfetto enable refused (${error.message})` };
+    return { skipped: `Perfetto enable refused (${error.message})`, left };
   }
   const trace = path.join(ctx.scratch, `perf-${stamp()}.perfetto-trace`);
   let capture;
   try {
     capture = await captureTrace(roku.device.ip, trace);
   } catch (error) {
-    return { skipped: `Perfetto session failed (${error.message})` };
+    return { skipped: `Perfetto session failed (${error.message})`, left };
   }
   let started;
   let tvStart;
@@ -1099,12 +1117,7 @@ async function perfettoPerf(ctx, roku, opts, steps, params) {
   let counters;
   let settle;
   try {
-    await roku.call('ecp', 'Launch', (device) =>
-      rokuDevice.launch(device, 'dev', params),
-    );
-    const ready = await waitFor(async () => Boolean(await appUi(roku)), 30_000);
-    if (!ready) throw fail('The dev app did not answer app-ui after launch.');
-    settle = await settleFrames(roku, (opts.settle ?? 10) * 1000);
+    ({ settle } = await relaunch(roku, params, opts.settle ?? 10));
     counters = await withCounters(roku, async () => {
       // The TV's own clock at the window's start: ECP stamps its answers.
       tvStart = (await frameRate(roku)).at;
@@ -1178,8 +1191,12 @@ async function perf(ctx, argv) {
   if (source !== 'ecp') {
     result = await perfettoPerf(ctx, roku, opts, steps, params);
     if (result.skipped) {
+      if (result.left) {
+        // perf left the app for Perfetto: bring it back to sample it.
+        const { settle } = await relaunch(roku, params, opts.settle ?? 10);
+        note = `${result.skipped}; relaunched the app (settled in ${settle.ms} ms) and sampled ECP instead`;
+      } else note = result.skipped + '; sampled ECP instead';
       if (source === 'perfetto') throw fail(result.skipped);
-      note = result.skipped + '; sampled ECP instead';
       result = undefined;
     }
   }
@@ -1480,9 +1497,35 @@ async function logs(ctx, argv) {
   };
 }
 
+/** What `lab doctor` checks: the device file's Roku and trace_processor. */
+function doctor(probe) {
+  const processor = findTraceProcessor();
+  const set = ['ROKU_DEV_IP', 'ROKU_DEV_PASSWORD'].filter(
+    (name) => probe.env[name],
+  );
+  return [
+    {
+      name: 'device file',
+      status: set.length === 2 ? 'ok' : 'missing',
+      detail:
+        set.length === 2
+          ? 'ROKU_DEV_IP and ROKU_DEV_PASSWORD set'
+          : 'ROKU_DEV_IP and ROKU_DEV_PASSWORD are needed ($SMP_DEVICE_ENV)',
+    },
+    {
+      name: 'trace_processor',
+      status: processor ? 'ok' : 'warn',
+      detail: processor
+        ? processor.version
+        : 'not found: perf samples ECP frame rate (no frame times)',
+    },
+  ];
+}
+
 export default {
   name: 'roku',
   device: 'roku',
+  doctor,
   summary: "the owner's Roku TV (ECP, developer installer, consoles)",
   verbs: {
     status: {

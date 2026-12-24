@@ -30,12 +30,13 @@ import {
   patchIni,
   percentile,
   perfettoConfig,
-  pngSize,
   PROFILES,
   sdkTools,
+  semanticParents,
   wakeups,
   withPackageId,
 } from '../lib/android.mjs';
+import { pngSize } from '../lib/png.mjs';
 import phone from '../targets/phone.mjs';
 import tv from '../targets/tv.mjs';
 
@@ -136,11 +137,55 @@ test('parseHierarchy keeps the XML nesting, text and boxes', () => {
 test('nestVirtualNodes puts virtual nodes in the earlier container holding them', () => {
   const nodes = nestVirtualNodes(parseHierarchy(HIERARCHY));
   assert.equal(nodes[4].parent, 3);
-  assert.equal(nodes[4].inferredParent, true);
+  assert.equal(nodes[4].parentFrom, 'inferred');
   assert.equal(nodes[5].parent, 3);
   // The tab bar button is outside the row: it stays on the host view.
   assert.equal(nodes[6].parent, 2);
-  assert.equal(nodes[6].inferredParent, undefined);
+  assert.equal(nodes[6].parentFrom, undefined);
+});
+
+test('semanticParents takes the parent a host names over inference', () => {
+  // The same page from a host that names its virtual nodes: the tab bar
+  // button's centre lies inside the row's box, but its semantic parent is
+  // the tab list, which inference would never pick.
+  const node = (id, resourceId, x, y, width, height) => ({
+    id,
+    type: 'android.widget.Button',
+    resourceId,
+    x,
+    y,
+    width,
+    height,
+    visible: true,
+    clipped: false,
+    parent: 0,
+  });
+  const nodes = [
+    { ...node(0, undefined, 0, 0, 1080, 2400), parent: undefined },
+    { ...node(1, 'smp:id/semantics-1', 63, 1357, 1017, 452) },
+    { ...node(2, 'smp:id/semantics-2', 0, 2153, 1080, 148) },
+    node(3, 'smp:id/semantics-3-in-1', 63, 1357, 363, 452),
+    node(4, 'smp:id/semantics-4-in-2', 63, 1700, 217, 148),
+    node(5, 'smp:id/semantics-5-in-9', 300, 300, 10, 10),
+  ];
+  for (const n of nodes.slice(1, 3)) n.type = 'android.widget.ListView';
+  assert.equal(semanticParents(nodes), 5);
+  nestVirtualNodes(nodes);
+  assert.deepEqual(
+    nodes.map((n) => [n.parent, n.parentFrom]),
+    [
+      [undefined, undefined],
+      [0, undefined],
+      [0, undefined],
+      [1, 'semantics'],
+      [2, 'semantics'],
+      // A parent uiautomator did not list: the node stays on the host view.
+      [0, undefined],
+    ],
+  );
+  assert.equal(nodes[3].semanticsId, 3);
+  assert.equal(nodes[3].resourceId, undefined);
+  assert.equal(semanticParents(parseHierarchy(HIERARCHY)), 0);
 });
 
 test('findOverflow lists a card that leaves its row, and marks it clipped', () => {
@@ -215,8 +260,17 @@ test('frameStats counts motion intervals and the refreshes they lost', () => {
   assert.equal(stats.fps, 4);
   assert.equal(stats.motionFrames, 6);
   assert.equal(stats.missedFrames, 1);
+  assert.equal(stats.contentFps, 60);
+  assert.equal(stats.missedContentFrames, 1);
   assert.equal(stats.frameTimeMs.max, 33.4);
   assert.equal(stats.frameTimeMs.p50, 16.6);
+  // 30 fps content (a launcher's video) misses a refresh every frame but
+  // none of its own frames; one frame late by its own cadence is one missed.
+  const video = [0, 33.3, 66.7, 100, 133.3, 200, 233.3].map((t) => t * ms);
+  const thirty = frameStats(video, 1);
+  assert.equal(thirty.missedFrames, 8);
+  assert.equal(thirty.contentFps, 30);
+  assert.equal(thirty.missedContentFrames, 1);
   const idle = frameStats([], 10);
   assert.deepEqual(idle.frameTimeMs, {
     p50: null,
@@ -225,6 +279,8 @@ test('frameStats counts motion intervals and the refreshes they lost', () => {
     max: null,
   });
   assert.equal(idle.missedFrames, 0);
+  assert.equal(idle.contentFps, null);
+  assert.equal(idle.missedContentFrames, 0);
 });
 
 test('percentile is nearest-rank', () => {
@@ -379,6 +435,8 @@ test('pngSize reads IHDR; isBlank reads a raw capture', () => {
     () => pngSize(Buffer.from('GIF89a, not a PNG at all')),
     /Not a PNG/,
   );
+  // lib/png.mjs is the lab's one PNG reader: android.mjs has none of its own.
+  assert.equal(typeof pngSize, 'function');
   const raw = Buffer.alloc(16 + 4 * 4 * 4);
   raw.writeUInt32LE(4, 0);
   raw.writeUInt32LE(4, 4);
@@ -605,8 +663,13 @@ test('ownBuildScript takes only a build.mjs that follows the gallery', () => {
   assert.equal(ownBuildScript(demo, 'phone'), false);
   assert.equal(ownBuildScript(demo, 'tv'), false);
   assert.equal(
-    ownBuildScript('process.env.GALLERY_SCRATCH', 'tv'),
+    ownBuildScript('process.env.GALLERY_SCRATCH; GALLERY_OUT', 'tv'),
     false,
     'no --tv',
+  );
+  assert.equal(
+    ownBuildScript("process.env.GALLERY_SCRATCH; '--tv'", 'tv'),
+    false,
+    'no GALLERY_OUT: its APK and key would land in the checkout',
   );
 });

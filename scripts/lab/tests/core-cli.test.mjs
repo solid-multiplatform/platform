@@ -8,7 +8,18 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { formatHuman, options, parseDuration, run } from '../lib/cli.mjs';
+import {
+  exec,
+  formatHuman,
+  integer,
+  integers,
+  must,
+  number,
+  options,
+  parseDuration,
+  run,
+} from '../lib/cli.mjs';
+import { toolEnv } from '../lib/env.mjs';
 
 const lab = fileURLToPath(new URL('../lab.mjs', import.meta.url));
 
@@ -54,6 +65,66 @@ test('options', () => {
     () => options(['--seconds', 'x'], { seconds: 'number' }),
     (e) => e.exitCode === 2,
   );
+  assert.throws(
+    () => options(['--seconds', ''], { seconds: 'number' }),
+    (e) => e.exitCode === 2,
+  );
+  // A negative number is a positional (wheel 10 10 -3), not an option.
+  assert.deepEqual(options(['10', '-3'], {}).rest, ['10', '-3']);
+});
+
+test('numbers from arguments are usage errors, never NaN', () => {
+  assert.equal(integer('-4', 'dy'), -4);
+  for (const bad of ['4.5', 'x', '', undefined])
+    assert.throws(
+      () => integer(bad, 'x'),
+      (e) => e.exitCode === 2 && /x must be a whole number/.test(e.message),
+    );
+  assert.deepEqual(
+    integers(['1', '2', '3', '4'], ['x1', 'y1', 'x2', 'y2', 'ms'], {
+      ms: '300',
+    }),
+    [1, 2, 3, 4, 300],
+  );
+  // swipe 1 2 3: y2 is missing.
+  assert.throws(
+    () => integers(['1', '2', '3'], ['x1', 'y1', 'x2', 'y2']),
+    (e) => e.exitCode === 2 && /y2/.test(e.message),
+  );
+  assert.throws(
+    () => integers(['1', '2', '3'], ['x', 'y']),
+    (e) => e.exitCode === 2,
+  );
+  assert.equal(number('0.5', 'seconds', 0.001), 0.5);
+  for (const bad of ['abc', '0', '-1', 'Infinity', undefined])
+    assert.throws(
+      () => number(bad, 'seconds', 0.001, 600),
+      (e) => e.exitCode === 2,
+    );
+});
+
+test('exec waits without blocking; must fails with the output', async () => {
+  assert.equal((await exec('/nonexistent/program')).code, 127);
+  const echoed = await exec('cat', [], { input: 'through stdin' });
+  assert.deepEqual([echoed.code, echoed.stdout], [0, 'through stdin']);
+  const bytes = await exec('printf', ['\\x89PNG'], { binary: true });
+  assert.ok(Buffer.isBuffer(bytes.stdout) && bytes.stdout[0] === 0x89);
+  assert.equal((await exec('sleep', ['5'], { timeout: 100 })).code, 124);
+  await assert.rejects(
+    must('sh', ['-c', 'echo bad >&2; exit 3']),
+    (e) => e.exitCode === 1 && /bad/.test(e.message),
+  );
+});
+
+test('child processes get the tools and none of the device file', () => {
+  const env = toolEnv(
+    { PATH: '/usr/bin', ANDROID_SERIAL: 'x', HOME: '/h' },
+    '/h',
+  );
+  assert.equal(env.ANDROID_SERIAL, undefined);
+  assert.match(env.PATH, /\/usr\/bin$/);
+  assert.equal(env.JAVA_HOME, '/usr/lib/jvm/java-21-openjdk');
+  assert.equal(env.ANDROID_HOME, '/h/Android/Sdk');
 });
 
 test('human output and child processes', () => {
@@ -97,6 +168,23 @@ test('lab.mjs commands and exit codes', (t) => {
   assert.equal(help.code, 0);
   assert.match(help.stdout, /Targets: roku, phone, tv, desktop, windows/);
   assert.match(labRun(home, ['roku', 'help']).stdout, /tap\s+unsupported/);
+  // A target's own verbs are listed after the shared ones.
+  const phoneHelp = labRun(home, ['phone', 'help']).stdout;
+  for (const verb of [
+    'rotate',
+    'cutout',
+    'nav',
+    'ime',
+    'insets',
+    'fontscale',
+    'dark',
+  ])
+    assert.match(phoneHelp, new RegExp(`\\n  ${verb}\\b`), `phone ${verb}`);
+  assert.match(labRun(home, ['tv', 'help']).stdout, /rotate\s+unsupported/);
+  const desktopHelp = labRun(home, ['desktop', 'help'], 'agent-d').stdout;
+  assert.match(desktopHelp, /device desktop-agent-d/);
+  assert.match(desktopHelp, /\n {2}resize /);
+  assert.match(desktopHelp, /\n {2}wheel /);
   assert.equal(labRun(home, ['nosuch']).code, 2);
   assert.equal(labRun(home, ['roku', 'frobnicate']).code, 2);
 
@@ -157,4 +245,29 @@ test('lab.mjs commands and exit codes', (t) => {
       .holder,
     null,
   );
+});
+
+test("doctor checks every target's toolchain", (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'lab-doctor-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const doctor = labRun(home, ['doctor', '--no-devices', '--json']).json();
+  const byTarget = Object.fromEntries(
+    doctor.targets.map((entry) => [entry.target, entry]),
+  );
+  const names = (target) => byTarget[target].checks.map((c) => c.name);
+  assert.deepEqual(Object.keys(byTarget), [
+    'roku',
+    'phone',
+    'tv',
+    'desktop',
+    'windows',
+  ]);
+  // No device file here: the Roku is not ready.
+  assert.equal(byTarget.roku.ready, false);
+  for (const name of ['adb', 'emulator', 'system image', 'kvm', 'jdk 21'])
+    assert.ok(names('phone').includes(name), `phone ${name}`);
+  for (const name of ['Xvfb', 'openbox', 'xdotool', 'cargo', 'hermes source'])
+    assert.ok(names('desktop').includes(name), `desktop ${name}`);
+  for (const name of ['virsh', 'domain', 'ssh', 'gh'])
+    assert.ok(names('windows').includes(name), `windows ${name}`);
 });

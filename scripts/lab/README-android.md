@@ -26,9 +26,10 @@ lab phone rotate landscape                    # phone only: rotate, cutout, nav
 lab phone down
 ```
 
-Every verb has `usage` and `summary` in its module; `lab phone <verb> --help`
-prints them (`lab phone help` lists only the standard verbs; the settings verbs
-below dispatch all the same). `status` and `build` take no lease (they do not
+Every verb has `usage` and `summary` in its module; `lab phone help` lists them
+all (the lab's standard verbs, then `phone also:` with the settings verbs below;
+on the TV `rotate`, `cutout` and `nav` show as unsupported) and
+`lab phone <verb> --help` prints one. `status` and `build` take no lease (they do not
 drive the device). Arguments are checked before the device is asked anything,
 so a usage error is exit 2 even when the emulator is down. A verb that needs the
 device wakes a display that went to sleep and dismisses the keyguard first (a
@@ -36,24 +37,24 @@ dark display draws nothing and would pass `idle`).
 
 ## Verbs
 
-| Verb                                                 | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `up [--gpu modes] [--wipe]`                          | Creates the AVD in the lab's AVD home when missing, starts `emulator -no-window -no-audio -no-boot-anim -no-snapshot-save -no-metrics -gpu <mode>` detached, waits for `sys.boot_completed`, keeps the screen on and dismisses the keyguard. `--gpu` is a comma list tried in order. A fresh boot restores the settings the verbs below change (they persist in the AVD's data): font scale 1, the image's theme (phone light, TV dark), and on the phone portrait, the Pixel cutout and gesture navigation. An emulator already up is left as it is (`alreadyUp: true`). |
-| `down`                                               | `adb -s <emulator> emu kill`, then SIGTERM/SIGKILL to this AVD's own qemu processes only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `status`                                             | Running, booted, Android release, size, density, the GPU mode and renderer it booted with, the app in front, this agent's app and its pid.                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `build <appDir>`                                     | An app whose `build.mjs` takes its scratch directory from `GALLERY_SCRATCH` (and `--tv` for the TV), as apps/gallery's does, builds through it under the agent's scratch; other apps (archive/mobile-demo's script writes to a fixed shared directory) are scaffolded with `solid-platform init` and built with `solid-platform build` (a debug APK). x86_64 only (`-Pabis`), no Gradle daemon left behind. The log is written as the build runs. The APK is copied to scratch and remembered.                                                                            |
-| `install [apk]`                                      | `adb install -r`; a signature mismatch uninstalls and retries once.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `launch`, `stop`                                     | `am start -W` (string extras with `--arg k=v`, a VIEW intent with `--deeplink`); `am force-stop`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `key`, `tap`, `swipe`, `text`                        | `input`. Keys take `KEYCODE_*`, numbers, or Up Down Left Right Select Back Home Menu Play Pause Rewind FastForward Enter Tab Escape Space Backspace Search.                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `shot [out.png] [--settle s]`                        | `screencap -p`. `--settle` first waits until two raw captures 500 ms apart are equal and not black.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `tree [--overflow] [--all]`                          | `uiautomator dump` of the app in front plus `dumpsys window`: `{ viewport, safeArea, rotation, package, nodes[], overflow? }`.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `perf --seconds N [--input script]`                  | A Perfetto trace while the input script runs; frame times from the app layer's buffer latches. The script is checked first; `perfetto --background-wait` returns once the data sources run, then the input starts. Falls back to `dumpsys SurfaceFlinger --latency` (`--source sf` forces it).                                                                                                                                                                                                                                                                            |
-| `idle --seconds N [--settle s]`                      | Frames drawn, Choreographer frame callbacks and thread wakeups with no input. Passes only against `baseline`: 0 frames, 0 callbacks and at most 1 main-thread wakeup a second (an idle Settings app: 0.2; a frame loop: 60). The wakeup limit is what catches a loop with `--source sf`, which cannot see callbacks.                                                                                                                                                                                                                                                      |
-| `mem`                                                | `dumpsys meminfo <package>` App Summary in bytes; `raw` is the full dump. `textureBytes` is absent (with a note) when meminfo has no GL rows, as with `-gpu host`.                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `logs [--since t] [--tags] [--follow [--seconds N]]` | logcat of the app's pid, or of the tags SolidTV, SolidRefresh and SolidMultiplatform. A follow holds the device's lease until Ctrl-C or `--seconds`; agents should bound it.                                                                                                                                                                                                                                                                                                                                                                                              |
-| `record <out.mp4> --seconds N`                       | `screenrecord` on the device, pulled to the path.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `insets`, `ime`, `fontscale`, `dark`                 | Both forms. `ime show <x> <y>` taps a text field and waits for the keyboard; `hide` sends Back.                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `rotate`, `cutout`, `nav`                            | Phone only; on the TV they exit 3 with `unsupported: true`. Each waits until the window manager's insets have changed and are stable.                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Verb                                                 | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `up [--gpu modes] [--wipe]`                          | Creates the AVD in the lab's AVD home when missing, starts `emulator -no-window -no-audio -no-boot-anim -no-snapshot-save -no-metrics -gpu <mode>` detached, waits for `sys.boot_completed`, keeps the screen on and dismisses the keyguard. `--gpu` is a comma list tried in order. A fresh boot restores the settings the verbs below change (they persist in the AVD's data): font scale 1, the image's theme (phone light, TV dark), and on the phone portrait, the Pixel cutout and gesture navigation. An emulator already up is left as it is (`alreadyUp: true`).                                     |
+| `down`                                               | `adb -s <emulator> emu kill`, then SIGTERM/SIGKILL to this AVD's own qemu processes only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `status`                                             | Running, booted, Android release, size, density, the GPU mode and renderer it booted with, the app in front, this agent's app and its pid.                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `build <appDir>`                                     | An app whose `build.mjs` takes its scratch directory from `GALLERY_SCRATCH` and its output directory from `GALLERY_OUT` (and `--tv` for the TV), as apps/gallery's does, builds through it under the agent's scratch (output in `<scratch>/build/out`, nothing written to the checkout); other apps (archive/mobile-demo's script writes to a fixed shared directory) are scaffolded with `solid-platform init` and built with `solid-platform build` (a debug APK). x86_64 only (`-Pabis`), no Gradle daemon left behind. The log is written as the build runs. The APK is copied to scratch and remembered. |
+| `install [apk]`                                      | `adb install -r`; a signature mismatch uninstalls and retries once.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `launch`, `stop`                                     | `am start -W` (string extras with `--arg k=v`, a VIEW intent with `--deeplink`); `am force-stop`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `key`, `tap`, `swipe`, `text`                        | `input`. Keys take `KEYCODE_*`, numbers, or Up Down Left Right Select Back Home Menu Play Pause Rewind FastForward Enter Tab Escape Space Backspace Search.                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `shot [out.png] [--settle s]`                        | `screencap -p`. `--settle` first waits until two raw captures 500 ms apart are equal and not black.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `tree [--overflow] [--all]`                          | `uiautomator dump` of the app in front plus `dumpsys window`: `{ viewport, safeArea, rotation, package, nodes[], overflow? }`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `perf --seconds N [--input script]`                  | A Perfetto trace while the input script runs; frame times from the app layer's buffer latches. The script is checked first; `perfetto --background-wait` returns once the data sources run, then the input starts. Falls back to `dumpsys SurfaceFlinger --latency` (`--source sf` forces it). `missedFrames` counts lost display refreshes; `contentFps` and `missedContentFrames` measure against the rate the content runs at (below).                                                                                                                                                                     |
+| `idle --seconds N [--settle s]`                      | Frames drawn, Choreographer frame callbacks and thread wakeups with no input. Passes only against `baseline`: 0 frames, 0 callbacks and at most 1 main-thread wakeup a second (an idle Settings app: 0.2; a frame loop: 60). The wakeup limit is what catches a loop with `--source sf`, which cannot see callbacks.                                                                                                                                                                                                                                                                                          |
+| `mem`                                                | `dumpsys meminfo <package>` App Summary in bytes; `raw` is the full dump. `textureBytes` is absent (with a note) when meminfo has no GL rows, as with `-gpu host`.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `logs [--since t] [--tags] [--follow [--seconds N]]` | logcat of the app's pid, or of the tags SolidTV, SolidRefresh and SolidMultiplatform. A follow holds the device's lease until Ctrl-C or `--seconds`; agents should bound it.                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `record <out.mp4> --seconds N`                       | `screenrecord` on the device, pulled to the path.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `insets`, `ime`, `fontscale`, `dark`                 | Both forms. `ime show <x> <y>` taps a text field and waits for the keyboard; `hide` sends Back.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `rotate`, `cutout`, `nav`                            | Phone only; on the TV they exit 3 with `unsupported: true`. Each waits until the window manager's insets have changed and are stable.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 An input script (`--input` of `perf`) is `key`, `tap`, `swipe`, `text` and
 `sleep <ms>` commands separated by `;` or new lines; `@file` reads one from a
@@ -93,6 +94,13 @@ On this workstation (Radeon RX 7900 XT, Mesa 26.3, emulator 37.1.11), 2026-12-24
 The builds ran while other agents used the machine; the earlier 60 s TV build
 reused a warm Gradle daemon, which the lab no longer leaves behind.
 
+The integrated tool from a cold start (`node scripts/lab/lab.mjs`, one lease per
+emulator, 2026-12-24): phone `up` 20.3 s (boot 18.2 s), `build apps/gallery`
+141 s, `install` 6.0 s (uninstalling an older signature), cold `launch` 1482 ms,
+`tree --overflow` 2 to 3 s, `down` 1.2 s; TV `up` 17.4 s, `build` 151 s,
+`install` 3.1 s, cold `launch` 268 ms, `down` 2.1 s. Each verb that only talks
+to the device (`key`, `tap`, `text`, `insets`, `mem`, `logs`) took 80 to 220 ms.
+
 Frames of the gallery (`perf`, host GPU, 60 Hz):
 
 | Run                                         | Frames | p50 ms | p90 ms | p99 ms | max ms | Missed |
@@ -106,6 +114,17 @@ Frames of the gallery (`perf`, host GPU, 60 Hz):
 | Phone, 8 s, 3 swipes, during a TV build     |    129 |  17.57 |  34.35 |  62.81 |  77.61 |     43 |
 | TV, 6 s, Down/Up x4 (Perfetto)              |     76 |  16.60 |  18.71 |  19.97 |  19.97 |      0 |
 | TV, the same keys, `--source sf`            |     76 |  16.60 |  17.75 |  18.80 |  18.80 |      0 |
+| Phone, 4 s on the Performance screen        |    187 |  17.86 |  32.16 |  44.19 |  44.25 |     38 |
+| Phone, 4 s, two swipes on the home rail     |    138 |  17.00 |  33.09 |  50.88 |  50.94 |     29 |
+| TV, 4 s on the Performance screen           |    219 |  16.67 |  18.72 |  21.03 |  25.20 |      1 |
+
+`missedFrames` counts display refreshes a frame overran. Content that runs
+below the display rate on purpose (a 30 fps video) misses every other refresh
+without dropping a frame, so `perf` also reports `contentFps`, the rate the
+content runs at (60 / the median number of refreshes between frames), and
+`missedContentFrames`, the frames lost at that rate. For the gallery both are
+60 fps and the two counts are equal; for 7 frames of a 30 fps stream with one
+frame late `missedFrames` is 8 and `missedContentFrames` 1.
 
 `idle` after 3 s to settle (`main/s` is main-thread wakeups a second):
 
@@ -117,20 +136,22 @@ Frames of the gallery (`perf`, host GPU, 60 Hz):
 | Gallery, TV, 5 s                            | `sf`           |           0 |                |   89.3 | no   |
 | `solid-platform init` template, phone       | Perfetto       |           0 |            465 |   83.8 | no   |
 | Settings (`--package com.android.settings`) | Perfetto, `sf` |           0 |              0 | 0.2, 0 | yes  |
+| Gallery, phone, 5 s, after the host fix     | Perfetto       |           0 |              0 |    0.3 | yes  |
+| Gallery, TV, 5 s, after the host fix        | Perfetto       |           0 |              0 |    0.2 | yes  |
+| Gallery, TV, 3 s on the Performance screen  | Perfetto       |         165 |            165 |        | no   |
 
-The gallery draws nothing while idle, but its main thread runs a Choreographer
-frame callback on every vsync (`AChoreographer_frameCallback`,
-`CALLBACK_ANIMATION` and `CALLBACK_INPUT`, 588 each in 10 s in the trace).
-Without tracing its main thread switched 603 times in 10 s on the TV and 1203 on
-the phone; the Settings app, idle, switched 0 times on its main thread (23 in
-all threads). The app `solid-platform init` scaffolds does the same, so the loop
-is in the Android host, not the gallery. That breaks the repository's "no idle
-scheduling" rule; finding the loop is follow-up work. `idle` reports it as a
-failure on purpose. Before the main-thread limit, `idle --source sf` passed the
-gallery (it sees no callbacks).
+The first rows are from before the Android host stopped its Choreographer
+chain: the gallery drew nothing while idle, but its main thread ran a frame
+callback on every vsync (`AChoreographer_frameCallback`, 588 in 10 s), which
+breaks the repository's "no idle scheduling" rule. `idle` reported it as a
+failure on purpose (before the main-thread limit, `idle --source sf` passed it:
+SurfaceFlinger sees no callbacks). With the host on `overhaul` that stops the
+chain when nothing is scheduled, the settled gallery passes on both forms.
 
-`mem` of the gallery in front on the TV: total PSS 109.1 MiB, RSS 236.0 MiB,
-Java heap 2.9 MiB, native heap 32.7 MiB, code 37.8 MiB, graphics 0.
+`mem` of the gallery in front: TV total PSS 109.1 MiB, RSS 236.0 MiB, Java heap
+2.9 MiB, native heap 32.7 MiB, code 37.8 MiB, graphics 0; a later build 120.6
+MiB PSS on the TV and 134.2 MiB PSS (RSS 268.1 MiB, native heap 50.5 MiB) on the
+phone.
 
 ## What to know
 
@@ -159,19 +180,27 @@ Java heap 2.9 MiB, native heap 32.7 MiB, code 37.8 MiB, graphics 0.
 - **The trace is kept.** `perf` and `idle` save the Perfetto trace under
   `<scratch>/perf/` (`raw`); `trace_processor_shell` is found as in
   `tests/performance/analyze-roku-perfetto.mjs`.
-- **The first second after a launch is black.** `shot --settle` waits for a
-  stable non-black frame; use it after `launch`.
+- **The first second after a launch is black.** `shot --settle 3` waits (at
+  most 3 s) for a stable non-black frame; use it after `launch`. `--settle`
+  takes seconds here; on `desktop` it is a flag.
 - **`tree` reads what uiautomator gives.** It lists only nodes visible to the
   user and clips boxes to the display: the gallery's last card in a row is cut
   at x 1080 to 209 px where its siblings are 363, so overflow past the display
   edge cannot be seen. A scene is one GL view; its nodes are the semantic nodes it
   registers (`hosts/nativescript/android-semantics.mjs`), flat children of one
-  host view. Their parents are inferred (`inferredParent: true`): the latest
-  earlier list container whose box holds the node's centre. The centre, because
-  the gallery's rows overlap by 35 px and its tab bar lies over the last row.
-  `--overflow` then reports nodes that leave their parent or the display.
-- **The TV build exposes no semantic nodes**: its tree is the native view chain
-  and one SurfaceView.
+  host view. The host names each one `smp:id/semantics-<id>-in-<parent id>`
+  (its view id resource name), so `tree` takes the real semantic parent
+  (`parentFrom: "semantics"`, with `semanticsId`). A node whose semantic parent
+  is not in the dump (the root, or a group with no role or label: the gallery's
+  tab bar) stays a child of the GL view; on the phone gallery 12 of 19 semantic
+  nodes had their parent. A build without those names gets inferred parents
+  (`parentFrom: "inferred"`): the latest earlier list container whose box
+  holds the node's centre. The centre, because the gallery's rows overlap by
+  35 px and its tab bar lies over the last row. `--overflow` then reports nodes
+  that leave their parent or the display.
+- **The TV build exposes no semantic nodes**: the host registers semantics only
+  for the `android` (phone) form, so the TV tree is the native view chain and
+  one SurfaceView (8 nodes for the gallery).
 - **The Pixel 7 profile has its own punch-hole cutout** (the
   `com.android.internal.emulation.pixel_7` overlay). While it is on, the
   emulated cutout overlays other than waterfall change nothing, so choosing a
@@ -199,9 +228,10 @@ Java heap 2.9 MiB, native heap 32.7 MiB, code 37.8 MiB, graphics 0.
   GL memory lives on the host: `graphics` is 0 and `textureBytes` is absent.
 - **Builds.** Without a Gradle daemon each build starts a fresh JVM (about two
   minutes for the gallery); a daemon would stay for hours with NativeScript's
-  16 GiB heap. apps/gallery's `build.mjs` also writes its APK and its signing
-  keystore to `apps/gallery/build/` in the checkout; the lab copies the APK to
-  scratch right after. A scaffolded app is installed under its config's `id`
+  16 GiB heap. apps/gallery's `build.mjs` writes its APK and its signing
+  keystore to `GALLERY_OUT`, which the lab sets to `<scratch>/build/out`, so
+  agents building at once neither share a keystore nor write into the
+  checkout; the lab copies the APK to `<scratch>/` right after. A scaffolded app is installed under its config's `id`
   (init would name it after the scratch directory).
 - **`logs --follow` keeps the device.** It holds the lease until Ctrl-C or
   `--seconds`; give agents' follows a bound.

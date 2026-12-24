@@ -80,10 +80,30 @@ export function toolPaths(home = os.homedir()) {
 }
 
 /**
- * The environment every verb and child process gets: the caller's, then the
- * device file's variables (the caller's own win), then the fixed tools.
- * ANDROID_SERIAL in the device file names the owner's physical Android TV;
- * it is kept as SMP_PHYSICAL_ANDROID_SERIAL so adb never picks it by default.
+ * The environment of the programs a verb runs (builds, emulators, X tools,
+ * ssh): the caller's with the fixed tools first on PATH, and nothing from the
+ * device file. ANDROID_SERIAL is dropped: adb is always given `-s`.
+ */
+export function toolEnv(base = process.env, home = os.homedir()) {
+  const tools = toolPaths(home);
+  const env = { ...base };
+  const bins = [tools.node24, path.join(tools.javaHome, 'bin')].filter((dir) =>
+    existsSync(dir),
+  );
+  env.PATH = [...bins, base.PATH ?? ''].join(':');
+  env.JAVA_HOME = tools.javaHome;
+  env.ANDROID_HOME = tools.androidHome;
+  env.ANDROID_SDK_ROOT = tools.androidHome;
+  delete env.ANDROID_SERIAL;
+  delete env.SMP_DEVICE_ENV_LOADED;
+  return env;
+}
+
+/**
+ * The environment of the verbs (`ctx.env`): the device file's variables, the
+ * caller's over them, then the fixed tools. ANDROID_SERIAL in the device file
+ * names the owner's physical Android TV; it is kept as
+ * SMP_PHYSICAL_ANDROID_SERIAL so adb never picks it by default.
  */
 export function loadEnv(base = process.env, home = os.homedir()) {
   const file = base.SMP_DEVICE_ENV || DEFAULT_ENV_FILE;
@@ -96,15 +116,7 @@ export function loadEnv(base = process.env, home = os.homedir()) {
     fromFile.SMP_PHYSICAL_ANDROID_SERIAL = fromFile.ANDROID_SERIAL;
     delete fromFile.ANDROID_SERIAL;
   }
-  const tools = toolPaths(home);
-  const env = { ...fromFile, ...base };
-  const bins = [tools.node24, path.join(tools.javaHome, 'bin')].filter((dir) =>
-    existsSync(dir),
-  );
-  env.PATH = [...bins, base.PATH ?? ''].join(':');
-  env.JAVA_HOME = tools.javaHome;
-  env.ANDROID_HOME = tools.androidHome;
-  env.ANDROID_SDK_ROOT = tools.androidHome;
+  const env = { ...fromFile, ...base, ...toolEnv(base, home) };
   env.SMP_DEVICE_ENV_LOADED = existsSync(file) ? '1' : '0';
   return env;
 }

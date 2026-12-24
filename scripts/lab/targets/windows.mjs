@@ -10,11 +10,37 @@
 //
 // Never: virsh destroy, snapshots, changes to the domain's disks.
 import path from 'node:path';
-import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
-import { writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from 'node:fs';
+import {
+  EXIT,
+  exec as execTool,
+  fail,
+  integer,
+  integers,
+  must as mustRun,
+  number,
+  options,
+  run as runSync,
+  sleep,
+  tail,
+} from '../lib/cli.mjs';
 import * as lib from '../lib/desktop.mjs';
+import { toolEnv } from '../lib/env.mjs';
+import { pngSize } from '../lib/png.mjs';
 
-const { exec, fail, must } = lib;
+// virsh, ssh, gh and curl get the tools' environment, none of the device file.
+const BASE = toolEnv(process.env);
+const exec = (command, args, opts) =>
+  execTool(command, args, { env: BASE, ...opts });
+const must = (command, args, opts) =>
+  mustRun(command, args, { env: BASE, ...opts });
+const usage = (message) => fail(message, EXIT.usage);
 const DOMAIN = process.env.LAB_WINVM_DOMAIN ?? 'tauri-video-win11';
 const VIRSH = ['-c', 'qemu:///session'];
 // The ssh alias in ~/.ssh/config names a user the guest does not have; the
@@ -31,8 +57,6 @@ const ANGLE_FILES = [
   'vk_swiftshader_icd.json',
   'vulkan-1.dll',
 ];
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
 const virsh = (...args) => exec('virsh', [...VIRSH, ...args]);
 const state = async () => (await virsh('domstate', DOMAIN)).stdout.trim();
 /** A command in the guest's cmd.exe, over ssh. */
@@ -42,7 +66,7 @@ const mustGuest = async (command) => {
   const result = await guest(command);
   if (result.code !== 0) {
     throw fail(
-      `guest: ${command.slice(0, 60)} failed: ${lib.tail(result.stderr || result.stdout, 6)}`,
+      `guest: ${command.slice(0, 60)} failed: ${tail(result.stderr || result.stdout, 6)}`,
     );
   }
   return result.stdout;
@@ -78,13 +102,12 @@ async function screen(ctx) {
 
 /** virsh writes the format QEMU gives it; the lab's shots are PNG. */
 async function pngOrConvert(file) {
-  let size = lib.pngSize(readFileSync(file));
-  if (!size) {
+  try {
+    return pngSize(readFileSync(file));
+  } catch {
     await must('magick', [file, `png:${file}`]);
-    size = lib.pngSize(readFileSync(file));
+    return pngSize(readFileSync(file));
   }
-  if (!size) throw fail(`${file} could not be made a PNG`);
-  return size;
 }
 
 /** QMP input events through libvirt: absolute pointer, buttons, wheel. */
@@ -208,8 +231,8 @@ async function status(ctx) {
 }
 
 /** The newest successful desktop-runtime run on main, or the one named. */
-async function runtimeRun(run) {
-  if (run) return run;
+async function runtimeRun(given) {
+  if (given) return given;
   const list = await must('gh', [
     'run',
     'list',
@@ -244,26 +267,34 @@ function chromiumRevision(repoRoot) {
 }
 
 async function build(ctx, argv) {
-  const o = lib.options(argv, { values: ['run', 'entry'], lists: ['assets'] });
-  const appDir = o._[0] && path.resolve(o._[0]);
-  if (!appDir) throw lib.usageError('build <appDir> [--run <CI run id>]');
+  const { opts: o, rest } = options(argv, {
+    run: 'string',
+    entry: 'string',
+    assets: 'list',
+  });
+  const appDir = rest[0] && path.resolve(rest[0]);
+  if (!appDir) throw usage('build <appDir> [--run <CI run id>]');
   const run = await runtimeRun(o.run);
   const runtimeDir = path.join(ctx.scratch, 'runtime', run);
   const runtime = path.join(runtimeDir, 'solid-desktop.exe');
   if (!existsSync(runtime)) {
     ctx.log(`downloading solid-desktop-win32-x64 from run ${run}`);
     mkdirSync(runtimeDir, { recursive: true });
-    await must('gh', [
-      'run',
-      'download',
-      run,
-      '-R',
-      'solid-multiplatform/platform',
-      '-n',
-      'solid-desktop-win32-x64',
-      '-D',
-      runtimeDir,
-    ]);
+    await must(
+      'gh',
+      [
+        'run',
+        'download',
+        run,
+        '-R',
+        'solid-multiplatform/platform',
+        '-n',
+        'solid-desktop-win32-x64',
+        '-D',
+        runtimeDir,
+      ],
+      { timeout: 600_000 },
+    );
     await must('tar', [
       '-xzf',
       path.join(runtimeDir, 'solid-desktop-win32-x64.tar.gz'),
@@ -277,12 +308,16 @@ async function build(ctx, argv) {
     ctx.log(`downloading ANGLE and SwiftShader (Chromium ${revision})`);
     mkdirSync(angle, { recursive: true });
     const zip = path.join(angle, 'headless-shell.zip');
-    await must('curl', [
-      '-sSfL',
-      '-o',
-      zip,
-      `https://cdn.playwright.dev/dbazure/download/playwright/builds/chromium/${revision}/chromium-headless-shell-win64.zip`,
-    ]);
+    await must(
+      'curl',
+      [
+        '-sSfL',
+        '-o',
+        zip,
+        `https://cdn.playwright.dev/dbazure/download/playwright/builds/chromium/${revision}/chromium-headless-shell-win64.zip`,
+      ],
+      { timeout: 600_000 },
+    );
     await must('unzip', [
       '-q',
       '-o',
@@ -299,6 +334,7 @@ async function build(ctx, argv) {
     out: path.join(ctx.scratch, 'app'),
     entry: o.entry,
     assets: o.assets,
+    env: BASE,
   });
   const built = { run, runtime, angle, ...app, appDir };
   writeFileSync(
@@ -360,7 +396,9 @@ async function install(ctx) {
 }
 
 async function launch(ctx, argv) {
-  const o = lib.options(argv, { lists: ['arg'] });
+  const { opts: o, rest } = options(argv, { arg: 'list' });
+  if (rest.length) throw usage('launch [--arg value]...');
+  o.arg ??= [];
   await requireRunning();
   const built = readJson(path.join(ctx.scratch, 'build.json'));
   if (!built)
@@ -368,17 +406,22 @@ async function launch(ctx, argv) {
   const script = `${path.basename(path.dirname(built.script))}\\${path.basename(built.script)}`;
   const args = [script, ...o.arg].map((a) => a.replaceAll('"', '')).join(' ');
   await guest('taskkill /im solid-desktop.exe /f');
+  // A one-time task is the way into the console session. Its trigger is
+  // midnight today, already past, so it never fires by itself (a future
+  // time would start a second instance when it came); it runs once by
+  // schtasks /run and is deleted as soon as the app is up.
   await mustGuest(
-    `schtasks /create /tn ${TASK} /sc once /st 23:59 /it /f /tr "\\"%TEMP%\\smp-lab\\run.cmd\\" ${args}" && schtasks /run /tn ${TASK}`,
+    `schtasks /create /tn ${TASK} /sc once /st 00:00 /it /f /tr "\\"%TEMP%\\smp-lab\\run.cmd\\" ${args}" && schtasks /run /tn ${TASK}`,
   );
   let app;
   for (let waited = 0; waited < 20_000 && !app; waited += 500) {
     await sleep(500);
     app = await appProcess();
   }
+  await guest(`schtasks /delete /tn ${TASK} /f`);
   if (!app) {
     const log = await guest('type "%TEMP%\\smp-lab\\run.log"');
-    throw fail(`the app did not start: ${lib.tail(log.stdout)}`);
+    throw fail(`the app did not start: ${tail(log.stdout)}`);
   }
   return { ...app, script };
 }
@@ -391,9 +434,10 @@ async function stop() {
 }
 
 async function shot(ctx, argv) {
+  const { rest } = options(argv, {});
   await requireRunning();
   const out = path.resolve(
-    argv[0] ?? path.join(ctx.scratch, `shot-${Date.now()}.png`),
+    rest[0] ?? path.join(ctx.scratch, `shot-${Date.now()}.png`),
   );
   mkdirSync(path.dirname(out), { recursive: true });
   await must('virsh', [...VIRSH, 'screenshot', DOMAIN, out]);
@@ -401,23 +445,25 @@ async function shot(ctx, argv) {
 }
 
 async function key(ctx, argv) {
-  if (argv.length === 0) throw lib.usageError('key <name...>');
+  const { rest } = options(argv, {});
+  if (rest.length === 0) throw usage('key <name...>');
+  const chords = rest.map(lib.qemuChord);
   await requireRunning();
-  const chords = argv.map(lib.qemuChord);
   await sendKeys(chords);
   return { keys: chords.map((c) => c.join('+')) };
 }
 
 async function text(ctx, argv) {
-  const string = argv.join(' ');
-  if (!string) throw lib.usageError('text <string>');
+  const string = options(argv, {}).rest.join(' ');
+  if (!string) throw usage('text <string> (text -- --dashes types dashes)');
+  const chords = [...string].map(lib.qemuKeysFor);
   await requireRunning();
-  await sendKeys([...string].map(lib.qemuKeysFor));
+  await sendKeys(chords);
   return { typed: string.length };
 }
 
 async function tap(ctx, argv) {
-  const [x, y] = lib.integers(argv, ['x', 'y']);
+  const [x, y] = integers(options(argv, {}).rest, ['x', 'y']);
   await requireRunning();
   const size = await screen(ctx);
   await qmp([...moveTo(size, x, y), button('left', true)]);
@@ -427,8 +473,8 @@ async function tap(ctx, argv) {
 }
 
 async function swipe(ctx, argv) {
-  const [x1, y1, x2, y2, ms] = lib.integers(
-    argv,
+  const [x1, y1, x2, y2, ms] = integers(
+    options(argv, {}).rest,
     ['x1', 'y1', 'x2', 'y2', 'ms'],
     { ms: '300' },
   );
@@ -450,7 +496,7 @@ async function swipe(ctx, argv) {
 }
 
 async function wheel(ctx, argv) {
-  const [x, y, dy] = lib.integers(argv, ['x', 'y', 'dy']);
+  const [x, y, dy] = integers(options(argv, {}).rest, ['x', 'y', 'dy']);
   await requireRunning();
   const size = await screen(ctx);
   await qmp(moveTo(size, x, y));
@@ -464,12 +510,13 @@ async function wheel(ctx, argv) {
 }
 
 async function logs(ctx, argv) {
-  const o = lib.options(argv, { values: ['tail'] });
+  const { opts: o } = options(argv, { tail: 'string' });
+  const count = integer(o.tail ?? '200', '--tail');
   await requireRunning();
   const log = await guest('type "%TEMP%\\smp-lab\\run.log"');
   if (log.code !== 0) throw fail('no app has been launched');
   const lines = ctx.redact(log.stdout).split(/\r?\n/).filter(Boolean);
-  return { lines: lines.slice(-Number(o.tail ?? 200)), total: lines.length };
+  return { lines: lines.slice(-count), total: lines.length };
 }
 
 const PROCESS_PS = `$p = Get-Process solid-desktop -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -515,9 +562,9 @@ foreach ($k in $after.Keys) { $n = $after[$k] - $(if ($before.ContainsKey($k)) {
 @{ ms = $elapsed; cpuMs = $p.TotalProcessorTime.TotalMilliseconds - $cpu; threads = $woken } | ConvertTo-Json -Compress`;
 
 async function idle(ctx, argv) {
-  const o = lib.options(argv, { values: ['seconds', 'settle'] });
-  const seconds = lib.seconds(o.seconds, 'seconds', 5);
-  const settleSeconds = lib.seconds(o.settle, 'settle', 2);
+  const { opts: o } = options(argv, { seconds: 'string', settle: 'string' });
+  const seconds = number(o.seconds ?? 5, '--seconds', 0.001);
+  const settleSeconds = number(o.settle ?? 2, '--settle', 0);
   await requireRunning();
   // No frame counter here to poll for a settled scene: a fixed wait.
   await sleep(settleSeconds * 1000);
@@ -535,11 +582,10 @@ async function idle(ctx, argv) {
       'in the guest: process CPU time and per-thread context switches (Win32_PerfRawData_PerfProc_Thread); no frame counter',
   };
   if (!result.pass) {
-    throw Object.assign(
-      fail(
-        `not idle: ${result.cpuMs} ms of CPU and ${result.wakeups} thread wakeups in ${result.seconds} s`,
-      ),
-      { result },
+    throw fail(
+      `not idle: ${result.cpuMs} ms of CPU and ${result.wakeups} thread wakeups in ${result.seconds} s`,
+      EXIT.failed,
+      result,
     );
   }
   return result;
@@ -547,9 +593,38 @@ async function idle(ctx, argv) {
 
 const verb = (summary, usage, run) => ({ summary, usage, run });
 
+/** What `lab doctor` checks: libvirt and the domain, ssh, gh, downloads. */
+function doctor(probe) {
+  const domain = runSync(
+    'virsh',
+    [...VIRSH, 'dominfo', DOMAIN],
+    { timeout: 10_000 },
+    BASE,
+  );
+  return [
+    probe.tool('virsh', 'every verb'),
+    {
+      name: 'domain',
+      status: domain.code === 0 ? 'ok' : 'missing',
+      detail:
+        domain.code === 0
+          ? `${DOMAIN} (qemu:///session)`
+          : `${DOMAIN} is not defined in qemu:///session (LAB_WINVM_DOMAIN)`,
+    },
+    probe.tool('ssh', 'up and the guest verbs'),
+    probe.tool('scp', 'install'),
+    probe.tool('gh', 'build downloads the CI runtime'),
+    probe.tool('curl', 'build downloads ANGLE'),
+    probe.tool('unzip', 'build'),
+    probe.tool('tar', 'build'),
+    probe.tool('magick', 'shot converts what virsh writes', 'warn'),
+  ];
+}
+
 export default {
   name: 'windows',
   device: 'windows-vm',
+  doctor,
   summary: `Windows 11 VM (${DOMAIN}): CI runtime with ANGLE + SwiftShader in the console session`,
   verbs: {
     up: verb('start the VM and wait for ssh and the console session', 'up', up),

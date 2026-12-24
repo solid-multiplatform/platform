@@ -1,6 +1,9 @@
-// Small pieces every lab command shares: option parsing, durations, errors
-// with exit codes, child processes, and the human form of a result.
-import { spawnSync } from 'node:child_process';
+// Small pieces every lab command shares: option parsing, numbers, durations,
+// errors with exit codes, child processes, and the human form of a result.
+import { spawn, spawnSync } from 'node:child_process';
+import { closeSync, openSync, writeSync } from 'node:fs';
+
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Exit codes the lab uses. */
 export const EXIT = {
@@ -33,7 +36,7 @@ export function parseDuration(text) {
  * name to 'boolean', 'string', 'number', 'duration' or 'list' (repeatable).
  * Unknown `--options` are a usage error.
  */
-export function options(argv, spec) {
+export function options(argv, spec = {}) {
   const opts = {};
   const rest = [];
   for (let i = 0; i < argv.length; i++) {
@@ -57,7 +60,7 @@ export function options(argv, spec) {
     const value = inline ?? argv[++i];
     if (value === undefined) throw fail(`--${name} needs a value`, EXIT.usage);
     if (kind === 'number') {
-      if (!Number.isFinite(Number(value)))
+      if (value.trim() === '' || !Number.isFinite(Number(value)))
         throw fail(`--${name} expects a number`, EXIT.usage);
       opts[name] = Number(value);
     } else if (kind === 'duration') opts[name] = parseDuration(value);
@@ -65,6 +68,101 @@ export function options(argv, spec) {
     else opts[name] = value;
   }
   return { opts, rest };
+}
+
+/** A whole number from an argument, or a usage error naming it. */
+export function integer(value, name) {
+  if (!/^-?\d+$/.test(String(value ?? '')))
+    throw fail(`${name} must be a whole number, not "${value}"`, EXIT.usage);
+  return Number(value);
+}
+
+/**
+ * Whole-number positionals by name: `integers(['1', '2'], ['x', 'y'])` is
+ * `[1, 2]`. A name in `defaults` may be left out; any other missing one is a
+ * usage error, never NaN.
+ */
+export function integers(argv, names, defaults = {}) {
+  if (argv.length > names.length)
+    throw fail(`expected ${names.join(' ')}`, EXIT.usage);
+  return names.map((name, i) => integer(argv[i] ?? defaults[name], name));
+}
+
+/** A number from `min` to `max`, or a usage error naming it. */
+export function number(value, name, min = -Infinity, max = Infinity) {
+  const n = Number(value);
+  if (value === undefined || value === '' || !Number.isFinite(n))
+    throw fail(`${name} must be a number, not "${value}"`, EXIT.usage);
+  if (n < min || n > max)
+    throw fail(`${name} must be from ${min} to ${max}`, EXIT.usage);
+  return n;
+}
+
+/** The last `lines` lines of a text, for error messages. */
+export const tail = (text, lines = 15) =>
+  String(text ?? '')
+    .trimEnd()
+    .split('\n')
+    .slice(-lines)
+    .join('\n');
+
+/**
+ * Runs a command to its end without blocking the event loop:
+ * `{ code, stdout, stderr }`, never rejects. A missing program is code 127, a
+ * timeout (default 120 s, 0 for none) kills it and is code 124. `binary`
+ * keeps stdout a Buffer; `logFile` gets both streams appended as they come;
+ * `input` is written to its standard input.
+ */
+export function exec(command, args = [], options = {}) {
+  const { env, cwd, input, binary = false, timeout = 120_000 } = options;
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { env, cwd });
+    const out = [];
+    const err = [];
+    const log = options.logFile && openSync(options.logFile, 'a');
+    const keep = (list) => (chunk) => {
+      list.push(chunk);
+      if (log) writeSync(log, chunk);
+    };
+    let timedOut = false;
+    child.stdout.on('data', keep(out));
+    child.stderr.on('data', keep(err));
+    const timer =
+      timeout > 0 &&
+      setTimeout(() => {
+        timedOut = true;
+        child.kill('SIGKILL');
+      }, timeout);
+    let finished = false;
+    const finish = (code, message) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      if (log) closeSync(log);
+      const stdout = Buffer.concat(out);
+      resolve({
+        code: timedOut ? 124 : code,
+        stdout: binary ? stdout : stdout.toString('utf8'),
+        stderr: Buffer.concat(err).toString('utf8') || message || '',
+      });
+    };
+    child.once('error', (error) =>
+      finish(error.code === 'ENOENT' ? 127 : 126, error.message),
+    );
+    child.once('close', (code, signal) => finish(code ?? (signal ? 128 : 1)));
+    child.stdin.on('error', () => {});
+    child.stdin.end(input ?? '');
+  });
+}
+
+/** `exec` that fails (exit 1) with the end of the output unless it succeeded. */
+export async function must(command, args = [], options) {
+  const result = await exec(command, args, options);
+  if (result.code !== 0)
+    throw fail(
+      `${command} ${args.slice(0, 3).join(' ')} failed (${result.code}): ${tail(result.stderr || result.stdout, 8)}`,
+    );
+  return result.stdout;
 }
 
 /**

@@ -3,7 +3,10 @@
 // writer and the manifest stamp. The app-ui and chanperf fixtures copy the
 // shape this TV (Roku OS 16.1.4) answers with.
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { inflateRawSync } from 'node:zlib';
 import {
@@ -24,6 +27,7 @@ import {
   tag,
   zip,
 } from '../targets/roku.mjs';
+import roku from '../targets/roku.mjs';
 
 const APP_UI = `<?xml version="1.0" encoding="UTF-8" ?>
 <app-ui>
@@ -424,4 +428,67 @@ test('launch parameters', () => {
       () => launchParams([bad]),
       (e) => e.exitCode === 2,
     );
+});
+
+test('perf relaunches the app it left when Perfetto is refused, then samples ECP', async (t) => {
+  const scratch = mkdtempSync(path.join(os.tmpdir(), 'lab-roku-perf-'));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  let front = 'dev';
+  let clock = 1_000_000;
+  const calls = [];
+  const fake = {
+    device: { ip: '127.0.0.1' },
+    info: '<device-info></device-info>',
+    ecp: async (route, { method = 'GET' } = {}) => {
+      calls.push(`${method} ${route}`);
+      if (route === 'query/device-info')
+        return '<device-info><power-mode>PowerOn</power-mode></device-info>';
+      if (route === 'query/active-app')
+        return front === 'dev'
+          ? '<active-app><app id="dev">[lab] app</app></active-app>'
+          : '<active-app><app>Roku</app></active-app>';
+      if (route === 'perfetto/enable/dev') throw new Error('HTTP 403');
+      if (route === 'query/app-ui')
+        return front === 'dev'
+          ? '<app-ui><status>OK</status></app-ui>'
+          : '<app-ui><status>FAILED</status></app-ui>';
+      if (route === 'query/graphics-frame-rate') {
+        clock += 250;
+        return `<r><fps>0</fps><timestamp>${clock}</timestamp></r>`;
+      }
+      if (route === 'query/chanperf')
+        return '<r><status>OK</status><utime>1</utime><stime>1</stime><clk-tck>100</clk-tck></r>';
+      if (route === 'query/sgrendezvous')
+        return '<r><tracking-enabled>true</tracking-enabled><count>0</count></r>';
+      throw new Error(`unexpected ECP ${route}`);
+    },
+    call: async (_category, what) => {
+      calls.push(what);
+      if (what === 'Home') front = 'home';
+      if (what === 'Launch') front = 'dev';
+    },
+  };
+  let saved = {};
+  const ctx = {
+    roku: fake,
+    scratch,
+    traceProcessor: { path: '/nonexistent', version: 'fake' },
+    log: () => {},
+    state: { read: () => ({ ...saved }), write: (value) => (saved = value) },
+  };
+  const result = await roku.verbs.perf.run(ctx, ['--seconds', '1']);
+  assert.match(result.source, /^ecp graphics-frame-rate/);
+  assert.match(result.note, /Perfetto enable refused .*relaunched the app/);
+  assert.ok(
+    calls.indexOf('Launch') > calls.indexOf('POST perfetto/enable/dev'),
+    'relaunched after the refusal',
+  );
+  assert.equal(front, 'dev');
+  // Asking only for Perfetto still fails, with the app back in front.
+  front = 'dev';
+  await assert.rejects(
+    roku.verbs.perf.run(ctx, ['--seconds', '1', '--source', 'perfetto']),
+    /Perfetto enable refused/,
+  );
+  assert.equal(front, 'dev');
 });

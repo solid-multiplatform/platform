@@ -16,7 +16,14 @@ import {
   parseDuration,
   run,
 } from './lib/cli.mjs';
-import { addSecret, labHome, loadEnv, redact, redactDeep } from './lib/env.mjs';
+import {
+  addSecret,
+  labHome,
+  loadEnv,
+  redact,
+  redactDeep,
+  toolEnv,
+} from './lib/env.mjs';
 import { acquire, deviceState, inspect, release, renew } from './lib/lease.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -90,9 +97,10 @@ async function loadTarget(name) {
   return (await import(pathToFileURL(file).href)).default;
 }
 
-function deviceOf(target, env) {
+/** The device a target drives for this agent (a function for per-agent ones). */
+function deviceOf(target, session) {
   return typeof target.device === 'function'
-    ? target.device(env)
+    ? target.device(session.env, session.agent)
     : target.device;
 }
 
@@ -111,6 +119,8 @@ function makeContext({ target, device, agent, env, home, json, lease }) {
     agent,
     repoRoot,
     env,
+    // For the programs a verb starts: the tools, none of the device file.
+    toolEnv: toolEnv(process.env),
     json,
     home,
     lease,
@@ -124,17 +134,27 @@ function makeContext({ target, device, agent, env, home, json, lease }) {
   };
 }
 
-function targetHelp(name, target) {
-  const lines = [`${name}: ${target.summary ?? ''} (device ${target.device})`];
-  for (const verb of VERBS) {
-    const spec = target.verbs[verb];
-    const usage = spec ? (spec.usage ?? verb) : verb;
-    const summary = spec ? (spec.summary ?? '') : 'unsupported';
+function targetHelp(name, target, device) {
+  const lines = [`${name}: ${target.summary ?? ''} (device ${device})`];
+  const row = (usage, summary) =>
     lines.push(
       usage.length > 44
         ? `  ${usage}\n  ${''.padEnd(44)} ${summary}`
         : `  ${usage.padEnd(44)} ${summary}`,
     );
+  for (const verb of VERBS) {
+    const spec = target.verbs[verb];
+    row(spec ? (spec.usage ?? verb) : verb, spec?.summary ?? 'unsupported');
+  }
+  const extra = Object.keys(target.verbs).filter(
+    (verb) => !VERBS.includes(verb),
+  );
+  if (extra.length) {
+    lines.push('', `${name} also:`);
+    for (const verb of extra) {
+      const spec = target.verbs[verb];
+      row(spec.usage ?? verb, spec.summary ?? '');
+    }
   }
   return lines.join('\n');
 }
@@ -148,7 +168,7 @@ async function runVerb(session, name, verbName, argv) {
       { unsupported: true, target: name },
     );
   if (!verbName || verbName === 'help')
-    return { text: targetHelp(name, target) };
+    return { text: targetHelp(name, target, deviceOf(target, session)) };
   const verb = target.verbs[verbName];
   if (!verb) {
     if (VERBS.includes(verbName))
@@ -164,7 +184,7 @@ async function runVerb(session, name, verbName, argv) {
   }
   if (session.flags.help)
     return { text: `${verb.usage ?? verbName}\n  ${verb.summary ?? ''}` };
-  const device = safeName(deviceOf(target, session.env), 'device');
+  const device = safeName(deviceOf(target, session), 'device');
   const ctx = makeContext({ ...session, target: name, device });
   let lease;
   let keepalive;
@@ -212,6 +232,33 @@ function which(env, command) {
   ).stdout.trim();
 }
 
+/**
+ * What a target's `doctor(probe)` gets to check its toolchain with:
+ * `which(command)` (the path or ''), `exists(file)`, and the environments.
+ */
+function makeProbe(session) {
+  return {
+    env: session.env,
+    toolEnv: toolEnv(process.env),
+    repoRoot,
+    which: (command) => which(session.env, command),
+    exists: (file) => existsSync(file),
+    tool: (command, purpose, missing = 'missing') => {
+      const found = which(session.env, command);
+      return {
+        name: command,
+        status: found ? 'ok' : missing,
+        detail: found || `not on PATH (${purpose})`,
+      };
+    },
+    file: (name, file, purpose, missing = 'missing') => ({
+      name,
+      status: existsSync(file) ? 'ok' : missing,
+      detail: existsSync(file) ? file : `${file} missing (${purpose})`,
+    }),
+  };
+}
+
 async function doctor(session, argv) {
   const { opts } = options(argv, { 'no-devices': 'boolean' });
   const { env, home } = session;
@@ -251,49 +298,10 @@ async function doctor(session, argv) {
     'device env',
     env.SMP_DEVICE_ENV_LOADED === '1' ? 'ok' : 'warn',
     env.SMP_DEVICE_ENV_LOADED === '1'
-      ? 'loaded; Roku ' +
-          (env.ROKU_DEV_IP && env.ROKU_DEV_PASSWORD
-            ? 'configured'
-            : 'not configured')
-      : 'no device file (set SMP_DEVICE_ENV)',
+      ? 'loaded'
+      : 'no device file (set SMP_DEVICE_ENV; the Roku needs it)',
   );
-  const java = path.join(env.JAVA_HOME, 'bin/java');
-  check(
-    'jdk 21',
-    existsSync(java) ? 'ok' : 'warn',
-    existsSync(java) ? env.JAVA_HOME : `${java} missing (Android builds)`,
-  );
-  for (const [name, file] of [
-    ['adb', 'platform-tools/adb'],
-    ['emulator', 'emulator/emulator'],
-  ]) {
-    const full = path.join(env.ANDROID_HOME, file);
-    check(
-      name,
-      existsSync(full) ? 'ok' : 'warn',
-      existsSync(full) ? full : `${full} missing`,
-    );
-  }
-  const { findTraceProcessor } = await import(
-    pathToFileURL(
-      path.join(
-        repoRoot,
-        'packages/platform/tests/performance/analyze-roku-perfetto.mjs',
-      ),
-    ).href
-  );
-  const processor = findTraceProcessor();
-  check(
-    'trace_processor',
-    processor ? 'ok' : 'warn',
-    processor
-      ? processor.version
-      : 'not found; Roku perf falls back to ECP sampling',
-  );
-  for (const tool of ['python3', 'Xvfb', 'xdotool', 'magick', 'virsh']) {
-    const found = which(env, tool);
-    check(tool, found ? 'ok' : 'warn', found || 'not on PATH');
-  }
+  const probe = makeProbe(session);
   const targets = [];
   for (const name of TARGETS) {
     const target = await loadTarget(name);
@@ -305,8 +313,15 @@ async function doctor(session, argv) {
       });
       continue;
     }
-    const device = deviceOf(target, env);
-    const entry = { target: name, device, available: true };
+    const device = deviceOf(target, session);
+    const tools = (await target.doctor?.(probe)) ?? [];
+    const entry = {
+      target: name,
+      device,
+      available: true,
+      ready: !tools.some((c) => c.status === 'missing'),
+      checks: tools,
+    };
     if (!opts['no-devices'] && target.verbs.status) {
       try {
         const { result } = await runVerb(
@@ -324,20 +339,28 @@ async function doctor(session, argv) {
   }
   const blocked = checks.some((c) => c.blocking && c.status === 'missing');
   const brief = (status = {}) =>
-    Object.values(status)
-      .filter((v) => v !== null && typeof v !== 'object')
-      .slice(0, 4)
+    Object.entries(status)
+      .filter(([, v]) => v !== null && typeof v !== 'object')
+      .slice(0, 5)
+      .map(([k, v]) => `${k} ${v}`)
       .join(', ');
+  const line = (c, indent = '') =>
+    `${indent}${c.status.padEnd(8)}${c.name.padEnd(18)}${c.detail}`;
   const text = [
-    ...checks.map(
-      (c) => `${c.status.padEnd(8)}${c.name.padEnd(16)}${c.detail}`,
-    ),
-    '',
-    ...targets.map(
-      (t) =>
-        `${t.target.padEnd(9)}${String(t.device ?? '-').padEnd(16)}` +
-        (t.error ?? (t.status ? brief(t.status) : 'present')),
-    ),
+    ...checks.map((c) => line(c)),
+    ...targets.flatMap((t) => [
+      '',
+      `${t.target} (${t.device ?? '-'}): ` +
+        (t.available === false
+          ? 'not in this checkout'
+          : (t.ready ? 'tools ready' : 'tools missing') +
+            (t.error
+              ? `; status: ${t.error}`
+              : t.status
+                ? `; ${brief(t.status)}`
+                : '')),
+      ...(t.checks ?? []).map((c) => line(c, '  ')),
+    ]),
   ].join('\n');
   return {
     result: {
@@ -364,7 +387,7 @@ async function devices(session) {
   const list = [];
   for (const name of TARGETS) {
     const target = await loadTarget(name);
-    const device = target ? deviceOf(target, session.env) : undefined;
+    const device = target ? deviceOf(target, session) : undefined;
     const state = device ? leases[device] : undefined;
     delete leases[device];
     list.push({
@@ -410,7 +433,7 @@ async function lease(session, argv) {
   const resolve = async () => {
     if (!name) throw fail('Name a device or target.', EXIT.usage);
     const target = await loadTarget(name);
-    return safeName(target ? deviceOf(target, session.env) : name, 'device');
+    return safeName(target ? deviceOf(target, session) : name, 'device');
   };
   const { home, agent } = session;
   if (action === 'status' || action === 'list') {

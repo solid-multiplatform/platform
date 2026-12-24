@@ -7,7 +7,9 @@
 // their own AVD home; the other project's AVDs are never opened.
 import { spawn } from 'node:child_process';
 import {
+  accessSync,
   closeSync,
+  constants,
   copyFileSync,
   cpSync,
   existsSync,
@@ -18,26 +20,21 @@ import {
   rmSync,
   statSync,
   writeFileSync,
-  writeSync,
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { parseArgs } from 'node:util';
+import {
+  findTraceProcessor,
+  queryTrace,
+} from '../../../packages/platform/tests/performance/analyze-roku-perfetto.mjs';
+import { EXIT, exec, fail, integer, number, options, sleep } from './cli.mjs';
+import { toolEnv } from './env.mjs';
+import { pngSize } from './png.mjs';
 
 /** The serials the lab owns. Anything else is refused. */
 export const LAB_SERIALS = new Set(['emulator-5600', 'emulator-5602']);
 /** Tags the hosts log with (release builds strip console.*). */
 export const LOG_TAGS = ['SolidTV', 'SolidRefresh', 'SolidMultiplatform'];
-
-export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** An Error that lab.mjs turns into an exit code; `result` is printed. */
-export function fail(message, exitCode = 1, result) {
-  const error = Object.assign(new Error(message), { exitCode });
-  if (result !== undefined) error.result = result;
-  return error;
-}
 
 // ---------------------------------------------------------------------------
 // Tools and processes
@@ -63,17 +60,12 @@ export function sdkTools(ctx = {}) {
     : undefined;
   // Only the tool variables: the device file's secrets stay in ctx.env.
   const child = {
-    ...process.env,
+    ...(ctx.toolEnv ?? toolEnv(process.env)),
     ANDROID_HOME: sdk,
     ANDROID_SDK_ROOT: sdk,
     ANDROID_AVD_HOME: avdHome,
     ANDROID_TMP: tmp,
     JAVA_HOME: java,
-    PATH: [
-      path.join(java, 'bin'),
-      path.join(os.homedir(), '.local/opt/node24/bin'),
-      env.PATH ?? process.env.PATH,
-    ].join(':'),
   };
   delete child.ANDROID_SERIAL;
   return {
@@ -89,58 +81,16 @@ export function sdkTools(ctx = {}) {
   };
 }
 
-/**
- * Runs a command to its end: `{ code, stdout, stderr }`. `binary` keeps
- * stdout as a Buffer; `logFile` gets both streams appended as they arrive. A
- * timeout kills the command and reports code 124.
- */
-export function exec(command, args, options = {}) {
-  const { env, cwd, input, binary = false, timeout = 120_000 } = options;
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { env, cwd });
-    const out = [];
-    const err = [];
-    const log = options.logFile && openSync(options.logFile, 'a');
-    const keep = (list) => (chunk) => {
-      list.push(chunk);
-      if (log) writeSync(log, chunk);
-    };
-    let timedOut = false;
-    child.stdout.on('data', keep(out));
-    child.stderr.on('data', keep(err));
-    const timer =
-      timeout > 0 &&
-      setTimeout(() => {
-        timedOut = true;
-        child.kill('SIGKILL');
-      }, timeout);
-    child.on('error', (error) => {
-      clearTimeout(timer);
-      if (log) closeSync(log);
-      reject(error);
-    });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      if (log) closeSync(log);
-      const stdout = Buffer.concat(out);
-      resolve({
-        code: timedOut ? 124 : (code ?? 1),
-        stdout: binary ? stdout : stdout.toString('utf8'),
-        stderr: Buffer.concat(err).toString('utf8'),
-      });
-    });
-    child.stdin.on('error', () => {});
-    child.stdin.end(input ?? '');
-  });
-}
-
 /** Quotes one word for the device's shell. */
 export const quote = (word) => `'${String(word).replaceAll("'", `'\\''`)}'`;
 
 /** adb against one lab emulator. */
 export function adbDevice(tools, serial) {
   if (!LAB_SERIALS.has(serial))
-    throw fail(`Refusing ${serial}: the lab drives only its emulators`, 2);
+    throw fail(
+      `Refusing ${serial}: the lab drives only its emulators`,
+      EXIT.usage,
+    );
   const adb = (args, options) =>
     exec(tools.adb, ['-s', serial, ...args], { env: tools.env, ...options });
   /** A shell command's stdout; throws when it fails. */
@@ -650,13 +600,15 @@ export function withPackageId(source, id) {
 
 /**
  * Whether an app's build.mjs follows apps/gallery's conventions: its scratch
- * project in GALLERY_SCRATCH and, for the TV, `--tv`. A script that does not
- * (archive/mobile-demo writes to a fixed shared directory and has no `--tv`)
- * would build outside the agent's scratch, or the wrong form.
+ * project in GALLERY_SCRATCH, its output (APK, signing key) in GALLERY_OUT
+ * and, for the TV, `--tv`. A script that does not (archive/mobile-demo
+ * writes to a fixed shared directory and has no `--tv`) would build outside
+ * the agent's scratch, write into the checkout, or build the wrong form.
  */
 export function ownBuildScript(source, form) {
   return (
     source.includes('GALLERY_SCRATCH') &&
+    source.includes('GALLERY_OUT') &&
     (form !== 'tv' || source.includes("'--tv'"))
   );
 }
@@ -665,8 +617,10 @@ export function ownBuildScript(source, form) {
  * Builds an app directory for the profile's target under ctx.scratch.
  *
  * An app whose `build.mjs` follows the gallery's conventions (ownBuildScript)
- * is built by it: the scratch project goes in GALLERY_SCRATCH, `--tv` selects
- * Android TV, and the APK is the path on its `APK:` line. Any other directory
+ * is built by it: the scratch project goes in GALLERY_SCRATCH, its APK and
+ * signing key in GALLERY_OUT (both in this agent's scratch, never the
+ * checkout), `--tv` selects Android TV, and the APK is the path on its `APK:`
+ * line. Any other directory
  * with a solid-platform.config.json is scaffolded as that script does: a
  * project from `solid-platform init` in scratch, the app's `src/`, `assets/`
  * and config over it, then `solid-platform build` (a debug APK).
@@ -702,12 +656,17 @@ export async function buildApp(ctx, profile, appDir) {
     ownBuildScript(readFileSync(script, 'utf8'), profile.form)
   ) {
     ctx.log?.(`building ${name} with its build.mjs (log ${logFile})`);
+    // Node 24 from the tools' PATH, whatever node runs the lab.
     const out = await logged(
-      process.execPath,
+      'node',
       [script, ...(profile.form === 'tv' ? ['--tv'] : [])],
       {
         cwd: ctx.repoRoot,
-        env: { ...env, GALLERY_SCRATCH: work },
+        env: {
+          ...env,
+          GALLERY_SCRATCH: work,
+          GALLERY_OUT: path.join(ctx.scratch, 'build', 'out'),
+        },
         logFile,
         what: `${name}/build.mjs`,
       },
@@ -718,7 +677,7 @@ export async function buildApp(ctx, profile, appDir) {
     ctx.log?.(`scaffolding ${name} for ${profile.target} (log ${logFile})`);
     rmSync(work, { recursive: true, force: true });
     await step(
-      [process.execPath, cli, 'init', work, '--targets', profile.target],
+      ['node', cli, 'init', work, '--targets', profile.target],
       ctx.repoRoot,
       'solid-platform init',
     );
@@ -760,7 +719,7 @@ export async function buildApp(ctx, profile, appDir) {
       'pnpm install',
     );
     await step(
-      [process.execPath, cli, 'build', profile.target],
+      ['node', cli, 'build', profile.target],
       work,
       'solid-platform build',
     );
@@ -876,12 +835,6 @@ export function keycode(name) {
 /** `input text` wants %s for a space; the device shell needs the quoting. */
 export const inputText = (text) => quote(String(text).replaceAll(' ', '%s'));
 
-const integer = (value, what) => {
-  if (!/^-?\d+$/.test(String(value)))
-    throw fail(`${what}: "${value}" is not an integer`, 2);
-  return Number(value);
-};
-
 /**
  * One input command (`key`, `tap`, `swipe`, `text`, `sleep`) as words, checked
  * before anything runs: `{ shell }` for the device, or `{ sleep }` in ms.
@@ -936,17 +889,6 @@ export function parseScript(text) {
 
 // ---------------------------------------------------------------------------
 // Screen
-
-/** Width and height from a PNG's IHDR chunk. */
-export function pngSize(buffer) {
-  if (
-    buffer.length < 24 ||
-    buffer.readUInt32BE(0) !== 0x89504e47 ||
-    buffer.toString('latin1', 12, 16) !== 'IHDR'
-  )
-    throw fail('Not a PNG');
-  return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
-}
 
 /** A raw `screencap` (a header, then RGBA rows): size and pixel offset. */
 export function rawFrame(buffer) {
@@ -1160,10 +1102,43 @@ const CONTAINERS = new Set([
 const holds = (box, x, y) =>
   x >= box.x && y >= box.y && x < box.x + box.width && y < box.y + box.height;
 
+const SEMANTICS_ID = /:id\/semantics-(\d+)(?:-in-(\d+))?$/;
+
 /**
  * The scene's semantic nodes are flat virtual children of one host view
- * (hosts/nativescript/android-semantics.mjs) registered group before
- * contents, so a virtual node's parent is the latest earlier sibling
+ * (hosts/nativescript/android-semantics.mjs). A host that names each one
+ * `smp:id/semantics-<id>[-in-<parent id>]` gives the real semantic parent:
+ * the node gets that parent's dump id (`parentFrom: 'semantics'`). A parent
+ * uiautomator did not list (off screen) leaves the node under the host view.
+ * Returns how many nodes carried a semantics id.
+ */
+export function semanticParents(nodes) {
+  const bySemantics = new Map();
+  let named = 0;
+  for (const node of nodes) {
+    const match = SEMANTICS_ID.exec(node.resourceId ?? '');
+    if (!match) continue;
+    named++;
+    node.semanticsId = Number(match[1]);
+    if (match[2] !== undefined) node.semanticsParent = Number(match[2]);
+    bySemantics.set(node.semanticsId, node);
+  }
+  for (const node of nodes) {
+    if (node.semanticsId === undefined) continue;
+    const parent = bySemantics.get(node.semanticsParent);
+    if (parent) {
+      node.parent = parent.id;
+      node.parentFrom = 'semantics';
+    }
+    delete node.semanticsParent;
+    delete node.resourceId;
+  }
+  return named;
+}
+
+/**
+ * Without semantics ids, a virtual node's parent is inferred: they are
+ * registered group before contents, so it is the latest earlier sibling
  * container (a list: Row, Column) whose box holds its centre. The centre,
  * not a corner: rows of a page overlap by a label's height, and a tab bar
  * floats over the last row, and neither is inside it.
@@ -1171,7 +1146,7 @@ const holds = (box, x, y) =>
 export function nestVirtualNodes(nodes) {
   const groups = new Map();
   for (const node of nodes)
-    if (node.parent !== undefined)
+    if (node.parent !== undefined && node.semanticsId === undefined)
       groups.set(node.parent, [...(groups.get(node.parent) ?? []), node]);
   for (const siblings of groups.values()) {
     if (!siblings.some((node) => CONTAINERS.has(node.type))) continue;
@@ -1183,7 +1158,7 @@ export function nestVirtualNodes(nodes) {
           holds(candidate, node.x + node.width / 2, node.y + node.height / 2)
         ) {
           node.parent = candidate.id;
-          node.inferredParent = true;
+          node.parentFrom = 'inferred';
           break;
         }
       }
@@ -1246,7 +1221,9 @@ export async function uiTree(dev, { overflow = false, all = false } = {}) {
       `uiautomator dump failed: ${(dumped.stderr || dumped.stdout).trim().slice(0, 300)}`,
     );
   const focus = focusedPackage(dump);
-  let nodes = nestVirtualNodes(parseHierarchy(dumped.stdout));
+  let nodes = parseHierarchy(dumped.stdout);
+  const named = semanticParents(nodes);
+  nestVirtualNodes(nodes);
   // The app in front, unless asked for system UI too.
   if (!all && focus) {
     nodes = nodes.filter((node) => node.package === focus);
@@ -1266,7 +1243,9 @@ export async function uiTree(dev, { overflow = false, all = false } = {}) {
       : {}),
     notes: [
       'uiautomator lists nodes visible to the user, with boxes clipped to the display: a box that ends at a display edge may continue past it.',
-      'A scene is one GL view: its nodes are the semantic nodes it registers (a role or a label), flat in the dump; their parents are inferred from registration order (inferredParent).',
+      named
+        ? `A scene is one GL view: its nodes are the semantic nodes it registers (a role or a label), flat in the dump. ${named} carry their id (semanticsId); ${nodes.filter((node) => node.parentFrom === 'semantics').length} have their semantic parent (parentFrom: semantics); the others hang off the GL view, their parent being the root or a node with no role or label.`
+        : 'A scene is one GL view: its nodes are the semantic nodes it registers (a role or a label), flat in the dump; this build names no semantic parent, so parents are inferred from registration order and boxes (parentFrom: inferred).',
     ],
   };
 }
@@ -1293,7 +1272,11 @@ export function percentile(sorted, fraction) {
 
 /**
  * Frame statistics from present times (ns). Intervals under 100 ms are frames
- * inside a motion; one that spans n refreshes lost n - 1 frames.
+ * inside a motion; one that spans n refreshes lost n - 1 frames of the
+ * display (`missedFrames`). Content that draws at its own lower rate (a 30 fps
+ * video spans 2 refreshes a frame) misses no frame of its own while it keeps
+ * that cadence: `contentFps` is the rate its median interval gives, and
+ * `missedContentFrames` counts the frames lost against that cadence.
  */
 export function frameStats(times, seconds, vsyncNs = VSYNC_NS) {
   const sorted = [...times].sort((a, b) => a - b);
@@ -1304,6 +1287,16 @@ export function frameStats(times, seconds, vsyncNs = VSYNC_NS) {
   }
   const ascending = [...intervals].sort((a, b) => a - b);
   const ms = (value) => (value === null ? null : Math.round(value * 100) / 100);
+  const refreshes = intervals.map((gap) =>
+    Math.max(1, Math.round((gap * 1e6) / vsyncNs)),
+  );
+  const cadence = Math.max(
+    1,
+    percentile(
+      [...refreshes].sort((a, b) => a - b),
+      0.5,
+    ) ?? 1,
+  );
   return {
     seconds,
     frames: sorted.length,
@@ -1315,8 +1308,12 @@ export function frameStats(times, seconds, vsyncNs = VSYNC_NS) {
       max: ms(ascending.at(-1) ?? null),
     },
     motionFrames: intervals.length,
-    missedFrames: intervals.reduce(
-      (sum, gap) => sum + Math.max(0, Math.round((gap * 1e6) / vsyncNs) - 1),
+    missedFrames: refreshes.reduce((sum, n) => sum + n - 1, 0),
+    contentFps: intervals.length
+      ? Math.round((1e9 / vsyncNs / cadence) * 10) / 10
+      : null,
+    missedContentFrames: refreshes.reduce(
+      (sum, n) => sum + Math.max(0, Math.round(n / cadence) - 1),
       0,
     ),
   };
@@ -1344,14 +1341,6 @@ const appLayer = (column, pkg) =>
  * is the app layer with the most buffers.
  */
 export async function analyseTrace(ctx, trace, pkg, seconds) {
-  const { findTraceProcessor, queryTrace } = await import(
-    pathToFileURL(
-      path.join(
-        ctx.repoRoot,
-        'packages/platform/tests/performance/analyze-roku-perfetto.mjs',
-      ),
-    ).href
-  );
   const processor = findTraceProcessor();
   if (!processor) throw fail('trace_processor_shell not found');
   const latches = queryTrace(
@@ -1636,26 +1625,19 @@ export async function pidOf(dev, pkg) {
 // ---------------------------------------------------------------------------
 // The verbs `phone` and `tv` share
 
-/** util.parseArgs; an unknown option is a usage error (exit 2). */
-export function parse(argv, options, usage) {
+/**
+ * lib/cli.mjs options() with the verb's defaults; a usage error names the
+ * verb's usage line.
+ */
+export function parse(argv, spec, usage, defaults = {}) {
   try {
-    return parseArgs({
-      args: argv,
-      options,
-      allowPositionals: true,
-      strict: true,
-    });
+    const { opts, rest } = options(argv, spec);
+    return { values: { ...defaults, ...opts }, positionals: rest };
   } catch (error) {
-    throw fail(`${error.message}\nusage: ${usage}`, 2);
+    if (error.exitCode === EXIT.usage) error.message += `\nusage: ${usage}`;
+    throw error;
   }
 }
-
-const number = (value, what, min, max) => {
-  const n = Number(value);
-  if (!Number.isFinite(n) || n < min || n > max)
-    throw fail(`${what} must be a number from ${min} to ${max}`, 2);
-  return n;
-};
 
 const frameSource = (source) => {
   if (source !== undefined && source !== 'perfetto' && source !== 'sf')
@@ -1724,10 +1706,15 @@ const packageOf = (ctx, values) => {
  * the arguments first, so a usage error is exit 2 whatever the device's state;
  * what it returns is run's last argument.
  */
-const onDevice = (profile, { check, ...spec }, run) => ({
+const onDevice = (profile, { check, defaults, ...spec }, run) => ({
   ...spec,
   run: async (ctx, argv) => {
-    const { values, positionals } = parse(argv, spec.options ?? {}, spec.usage);
+    const { values, positionals } = parse(
+      argv,
+      spec.options ?? {},
+      spec.usage,
+      defaults,
+    );
     const checked = check?.(values, positionals);
     const device = await ready(ctx, profile);
     return run(ctx, device, values, positionals, checked);
@@ -1868,6 +1855,51 @@ export const unsupported = (usage, reason) => ({
   },
 });
 
+/** What `lab doctor` checks for one form: SDK tools, image, KVM, JDK. */
+export function androidDoctor(profile, probe) {
+  const tools = sdkTools({ env: probe.env, toolEnv: probe.toolEnv });
+  const java = path.join(tools.env.JAVA_HOME, 'bin/java');
+  let kvm;
+  try {
+    accessSync('/dev/kvm', constants.R_OK | constants.W_OK);
+    kvm = { name: 'kvm', status: 'ok', detail: '/dev/kvm' };
+  } catch (error) {
+    kvm = { name: 'kvm', status: 'missing', detail: `/dev/kvm: ${error.code}` };
+  }
+  const image = path.join(tools.sdk, ...profile.image.split(';'));
+  const avd = path.join(tools.avdHome, `${profile.avd}.avd`, 'config.ini');
+  const processor = findTraceProcessor();
+  return [
+    probe.file('jdk 21', java, 'Android builds'),
+    probe.file('adb', tools.adb, 'every verb'),
+    probe.file('emulator', tools.emulator, 'up'),
+    probe.file('avdmanager', tools.avdmanager, 'up creates the AVD'),
+    tools.aapt2
+      ? { name: 'aapt2', status: 'ok', detail: tools.aapt2 }
+      : {
+          name: 'aapt2',
+          status: 'missing',
+          detail: 'no SDK build-tools (install, build read APKs with it)',
+        },
+    probe.file('system image', image, `sdkmanager "${profile.image}"`),
+    kvm,
+    {
+      name: 'avd',
+      status: 'ok',
+      detail: existsSync(avd)
+        ? `${profile.avd} in ${tools.avdHome}`
+        : `${profile.avd} is created by the first up`,
+    },
+    {
+      name: 'trace_processor',
+      status: processor ? 'ok' : 'warn',
+      detail: processor
+        ? processor.version
+        : 'not found: perf falls back to SurfaceFlinger latency, idle cannot see frame callbacks',
+    },
+  ];
+}
+
 /** The target module for one form: `phone` or `tv`. */
 export function androidTarget(form, extra = {}) {
   const profile = PROFILES[form];
@@ -1875,6 +1907,7 @@ export function androidTarget(form, extra = {}) {
   return {
     name: form,
     device: serial,
+    doctor: (probe) => androidDoctor(profile, probe),
     summary:
       form === 'phone'
         ? `Android phone emulator ${profile.avd} (Pixel 7, API 36, ${serial})`
@@ -1886,7 +1919,7 @@ export function androidTarget(form, extra = {}) {
         run: async (ctx, argv) => {
           const { values } = parse(
             argv,
-            { gpu: { type: 'string' }, wipe: { type: 'boolean' } },
+            { gpu: 'string', wipe: 'boolean' },
             'up [--gpu mode] [--wipe]',
           );
           return up(ctx, profile, values);
@@ -1937,7 +1970,12 @@ export function androidTarget(form, extra = {}) {
         usage: 'build <appDir>',
         summary: `Scaffold and build an app for ${profile.target} under scratch`,
         lease: false,
-        run: (ctx, argv) => buildApp(ctx, profile, argv[0]),
+        run: (ctx, argv) =>
+          buildApp(
+            ctx,
+            profile,
+            parse(argv, {}, 'build <appDir>').positionals[0],
+          ),
       },
       install: onDevice(
         profile,
@@ -1955,10 +1993,10 @@ export function androidTarget(form, extra = {}) {
           summary:
             'Start the app (string extras or a VIEW deep link) and wait for it',
           options: {
-            arg: { type: 'string', multiple: true },
-            deeplink: { type: 'string' },
-            package: { type: 'string' },
-            activity: { type: 'string' },
+            arg: 'list',
+            deeplink: 'string',
+            package: 'string',
+            activity: 'string',
           },
           check: (values) =>
             (values.arg ?? []).flatMap((pair) => {
@@ -1994,7 +2032,7 @@ export function androidTarget(form, extra = {}) {
         {
           usage: 'stop [--package id]',
           summary: 'Force-stop the app',
-          options: { package: { type: 'string' } },
+          options: { package: 'string' },
         },
         async (ctx, { dev }, values) => {
           const id = packageOf(ctx, values);
@@ -2008,7 +2046,7 @@ export function androidTarget(form, extra = {}) {
           usage: 'key <name...> [--gap ms]',
           summary:
             'Key presses: Up Down Left Right Select Back Home Menu ... or KEYCODE_*',
-          options: { gap: { type: 'string' } },
+          options: { gap: 'string' },
           check: (values, names) => {
             if (!names.length) throw fail('key <name...>', 2);
             return {
@@ -2071,7 +2109,7 @@ export function androidTarget(form, extra = {}) {
         {
           usage: 'shot [out.png] [--settle seconds]',
           summary: 'PNG screenshot at the display resolution',
-          options: { settle: { type: 'string' } },
+          options: { settle: 'string' },
           check: (values) =>
             values.settle === undefined
               ? 0
@@ -2091,9 +2129,9 @@ export function androidTarget(form, extra = {}) {
           summary:
             'UI tree (uiautomator) with viewport and safe area; --overflow exits 1 on overflow',
           options: {
-            overflow: { type: 'boolean' },
-            all: { type: 'boolean' },
-            out: { type: 'string' },
+            overflow: 'boolean',
+            all: 'boolean',
+            out: 'string',
           },
         },
         async (ctx, { dev }, values) => {
@@ -2110,12 +2148,13 @@ export function androidTarget(form, extra = {}) {
           summary:
             'Frame times of the app (Perfetto buffer latches) while an input script runs',
           options: {
-            seconds: { type: 'string', default: '10' },
-            input: { type: 'string' },
-            out: { type: 'string' },
-            source: { type: 'string' },
-            package: { type: 'string' },
+            seconds: 'string',
+            input: 'string',
+            out: 'string',
+            source: 'string',
+            package: 'string',
           },
+          defaults: { seconds: '10' },
           check: (values) => ({
             seconds: number(values.seconds, 'seconds', 1, 600),
             source: frameSource(values.source),
@@ -2154,11 +2193,12 @@ export function androidTarget(form, extra = {}) {
           summary:
             'Frames and thread wakeups with no input after settling: an idle scene draws 0',
           options: {
-            seconds: { type: 'string', default: '10' },
-            settle: { type: 'string', default: '3' },
-            package: { type: 'string' },
-            source: { type: 'string' },
+            seconds: 'string',
+            settle: 'string',
+            package: 'string',
+            source: 'string',
           },
+          defaults: { seconds: '10', settle: '3' },
           check: (values) => ({
             seconds: number(values.seconds, 'seconds', 1, 600),
             settleSeconds: number(values.settle, 'settle', 0, 120),
@@ -2217,7 +2257,7 @@ export function androidTarget(form, extra = {}) {
         {
           usage: 'mem [--package id]',
           summary: 'dumpsys meminfo: total PSS, graphics, native and Java heap',
-          options: { package: { type: 'string' } },
+          options: { package: 'string' },
         },
         async (ctx, { dev }, values) => {
           const id = packageOf(ctx, values);
@@ -2246,13 +2286,14 @@ export function androidTarget(form, extra = {}) {
           summary:
             'logcat of the app pid (or the SolidTV/SolidRefresh/SolidMultiplatform tags)',
           options: {
-            follow: { type: 'boolean' },
-            seconds: { type: 'string' },
-            since: { type: 'string' },
-            tags: { type: 'boolean' },
-            lines: { type: 'string', default: '40' },
-            package: { type: 'string' },
+            follow: 'boolean',
+            seconds: 'string',
+            since: 'string',
+            tags: 'boolean',
+            lines: 'string',
+            package: 'string',
           },
+          defaults: { lines: '40' },
           check: (values) => {
             const match =
               values.since === undefined
@@ -2329,7 +2370,8 @@ export function androidTarget(form, extra = {}) {
         {
           usage: 'record <out.mp4> --seconds N',
           summary: 'Screen recording (screenrecord, up to 180 s)',
-          options: { seconds: { type: 'string', default: '10' } },
+          options: { seconds: 'string' },
+          defaults: { seconds: '10' },
           check: (values) => number(values.seconds, 'seconds', 1, 180),
         },
         async (ctx, { dev }, values, [out], seconds) => {
