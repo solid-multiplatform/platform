@@ -112,7 +112,7 @@ You write code in `src/` and `plugins/`. Each `targets/<target>` directory is a 
 One adaptive screen is the default. When a target needs its own layout, add a file with a suffix next to the shared one, such as `app.tv.tsx` beside `app.tsx`, or `screens/Home.mobile.tsx` beside `screens/Home.tsx`, and import the module as usual (`./screens/Home`). Before a build, the CLI copies `src/` into the target's `work/src` and picks one file per module by suffix:
 
 - the exact target first (`Home.roku.tsx`),
-- then its family: `tv` for `roku`, `apple-tv`, `android-tv`, `tizen`, `webos` and `vizio`; `mobile` for `android` and `ios`; `desktop` for a desktop build,
+- then its family: `tv` for `roku`, `apple-tv`, `android-tv`, `tizen`, `webos`, `vizio` and `ps4`; `mobile` for `android` and `ios`; `desktop` for a desktop build,
 - then the file without a suffix.
 
 `web` has no family: it takes `Home.web.tsx` or the file without a suffix. Ask the CLI which file a target gets:
