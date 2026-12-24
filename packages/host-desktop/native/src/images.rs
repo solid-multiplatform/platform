@@ -190,8 +190,9 @@ unsafe extern "C" fn decode_image(env: napi_env, info: napi_callback_info) -> na
     let mut multiply = false;
     napi_get_value_bool(env, premultiply, &mut multiply);
     // The one copy on this path: the worker cannot read memory the
-    // collector owns.
-    let encoded = std::slice::from_raw_parts(data, length).to_vec();
+    // collector owns. A null pointer (a closed image's `data`) comes only
+    // with a length of 0.
+    let encoded = if length == 0 { Vec::new() } else { std::slice::from_raw_parts(data, length).to_vec() };
     let done = Callback(reference(env, done));
     worker::submit(move || {
         let result = decode(&encoded, crop, multiply);

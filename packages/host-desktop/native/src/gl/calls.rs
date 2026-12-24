@@ -376,16 +376,19 @@ fn release_scratch(state: &mut State) {
     }
 }
 
-/// Fills a level just allocated without pixels with transparent black, as
+/// Fills level 0, just allocated without pixels, with transparent black, as
 /// WebGL defines it, on the GPU: a clear through a framebuffer of its own.
 /// What a clear reads (the draw framebuffer, the scissor test and the colour
-/// mask) is put back, and it is not a frame: the window is not drawn to.
-unsafe fn clear_level(target: u32, level: i32) {
+/// mask) is put back, and it is not a frame: the window is not drawn to. A
+/// level the allocation failed to make cannot be attached: it is left alone,
+/// so that the caller sees GL's error for the allocation and no other.
+unsafe fn clear_level(target: u32) {
     const TEXTURE_2D: u32 = 0x0DE1;
     const TEXTURE_BINDING_2D: u32 = 0x8069;
     const TEXTURE_BINDING_CUBE_MAP: u32 = 0x8514;
     const DRAW_FRAMEBUFFER: u32 = 0x8CA9;
     const DRAW_FRAMEBUFFER_BINDING: u32 = 0x8CA6;
+    const FRAMEBUFFER_COMPLETE: u32 = 0x8CD5;
     const COLOR_ATTACHMENT0: u32 = 0x8CE0;
     const SCISSOR_TEST: u32 = 0x0C11;
     const COLOR_WRITEMASK: u32 = 0x0C23;
@@ -395,21 +398,24 @@ unsafe fn clear_level(target: u32, level: i32) {
     if texture == 0 {
         return;
     }
-    let (mut previous, mut mask) = (0, [1u8; 4]);
+    let mut previous = 0;
     glGetIntegerv(DRAW_FRAMEBUFFER_BINDING, &mut previous);
-    glGetBooleanv(COLOR_WRITEMASK, mask.as_mut_ptr());
-    let scissor = glIsEnabled(SCISSOR_TEST) != 0;
     let mut framebuffer = 0;
     glGenFramebuffers(1, &mut framebuffer);
     glBindFramebuffer(DRAW_FRAMEBUFFER, framebuffer);
-    glFramebufferTexture2D(DRAW_FRAMEBUFFER, COLOR_ATTACHMENT0, target, texture as u32, level);
-    glDisable(SCISSOR_TEST);
-    glColorMask(1, 1, 1, 1);
-    // Unlike glClear, this reads no clear colour.
-    glClearBufferfv(COLOR, 0, [0.0f32; 4].as_ptr());
-    glColorMask(mask[0], mask[1], mask[2], mask[3]);
-    if scissor {
-        glEnable(SCISSOR_TEST);
+    glFramebufferTexture2D(DRAW_FRAMEBUFFER, COLOR_ATTACHMENT0, target, texture as u32, 0);
+    if glCheckFramebufferStatus(DRAW_FRAMEBUFFER) == FRAMEBUFFER_COMPLETE {
+        let mut mask = [1u8; 4];
+        glGetBooleanv(COLOR_WRITEMASK, mask.as_mut_ptr());
+        let scissor = glIsEnabled(SCISSOR_TEST) != 0;
+        glDisable(SCISSOR_TEST);
+        glColorMask(1, 1, 1, 1);
+        // Unlike glClear, this reads no clear colour.
+        glClearBufferfv(COLOR, 0, [0.0f32; 4].as_ptr());
+        glColorMask(mask[0], mask[1], mask[2], mask[3]);
+        if scissor {
+            glEnable(SCISSOR_TEST);
+        }
     }
     glBindFramebuffer(DRAW_FRAMEBUFFER, previous as u32);
     glDeleteFramebuffers(1, &framebuffer);
@@ -435,9 +441,15 @@ pub unsafe extern "C" fn tex_image_2d(env: napi_env, info: napi_callback_info) -
         let border = if count == 9 { number_or(env, a[5], 0.0) as i32 } else { 0 };
         let (target, level) = (number_or(env, a[0], 0.0) as u32, number_or(env, a[1], 0.0) as i32);
         let pixels = unpacked(state, &upload);
+        // Another level can be drawn into, and so cleared, only once its
+        // mipmap chain is complete: it gets zeros from memory, freed at once.
+        let zeros = (pixels.is_null() && level != 0)
+            .then(|| vec![0u8; upload.width as usize * upload.height as usize * 4]);
+        let pixels = zeros.as_ref().map_or(pixels, |zeros| zeros.as_ptr().cast());
         glTexImage2D(target, level, RGBA as i32, upload.width, upload.height, border, RGBA, UNSIGNED_BYTE, pixels);
+        drop(zeros);
         if pixels.is_null() && upload.width > 0 && upload.height > 0 {
-            clear_level(target, level);
+            clear_level(target);
         }
         release_scratch(state);
         undefined(env)

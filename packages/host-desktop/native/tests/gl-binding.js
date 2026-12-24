@@ -547,6 +547,73 @@ function resident(done) {
   });
 }
 
+// An allocation without pixels of a level other than 0, in a mipmap chain
+// that is not complete (no framebuffer can draw into it), is transparent
+// black over stale contents too, without an error. GLES 3's base and
+// maximum level, which WebGL 1 lacks, make it the one level afterwards so
+// that it can be read back.
+function otherLevel() {
+  var BASE_LEVEL = 0x813c;
+  var MAX_LEVEL = 0x813d;
+  var texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texImage2D(
+    gl.TEXTURE_2D,
+    0,
+    gl.RGBA,
+    16,
+    16,
+    0,
+    gl.RGBA,
+    gl.UNSIGNED_BYTE,
+    null,
+  );
+  var red = new Uint8Array(8 * 8 * 4);
+  for (var i = 0; i < red.length; i += 4) red[i] = red[i + 3] = 255;
+  gl.texImage2D(
+    gl.TEXTURE_2D,
+    1,
+    gl.RGBA,
+    8,
+    8,
+    0,
+    gl.RGBA,
+    gl.UNSIGNED_BYTE,
+    red,
+  );
+  gl.texImage2D(
+    gl.TEXTURE_2D,
+    1,
+    gl.RGBA,
+    8,
+    8,
+    0,
+    gl.RGBA,
+    gl.UNSIGNED_BYTE,
+    null,
+  );
+  var error = gl.getError();
+  check('level 1 allocates without an error', error === gl.NO_ERROR, error);
+  gl.texParameteri(gl.TEXTURE_2D, BASE_LEVEL, 1);
+  gl.texParameteri(gl.TEXTURE_2D, MAX_LEVEL, 1);
+  var framebuffer = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+  gl.framebufferTexture2D(
+    gl.FRAMEBUFFER,
+    gl.COLOR_ATTACHMENT0,
+    gl.TEXTURE_2D,
+    texture,
+    1,
+  );
+  expectPixel('level 1 is transparent', 0, 0, [0, 0, 0, 0]);
+  expectPixel('level 1 is transparent to its corner', 7, 7, [0, 0, 0, 0]);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  gl.deleteFramebuffer(framebuffer);
+  gl.deleteTexture(texture);
+  check('no GL error after level 1', gl.getError() === gl.NO_ERROR);
+}
+
 // An allocation without pixels (how the renderer makes atlas pages and
 // render targets) is transparent black even over stale contents, is cleared
 // on the GPU without a CPU buffer of its size left behind, leaves the state
@@ -637,6 +704,7 @@ function allocation(done) {
       gl.deleteFramebuffer(own);
       gl.deleteTexture(big);
       check('no GL error after the allocation', gl.getError() === gl.NO_ERROR);
+      otherLevel();
       setTimeout(function () {
         check(
           'an allocation is not a frame',

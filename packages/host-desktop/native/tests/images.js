@@ -68,8 +68,41 @@ function load(file, crop, premultiply, done) {
     // close() detaches the buffer of `data`, so `data` stays that array.
     image.data = new Uint8Array(32);
     check(file + ' data is read-only', image.data[0] === 255);
+    // close() frees the pixels: no view made before it reaches them after.
+    var view = image.data.subarray(4);
+    var dataView = new DataView(image.data.buffer);
     image.close();
     check(file + ' closes', image.data.length === 0);
+    check(
+      file + ' a view made before close() is empty',
+      view.length === 0 && view[0] === undefined,
+      view.length,
+    );
+    var dataViewThrew = false;
+    try {
+      dataView.getUint8(0);
+    } catch (error) {
+      dataViewThrew = error instanceof TypeError;
+    }
+    check(file + ' a DataView made before close() throws', dataViewThrew);
+    pending++;
+    __solid.decodeImage(
+      view,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      function (error) {
+        check(
+          file + ' a closed image decodes as no image',
+          error instanceof Error &&
+            /Cannot decode the image/.test(error.message),
+          error,
+        );
+        finish();
+      },
+    );
     var thrown = null;
     try {
       image.close();
