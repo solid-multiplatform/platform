@@ -8,9 +8,12 @@
 // screen history's Back restore, deep links, the network deadline and the
 // maps fallback: first without the web-standard globals, to show that this
 // test sees the gap, then with them, installed by the function the Roku
-// build's injected module calls (hosts/web-standard/install.ts). The module
-// itself is not imported here: vitest's module loader needs a URL global to
-// import anything once the globals are gone.
+// build's injected module calls (hosts/web-standard/install.ts). vitest's
+// module loader needs a URL global to import anything once the globals are
+// gone, so the injected module itself is bundled on its own and run in a
+// realm that has only the language's built-ins and what the firmware adds.
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 import { createComponent, createRoot } from 'solid-js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { HostScope } from '../../src/app/context.js';
@@ -129,10 +132,74 @@ const hanging = ((_input: unknown, init?: RequestInit) =>
     });
   })) as typeof fetch;
 
+/**
+ * What a script sees of the web-standard globals: run in the realm under
+ * test, and in one given Node's own for the expected answers.
+ */
+const PROBE = `(() => {
+  const link = new URL(${JSON.stringify(LATER)});
+  const relative = new URL('/shows/42?tab=cast#top', 'https://app.local');
+  const query = new URLSearchParams({ api: '1', query: '51.5,-0.12' });
+  query.append('name', 'caf\\u00e9 & more');
+  query.sort();
+  const controller = new AbortController();
+  const heard = [];
+  controller.signal.addEventListener('abort', (event) =>
+    heard.push(event.type, event.target === controller.signal),
+  );
+  controller.abort();
+  const target = new EventTarget();
+  target.addEventListener('ping', (event) => heard.push(event.type));
+  target.dispatchEvent(new Event('ping'));
+  return JSON.stringify({
+    link: [link.protocol, link.host, link.pathname, link.search],
+    params: [...link.searchParams].map((pair) => pair.join('=')),
+    relative: [relative.href, relative.pathname, relative.hash],
+    query: query.toString(),
+    aborted: [controller.signal.aborted, controller.signal.reason.name],
+    reasonIsDomException: controller.signal.reason instanceof DOMException,
+    heard,
+    text: new TextDecoder().decode(new TextEncoder().encode('caf\\u00e9 \\u2713')),
+  });
+})()`;
+
+/** hosts/web-standard/install.ts, bundled alone as the Roku build injects it. */
+async function bundleInstaller(): Promise<string> {
+  const { build } = await import('vite');
+  const entry = fileURLToPath(
+    new URL('../../hosts/web-standard/install.ts', import.meta.url),
+  );
+  const result = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry, formats: ['iife'], name: 'webStandard' },
+    },
+  })) as { output: { code: string }[] }[] | { output: { code: string }[] };
+  return (Array.isArray(result) ? result[0]! : result).output[0]!.code;
+}
+
 const opened: string[] = [];
 let uninstall: () => void;
+let installer: string;
+let nativeProbe: unknown;
 
 beforeAll(async () => {
+  installer = await bundleInstaller();
+  nativeProbe = JSON.parse(
+    vm.runInNewContext(PROBE, {
+      AbortController,
+      DOMException,
+      Event,
+      EventTarget,
+      TextDecoder,
+      TextEncoder,
+      URL,
+      URLSearchParams,
+    }) as string,
+  );
   uninstall = installServices({
     openExternal: {
       open: (url: string) => {
@@ -298,6 +365,58 @@ describe('with the web-standard globals the Roku build installs first', () => {
     expect(opened.pop()).toBe(expected.map);
     expect(expected.map).toBe(
       'https://www.google.com/maps/search/?api=1&query=51.5%2C-0.12&zoom=12',
+    );
+  });
+});
+
+describe('the module the Roku build injects, in a realm with only what a Roku has', () => {
+  /** A realm with the language's built-ins, the host's clock and timers, and the firmware's own TextEncoder and AbortController. */
+  function rokuRealm() {
+    return vm.createContext({
+      performance: { now: () => performance.now() },
+      setTimeout,
+      clearTimeout,
+      TextEncoder: nativeTextEncoder,
+      AbortController: FirmwareAbortController,
+    });
+  }
+
+  it('fails without it: the firmware has no URL and its AbortController throws', () => {
+    const realm = rokuRealm();
+    expect(vm.runInContext('typeof URL', realm)).toBe('undefined');
+    expect(() => vm.runInContext('new AbortController()', realm)).toThrow(
+      'AbortController is not a constructor',
+    );
+  });
+
+  it('defines the globals and they answer as Node’s own do', () => {
+    const realm = rokuRealm();
+    vm.runInContext(installer, realm);
+    const types = vm.runInContext(
+      `['URL', 'URLSearchParams', 'AbortController', 'AbortSignal', 'Event',
+        'EventTarget', 'DOMException', 'TextDecoder', 'structuredClone']
+        .map((name) => name + '=' + typeof globalThis[name]).join(' ')`,
+      realm,
+    );
+    expect(types).toBe(
+      'URL=function URLSearchParams=function AbortController=function ' +
+        'AbortSignal=function Event=function EventTarget=function ' +
+        'DOMException=function TextDecoder=function structuredClone=undefined',
+    );
+    expect(vm.runInContext('AbortController', realm)).not.toBe(
+      FirmwareAbortController,
+    );
+    expect(vm.runInContext('TextEncoder', realm)).toBe(nativeTextEncoder);
+    // Defined as an engine defines its own: none is enumerable, and the
+    // replaced AbortController is not either.
+    expect(Object.keys(realm)).toEqual([
+      'performance',
+      'setTimeout',
+      'clearTimeout',
+      'TextEncoder',
+    ]);
+    expect(JSON.parse(vm.runInContext(PROBE, realm) as string)).toEqual(
+      nativeProbe,
     );
   });
 });

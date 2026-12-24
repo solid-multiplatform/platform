@@ -29,7 +29,7 @@ Output: `targets/roku/dist-roku/solid-multiplatform.zip`, a developer ZIP to sid
 
 - `browser` job: `packages/platform/tests/webgl/conformance-roku.test.tsx` runs the scene conformance cases on the SceneGraph backend, and `fixture-roku.test.tsx` runs the shared app fixture on it. Both run in Chromium on a fake of the Roku SDK (`tests/webgl/scenegraph-sdk`). They test the backend's logic, not a device.
 - `renderer` job: `packages/renderer/tests/roku-contract-props.test.mjs`, on fakes.
-- `unit` job: `tests/roku-native-text.test.ts`, `tests/roku-video-bridge.test.ts` and `tests/roku-video.test.mjs`, in jsdom or Node. `tests/host/roku-runtime.test.ts` takes away the globals the firmware lacks and runs screen history's Back restore, deep links, the network deadline and the maps fallback, without and then with the web-standard globals.
+- `unit` job: `tests/roku-native-text.test.ts`, `tests/roku-video-bridge.test.ts` and `tests/roku-video.test.mjs`, in jsdom or Node. `tests/host/roku-runtime.test.ts` takes away the globals the firmware lacks and runs screen history's Back restore, deep links, the network deadline and the maps fallback, without and then with the web-standard globals; it also runs the injected installer in a realm that has only the language's built-ins and the firmware's own globals.
 - `projects` job: `tests/cli/projects-smoke.sh` builds `roku` from a generated app and checks that the ZIP contains the compiled plugin component.
 
 No CI job runs a channel on a Roku device or on Roku OS.
