@@ -95,6 +95,17 @@ repeat retargets it, and it goes on at the speed it has. `Grid` does the same,
 and `applyNavigationTransition(list, transition, repeat)` applies the rule to
 a list of your own before it moves.
 
+## Focus from a pointer, Tab or code
+
+A click, a hover on a pointer remote, Tab, a screen-history restore and
+`setFocus()` select the child focus lands in, in every `Row` and `Column` on
+its path, and call `onSelectedChanged` as an arrow would: the next arrow moves
+on from there. `onSelectedChanged` therefore fires for those moves too, not
+only for arrows. The list scrolls only as far as it takes to show the child
+whole, and not at all when it is on screen. A screen-history restore puts the
+list where walking there with the arrows would have left it, without a
+transition.
+
 ## Skipping a child
 
 Set `skipFocus` on a child and navigation steps over it.

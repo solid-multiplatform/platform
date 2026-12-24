@@ -68,6 +68,9 @@ import {
   type AccessibilityProps,
 } from './accessibility.js';
 import { runDevOverflowAudit } from './overflowAudit.js';
+import { transitionsSuspended } from './transitionScope.js';
+
+export { withoutTransitions } from './transitionScope.js';
 
 // Unified post-mutation scheduler.
 //
@@ -664,8 +667,11 @@ export interface ElementNode
   _display?: 'flex' | 'block';
   _onLayout?: (this: ElementNode, target: ElementNode) => void;
   _requiresLayout: boolean;
-  /** @internal the focus manager's generation stamp for the focus-path diff */
-  _focusGen: number;
+  /**
+   * @internal Whether the node is on the focus path, whether or not its focus
+   * is drawn: what `hasFocus()` reads. The focus manager keeps it.
+   */
+  _inFocusPath: boolean;
   autosize?: boolean;
   /**
    * Optional component name for inspector / dev tooling — emitted by the
@@ -1186,7 +1192,7 @@ export class ElementNode {
     this._display = undefined;
     this._onLayout = undefined;
     this._requiresLayout = false;
-    this._focusGen = 0;
+    this._inFocusPath = false;
   }
 
   get effects(): StyleEffects | undefined {
@@ -1499,6 +1505,7 @@ export class ElementNode {
       this.rendered &&
       this.transition &&
       immediateNode !== this &&
+      !transitionsSuspended() &&
       Config.animationsEnabled &&
       (this.transition === true ||
         this.transition[name] ||

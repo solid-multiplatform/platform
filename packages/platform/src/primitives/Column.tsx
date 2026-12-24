@@ -15,6 +15,7 @@ import {
 } from './utils/handleNavigation.js';
 import { scrollColumn, scrollColumnIntoView } from './utils/withScrolling.js';
 import { chainFunctions, chainRefs } from './utils/chainFunctions.js';
+import { followingFocus } from '../core/focusManager.js';
 import { registerFocusKey, unregisterFocusKey } from './screenHistory.js';
 import type { ColumnProps, OnSelectedChanged } from './types.js';
 import {
@@ -59,7 +60,8 @@ export const Column: Component<ColumnProps> = (props) => {
     touchBinding?.reveal(isElementNode(child) ? child : undefined, 0);
   };
   const revealSelected: OnSelectedChanged = function (_index, _elm, active) {
-    touchBinding?.reveal(active, 180);
+    // A restore lands at once; a step or a click glides.
+    touchBinding?.reveal(active, followingFocus() === 'land' ? 0 : 180);
   };
 
   function scrollToIndex(

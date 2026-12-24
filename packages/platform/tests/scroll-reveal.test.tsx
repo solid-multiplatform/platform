@@ -676,6 +676,15 @@ v.describe('revealOffset: the policies', () => {
       v.expect(
         revealOffset(base({ current: 2080, max: 2420, ...towards(9, true) })),
       ).toBe(2420);
+      // A restore lands at once where steps from the start left it: p5 where
+      // the item steps start from (p1 with scrollIndex 2) started, whatever
+      // `current` is; the last item still aligns the end.
+      v.expect(
+        revealOffset(base({ current: 0, landFrom: 320, ...towards(5, true) })),
+      ).toBe(1600 - 320);
+      v.expect(
+        revealOffset(base({ current: 0, landFrom: 0, ...towards(9, true) })),
+      ).toBe(2380);
     },
   );
 

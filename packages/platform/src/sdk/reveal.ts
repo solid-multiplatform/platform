@@ -59,6 +59,13 @@ export interface RevealRequest {
   gap: number;
   /** `auto`: the index from which a forward step scrolls. */
   scrollIndex?: number;
+  /**
+   * `auto`, landing at once (a screen-history restore) where steps from the
+   * start would have left the content: the start of the item from which a
+   * step scrolls (the first, or the one before `scrollIndex`). Unset for a
+   * step.
+   */
+  landFrom?: number;
   /** `bounded`: the last `upCount` items do not move the content (default 6). */
   upCount?: number;
   /** `auto`/`edge`: the last item steps like the others, not to the end. */
@@ -122,7 +129,11 @@ export function revealOffset(req: RevealRequest): number {
     s = stopLast ? current + step : forward ? max : 0;
   } else if (policy === 'auto') {
     const scrollIndex = req.scrollIndex;
-    if (scrollIndex !== undefined && scrollIndex > 0) {
+    if (req.landFrom !== undefined) {
+      // Each step from there scrolled by one item: the selected item sits
+      // where that item started.
+      s = Math.max(0, i0 - req.landFrom);
+    } else if (scrollIndex !== undefined && scrollIndex > 0) {
       if (forward && req.index >= scrollIndex) s = current + step;
       else if (!forward && req.index < req.count - scrollIndex)
         s = current - step;

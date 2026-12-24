@@ -1,9 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { commandNames, help } from '../../../cli/cli.mjs';
+import path from 'node:path';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { commandNames, help, runCli } from '../../../cli/cli.mjs';
 import { targets, targetNames } from '../../../cli/targets/index.mjs';
 import { available } from '../../../cli/files.mjs';
-import { allTargets, config, machine } from './helpers.mjs';
+import { allTargets, config, machine, stubbedApp } from './helpers.mjs';
 
 const verbs = ['run', 'package', 'devices', 'logs', 'screenshot'];
 
@@ -113,6 +121,8 @@ test('wrong arguments and unknown options are usage errors without a stack', asy
     ['plugin', 'create', 'x'],
     ['plugins', 'run', 'web'],
     ['add', 'audio', 'x.tgz'],
+    ['add', 'target'],
+    ['add', 'target', 'roku', 'extra'],
     ['run', 'web', '--port', 'eighty'],
     ['build', 'web', '--frobnicate'],
   ]) {
@@ -211,4 +221,157 @@ test('a build failure is its message and exit code 1', async () => {
   });
   assert.equal(await m.cli('build', 'web'), 1);
   assert.deepEqual(m.err, ['corepack failed (1)']);
+});
+
+test('dev runs where there is a dev session; elsewhere it exits 2 naming those targets', async () => {
+  for (const target of ['tizen', 'webos', 'vizio', 'ps4', 'roku', 'android-tv', 'apple-tv']) {
+    const m = machine();
+    assert.equal(await m.cli('dev', target), 2, target);
+    assert.deepEqual(m.err, [
+      `${target} has no dev session. Targets with dev: web, desktop, android, ios. Use \`solid-platform build ${target}\`.`,
+    ]);
+    assert.deepEqual(m.calls, []);
+  }
+  const m = machine();
+  assert.match(help(), /solid-platform dev <web\|desktop\|android\|ios> /);
+  assert.equal(await m.cli('dev', 'playstation'), 1);
+});
+
+test('a target the config lists without a project gets one on its first build', { skip: process.platform === 'win32' && 'needs a POSIX shell' }, (t) => {
+  const app = stubbedApp(t);
+  const result = app.run('build', 'webos');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.stdout.trim().split('\n'), [
+    'Created targets/webos: solid-platform.config.json lists webos and the app had no project for it.',
+  ]);
+  const pkg = JSON.parse(
+    readFileSync(path.join(app.root, 'targets/webos/package.json'), 'utf8'),
+  );
+  assert.equal(pkg.devDependencies['@webos-tools/cli'], '3.2.6');
+  assert.equal(
+    pkg.dependencies['@solid-multiplatform/platform'],
+    'file:../../vendor/p.tgz',
+  );
+  assert.ok(existsSync(path.join(app.root, 'targets/webos/work/main.ts')));
+  // The next build has it.
+  const again = app.run('build', 'webos');
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(again.stdout, '');
+});
+
+test('a target that installs linked packages installs them afresh on every build', { skip: process.platform === 'win32' && 'needs a POSIX shell' }, (t) => {
+  const app = stubbedApp(t, {
+    'package.json': JSON.stringify({
+      dependencies: {
+        '@solid-multiplatform/platform': 'link:checkout/platform',
+        '@solid-multiplatform/renderer': 'link:checkout/renderer',
+        'solid-js': '1.9.17',
+      },
+    }),
+    'checkout/platform/package.json': '{}',
+    'checkout/renderer/package.json': '{}',
+  });
+  rmSync(path.join(app.root, 'targets/web'), { recursive: true });
+  const calls = path.join(app.root, 'calls');
+  writeFileSync(
+    path.join(path.dirname(app.env.STUB_DEV), 'corepack'),
+    `#!/bin/sh\necho "$*" >> '${calls}'\n`,
+  );
+  const installs = () =>
+    readFileSync(calls, 'utf8')
+      .split('\n')
+      .filter((line) => line.startsWith('pnpm install'));
+  const web = (file) => path.join(app.root, 'targets/web', file);
+  assert.equal(app.run('build', 'web').status, 0);
+  // What an install left: a lockfile and the copies, which pnpm does not
+  // refresh in a hoisted node_modules, and a registry package.
+  for (const file of [
+    'pnpm-lock.yaml',
+    'node_modules/@solid-multiplatform/platform/dist/index.js',
+    'node_modules/solid-js/package.json',
+  ]) {
+    mkdirSync(path.dirname(web(file)), { recursive: true });
+    writeFileSync(web(file), '');
+  }
+  const again = app.run('build', 'web');
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(installs(), [
+    'pnpm install --no-frozen-lockfile',
+    'pnpm install --no-frozen-lockfile',
+  ]);
+  assert.equal(existsSync(web('node_modules/@solid-multiplatform/platform')), false);
+  assert.ok(existsSync(web('node_modules/solid-js/package.json')));
+  // An app on archives keeps its lockfile frozen and its install as it is.
+  const vendor = stubbedApp(t);
+  writeFileSync(
+    path.join(path.dirname(vendor.env.STUB_DEV), 'corepack'),
+    `#!/bin/sh\necho "$*" >> '${calls}'\n`,
+  );
+  writeFileSync(path.join(vendor.root, 'targets/web/pnpm-lock.yaml'), '');
+  assert.equal(vendor.run('build', 'web').status, 0);
+  assert.equal(installs().at(-1), 'pnpm install --frozen-lockfile');
+});
+
+test('add target lists the target in a JSON config and creates its project', async (t) => {
+  const app = stubbedApp(t, {
+    'solid-platform.config.json':
+      JSON.stringify(
+        { id: 'com.example.demo', name: 'demo-app', targets: ['web'] },
+        null,
+        2,
+      ) + '\n',
+  });
+  const out = [];
+  const add = (...args) =>
+    runCli(['add', 'target', ...args], {
+      root: app.root,
+      out: (line) => out.push(line),
+      err: (line) => out.push(line),
+    });
+  const configFile = path.join(app.root, 'solid-platform.config.json');
+  assert.equal(await add('webos'), 0);
+  assert.deepEqual(out.splice(0), [
+    'Added webos to the targets in solid-platform.config.json.',
+    'Created targets/webos. Build it with `solid-platform build webos`.',
+  ]);
+  assert.deepEqual(JSON.parse(readFileSync(configFile, 'utf8')).targets, [
+    'web',
+    'webos',
+  ]);
+  assert.ok(existsSync(path.join(app.root, 'targets/webos/vite.config.mjs')));
+  // Again: nothing to change.
+  assert.equal(await add('webos'), 0);
+  assert.deepEqual(out.splice(0), [
+    'targets/webos exists; it is kept as it is.',
+  ]);
+  // A config the new target would make invalid is left as it was.
+  writeFileSync(
+    configFile,
+    JSON.stringify({ id: 'com.example.demo', name: 'demo-app', version: '256.0.0', targets: ['web'] }),
+  );
+  assert.equal(await add('tizen'), 1);
+  assert.match(out.splice(0)[0], /^solid-platform\.config\.json: version: /);
+  assert.deepEqual(JSON.parse(readFileSync(configFile, 'utf8')).targets, ['web']);
+  assert.equal(existsSync(path.join(app.root, 'targets/tizen')), false);
+  assert.equal(await add('playstation'), 1);
+  assert.match(out.splice(0)[0], /^Unknown target: playstation\. Targets: web, /);
+});
+
+test('add target with a config module says what to change in it', async (t) => {
+  const app = stubbedApp(t);
+  rmSync(path.join(app.root, 'solid-platform.config.json'));
+  writeFileSync(
+    path.join(app.root, 'solid-platform.config.mjs'),
+    "export default { id: 'com.example.demo', name: 'demo-app', targets: ['web', 'tizen'] };\n",
+  );
+  const err = [];
+  const code = await runCli(['add', 'target', 'roku'], {
+    root: app.root,
+    err: (line) => err.push(line),
+  });
+  assert.equal(code, 1);
+  assert.deepEqual(err, [
+    "solid-platform.config.mjs is a module: change its targets to `targets: ['web', 'tizen', 'roku'],` then run `solid-platform add target roku` again.",
+  ]);
+  assert.equal(existsSync(path.join(app.root, 'targets/roku')), false);
 });

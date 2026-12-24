@@ -1,4 +1,5 @@
 import type { ElementNode, ElementText } from '../../core/index.js';
+import { followingFocus } from '../../core/focusManager.js';
 import {
   clipBand,
   focusBleed,
@@ -71,6 +72,7 @@ function reveal(
   index: number,
   previous: number | undefined,
   forward: boolean,
+  landFrom?: number,
 ): void {
   // Each input is read once into a local: on renderer v2 every node prop
   // read goes through an accessor.
@@ -126,6 +128,7 @@ function reveal(
   request.count = children.length;
   request.gap = gap;
   request.scrollIndex = component.scrollIndex;
+  request.landFrom = landFrom;
   request.upCount = component.upCount;
   request.stopLast = component.scrollStopLast;
   request.centerScroll = selectedEl.centerScroll === true;
@@ -227,8 +230,11 @@ export function withScrolling(isRow: boolean): Scroller {
     if (scrollProp === 'none' || !children.length) return;
     // Focus can land on an already selected item: a later key after a
     // programmatic `selected`, or focus re-entering the container. The scroll
-    // modes would step again, so only the visibility guarantee runs here.
-    if (selected === lastSelected) {
+    // modes would step again, so only the visibility guarantee runs here. So
+    // does focus a pointer, Tab or setFocus moved (followingFocus 'reveal'):
+    // the list must not move under a pointer that is over the item.
+    const follow = followingFocus();
+    if (selected === lastSelected || follow === 'reveal') {
       ensureSelectionVisible(
         componentRef,
         isRow,
@@ -252,6 +258,15 @@ export function withScrolling(isRow: boolean): Scroller {
           ? 'center'
           : 'always'
         : 'auto');
+    // A restore (followingFocus 'land') lands `auto` where a walk with the
+    // arrows from the first child would have left it.
+    let landFrom: number | undefined;
+    if (follow === 'land' && policy === 'auto') {
+      const scrollIndex = componentRef.scrollIndex;
+      const from =
+        children[scrollIndex && scrollIndex > 0 ? scrollIndex - 1 : 0];
+      landFrom = (from?.[axis] as number | undefined) ?? 0;
+    }
     reveal(
       componentRef,
       isRow,
@@ -261,6 +276,7 @@ export function withScrolling(isRow: boolean): Scroller {
       lastSelected,
       // Forward, unless the selection moved back by one.
       lastSelected === undefined || lastSelected - 1 !== selected,
+      landFrom,
     );
   };
 }
