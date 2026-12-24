@@ -70,13 +70,17 @@ function load(file, crop, premultiply, done) {
     check(file + ' data is read-only', image.data[0] === 255);
     image.close();
     check(file + ' closes', image.data.length === 0);
-    var again = true;
+    var thrown = null;
     try {
       image.close();
     } catch (error) {
-      again = false;
+      thrown = error;
     }
-    check(file + ' closes twice', again && image.data.length === 0);
+    check(
+      file + ' closes twice',
+      thrown === null && image.data.length === 0,
+      thrown,
+    );
   });
   load(file, [], true, function (error, image) {
     expect(file + ' premultiplied', image, 3, 0, [128, 0, 0, 128]);
