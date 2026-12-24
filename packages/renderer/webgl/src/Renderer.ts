@@ -317,6 +317,12 @@ export class Renderer extends RendererCore {
         if (telemetry !== null) {
           telemetry.halt();
         }
+        // Drawing stops here as on idle, without an idle event: a host that
+        // presents on idle (the Android host stops its vsync chain there)
+        // is told too.
+        if (s.presentOnIdle === true) {
+          platform.present(canvas);
+        }
       },
       maintain: () => {
         this.maintain();

@@ -196,6 +196,13 @@ try {
     ),
     globals,
   );
+  check(
+    'the web-standard globals are installed',
+    /URL=function URLSearchParams=function AbortController=function Event=function TextDecoder=function abort=ok$/.test(
+      globals,
+    ),
+    globals,
+  );
   const services = line(/^HOST SERVICES /);
   check(
     'registry lists the host providers',

@@ -34,6 +34,7 @@ The host owns the process and the surface lifecycle. `startApp(host, app, option
 3. **A renderer.** `createRenderer(settings)` returns a `SceneRenderer` for the surface. Reuse an existing backend if the platform gives you WebGL or a 2D canvas.
 4. **Keys.** `keys` is a `KeyEventTarget`: an object with `addEventListener` and `removeEventListener` for `keydown` and `keyup`. Deliver remote, keyboard and gamepad keys through it, already in the platform's key names. The app maps names to actions with `options.keyMap`.
 5. **Teardown.** `run` returns a disposer. Call it when the platform tears the app down (window closed, activity destroyed, channel exited). You may call `run` again if the platform recreates the surface. If your host can be stopped from code, return a disposer from `launch`.
+6. **Web-standard globals.** Shared code uses `URL`, `URLSearchParams`, `AbortController`, `AbortSignal`, `Event`, `EventTarget`, `DOMException`, `TextEncoder` and `TextDecoder` as on the web. An engine that lacks any of them gets them from `@solid-multiplatform/platform/web-standard`, installed before any app or framework module runs: `installWebStandard()` defines the missing ones and replaces abort signals that cannot be made. The Roku build injects `hosts/web-standard/install.ts`; the desktop host calls it from its own start-up module.
 
 Optional:
 
