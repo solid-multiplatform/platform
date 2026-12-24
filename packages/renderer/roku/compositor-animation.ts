@@ -1,20 +1,11 @@
-import { Events } from './events.js';
+/**
+ * Which SceneGraph curve a native run takes (until every curve is baked into
+ * keyframes): a contract easing is matched to the nearest `easeFunction` name,
+ * or stays on the JavaScript clock.
+ */
 import { bezierEasing, easingCurve } from '../common/easing.js';
-import type { AnimationSettings } from './animation.js';
-import { LOST_REPORT_MARGIN_MS, nowMs } from './motion/flight.js';
-import type { Flight, FlightRun } from './motion/flight.js';
+import type { AnimationSettings } from './animation-types.js';
 
-let nextMotionSerial = 0;
-
-export type MotionKey = 'x' | 'y' | 'alpha';
-export type MotionAction = 'start' | 'pause' | 'resume' | 'stop';
-export type MotionFeedback = { serial: number; state: string; value: number };
-export interface MotionSink {
-  prepare?(): void;
-  /** `from`, when given, is where a `start` begins; otherwise it begins from what is on screen. */
-  send(action: MotionAction, serial: number, target: number, duration: number, easing: string, reply: (feedback: MotionFeedback) => void, from?: number): void;
-  dispose(): void;
-}
 /** This backend's own names. A contract name is matched by its curve. */
 const nativeEasings: Record<string, string> = {
   linear: 'linear',
@@ -53,6 +44,11 @@ const namedCurves: Record<string, (t: number) => number> = {
           ? Math.pow(2, 20 * t - 10) / 2
           : (2 - Math.pow(2, -20 * t + 10)) / 2,
 };
+
+/** The curve the device plays for one of its `easeFunction` names; linear for a name it does not have. */
+export function nativeCurve(name: string): (t: number) => number {
+  return namedCurves[name] ?? namedCurves.linear!;
+}
 
 function inOut(t: number, power: number): number {
   return t < 0.5
@@ -125,143 +121,4 @@ export function compositorEasing(settings: AnimationSettings): string | undefine
   if (named !== undefined) return named;
   // A curve with a scene easing name near it runs on the render thread too.
   return nearestNativeEasing(easing);
-}
-
-export class CompositorAnimation extends Events implements FlightRun {
-  readonly nativeClock = true;
-  value: number;
-  target: number;
-  private initial: number;
-  private serial = 0;
-  private state: 'scheduled' | 'running' | 'paused' | 'stopped' = 'scheduled';
-  private removed = false;
-  /** When the current run began, for `progress`; the render thread reports no frames. Moved on by a pause. */
-  private began = 0;
-  private pausedAt = 0;
-  private runDuration = 0;
-  /** The renderer's runs in flight, which this animation's runs join while the render thread plays them. */
-  private flight: Flight | null = null;
-  /** The animated prop, for the ROKU_MOTION_LOST line. */
-  private prop = '';
-
-  constructor(value: number, target: number, private duration: number, private easing: string,
-    private publish: (value: number) => void, private sink: MotionSink) {
-    super();this.value = value;this.initial = value;this.target = target;
-  }
-  /**
-   * Puts this animation's runs in the renderer's flight registry (the
-   * renderer does it for the animations its host makes), under `prop`'s name.
-   * A run in flight holds the renderer's 'idle', and one whose end report is
-   * lost ends at its deadline.
-   */
-  fly(flight: Flight, prop: string): this {
-    this.flight = flight;this.prop = prop;
-    return this;
-  }
-  get running() { return this.state === 'running'; }
-  get done() { return this.state === 'stopped' || this.removed; }
-  /**
-   * How much of the run has gone by, by the clock: the render thread runs
-   * it and reports only its end. An estimate; 0 while paused.
-   */
-  get progress(): number {
-    if (!this.running || this.runDuration <= 0) return 0;
-    const elapsed = (nowMs() - this.began) / this.runDuration;
-    return elapsed < 0 ? 0 : elapsed > 1 ? 1 : elapsed;
-  }
-  /** The speed now, in units per second, from the device curve at `progress`: an estimate. */
-  get velocity(): number {
-    const curve = namedCurves[this.easing];
-    const progress = this.progress;
-    if (!curve || progress <= 0 || progress >= 1) return 0;
-    const slope = (curve(Math.min(1, progress + 0.001)) - curve(Math.max(0, progress - 0.001))) / 0.002;
-    return ((this.target - this.value) * slope * 1000) / this.runDuration;
-  }
-  start(): this {
-    if (this.removed || this.state === 'stopped') return this;
-    if (this.state === 'paused') return this.resume();
-    if (this.state === 'running') return this;
-    return this.begin(this.target, this.duration);
-  }
-  /** Plays the run again from the value it first began at, as a JavaScript-clock run does. */
-  replay(): this {
-    if (this.removed) return this;
-    this.value = this.initial;this.publish(this.initial);
-    return this.begin(this.target, this.duration, this.initial);
-  }
-  private begin(target: number, duration: number, from?: number): this {
-    this.target = target;this.state = 'running';this.sink.prepare?.();
-    // NaN too, as on the JavaScript clock: a run with no end would hold idle.
-    if (!(duration > 0)) {
-      // An immediate run is over before the render thread can report it; write
-      // the value now so callers observe it synchronously, and let the sink
-      // apply the same value on the render thread.
-      this.value = target;this.publish(target);
-      this.send('start', 0);this.emit('start');
-      this.end('finish');
-      return this;
-    }
-    // The JS node keeps the value it started from while the render thread
-    // animates; the component reports the final value when it stops. Publishing
-    // the target here would make layout and hit-testing jump to the end.
-    this.began = nowMs();this.runDuration = duration;
-    this.send('start', duration, from);
-    this.flight?.add(this, this.began + duration + LOST_REPORT_MARGIN_MS);
-    this.emit('start');
-    return this;
-  }
-  private send(action: MotionAction, duration = this.duration, from?: number) {
-    const serial = ++nextMotionSerial;this.serial = serial;
-    this.sink.send(action, serial, this.target, duration, this.easing, feedback => {
-      if (this.removed || feedback.serial !== this.serial || serial !== this.serial) return;
-      if (feedback.state === 'paused' || feedback.state === 'stopped') {
-        this.value = feedback.value;this.publish(feedback.value);
-      }
-      if (feedback.state === 'stopped' && this.state !== 'stopped') this.end('finish');
-    }, from);
-  }
-  /**
-   * The run is over: `event` tells the controller, then the run leaves
-   * flight, unless a listener has started it again.
-   */
-  private end(event: 'finish' | 'stop') {
-    this.state = 'stopped';
-    this.emit(event);
-    if (this.state === 'stopped') this.flight?.remove(this);
-  }
-  pause(): this {
-    if (this.running) {
-      this.state = 'paused';this.pausedAt = nowMs();this.send('pause');
-      // Nothing moves while paused: the run is not in flight.
-      this.flight?.remove(this);
-    }
-    return this;
-  }
-  resume(): this {
-    if (!this.removed && this.state === 'paused') {
-      this.state = 'running';this.began += nowMs() - this.pausedAt;this.send('resume');
-      this.flight?.add(this, this.began + this.runDuration + LOST_REPORT_MARGIN_MS);
-    }
-    return this;
-  }
-  stop(): this {
-    if (this.done) return this;
-    this.state = 'stopped';this.send('stop');this.end('stop');return this;
-  }
-  restore(): this { if (!this.removed) this.begin(this.initial, 0);return this; }
-  retarget(target: number): this { if (!this.removed) this.begin(target, this.duration);return this; }
-  tick(_delta: number): boolean { return !this.done; }
-  remove() { if (this.removed) return;this.removed = true;this.serial++;this.sink.dispose();this.end('stop'); }
-  /**
-   * The render thread never reported the end of this run (its deadline
-   * passed): the run ends at its target, the prop goes back to the JS flush,
-   * and the loss is logged. A report that still comes is ignored.
-   */
-  expire(): void {
-    if (this.state !== 'running') return;
-    console.warn('ROKU_MOTION_LOST ' + this.prop);
-    this.serial++;this.sink.dispose();
-    this.value = this.target;this.publish(this.target);
-    this.end('finish');
-  }
 }

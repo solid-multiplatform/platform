@@ -1,5 +1,5 @@
 import type { JSX } from 'solid-js';
-import { focusRing, useTheme } from '../sdk/theme.jsx';
+import { focusRing, useThemeAccessor } from '../sdk/theme.jsx';
 import { viewport } from '../sdk/viewport.js';
 
 export type ListStateStatus = 'loading' | 'empty' | 'error';
@@ -40,7 +40,7 @@ const defaults: Record<ListStateStatus, { title: string; message: string }> = {
 export function ListState(props: ListStateProps): JSX.Element {
   const status = () =>
     typeof props.status === 'function' ? props.status() : props.status;
-  const theme = () => useTheme();
+  const theme = useThemeAccessor();
   const width = () => props.width ?? viewport().width;
   const height = () => props.height ?? viewport().height;
   const x = () => props.x ?? 0;
@@ -49,12 +49,23 @@ export function ListState(props: ListStateProps): JSX.Element {
   const title = () => props.title ?? copy().title;
   const message = () => props.message ?? copy().message;
   const titleSize = () => theme().typography.title;
+  const bodySize = () => theme().typography.body;
+  // The title, the message and the action are one block, centred.
+  const actionHeight = () => theme().metrics.controlHeight;
+  const actionWidth = () => Math.min(width(), theme().metrics.menuWidth);
+  const messageTop = () => Math.round(titleSize() * 1.3) + theme().spacing(3);
+  const messageEnd = () => messageTop() + Math.round(bodySize() * 1.3);
+  const actionTop = () => messageEnd() + theme().spacing(6);
+  const top = () =>
+    (height() -
+      (props.actionLabel ? actionTop() + actionHeight() : messageEnd())) /
+    2;
 
   return (
     <view x={x()} y={y()} width={width()} height={height()}>
       <text
         x={0}
-        y={height() / 2 - 72}
+        y={top()}
         width={width()}
         textAlign="center"
         contain="width"
@@ -65,21 +76,21 @@ export function ListState(props: ListStateProps): JSX.Element {
       </text>
       <text
         x={width() * 0.1}
-        y={height() / 2 - 16}
+        y={top() + messageTop()}
         width={width() * 0.8}
         textAlign="center"
         contain="width"
-        fontSize={theme().typography.body}
+        fontSize={bodySize()}
         color={theme().colors.textMuted}
       >
         {message()}
       </text>
       {props.actionLabel ? (
         <view
-          x={width() / 2 - 100}
-          y={height() / 2 + 40}
-          width={200}
-          height={52}
+          x={(width() - actionWidth()) / 2}
+          y={top() + actionTop()}
+          width={actionWidth()}
+          height={actionHeight()}
           color={theme().colors.primary}
           // The action is filled with the accent, which can be the focus
           // colour: its ring takes the text colour, drawn against the screen.
@@ -94,11 +105,12 @@ export function ListState(props: ListStateProps): JSX.Element {
         >
           <text
             x={0}
-            y={14}
-            width={200}
+            y={(actionHeight() - bodySize()) / 2}
+            width={actionWidth()}
             textAlign="center"
             contain="width"
-            fontSize={theme().typography.label}
+            maxLines={1}
+            fontSize={bodySize()}
             color={theme().colors.onPrimary}
           >
             {props.actionLabel}
