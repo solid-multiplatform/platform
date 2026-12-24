@@ -47,12 +47,12 @@ function values(form, video) {
   };
 }
 
-/** A root key with a value that is not an empty string. */
+/** A root key with a value that is not an empty string or an empty array. */
 function declared(plist, key) {
   const found = plistKey(plist, key);
   return (
     found !== undefined &&
-    !/^\s*(?:<!--[\s\S]*?-->\s*)*<string(?:\s*\/>|>\s*<\/string>)/.test(
+    !/^\s*(?:<!--[\s\S]*?-->\s*)*<(string|array)(?:\s*\/>|>\s*<\/\1>)/.test(
       plist.slice(found.afterKey),
     )
   );

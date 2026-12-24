@@ -93,12 +93,15 @@ if (tv && [...phoneOnly, 'orientation'].some((name) => name in results))
   failures.push('a phone-only service was probed on tvOS');
 
 // The scene life cycle (the build writes UIApplicationSceneManifest): an app
-// built with the iOS 27 or tvOS 27 SDK does not launch without it.
+// built with the iOS 27 or tvOS 27 SDK does not launch without it. On iOS 13
+// and later a legacy app's window is in a scene too: the scene's delegate,
+// NativeScript's, is what the manifest adds.
 const scene = results.scene;
 if (
   scene?.manifest !== true ||
   scene.connectedScenes !== 1 ||
-  scene.windowHasScene !== true
+  scene.windowHasScene !== true ||
+  typeof scene.delegate !== 'string'
 )
   failures.push(
     'the app does not run under the scene life cycle: ' + JSON.stringify(scene),

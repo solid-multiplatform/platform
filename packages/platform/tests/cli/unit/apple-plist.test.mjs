@@ -434,6 +434,19 @@ test('push and jobs get their background modes; jobs needs the task identifiers'
   assert.deepEqual(missing.missing, [
     { key: 'BGTaskSchedulerPermittedIdentifiers', services: ['jobs'] },
   ]);
+  // An empty list permits no task: BGTaskScheduler refuses every one.
+  for (const empty of ['<array/>', '<array>\n\t</array>'])
+    assert.deepEqual(
+      appleConfigPlist(
+        starter.ios.replace(
+          '</dict>\n</plist>',
+          `\t<key>BGTaskSchedulerPermittedIdentifiers</key>\n\t${empty}\n</dict>\n</plist>`,
+        ),
+        'ios',
+        config({ services: ['jobs'] }),
+      ).missing,
+      [{ key: 'BGTaskSchedulerPermittedIdentifiers', services: ['jobs'] }],
+    );
   const withTasks = starter.ios.replace(
     '</dict>\n</plist>',
     '\t<key>BGTaskSchedulerPermittedIdentifiers</key>\n\t<array>\n\t\t<string>com.example.refresh</string>\n\t</array>\n</dict>\n</plist>',

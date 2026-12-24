@@ -233,13 +233,15 @@ fi
 xcrun simctl launch --stdout="$stdout" --stderr="$stderr" "$udid" "$bundle"
 container=$(xcrun simctl get_app_container "$udid" "$bundle" data)
 # iOS 26 and tvOS 26 log this in an app that does not use the scene life
-# cycle; built with the iOS 27 or tvOS 27 SDK such an app does not launch.
-# The build writes UIApplicationSceneManifest, so no launch of this phase
-# may log it. The app's own lines must be in the log, or this proves nothing.
+# cycle (18.4 to 18.x: "This process does not adopt UIScene lifecycle"); built
+# with the iOS 27 or tvOS 27 SDK such an app does not launch (TN3187). The
+# build writes UIApplicationSceneManifest, so no launch of this phase may log
+# either. The app's own lines must be in the log, or this proves nothing.
 check_scene_log() {
   local process log="$scratch/launch.log"
+  local legacy='UIScene lifecycle will soon be required|does not adopt UIScene lifecycle'
   process=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")
-  if ! xcrun simctl spawn "$udid" log show --start "$launched_at" --style compact \
+  if ! xcrun simctl spawn "$udid" log show --start "$launched_at" --style compact --info --debug \
       --predicate "process == \"$process\"" > "$log" 2>&1; then
     echo "::error::Could not read the simulator log for the scene life-cycle check"
     tail -20 "$log"
@@ -250,12 +252,12 @@ check_scene_log() {
     tail -20 "$log"
     return 1
   fi
-  if grep -q 'UIScene lifecycle will soon be required' "$log"; then
+  if grep -Eq "$legacy" "$log"; then
     echo "::error::UIKit says the app does not use the scene life cycle:"
-    grep 'UIScene lifecycle' "$log" | head -5
+    grep -E "$legacy" "$log" | head -5
     return 1
   fi
-  echo "No 'UIScene lifecycle will soon be required' in $(grep -c "$process\[" "$log") log lines of $process since $launched_at"
+  echo "No UIKit scene life-cycle warning in $(grep -c "$process\[" "$log") log lines of $process since $launched_at"
 }
 check_ios_links() {
   local link_report="$container/Documents/incoming-links.json"
