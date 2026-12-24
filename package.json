@@ -6,10 +6,14 @@
   "repository": "github:solid-multiplatform/platform",
   "license": "Apache-2.0",
   "packageManager": "pnpm@10.33.4",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "build": "npm --prefix packages/renderer run build && npm --prefix packages/platform run build",
     "test": "npm --prefix packages/renderer test && npm --prefix packages/platform test && npm --prefix packages/video test",
     "test:showcase": "npm --prefix apps/showcase test",
+    "prelint": "node -e \"for (const [path, fix] of [['packages/renderer/dist', 'corepack pnpm build'], ['packages/platform/dist', 'corepack pnpm build'], ['packages/platform/examples/roku/node_modules/@roku-sdk/rsg-ts', 'corepack pnpm install --frozen-lockfile in packages/platform/examples/roku']]) if (!require('fs').existsSync(path)) { console.error('lint needs ' + path + ': run ' + fix); process.exitCode = 1; }\"",
     "lint": "prettier --check \"**/*.{ts,js,cjs,md}\" && oxlint",
     "lint:fix": "prettier --write \"**/*.{ts,js,cjs,md}\" && oxlint --fix",
     "docs:check": "node scripts/feature-matrix.mjs --check",

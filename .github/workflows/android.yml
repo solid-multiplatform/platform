@@ -6,8 +6,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# A newer push to a pull request supersedes its older run. Every commit
+# pushed to main keeps its own run, so each merged commit gets a result.
 concurrency:
-  group: android-${{ github.event.pull_request.number || github.ref }}
+  group: android-${{ github.event.pull_request.number || format('{0}@{1}', github.ref, github.sha) }}
   cancel-in-progress: true
 jobs:
   # The generated app for each form: the TV (leanback) and the phone.

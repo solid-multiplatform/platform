@@ -12,6 +12,8 @@ releases
 package-lock.json
 .vitest-attachments
 *.tsbuildinfo
+__pycache__/
+*.pyc
 
 # The renderer archive that init copies into new apps is packed from
 # packages/renderer by packages/platform/scripts/pack-renderer.mjs.
