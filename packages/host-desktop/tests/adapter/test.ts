@@ -195,6 +195,21 @@ async function run(): Promise<void> {
 
   check('no script workers', platform.createWorker('') === null);
   check('never hidden', platform.hidden() === false);
+
+  // The frame loop takes back the timer it armed for an animation's delay:
+  // a cancelled one never runs, so it wakes nothing.
+  let cancelledRan = false;
+  let keptRan = false;
+  const cancelled = platform.setTimeout(() => {
+    cancelledRan = true;
+  }, 5);
+  platform.setTimeout(() => {
+    keptRan = true;
+  }, 5);
+  platform.clearTimeout(cancelled);
+  await new Promise<void>((resolve) => setTimeout(resolve, 30));
+  check('a cleared timer does not run', cancelledRan === false);
+  check('a timer runs', keptRan === true);
 }
 
 run()

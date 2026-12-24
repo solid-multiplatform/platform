@@ -234,7 +234,27 @@ export class Animation implements IAnimationController {
   progress = 0;
   duration: number;
   readonly delay: number;
+  /**
+   * The wait the next `start()` begins with, in ms: `delay` after `stop()`,
+   * what was left of a wait at `pause()`.
+   */
   delayFor: number;
+  /**
+   * While active: when the current wait (`delay`, `repeatDelay`) ends, on
+   * the manager's clock; -Infinity once the animation runs. A wait is a
+   * deadline, not steps: the loop sleeps through it (no frame while every
+   * active animation waits) and wakes for the earliest one
+   * (`AnimationManager.wakeAt`), and the first step after it ends advances
+   * by the time since it ended.
+   */
+  waitEnd = -Infinity;
+  /**
+   * `start()` began a wait that the first step anchors: it counts from one
+   * step before that frame, as the run does (`firstStep`), so animations
+   * started between the same two frames end their delays together.
+   * `waitEnd` until then is the clock's estimate.
+   */
+  private anchorWait = false;
   loop: boolean;
   readonly repeat: number;
   readonly repeatDelay: number;
@@ -628,6 +648,16 @@ export class Animation implements IAnimationController {
     if (this.stoppedResolve === null) {
       this.stoppedResolve = noWaiter;
     }
+    // The wait left (`delayFor`) begins now, unless one is under way (a
+    // retarget inside a delay goes on with it). Before register(): the loop
+    // reads it to decide whether the frame the registration asks for is
+    // followed by another.
+    if (this.index === -1) {
+      const delayFor = this.delayFor;
+      this.waitEnd =
+        delayFor > 0 ? this.manager.waitClock() + delayFor : -Infinity;
+      this.anchorWait = delayFor > 0;
+    }
     this.manager.register(this);
     this.state = 'scheduled';
     this.firstStep = true;
@@ -643,6 +673,8 @@ export class Animation implements IAnimationController {
     this.eased = 0;
     this.basis = 0;
     this.delayFor = this.delay;
+    this.waitEnd = -Infinity;
+    this.anchorWait = false;
     this.repeatsLeft = this.repeatsTotal;
     // Always rest in the forward orientation: mid-reverse-leg or after an
     // odd number of ping-pong laps, starts/targets are currently swapped
@@ -665,6 +697,13 @@ export class Animation implements IAnimationController {
   }
 
   pause(): Animation {
+    // Inside a wait, what is left of it is what start() waits.
+    const waitEnd = this.waitEnd;
+    if (this.index !== -1 && waitEnd > -Infinity) {
+      const left = waitEnd - this.manager.waitClock();
+      this.delayFor = left > 0 ? left : 0;
+    }
+    this.waitEnd = -Infinity;
     this.manager.unregister(this);
     this.state = 'paused';
     return this;
@@ -1018,12 +1057,7 @@ export class Animation implements IAnimationController {
     }
     this.begin(true, true, target);
     // A new leg: armed again, also when the run is under way.
-    this.manager.register(this);
-    this.state = 'scheduled';
-    this.firstStep = true;
-    if (this.stoppedResolve === null) {
-      this.stoppedResolve = noWaiter;
-    }
+    this.arm();
     return this;
   }
 
@@ -1060,21 +1094,33 @@ export class Animation implements IAnimationController {
     // frame delta runs from the last drawn frame, so it holds the work that
     // started the run: a 46 ms key handler would open a 200 ms animation
     // 23% of the way in. A resume after pause() and a restart after stop()
-    // are limited too, for the same reason. Before the delay, which counts
-    // from the start as the run does; laps and repeats are not limited.
+    // are limited too, for the same reason. The delay counts from the start
+    // as the run does: from one such step before this frame. Laps and
+    // repeats are not limited.
     if (this.firstStep === true) {
       this.firstStep = false;
       const max = this.manager.maxFirstStep;
       if (remaining > max) {
         remaining = max;
       }
+      if (this.anchorWait === true) {
+        this.anchorWait = false;
+        this.waitEnd = this.manager.now - remaining + this.delayFor;
+      }
     }
-    if (this.delayFor > 0) {
-      this.delayFor -= remaining;
-      if (this.delayFor >= 0) {
+    const waitEnd = this.waitEnd;
+    if (waitEnd > -Infinity) {
+      const late = this.manager.now - waitEnd;
+      if (late < 0) {
         return;
       }
-      remaining = -this.delayFor;
+      // The run began `late` ms ago, within this frame's step when a frame
+      // came by the end of the delay. A wake that came later (a timer held
+      // up) begins one step in, as a run's first step does.
+      if (late < remaining) {
+        remaining = late;
+      }
+      this.waitEnd = -Infinity;
       this.delayFor = 0;
     }
     if (this.state === 'scheduled') {
@@ -1090,7 +1136,7 @@ export class Animation implements IAnimationController {
     if (this.progress >= 1) {
       if (this.loop === true) {
         this.progress = this.progress % 1;
-        this.delayFor = this.delay;
+        this.waitFor(this.delay);
         // Ping-pong: a looping animation with stopMethod 'reverse' swaps
         // direction at every wrap instead of always playing forward.
         // `reverse()` never clears `stopMethod` here because `this.loop` is
@@ -1125,13 +1171,13 @@ export class Animation implements IAnimationController {
     if (this.stopMethod === 'reverse') {
       this.reverse();
       this.progress = 0;
-      this.delayFor = this.delay;
+      this.waitFor(this.delay);
       return;
     }
     if (this.repeatsLeft > 0) {
       this.repeatsLeft--;
       this.progress = 0;
-      this.delayFor = this.repeatDelay;
+      this.waitFor(this.repeatDelay);
       if (this.reverses === true) {
         // The forward leg's reverse() above cleared stopMethod (loop is
         // false in this branch); swap the tracks back and restore it so the
@@ -1143,6 +1189,12 @@ export class Animation implements IAnimationController {
       return;
     }
     this.stop();
+  }
+
+  /** A wait of `ms` from this frame: before a lap, a repeat, the way back. */
+  private waitFor(ms: number): void {
+    this.delayFor = ms;
+    this.waitEnd = ms > 0 ? this.manager.now + ms : -Infinity;
   }
 
   /**

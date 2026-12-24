@@ -312,6 +312,8 @@ describe("ApplePlatform under the renderer's frame loop", () => {
     const drawn: { time: number; dt: number }[] = [];
     const host: LoopHost = {
       needsFrame: () => left > 0,
+      // No animation waits inside a delay.
+      wakeAt: () => Infinity,
       animating: () => left > 0,
       frame(time, dt) {
         drawn.push({ time, dt });
