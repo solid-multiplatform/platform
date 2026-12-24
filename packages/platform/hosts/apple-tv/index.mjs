@@ -19,6 +19,8 @@ export function runAppleTV(loadApp, options = {}) {
         ...appleServices({
           form: 'tv',
           links: liveDelegateHook(links, 'application:openURL:options:'),
+          // The Siri Remote's presses arrive on the bridge (`bindRemote`).
+          keyTarget: bridge,
         }),
         videoSurface: () =>
           import('../nativescript/video-surface.mjs').then((m) =>

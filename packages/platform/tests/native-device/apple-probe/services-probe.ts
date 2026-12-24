@@ -13,9 +13,9 @@ import type {} from '@solid-multiplatform/platform/biometrics';
 import { applySystemBarStyle } from '@solid-multiplatform/platform/device';
 import type {} from '@solid-multiplatform/platform/files';
 import type {} from '@solid-multiplatform/platform/geolocation';
-import type {} from '@solid-multiplatform/platform/media';
+import { bindMediaKeys } from '@solid-multiplatform/platform/media';
 import type {} from '@solid-multiplatform/platform/i18n';
-import type {} from '@solid-multiplatform/platform/shortcuts';
+import { createShortcuts } from '@solid-multiplatform/platform/shortcuts';
 import type {} from '@solid-multiplatform/platform/theme';
 import { viewport } from '@solid-multiplatform/platform/viewport';
 
@@ -110,11 +110,39 @@ export async function runServicesProbe(
     expect((info?.deviceMemoryGb ?? 0) > 0, 'deviceMemoryGb');
     return String(info?.deviceMemoryGb);
   });
-  await check('keyEvents', () => {
-    const port = peekService('keyEvents');
-    expect(typeof port?.target().addEventListener === 'function', 'target');
-    expect(port?.primaryModifier?.() === 'meta', 'primaryModifier');
-  });
+  // tvOS only: the Siri Remote feeds the host's key bridge, which is the
+  // port's target. A press on it must reach the SDK's key consumers; the
+  // bridge's events carry no modifiers, so the shortcut has none.
+  if (form === 'tv')
+    await check('keyEvents', () => {
+      const port = peekService('keyEvents');
+      expect(port !== undefined, 'not installed');
+      expect(port!.primaryModifier?.() === 'meta', 'primaryModifier');
+      const bridge = port!.target() as EventTarget & {
+        tap?(key: string): boolean;
+      };
+      expect(typeof bridge.tap === 'function', 'the target is no key bridge');
+      const heard: string[] = [];
+      const stopMedia = bindMediaKeys({
+        playpause: () => heard.push('MediaPlayPause'),
+      });
+      const shortcuts = createShortcuts([
+        { combo: 'k', handler: () => (heard.push('k'), true) },
+      ]);
+      try {
+        bridge.tap!('MediaPlayPause');
+        bridge.tap!('k');
+      } finally {
+        stopMedia();
+        shortcuts.dispose();
+      }
+      bridge.tap!('k');
+      expect(
+        heard.join() === 'MediaPlayPause,k',
+        'heard ' + (heard.join() || 'nothing'),
+      );
+      return 'bindMediaKeys and createShortcuts on the bridge; none after dispose';
+    });
   await check('lifecycle', async () => {
     const port = await loadService('lifecycle');
     for (let n = 0; n < 50 && !port.active(); n++) await wait(200);

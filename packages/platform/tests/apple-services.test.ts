@@ -13,6 +13,9 @@ import {
 import { haptics } from '../hosts/nativescript/providers/apple/haptics.js';
 import { confine } from '../hosts/nativescript/providers/apple/paths.js';
 import { appleInfoPlistRequirements } from '../hosts/nativescript/providers/apple/plist.js';
+import { KeyBridge } from '../src/hosts/nativescript/KeyBridge.js';
+import { bindMediaKeys } from '../src/sdk/media.js';
+import { createShortcuts } from '../src/sdk/shortcuts.js';
 
 const lazyModules = [
   'app-review',
@@ -71,7 +74,6 @@ describe('Apple service manifest', () => {
       'geolocation',
       'haptics',
       'keepAwake',
-      'keyEvents',
       'lifecycle',
       'locale',
       'mediaSession',
@@ -129,10 +131,52 @@ describe('Apple service manifest', () => {
     vi.stubGlobal('NSLocale', {
       preferredLanguages: { firstObject: 'fr-CA' },
     });
-    install(appleServices({ form: 'tv' }));
+    install(appleServices({ form: 'tv', keyTarget: new KeyBridge() }));
     expect(peekService('locale')?.current()).toBe('fr-CA');
     expect(peekService('keyEvents')?.primaryModifier?.()).toBe('meta');
     expect(imported).toEqual([]);
+  });
+});
+
+describe('Apple keyEvents', () => {
+  // The Apple TV host passes its key bridge, which the Siri Remote feeds
+  // (`bindRemote`). Nothing feeds a bridge on iOS, so the phone gets none.
+  const tv = () => {
+    const bridge = new KeyBridge();
+    install(appleServices({ form: 'tv', keyTarget: bridge }));
+    return bridge;
+  };
+
+  it("targets the TV host's key bridge", () => {
+    const bridge = tv();
+    expect(peekService('keyEvents')?.target()).toBe(bridge);
+  });
+
+  it('runs a media key handler on a remote press', () => {
+    const bridge = tv();
+    const played: string[] = [];
+    const stop = bindMediaKeys({ playpause: () => played.push('playpause') });
+    bridge.tap('MediaPlayPause');
+    stop();
+    bridge.tap('MediaPlayPause');
+    expect(played).toEqual(['playpause']);
+  });
+
+  it('runs a shortcut on its default target', () => {
+    const bridge = tv();
+    const seen: string[] = [];
+    const shortcuts = createShortcuts([
+      { combo: 'ArrowDown', handler: () => (seen.push('down'), true) },
+    ]);
+    expect(bridge.tap('ArrowDown')).toBe(false);
+    shortcuts.dispose();
+    bridge.tap('ArrowDown');
+    expect(seen).toEqual(['down']);
+  });
+
+  it('the phone map has no keyEvents', () => {
+    expect('keyEvents' in appleServices({ form: 'phone' })).toBe(false);
+    expect('keyEvents' in appleServices({ form: 'tv' })).toBe(false);
   });
 });
 
