@@ -139,27 +139,57 @@ test('build, dev and plugins run reach the pipeline through the registry', async
   ]);
 });
 
-test('package routes to the packaging build and run desktop opens the app', async () => {
+test('build makes a TV app directory only; package builds it, then packages it', async () => {
+  const tv = () => {
+    const written = [];
+    const m = machine({
+      exec: () => ({ status: 0 }),
+      writeFile: (file) => written.push(file),
+    });
+    return Object.assign(m, { written });
+  };
+  const b = tv();
+  assert.equal(await b.cli('build', 'tizen'), 0);
+  assert.equal(await b.cli('build', 'webos', '--legacy'), 0);
+  // Nothing past the build: no manifest, no vendor tool.
+  assert.deepEqual(b.calls, [
+    ['build', 'tizen', false, false],
+    ['build', 'webos', false, true],
+  ]);
+  assert.deepEqual(b.written, []);
+  assert.deepEqual(b.out, []);
+
+  const p = tv();
+  assert.equal(await p.cli('package', 'tizen'), 0);
+  assert.equal(await p.cli('package', 'webos', '--legacy'), 0);
+  assert.deepEqual(p.calls[0], ['build', 'tizen', false, false]);
+  assert.deepEqual(p.calls[1], ['build', 'webos', false, true]);
+  // Tizen without a signing profile: the manifest, no `tizen package`.
+  // webOS: the manifest, then ares-package.
+  assert.equal(p.calls.length, 3);
+  assert.ok(p.calls[2].includes('ares-package'));
+  assert.deepEqual(p.written, [
+    '/app/targets/tizen/dist/config.xml',
+    '/app/targets/webos/dist-legacy/appinfo.json',
+  ]);
+  assert.match(p.out[0], /unsigned app/);
+  assert.match(p.out[1], /requires Tizen 6\.5/);
+  assert.match(p.out[2], /dist-legacy-package/);
+});
+
+test('run desktop opens the built app', async () => {
   const m = machine({
     files: ['/app/targets/desktop/work/bundle/app.hbc'],
     exec: () => ({ status: 0 }),
   });
-  assert.equal(await m.cli('package', 'tizen'), 0);
-  assert.equal(await m.cli('package', 'webos', '--legacy'), 0);
   assert.equal(await m.cli('run', 'desktop', '--no-build'), 0);
-  assert.deepEqual(m.calls.slice(0, 2), [
-    ['build', 'tizen', false, false],
-    ['build', 'webos', false, true],
-  ]);
-  const [bin, ...args] = m.calls[2];
+  const [bin, ...args] = m.calls[0];
   assert.equal(bin, process.execPath);
   assert.match(args[0], /host-desktop\/cli\/index\.mjs$/);
   assert.deepEqual(args.slice(1), [
     'run',
     '/app/targets/desktop/work/bundle/app.hbc',
   ]);
-  assert.match(m.out[0], /unsigned app/);
-  assert.match(m.out[1], /dist-legacy-package/);
 });
 
 test('a target the app does not list is refused before anything runs', async () => {
