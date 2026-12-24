@@ -6,9 +6,10 @@ Give any `<view>` a `src`, a width and a height.
 <view width={200} height={200} src={imageUrl} />
 ```
 
-A node with a `src` that you set later must also have a visible `color`. A
-`<view>` without a `src` at creation is transparent, so set
-`color={0xffffffff}` when the image arrives.
+A `<view>` with no `color` of its own is white while it has a `src` and
+transparent without one, and follows `src` as it comes and goes. A `color` you
+set is kept: it tints the image, and a node whose `src` you clear draws a
+rectangle of that colour.
 
 ## Size
 
@@ -52,9 +53,9 @@ upload time on TVs.
 
 When `src` changes, the node shows the new image at once. If the new image is
 already in memory, it is drawn in the same frame. Otherwise the node draws its
-`placeholderColor` until the new image loads, or nothing when there is no
-placeholder colour. A tile that a list reuses for another item therefore never
-shows the previous item's image.
+`placeholderSrc` image if that is ready, else its `placeholderColor`, else
+nothing, until the new image loads. A tile that a list reuses for another item
+therefore never shows the previous item's image.
 
 Set `textureOptions={{ keepPrevious: true }}` to keep the old image on screen
 until the new one is ready instead.
@@ -65,19 +66,19 @@ last is what the node shows.
 
 ## Loading and failure
 
-Images load asynchronously and can fail. Use `onEvent` to react.
+Images load asynchronously and can fail. The node can draw something else
+meanwhile (see [Placeholder and fallback](#placeholder-and-fallback)); use
+`onEvent` to react.
 
 ```tsx
-import type { ElementNode, NodeProps } from '@solid-multiplatform/platform';
+import type { NodeProps, OnEvent } from '@solid-multiplatform/platform';
 
-const fallback = './images/fallback.png';
-
-const onEvent = {
-  loaded: (node: ElementNode) => {
-    node.color = 0xffffffff;
+const onEvent: OnEvent = {
+  loaded: (node, payload) => {
+    console.log('loaded', payload?.dimensions);
   },
-  failed: (node: ElementNode) => {
-    node.src = fallback;
+  failed: (node, payload) => {
+    console.log('failed', payload?.error);
   },
 };
 
@@ -86,8 +87,8 @@ function Thumbnail(props: NodeProps) {
     <view
       width={200}
       height={200}
-      // Placeholder color while the image loads.
-      color={0xff573366}
+      placeholderColor={0x202020ff}
+      fallbackSrc="./images/fallback.png"
       {...props}
       onEvent={onEvent}
     />
@@ -124,6 +125,38 @@ Canvas gives no `reason` and can report a `src` replaced in the same task;
 Roku sends `{ type: 'image', dimensions: { width, height } }` and no
 `reason`; the jsdom test backend gives no `reason`.
 
+## Placeholder and fallback
+
+- `placeholderSrc` (a URL) is drawn while `src` loads, once it has loaded
+  itself, in place of `placeholderColor` (not over it: a `contain`
+  placeholder leaves the rest of the box empty). It is fitted by its own size
+  with the node's `resizeMode`, never sizes the node, and is requested before
+  `src`. A
+  placeholder that many nodes share is loaded once and stays while any of them
+  still waits for its image.
+- `fallbackSrc` (a URL) is drawn after `src` failed for good: from the frame
+  after `failed` when it is in memory, else once it loads, with
+  `placeholderColor` meanwhile. Without it the placeholder stays. A new `src`
+  starts again from the placeholder.
+- Neither reports `loaded` or `failed`; a placeholder or fallback that fails
+  to load leaves the node on its `placeholderColor`.
+
+WebGL draws both. Canvas draws `fallbackSrc` but not `placeholderSrc`. The
+jsdom test backend stores both and draws neither. Roku does not read them yet;
+its nodes still take their own `placeholder` and `fallback` props.
+
+The `Image` primitive sets these props for you:
+
+```tsx
+<Image src={poster} placeholder={blur} fallback={missing} fit="cover" />
+```
+
+## Inline SVG
+
+An SVG document in a `data:image/svg+xml` URL, percent-encoded or base64, is
+drawn like a `.svg` file on WebGL and Canvas (the `Svg` primitive builds one
+from a string). Desktop decodes no SVG, and Roku loads no `data:` URL.
+
 ## When an image loads
 
 A node requests its image only while it is visible (alpha above 0) and inside
@@ -147,9 +180,7 @@ member added for images is optional, and a backend says which it implements in
 
 The contract also declares these members. No backend implements them yet:
 
-- `placeholderSrc` (a URL or `'thumbhash:<base64>'`) is drawn while `src`
-  loads.
-- `fallbackSrc` is drawn after `src` fails for good.
+- `'thumbhash:<base64>'` as a `placeholderSrc`.
 - `renderer.prefetchImage(src, box)` warms the cache.
 - `renderer.trimMemory(level)` and `renderer.setImageMemoryBudget(bytes)` free
   memory and set the texture budget.
@@ -158,7 +189,10 @@ The contract also declares these members. No backend implements them yet:
 
 `renderer.memoryInfo()` returns the texture budget and its use. On WebGL it
 also counts `pending`: the images queued, loading, decoded or waiting for a
-retry.
+retry. `imageStats()` from `@solid-multiplatform/platform` returns it with
+`available: true`, or `{ available: false, reason }` on a backend that reports
+no image memory (Canvas, jsdom). Roku reports the channel's memory, not its
+textures', and counts no `pending`.
 
 ## Capabilities
 
@@ -168,15 +202,15 @@ holds it to it. Today:
 
 | Flag              | WebGL | Canvas | Roku   | DOM (jsdom) |
 | ----------------- | ----- | ------ | ------ | ----------- |
-| `intrinsicSize`   | true  | absent | absent | false       |
-| `placeholderSrc`  | false | absent | absent | false       |
-| `fallbackSrc`     | false | absent | absent | false       |
-| `placeholderHash` | false | absent | absent | false       |
-| `fade`            | false | absent | absent | false       |
-| `decodeToSize`    | false | absent | absent | false       |
-| `cancel`          | false | absent | absent | false       |
-| `prefetch`        | false | absent | absent | false       |
-| `trim`            | false | absent | absent | false       |
+| `intrinsicSize`   | true  | true   | absent | false       |
+| `placeholderSrc`  | true  | false  | absent | false       |
+| `fallbackSrc`     | true  | true   | absent | false       |
+| `placeholderHash` | false | false  | absent | false       |
+| `fade`            | false | false  | absent | false       |
+| `decodeToSize`    | false | false  | absent | false       |
+| `cancel`          | false | false  | absent | false       |
+| `prefetch`        | false | false  | absent | false       |
+| `trim`            | false | false  | absent | false       |
 
 "Absent" means the backend has no `capabilities.images` yet: treat every flag
 as false.
@@ -207,5 +241,6 @@ the renderer ignores whatever the request does after that.
 
 ## Related
 
-The `Image` primitive from `@solid-multiplatform/platform/primitives` wraps
-these patterns.
+The [`Image`](../primitives/image.md) primitive from
+`@solid-multiplatform/platform/primitives` maps `src`, `placeholder`,
+`fallback`, `fit` and `focalPoint` onto these props.

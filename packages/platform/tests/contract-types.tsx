@@ -510,7 +510,7 @@ export type {
   prefetchFont,
 } from '@solid-multiplatform/platform';
 
-// @solid-multiplatform/platform/primitives (28).
+// @solid-multiplatform/platform/primitives (29).
 export type {
   AnyFunction,
   ColumnProps,
@@ -519,6 +519,7 @@ export type {
   GridProps,
   HoldCallback,
   HoldHandler,
+  ImageFit,
   ImageProps,
   KeyEventLike as PrimitivesKeyEventLike,
   KeyEventTarget as PrimitivesKeyEventTarget,

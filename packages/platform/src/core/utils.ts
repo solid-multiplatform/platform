@@ -240,6 +240,45 @@ export function sceneRect(node: ElementNode): Rect {
 }
 
 /**
+ * The part of `rect` (by default `sceneRect(node)`) that `node`'s clipping
+ * ancestors leave drawn: its intersection with each one's scene rect, grown
+ * by its clip margins (`clipping: [top, right, bottom, left]`), in scene
+ * units. Width or height 0 when a clip hides all of it. Like `sceneRect`,
+ * read it when it is needed: it schedules nothing.
+ */
+export function visibleSceneRect(
+  node: ElementNode,
+  rect: Rect = sceneRect(node),
+): Rect {
+  let x0 = rect.x;
+  let y0 = rect.y;
+  let x1 = rect.x + rect.width;
+  let y1 = rect.y + rect.height;
+  for (
+    let ancestor: ElementNode | undefined = node.parent;
+    ancestor != null;
+    ancestor = ancestor.parent
+  ) {
+    const clipping = ancestor.clipping as unknown;
+    if (!clipping) continue;
+    const clip = sceneRect(ancestor);
+    const margins = Array.isArray(clipping)
+      ? (clipping as number[])
+      : undefined;
+    x0 = Math.max(x0, clip.x - (margins?.[3] || 0));
+    y0 = Math.max(y0, clip.y - (margins?.[0] || 0));
+    x1 = Math.min(x1, clip.x + clip.width + (margins?.[1] || 0));
+    y1 = Math.min(y1, clip.y + clip.height + (margins?.[2] || 0));
+  }
+  return {
+    x: x0,
+    y: y0,
+    width: Math.max(0, x1 - x0),
+    height: Math.max(0, y1 - y0),
+  };
+}
+
+/**
  * Whether the element is on the focus path: focused itself, or containing the
  * focused element. True whether or not the focus is drawn: a pointer-first
  * host hides the ring (the `$focus` state) after a click, and the element

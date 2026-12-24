@@ -16,6 +16,7 @@ import {
 } from '@solid-multiplatform/platform/primitives';
 import { createSignal } from 'solid-js';
 import { renderer } from './setup.js';
+import { createScenePointer, type ScenePointer } from '../src/sdk/input.js';
 import { updateViewport, viewport } from '../src/sdk/viewport.js';
 import { motion, resetMotion, setMotion } from '../src/core/motion/tokens.js';
 
@@ -287,6 +288,149 @@ v.describe('without the preference, the same calls animate', () => {
     controller.stop();
     el.x = 40;
     v.expect(animateProp).toHaveBeenCalledTimes(1);
+    dispose();
+  });
+});
+
+v.describe('reduced motion keeps the motion of a gesture', () => {
+  // UIScrollView's deceleration and bounce do not change with Reduce Motion,
+  // and Android's OverScroller ignores the animator scale: momentum and the
+  // rubber-band return continue the user's own gesture.
+  v.beforeEach(() => lng.setCapabilities('android'));
+  v.afterEach(() => {
+    v.vi.useRealTimers();
+    lng.resetCapabilities();
+  });
+
+  async function mountPage() {
+    let app!: lng.ElementNode;
+    let column!: lng.ElementNode;
+    let pointer!: ScenePointer;
+    const dispose = renderer.render(() => {
+      const tree = (
+        <view ref={app} width={800} height={600}>
+          <view width={400} height={300} clipping>
+            <Column ref={column} scroll="touch" gap={0} width={400}>
+              {Array.from({ length: 10 }, () => (
+                <view width={400} height={100} />
+              ))}
+            </Column>
+          </view>
+        </view>
+      );
+      pointer = createScenePointer(app);
+      return tree;
+    }) as unknown as () => void;
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    // What the column's backend node is asked to animate, and how.
+    const runs: lng.AnimationSettings[] = [];
+    const node = column.lng as lng.DOMNode;
+    const animate = node.animate;
+    node.animate = function (props, settings) {
+      runs.push({ ...settings });
+      return animate.call(this, props, settings);
+    };
+    // A frame the DOM backend asked for on the real clock runs first: it
+    // asks for one frame at a time.
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => resolve()),
+    );
+    v.vi.useFakeTimers({
+      toFake: [
+        'setTimeout',
+        'clearTimeout',
+        'setInterval',
+        'clearInterval',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'performance',
+      ],
+    });
+    return {
+      column,
+      pointer,
+      runs,
+      dispose() {
+        v.vi.useRealTimers();
+        pointer.dispose();
+        dispose();
+      },
+    };
+  }
+
+  const tick = (ms: number) => v.vi.advanceTimersByTimeAsync(ms);
+  async function untilRest() {
+    for (let i = 0; i < 500 && v.vi.getTimerCount() > 0; i++) await tick(16);
+    v.expect(v.vi.getTimerCount()).toBe(0);
+  }
+
+  v.it('a fling is one gesture run with a duration, not a jump', async () => {
+    const m = await mountPage();
+    try {
+      // 1 unit/ms upwards, on the host's clock.
+      const at = (y: number) => ({ x: 100, y, time: performance.now() });
+      m.pointer.down(1, at(250));
+      for (const y of [234, 218, 202]) {
+        await tick(16);
+        m.pointer.move(1, at(y));
+      }
+      m.pointer.up(1, at(202));
+      const released = -m.column.y;
+      v.expect(m.runs).toHaveLength(1);
+      v.expect(m.runs[0]!.role).toBe('gesture');
+      v.expect(m.runs[0]!.duration).toBeGreaterThan(0);
+      // Moving, not landed: part of the way after 100 ms.
+      await tick(100);
+      v.expect(-m.column.y).toBeGreaterThan(released + 20);
+      await untilRest();
+      v.expect(-m.column.y).toBeGreaterThan(released + 300);
+      v.expect(m.runs).toHaveLength(1);
+    } finally {
+      m.dispose();
+    }
+  });
+
+  v.it('the rubber band returns to the edge as a gesture run', async () => {
+    const m = await mountPage();
+    try {
+      const at = (y: number) => ({ x: 100, y, time: performance.now() });
+      m.pointer.down(1, at(100));
+      await tick(16);
+      m.pointer.move(1, at(120));
+      await tick(16);
+      m.pointer.move(1, at(220));
+      const pulled = m.column.y;
+      v.expect(pulled).toBeGreaterThan(30);
+      // Held still, then lifted: no fling, the bounce back.
+      await tick(100);
+      m.pointer.up(1, at(220));
+      v.expect(m.runs).toHaveLength(1);
+      v.expect(m.runs[0]!.role).toBe('gesture');
+      v.expect(m.runs[0]!.duration).toBeGreaterThan(0);
+      await tick(48);
+      v.expect(m.column.y).toBeGreaterThan(0);
+      v.expect(m.column.y).toBeLessThan(pulled);
+      await untilRest();
+      v.expect(m.column.y).toBe(0);
+    } finally {
+      m.dispose();
+    }
+  });
+
+  v.it('a ui run still lands; only a gesture run reaches the backend', () => {
+    let el!: lng.ElementNode;
+    const dispose = renderer.render(() => (
+      <view ref={el} x={10} width={10} height={10} />
+    ));
+    countAnimate(el);
+    el.animate({ x: 100 }, { duration: 500, role: 'ui' }).start();
+    v.expect(el.x).toBe(100);
+    v.expect(animated).toHaveLength(0);
+    const run = el.animate({ x: 300 }, { duration: 500, role: 'gesture' });
+    run.start();
+    v.expect(el.x).toBe(100);
+    v.expect(animated).toHaveLength(1);
+    run.stop();
     dispose();
   });
 });
