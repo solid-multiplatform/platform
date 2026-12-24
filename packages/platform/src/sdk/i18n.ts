@@ -44,19 +44,13 @@ export const useHighContrast: Accessor<boolean> = highContrast;
 
 /**
  * What the host knows about the user's language, and where it shows the app's
- * choices outside the scene (the page's `lang`/`dir` on the web, for example).
- * Every `apply` method is optional: a host with nothing to update leaves it
- * out.
+ * choice outside the scene (the page's `lang`/`dir` on the web, for example).
  */
 export interface LocalePort {
   /** The user's preferred locale, as a BCP 47 tag. */
   current(): string;
-  /** The app switched locale. */
+  /** The app switched locale. A host with nothing to update leaves it out. */
   apply?(locale: string, direction: TextDirection): void;
-  /** The app changed the text scale. */
-  applyTextScale?(scale: number): void;
-  /** The app turned the high-contrast palette on or off. */
-  applyHighContrast?(enabled: boolean): void;
   /**
    * Calls `listener` when the user's preferred locale changed; `current()`
    * then gives the new one. Returns the function that stops listening. A
@@ -80,13 +74,11 @@ export function setTextScale(scale: number): void {
   if (!Number.isFinite(scale)) return;
   const next = Math.min(3, Math.max(0.5, scale));
   setTextScaleSignal(next);
-  peekService('locale')?.applyTextScale?.(next);
 }
 
-/** Toggle the high-contrast palette and the matching host hooks. */
+/** Toggle the high-contrast palette. */
 export function setHighContrast(enabled: boolean): void {
   setHighContrastSignal(enabled);
-  peekService('locale')?.applyHighContrast?.(enabled);
 }
 
 export interface I18nOptions {

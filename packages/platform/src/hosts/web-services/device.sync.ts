@@ -117,28 +117,140 @@ export const orientation: OrientationPort = {
   },
 };
 
-// The one screen wake lock, held between `set(true)` and `set(false)`.
-let wakeSentinel: { release(): Promise<void> } | undefined;
+interface WakeLockSentinelLike {
+  release(): Promise<void>;
+  addEventListener(
+    type: 'release',
+    listener: () => void,
+    options: { once: true },
+  ): void;
+}
+interface WakeLockLike {
+  request(type: 'screen'): Promise<WakeLockSentinelLike>;
+}
 
+/** The Screen Wake Lock API, where the browser has it. */
+export const wakeLockApi = (): WakeLockLike | undefined =>
+  (navigator as { wakeLock?: WakeLockLike }).wakeLock;
+
+// Whether the app holds keepAwake: from `set(true)` to `set(false)`.
+let wakeWanted = false;
+// The browser's lock while it lasts: it releases it when the page is hidden.
+let wakeSentinel: WakeLockSentinelLike | undefined;
+// A request the browser has not answered yet.
+let wakeRequest: Promise<void> | undefined;
+
+/** Asks for the lock. The request is made before this returns. */
+function requestWakeLock(api: WakeLockLike): Promise<void> {
+  const pending = api
+    .request('screen')
+    .then((sentinel) => {
+      // `set(false)` came first: give back what it asked for.
+      if (!wakeWanted) return sentinel.release();
+      wakeSentinel = sentinel;
+      sentinel.addEventListener(
+        'release',
+        () => {
+          if (wakeSentinel === sentinel) wakeSentinel = undefined;
+        },
+        { once: true },
+      );
+    })
+    .finally(() => {
+      if (wakeRequest === pending) wakeRequest = undefined;
+    });
+  wakeRequest = pending;
+  return pending;
+}
+
+// Attached only while keepAwake is held: the page is shown again after the
+// browser released the lock, so the lock is asked for again.
+const reacquireWakeLock = () => {
+  const api = wakeLockApi();
+  if (document.hidden || !wakeWanted || wakeSentinel || wakeRequest || !api)
+    return;
+  // Nobody is waiting to hear of a refusal; the next `set(true)` asks again.
+  requestWakeLock(api).catch(() => {});
+};
+
+const stopWanting = () => {
+  wakeWanted = false;
+  document.removeEventListener('visibilitychange', reacquireWakeLock);
+};
+
+/**
+ * The screen wake lock, held from `set(true)` to `set(false)`. A browser
+ * releases it when the page is hidden; while it is held, it is asked for
+ * again when the page is shown.
+ */
 export const keepAwake: KeepAwakePort = {
   async set(active) {
-    const wakeLock = (
-      navigator as {
-        wakeLock?: {
-          request(type: 'screen'): Promise<{ release(): Promise<void> }>;
-        };
-      }
-    ).wakeLock;
-    if (!wakeLock) throw new CapabilityError('keepAwake');
-    if (active) {
-      wakeSentinel ??= await wakeLock.request('screen');
-    } else if (wakeSentinel) {
+    const api = wakeLockApi();
+    if (!api) throw new CapabilityError('keepAwake');
+    if (!active) {
+      if (!wakeWanted) return;
+      stopWanting();
       const held = wakeSentinel;
       wakeSentinel = undefined;
-      await held.release();
+      await held?.release();
+      return;
+    }
+    if (!wakeWanted) {
+      wakeWanted = true;
+      document.addEventListener('visibilitychange', reacquireWakeLock);
+    }
+    if (wakeSentinel) return;
+    try {
+      await (wakeRequest ?? requestWakeLock(api));
+    } catch (error) {
+      // Refused (a hidden page, a permissions policy): nothing is held.
+      stopWanting();
+      throw error;
     }
   },
 };
+
+/** Samsung's `webapis.appcommon`, the part keepAwake uses. */
+export interface TizenAppCommon {
+  AppCommonScreenSaverState: {
+    SCREEN_SAVER_OFF: unknown;
+    SCREEN_SAVER_ON: unknown;
+  };
+  setScreenSaver(
+    state: unknown,
+    onSuccess?: () => void,
+    onError?: (error: unknown) => void,
+  ): void;
+}
+
+/**
+ * The TV's screen saver switch on Tizen, present when the app loads Samsung's
+ * `$WEBAPIS/webapis/webapis.js`.
+ */
+export const tizenAppCommon = (): TizenAppCommon | undefined => {
+  const common = (
+    globalThis as { webapis?: { appcommon?: Partial<TizenAppCommon> } }
+  ).webapis?.appcommon;
+  return typeof common?.setScreenSaver === 'function' &&
+    common.AppCommonScreenSaverState !== undefined
+    ? (common as TizenAppCommon)
+    : undefined;
+};
+
+/** keepAwake on a Samsung TV: its screen saver is off while held. */
+export function tizenKeepAwake(common: TizenAppCommon): KeepAwakePort {
+  return {
+    set: (active) =>
+      new Promise((resolve, reject) => {
+        const states = common.AppCommonScreenSaverState;
+        common.setScreenSaver(
+          active ? states.SCREEN_SAVER_OFF : states.SCREEN_SAVER_ON,
+          () => resolve(),
+          reject,
+        );
+      }),
+  };
+}
 
 const permissionOf = (value: NotificationPermission): Permission =>
   value === 'default' ? 'prompt' : value;
@@ -219,12 +331,6 @@ export const locale: LocalePort = {
   apply(tag, direction) {
     document.documentElement.lang = tag;
     document.documentElement.dir = direction;
-  },
-  applyTextScale(scale) {
-    document.documentElement.style.setProperty('--text-scale', String(scale));
-  },
-  applyHighContrast(enabled) {
-    document.documentElement.classList.toggle('high-contrast', enabled);
   },
   subscribe(listener) {
     window.addEventListener('languagechange', listener);

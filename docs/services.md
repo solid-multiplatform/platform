@@ -131,7 +131,13 @@ The web host (`src/hosts/web.ts`) installs `webServices` and `webAppServices(nam
 - `sensors.manifest.ts`: `geolocation`, `sensors`.
 - `webAppServices(namespace, worker?)`: `settings` always. With a service worker registration, `notifications` go through the worker, and `push` and `jobs` are present where the worker supports them.
 
-On a browser TV (`tizen`, `webos`, `vizio`, `ps4`) the web host (`src/hosts/web.ts`) installs `webServices` without `haptics`, `orientation` and `systemBars`, which report `unavailable` there.
+What depends on the browser is decided when the host installs, by `browserDeviceServices(target)` in `device.manifest.ts` (property reads and one media query; nothing is loaded or constructed). A service the browser cannot perform is not installed and reports `unavailable`, instead of doing nothing or throwing on use:
+
+- On a browser TV (`tizen`, `webos`, `vizio`, `ps4`): no `haptics`, `orientation` or `systemBars`.
+- `haptics` needs `navigator.vibrate` on a touch screen (`(pointer: coarse)`): Safari has no Vibration API, and a desktop browser can have it without a motor.
+- `keepAwake` needs the Screen Wake Lock API. On Tizen, Samsung's `webapis.appcommon` comes first when the app loads `$WEBAPIS/webapis/webapis.js`: the TV's screen saver is off while keepAwake is held. A browser releases a wake lock when the page is hidden; while the app holds keepAwake the provider asks for it again when the page is shown, with a `visibilitychange` listener that exists only while it is held.
+
+`tests/webgl/services-web.test.tsx` launches the web host in Chromium, Firefox and WebKit and drives the browser from outside the page (offline, the system colour scheme, the keyboard, a granted permission, a routed request). Each probe also runs against a provider that does nothing, and must fail there.
 
 Not provided in a browser: `appReview`, `secureStorage`, `fileSystem`, `maps`, `updateDelivery`, `updateSource`, `contacts`, `calendar`, `biometrics`, `menus`. They report `unavailable` there. For maps and update delivery the SDK opens a link through `openExternal` instead.
 
