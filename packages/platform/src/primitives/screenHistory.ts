@@ -15,9 +15,10 @@
 import { createSignal, getOwner, useContext, type Accessor } from 'solid-js';
 import { HostScope } from '../app/context.js';
 import type { HistorySource } from '../core/history.js';
-import type { ElementNode } from '../core/elementNode.js';
 import { isElementNode } from '../core/utils.js';
-import { focusPath } from '../core/focusManager.js';
+import { focusPath, followFocus } from '../core/focusManager.js';
+import type { ElementNode } from '../core/elementNode.js';
+import { withoutTransitions } from '../core/transitionScope.js';
 import { isDev } from '../core/config.js';
 import type { BackDispatcher } from '../sdk/shortcuts.js';
 
@@ -250,12 +251,31 @@ function findItemNode(
 }
 
 /**
+ * Focuses the restored node and puts every container above it where a walk
+ * with the arrows would have left it, now, so the returning screen's first
+ * frame already shows it: focus itself applies a microtask later.
+ */
+function focusRestored(node: ElementNode): void {
+  node.setFocus();
+  followFocus(node, 'land');
+}
+
+/**
  * Walk `keys` from `start`, resolving each against the current screen. Item
  * keys are resolved through the list's key map, never by index. A virtual
  * list may need a microtask to mount the target window; the continuation then
- * runs from the item node.
+ * runs from the item node. Nothing it moves animates: the screen comes back
+ * in place.
  */
 function restoreFrom(
+  keys: readonly string[],
+  start: number,
+  scope: ElementNode | undefined,
+): boolean {
+  return withoutTransitions(() => restoreWalk(keys, start, scope));
+}
+
+function restoreWalk(
   keys: readonly string[],
   start: number,
   scope: ElementNode | undefined,
@@ -291,12 +311,17 @@ function restoreFrom(
         ).scrollToIndex(index, { noFocus: !last });
         const item = findItemNode(current, key);
         if (last) {
-          if (item !== undefined) item.setFocus();
+          if (item !== undefined) focusRestored(item);
           else {
             // The list may mount the window a microtask later; focus the
             // keyed item then, never the index the list happens to select.
             const container = current;
-            queueMicrotask(() => findItemNode(container, key)?.setFocus());
+            queueMicrotask(() =>
+              withoutTransitions(() => {
+                const mounted = findItemNode(container, key);
+                if (mounted !== undefined) focusRestored(mounted);
+              }),
+            );
           }
           return true;
         }
@@ -322,7 +347,7 @@ function restoreFrom(
     current = found;
     i++;
     if (i === keys.length) {
-      current.setFocus();
+      focusRestored(current);
       return true;
     }
   }
