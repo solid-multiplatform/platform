@@ -1,89 +1,564 @@
 /**
- * The browser engine as the `videoPlayer` service: the vendored player on a
- * `<video>` element of its own, inside the host's surface. Importing this
- * module loads the browser engine (hls.js, mediabunny), so install it as a
- * function: `videoPlayer: () => import('@solid-multiplatform/video/web')
+ * The browser engine as the `videoPlayer` service. Each player has one
+ * `<video>` element, inside the host's surface, for every source it loads.
+ * Install it as a function, so that the engine loads with the first
+ * `<Video>`: `videoPlayer: () => import('@solid-multiplatform/video/web')
  * .then((m) => m.webVideo)`.
  *
- * Rate and picture-in-picture are the element's own, which is why the
- * engine has its own element: the vendored player knows neither.
+ * A source plays in the element itself, or through hls.js:
+ *
+ * - a media file: the element;
+ * - HLS: the platform's own player where it is the better one (Safari and
+ *   every iOS browser, Tizen, webOS), hls.js over Media Source Extensions
+ *   elsewhere (`web-hls.mjs`, imported then), and the element's own HLS as a
+ *   last resort. A source with request headers always goes to hls.js: the
+ *   element cannot send them. Where the platform's HLS fails before the
+ *   metadata (the format or a codec), hls.js gets one try.
+ * - DASH: the element, where the browser plays DASH itself.
+ *
+ * Nothing runs per frame, and a player that is not playing schedules
+ * nothing: the snapshot follows the element's events; hls.js stops loading
+ * whenever the element is paused or ended. While a load waits, one deadline
+ * timer runs. The element never asks for CORS (`crossorigin`): the page
+ * reads no pixels from it.
  */
-import { adaptPlayer } from './adapt.mjs';
+import { browserKeySystems, protect } from './browser-drm.mjs';
 import { PlayerError } from './contract.mjs';
-import { createPlayer } from './upstream/index.js';
-import { browserKeySystems, ProtectedBrowserEngine } from './browser-drm.mjs';
+import { createPlayer } from './player.mjs';
+import { createHls, loadHls } from './web-hls.mjs';
 
-function browserVideo(keySystems) {
-  return {
-    create(surface) {
-      const video = document.createElement('video');
-      video.playsInline = true;
-      video.style.cssText =
-        'display:block;width:100%;height:100%;object-fit:contain;background:#000';
-      surface.container.append(video);
-      const features = {
-        rate: {
-          set(rate) {
-            // A load puts the rate back to the default one: set both.
-            video.defaultPlaybackRate = rate;
-            video.playbackRate = rate;
+const DEADLINE = 20000;
+const HAVE_METADATA = 1;
+const HAVE_CURRENT_DATA = 2;
+const HAVE_FUTURE_DATA = 3;
+const HLS = 'application/vnd.apple.mpegurl';
+const DASH = 'application/dash+xml';
+
+function plays(video, type) {
+  try {
+    return video.canPlayType(type) !== '';
+  } catch {
+    return false;
+  }
+}
+const mse = () =>
+  typeof globalThis.ManagedMediaSource === 'function' ||
+  typeof globalThis.MediaSource === 'function';
+
+// The browsers whose own HLS player is the better path: the platform's
+// player, tuned for the device, and no streaming work in the page.
+function platformHls(video) {
+  if (!plays(video, HLS)) return false;
+  const agent = globalThis.navigator?.userAgent ?? '';
+  return (
+    /Tizen|Web0S|webOS/.test(agent) ||
+    (/AppleWebKit/.test(agent) && !/Chrome|Chromium|Android/.test(agent))
+  );
+}
+
+function elementFailure(video) {
+  const error = video.error;
+  const code =
+    error?.code === 2
+      ? 'network'
+      : error?.code === 3 || error?.code === 4
+        ? 'unsupported-format'
+        : 'load-failed';
+  return new PlayerError(
+    code,
+    error?.message ||
+      `The browser could not play the source (media error ${error?.code})`,
+    error ?? undefined,
+  );
+}
+const reported = (error) => ({
+  state: 'error',
+  error: { code: error.code, message: error.message },
+});
+
+function webDriver(surface, options, keySystems) {
+  const mode = options.hls ?? 'auto';
+  const video = document.createElement('video');
+  video.playsInline = true;
+  video.preload = 'auto';
+  video.style.cssText =
+    'display:block;width:100%;height:100%;object-fit:contain;background:#000';
+  surface.container.append(video);
+
+  // The source in place: how it plays, and its report.
+  let source = null;
+  let pipReport = () => {};
+  // MediaKeys changes, in order: the next source waits for a release.
+  let keyWrites = Promise.resolve();
+  let keyed = false;
+
+  const ready = () => source?.ready === true;
+  const report = (patch) => source?.report(patch);
+  const buffered = () => {
+    const ranges = video.buffered;
+    const at = video.currentTime;
+    for (let i = 0; i < ranges.length; i++)
+      if (ranges.start(i) <= at + 0.1 && at <= ranges.end(i))
+        return ranges.end(i);
+    return null;
+  };
+  const time = () => {
+    const live = source?.live === true || video.duration === Infinity;
+    const duration =
+      !live && Number.isFinite(video.duration) && video.duration > 0
+        ? video.duration
+        : null;
+    return {
+      position: video.currentTime || 0,
+      duration,
+      buffered: buffered(),
+      seekable: duration !== null,
+      live,
+    };
+  };
+  // The element's own tracks; those an earlier source left behind (hls.js
+  // adds text tracks, which an element never drops) are not this source's.
+  const elementTracks = () => {
+    const text = [];
+    Array.from(video.textTracks ?? []).forEach((track, index) => {
+      if (
+        (track.kind === 'subtitles' || track.kind === 'captions') &&
+        !source.stale.has(track)
+      )
+        text.push({ track, id: 'text:' + index });
+    });
+    const audio = Array.from(video.audioTracks ?? []);
+    const enabled = audio.findIndex((track) => track.enabled);
+    const label = (track, i, what) =>
+      track.label || track.language || `${what} ${i + 1}`;
+    const item = (id, label, language) =>
+      language ? { id, label, language } : { id, label };
+    return {
+      text,
+      patch: {
+        textTracks: text.map(({ track, id }, i) =>
+          item(id, label(track, i, 'Subtitles'), track.language),
+        ),
+        textTrack:
+          text.find(({ track }) => track.mode === 'showing')?.id ?? null,
+        audioTracks: audio.map((track, i) =>
+          item('audio:' + i, label(track, i, 'Audio'), track.language),
+        ),
+        audioTrack: enabled >= 0 ? 'audio:' + enabled : null,
+      },
+    };
+  };
+  const tracks = () =>
+    source.hls ? source.hls.tracks() : elementTracks().patch;
+  // Nothing of hls.js runs while the element waits.
+  const idle = () => source?.hls?.quiet();
+  // A failure of the source in place. What the torn-down media does next
+  // (its position back to 0, its tracks gone) is not the source's: the
+  // snapshot keeps where it failed.
+  const fail = (error) => {
+    if (!source) return;
+    if (!source.ready) return source.fail?.(error);
+    const own = source;
+    own.hls?.destroy();
+    own.hls = null;
+    own.report(reported(error));
+    own.report = () => {};
+  };
+
+  const handlers = {
+    timeupdate: () =>
+      report({ position: video.currentTime, buffered: buffered() }),
+    progress: () => report({ buffered: buffered() }),
+    durationchange: () => report(time()),
+    seeked() {
+      report({ position: video.currentTime, buffered: buffered() });
+      if (ready() && video.paused) idle();
+    },
+    play() {
+      if (ready() && video.readyState < HAVE_FUTURE_DATA)
+        report({ state: 'buffering' });
+    },
+    playing() {
+      if (ready()) report({ state: 'playing' });
+    },
+    waiting() {
+      if (ready() && !video.paused) report({ state: 'buffering' });
+    },
+    pause() {
+      if (!ready() || video.ended) return;
+      report({ state: 'paused', position: video.currentTime });
+      idle();
+    },
+    ended() {
+      if (!ready()) return;
+      report({ state: 'ended', position: video.currentTime });
+      idle();
+    },
+    error() {
+      if (ready() && video.error) fail(elementFailure(video));
+    },
+    enterpictureinpicture: () => pipReport({ pip: true }),
+    leavepictureinpicture: () => pipReport({ pip: false }),
+  };
+  const trackChange = () => {
+    if (source && !source.hls) report(elementTracks().patch);
+  };
+  const trackLists = [video.textTracks, video.audioTracks].filter(Boolean);
+  for (const type in handlers) video.addEventListener(type, handlers[type]);
+  for (const list of trackLists)
+    for (const type of ['addtrack', 'removetrack', 'change'])
+      list.addEventListener(type, trackChange);
+
+  // The source before goes: its hls.js, its licences, its media.
+  const release = (empty) => {
+    const old = source;
+    source = null;
+    old?.abandon?.();
+    old?.hls?.destroy();
+    const closing = old?.close?.();
+    video.pause();
+    if (empty || keyed) {
+      video.removeAttribute('src');
+      video.load();
+    }
+    if (keyed)
+      keyWrites = keyWrites
+        .then(() => closing)
+        .then(() => video.setMediaKeys(null))
+        .then(
+          () => {
+            keyed = false;
           },
-        },
-      };
-      if (document.pictureInPictureEnabled && video.requestPictureInPicture)
-        features.pip = {
-          enter: () =>
-            video.requestPictureInPicture().then(
-              () => {},
-              (error) => {
-                // Outside a user's gesture, or with the feature disabled.
-                throw new PlayerError('not-allowed', error.message, error);
-              },
-            ),
-          exit: () =>
-            document.pictureInPictureElement === video
-              ? document.exitPictureInPicture()
-              : undefined,
-          // Fires for the browser's own close button too.
-          subscribe(listener) {
-            const entered = () => listener(true);
-            const left = () => listener(false);
-            video.addEventListener('enterpictureinpicture', entered);
-            video.addEventListener('leavepictureinpicture', left);
-            return () => {
-              video.removeEventListener('enterpictureinpicture', entered);
-              video.removeEventListener('leavepictureinpicture', left);
-            };
-          },
-        };
-      let engine;
-      if (keySystems?.size) {
-        let onSourceError;
-        engine = new ProtectedBrowserEngine(video, keySystems, (error) =>
-          onSourceError?.(error),
+          () => {},
         );
-        features.drm = [...keySystems.keys()];
-        features.sourceErrors = {
-          subscribe(listener) {
-            onSourceError = listener;
-            return () => {
-              onSourceError = undefined;
-            };
-          },
-        };
-      } else engine = createPlayer({ platform: 'html5', video });
-      const player = adaptPlayer(engine, features);
-      const dispose = player.dispose;
-      player.dispose = () => dispose().finally(() => video.remove());
-      return player;
+  };
+
+  // How an HLS or DASH source plays here, or why it does not.
+  const path = ({ format, headers, drm }) => {
+    if (format === 'progressive') {
+      if (headers)
+        throw new PlayerError(
+          'unsupported',
+          'A browser sends no request headers for a media file',
+        );
+      return 'native';
+    }
+    if (drm)
+      throw new PlayerError(
+        'unsupported',
+        'This engine decrypts media files only, not HLS or DASH',
+      );
+    if (format === 'dash') {
+      if (!plays(video, DASH))
+        throw new PlayerError(
+          'unsupported-format',
+          'This browser plays no DASH',
+        );
+      if (!headers) return 'native';
+      throw new PlayerError(
+        'unsupported',
+        "The browser's own DASH sends no request headers",
+      );
+    }
+    if (
+      mode === 'native' ||
+      (mode === 'auto' && !headers && platformHls(video))
+    ) {
+      if (headers)
+        throw new PlayerError(
+          'unsupported',
+          "The browser's own HLS sends no request headers",
+        );
+      return 'native';
+    }
+    if (mse()) return 'mse';
+    if (mode === 'auto' && plays(video, HLS)) return 'native';
+    throw new PlayerError(
+      'unsupported-format',
+      'This browser plays HLS neither itself nor through Media Source Extensions',
+    );
+  };
+
+  const startHls = (own, request, Hls) => {
+    own.hls = createHls(Hls, video, request, {
+      tracks: () => {
+        if (own === source) report(own.hls.tracks());
+      },
+      live: () => {
+        if (own !== source || own.live) return;
+        own.live = true;
+        report(time());
+      },
+      error: (error) => {
+        if (own === source) fail(error);
+      },
+    });
+    own.hls.start();
+  };
+
+  // Waits until the frame at the start can be shown, while `start` opens the
+  // source; the load's one timer is its deadline.
+  const settle = (own, request, signal, start) =>
+    new Promise((resolve, reject) => {
+      let metadata = false;
+      // The platform's HLS may refuse the stream: hls.js gets one try.
+      let fallback =
+        own.path === 'native' &&
+        request.format === 'hls' &&
+        mode === 'auto' &&
+        mse();
+      const waits = {
+        loadedmetadata: check,
+        loadeddata: check,
+        canplay: check,
+        seeked: check,
+        error: failed,
+      };
+      const deadline = setTimeout(
+        () =>
+          done(
+            new PlayerError(
+              'load-failed',
+              `The source was not ready after ${DEADLINE / 1000} s`,
+            ),
+          ),
+        DEADLINE,
+      );
+      function done(error) {
+        clearTimeout(deadline);
+        for (const type in waits) video.removeEventListener(type, waits[type]);
+        signal.removeEventListener('abort', abandon);
+        own.abandon = own.fail = null;
+        if (error) reject(error);
+        else resolve();
+      }
+      function abandon() {
+        done(
+          new PlayerError(
+            'aborted',
+            'A later load, stop or dispose took its place',
+          ),
+        );
+      }
+      function check() {
+        if (!metadata && video.readyState >= HAVE_METADATA) {
+          metadata = true;
+          const target =
+            own.live || video.duration === Infinity
+              ? 0
+              : Math.min(request.startAt, video.duration || Infinity);
+          if (target > 0 && Math.abs(video.currentTime - target) > 0.1)
+            video.currentTime = target;
+        }
+        if (metadata && video.readyState >= HAVE_CURRENT_DATA && !video.seeking)
+          done();
+      }
+      function failed() {
+        // An error of the media before this source's is no longer there.
+        if (!video.error) return;
+        const code = video.error.code;
+        if (fallback && !metadata && (code === 3 || code === 4)) {
+          fallback = false;
+          own.path = 'mse';
+          video.removeAttribute('src');
+          video.load();
+          loadHls().then(
+            (Hls) => {
+              if (own === source) startHls(own, request, Hls);
+            },
+            (cause) =>
+              done(
+                new PlayerError(
+                  'engine-unavailable',
+                  'hls.js could not be loaded',
+                  cause,
+                ),
+              ),
+          );
+          return;
+        }
+        done(elementFailure(video));
+      }
+      for (const type in waits) video.addEventListener(type, waits[type]);
+      signal.addEventListener('abort', abandon);
+      own.abandon = abandon;
+      own.fail = done;
+      try {
+        start();
+      } catch (error) {
+        done(error);
+      }
+    });
+
+  return {
+    capabilities: {
+      engine: 'html5',
+      rate: true,
+      volume: true,
+      mute: true,
+      audioTracks: true,
+      textTracks: true,
+      quality: true,
+      headers: mse(),
+      drm: [...keySystems.keys()],
+      pip: !!(
+        document.pictureInPictureEnabled && video.requestPictureInPicture
+      ),
+      autoPip: false,
+      backgroundAudio: false,
+    },
+    connect(listener) {
+      pipReport = listener;
+    },
+
+    async load(request, signal, sourceReport) {
+      release(false);
+      await keyWrites;
+      if (signal.aborted) return;
+      const own = (source = {
+        report: sourceReport,
+        live: request.live,
+        ready: false,
+        hls: null,
+        stale: new Set(Array.from(video.textTracks ?? [])),
+      });
+      try {
+        own.path = path(request);
+        const Hls = own.path === 'mse' ? await loadHls() : null;
+        if (own !== source) return;
+        if (request.drm) {
+          const access = keySystems.get(request.drm.system);
+          const keys = await access.createMediaKeys();
+          if (own !== source) return;
+          keyed = true;
+          const write = keyWrites.then(() => video.setMediaKeys(keys));
+          keyWrites = write.catch(() => {});
+          await write;
+          if (own !== source) return;
+          own.close = protect(video, keys, request.drm.license, fail);
+        }
+        await settle(own, request, signal, () => {
+          if (Hls) startHls(own, request, Hls);
+          else video.src = request.src;
+        });
+      } catch (error) {
+        // A source that fails keeps nothing: no hls.js, no media.
+        if (own === source) release(true);
+        throw error;
+      }
+      if (own !== source) return;
+      own.ready = true;
+      idle();
+      report({ ...time(), ...tracks() });
+    },
+    async play() {
+      const own = source;
+      own?.hls?.resume(video.currentTime);
+      try {
+        await video.play();
+      } catch (error) {
+        if (own !== source || error?.name === 'AbortError') return;
+        idle();
+        if (error?.name === 'NotAllowedError')
+          throw new PlayerError('autoplay-blocked', error.message, error);
+        throw video.error ? elementFailure(video) : error;
+      }
+    },
+    pause() {
+      video.pause();
+      idle();
+    },
+    seek(seconds) {
+      video.currentTime = seconds;
+      // While paused, hls.js loads what the new position shows, and stops
+      // again once the element has it (`seeked`).
+      if (video.paused) source?.hls?.resume(seconds);
+      report({ position: video.currentTime, buffered: buffered() });
+    },
+    async stop() {
+      release(true);
+      await keyWrites;
+    },
+    async dispose() {
+      release(true);
+      for (const type in handlers)
+        video.removeEventListener(type, handlers[type]);
+      for (const list of trackLists)
+        for (const type of ['addtrack', 'removetrack', 'change'])
+          list.removeEventListener(type, trackChange);
+      if (document.pictureInPictureElement === video)
+        await document.exitPictureInPicture().catch(() => {});
+      await keyWrites;
+      video.remove();
+    },
+
+    setRate(rate) {
+      // A new source starts at the default rate: set both.
+      video.defaultPlaybackRate = rate;
+      video.playbackRate = rate;
+    },
+    setVolume(level) {
+      video.volume = level;
+    },
+    setMuted(muted) {
+      video.muted = muted;
+    },
+    selectAudioTrack(id) {
+      if (source.hls) source.hls.selectAudioTrack(id);
+      else
+        Array.from(video.audioTracks ?? []).forEach((track, i) => {
+          track.enabled = 'audio:' + i === id;
+        });
+      report(tracks());
+    },
+    selectTextTrack(id) {
+      if (source.hls) source.hls.selectTextTrack(id);
+      else
+        for (const { track, id: each } of elementTracks().text)
+          track.mode = each === id ? 'showing' : 'disabled';
+      report(tracks());
+    },
+    selectQuality(id) {
+      source.hls?.selectQuality(id);
+      report(tracks());
+    },
+    enterPip() {
+      return video.requestPictureInPicture().then(
+        () => {},
+        (error) => {
+          // Outside a user's gesture, or with the feature disabled.
+          throw new PlayerError('not-allowed', error.message, error);
+        },
+      );
+    },
+    async exitPip() {
+      if (document.pictureInPictureElement === video)
+        await document.exitPictureInPicture();
     },
   };
 }
 
-export const webVideo = browserVideo();
+function port(options, keySystems) {
+  return {
+    create: (surface) => createPlayer(webDriver(surface, options, keySystems)),
+  };
+}
 
-let protectedVideo;
-/** Probe the browser's actual EME key systems before installing the port. */
-export function loadWebVideo() {
-  return (protectedVideo ??= browserKeySystems().then(browserVideo));
+/** The engine without DRM, choosing its HLS path itself. */
+export const webVideo = port({}, new Map());
+
+/** The engine with options: `hls` forces the way HLS plays. */
+export function createWebVideo(options = {}) {
+  return port(options, new Map());
+}
+
+let probed;
+/**
+ * The engine with the key systems this browser grants, probed once: media
+ * files with `drm` play through Encrypted Media Extensions.
+ */
+export function loadWebVideo(options = {}) {
+  return (probed ??= browserKeySystems()).then((keySystems) =>
+    port(options, keySystems),
+  );
 }

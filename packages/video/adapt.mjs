@@ -1,9 +1,9 @@
 /**
  * Puts one of this package's engines behind the player contract. An engine is
- * a player of the vendored shape (`upstream/types.d.ts`): the browser, Tizen
- * and Vizio players of the package root, and `NativePlayer` with its Media3,
- * AVPlayer and SceneGraph drivers. The engine is used as it is; nothing here
- * polls it or holds a timer.
+ * a player of the vendored shape (`core.d.mts`): `NativePlayer` with its
+ * Media3, AVPlayer and SceneGraph drivers. The engine is used as it is;
+ * nothing here polls it or holds a timer. The web engine is a driver of
+ * `player.mjs` instead, where the other engines move one by one.
  *
  * What the vendored shape has no word for (rate, picture-in-picture,
  * background audio) a target passes as `features`: the calls that do it on
