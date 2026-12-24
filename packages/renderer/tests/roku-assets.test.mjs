@@ -1,9 +1,10 @@
 // The images the Roku SceneGraph backend draws with: every `pkg:/` path the
 // backend names is a file that ships, and the generator reproduces the
-// committed images byte for byte.
+// committed images pixel for pixel.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { inflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { renderAssets, SHADOW_BLURS, SHADOW_RADII, shadowLayout } from '../roku/assets/generate.mjs';
@@ -55,10 +56,31 @@ test('ASSETS names every generated image and nothing else', async () => {
   assert.deepEqual(names, readdirSync(generated).filter((name) => name.endsWith('.png')).sort());
 });
 
-test('generate.mjs reproduces the committed images byte for byte', () => {
+/**
+ * A PNG as what it shows: every chunk but IDAT byte for byte, and the image
+ * data inflated. The compressed bytes depend on the zlib that Node bundles,
+ * which changes between Node releases; the image does not.
+ */
+function decoded(png) {
+  const chunks = [];
+  const data = [];
+  for (let at = 8; at < png.length; ) {
+    const length = png.readUInt32BE(at);
+    const end = at + 12 + length;
+    if (png.toString('latin1', at + 4, at + 8) === 'IDAT') data.push(png.subarray(at + 8, end - 4));
+    else chunks.push(png.subarray(at, end));
+    at = end;
+  }
+  return { signature: png.subarray(0, 8), chunks: Buffer.concat(chunks), pixels: inflateSync(Buffer.concat(data)) };
+}
+
+test('generate.mjs reproduces the committed images pixel for pixel', () => {
   for (const [name, bytes] of renderAssets()) {
-    const committed = readFileSync(path.join(generated, name));
-    assert.ok(committed.equals(bytes), name + ' differs from what generate.mjs writes');
+    const committed = decoded(readFileSync(path.join(generated, name)));
+    const written = decoded(bytes);
+    assert.ok(committed.signature.equals(written.signature), name + ': PNG signature differs');
+    assert.ok(committed.chunks.equals(written.chunks), name + ': header or chunks differ from what generate.mjs writes');
+    assert.ok(committed.pixels.equals(written.pixels), name + ': pixels differ from what generate.mjs writes');
   }
 });
 
