@@ -142,5 +142,21 @@ export const I_DIRECTION = 26;
 export const DIR_INHERIT = 0;
 export const DIR_LTR = 1;
 export const DIR_RTL = 2;
+/**
+ * i32: the node's alt record (scene contract R3, R6): its `placeholderSrc`
+ * while its source loads, its `fallbackSrc` (else still the placeholder)
+ * once the source failed for good; NULL once the source is uploaded, or
+ * without either prop. The node holds a reference on it, and a want while
+ * it holds its others (ST_WANT), and draws it (I_TEXTURE) while it is
+ * uploaded and the source is not (TextureNodes.pick). It never reports.
+ */
+export const I_ALT_TEXTURE = 27;
+/**
+ * i32: the alt owner list of a texture record (TextureStore.altHead): the
+ * nodes holding it as their alt, so that its upload marks the nodes
+ * waiting for it. NULL-terminated.
+ */
+export const I_ALT_NEXT = 28;
+export const I_ALT_PREV = 29;
 /** The words in use, 0 to I_FIELDS - 1 (see F_FIELDS). */
-export const I_FIELDS = 27;
+export const I_FIELDS = 30;

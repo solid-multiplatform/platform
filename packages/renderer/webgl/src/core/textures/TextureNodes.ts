@@ -1,6 +1,6 @@
 import type { FrameEvents } from '../FrameEvents.js';
 import type { NodeStore } from '../nodes/NodeStore.js';
-import type { NodeExtras } from '../nodes/Node.js';
+import type { ImageType, NodeExtras } from '../nodes/Node.js';
 import type { EventEmitter } from '../../common/EventEmitter.js';
 import type { NodeImageState, TextureOptions } from '../../common/types.js';
 import {
@@ -48,6 +48,8 @@ import {
   F_TEX_W,
   F_W,
   F_WORLD_ALPHA,
+  I_ALT_NEXT,
+  I_ALT_TEXTURE,
   I_FIRST_CHILD,
   I_OWNER_NEXT,
   I_SOURCE_TEXTURE,
@@ -67,7 +69,8 @@ import {
  * release, the preload drain, and what a record's arrival or failure does
  * to the nodes in its owner list.
  *
- * Per node: `sourceTexture` is the record its source resolved to and
+ * Per node: `sourceTexture` is the record its source resolved to,
+ * `altTexture` its placeholder or fallback (I_ALT_TEXTURE: see pick), and
  * `texture` the record whose pixels it draws (NodeStore). ST_WANT means
  * the node counts one want on each (it is in bounds, the margin included,
  * and not hidden by world alpha 0: ST_HIDDEN, or its own world alpha 0;
@@ -106,6 +109,12 @@ export class TextureNodes {
   resolveTexture(id: number): void {
     const s = this.nodes;
     const src = this.sourceOf(id, true);
+    // The alt before the source, so that its want queues first: a
+    // placeholder is small, or shared and loaded already.
+    const alt = this.altOf(id, src);
+    if (alt !== s.i32[id * I_STRIDE + I_ALT_TEXTURE]) {
+      this.switchAlt(id, alt);
+    }
     if (src !== s.i32[id * I_STRIDE + I_SOURCE_TEXTURE]) {
       this.switchSource(id, src);
     }
@@ -115,6 +124,7 @@ export class TextureNodes {
     if (src !== NULL && (state & ST_WANT) === 0 && this.shown(id, state)) {
       this.addWants(id, visibilityOf(state) === VIS_IN_VIEWPORT);
     }
+    this.pick(id);
     this.refresh(id);
   }
 
@@ -131,6 +141,10 @@ export class TextureNodes {
     if (wasIn === isIn) {
       const src = s.i32[id * I_STRIDE + I_SOURCE_TEXTURE]!;
       if (next === VIS_IN_VIEWPORT && (state & ST_WANT) !== 0 && src !== NULL) {
+        const alt = s.i32[id * I_STRIDE + I_ALT_TEXTURE]!;
+        if (alt !== NULL) {
+          store.promote(alt);
+        }
         store.promote(store.pixelsOf(src));
       }
       return;
@@ -273,6 +287,7 @@ export class TextureNodes {
    * record either.
    */
   release(id: number): void {
+    this.switchAlt(id, NULL);
     this.switchSource(id, NULL);
     const s = this.nodes;
     s.u32[id * I_STRIDE + I_STATE] =
@@ -369,7 +384,7 @@ export class TextureNodes {
     ) {
       return;
     }
-    this.applyTexSize(id);
+    this.applyTexSize(id, src);
     this.applyAutosize(id);
   }
 
@@ -417,6 +432,25 @@ export class TextureNodes {
         return current;
       }
     }
+    return this.imageRecord(id, src, type, sx, sy, sw, sh, create);
+  }
+
+  /**
+   * The image record for `src` with these options (looked up in the cache,
+   * created on first use unless `create` is false: NULL then), as a
+   * texture with default options for it would key it.
+   */
+  private imageRecord(
+    id: number,
+    src: string,
+    type: ImageType | null,
+    sx: number | null,
+    sy: number | null,
+    sw: number | null,
+    sh: number | null,
+    create: boolean,
+  ): number {
+    const store = this.store;
     const key = imageKey(src, null, true, sx, sy, sw, sh);
     if (key !== null) {
       const cached = store.cache.get(key);
@@ -427,6 +461,7 @@ export class TextureNodes {
     if (create === false) {
       return NULL;
     }
+    const s = this.nodes;
     // Complete, in createTexture's shape: a handle made for this record
     // later reads these.
     const props: Required<ImageTextureProps> = {
@@ -443,6 +478,122 @@ export class TextureNodes {
       maxRetryCount: store.maxRetries,
     };
     return store.create(KIND_IMAGE, props, key);
+  }
+
+  /**
+   * The alt record node `id` should hold with source `src` (scene contract
+   * R3, R6), creating it on first use: none once the source's pixels are
+   * uploaded (or without a source); its `fallbackSrc` once they failed for
+   * good, else its `placeholderSrc`. A URL naming the source's own record
+   * is no alt: the node owns it once, as its source.
+   */
+  private altOf(id: number, src: number): number {
+    if (src === NULL) {
+      return NULL;
+    }
+    const e = this.nodes.extras[id] as NodeExtras | null;
+    if (e === null || (e.placeholderSrc === null && e.fallbackSrc === null)) {
+      return NULL;
+    }
+    const store = this.store;
+    const pixels = store.pixelsOf(src);
+    if (store.state[pixels] === TX_UPLOADED) {
+      return NULL;
+    }
+    let url = e.placeholderSrc;
+    if (e.fallbackSrc !== null && store.failedForGood(pixels) === true) {
+      url = e.fallbackSrc;
+    }
+    if (url === null) {
+      return NULL;
+    }
+    // The one it holds, when it names this URL: no key to build.
+    const current = this.nodes.i32[id * I_STRIDE + I_ALT_TEXTURE]!;
+    let rec: number;
+    if (
+      current !== NULL &&
+      (store.props[current] as ImageTextureProps).src === url
+    ) {
+      rec = current;
+    } else {
+      rec = this.imageRecord(id, url, null, null, null, null, null, true);
+    }
+    return rec === pixels ? NULL : rec;
+  }
+
+  /**
+   * Point node `id`'s alt at `rec` (or none). Like its other records the
+   * node references it, and wants it while it holds its wants; it is in
+   * the record's alt owner list, so that the record's upload reaches it.
+   * A node drawing the alt it lets go of draws its source's pixels until
+   * pick() chooses again.
+   */
+  private switchAlt(id: number, rec: number): void {
+    const s = this.nodes;
+    const store = this.store;
+    const o = id * I_STRIDE;
+    const old = s.i32[o + I_ALT_TEXTURE]!;
+    if (old === rec) {
+      return;
+    }
+    const state = s.u32[o + I_STATE]!;
+    const wants = (state & ST_WANT) !== 0;
+    if (old !== NULL) {
+      store.removeAltOwner(old, id);
+      store.unref(old);
+      if (wants === true) {
+        store.unwant(old);
+      }
+    }
+    s.i32[o + I_ALT_TEXTURE] = rec;
+    if (rec !== NULL) {
+      store.addAltOwner(rec, id);
+      store.ref(rec);
+      if (wants === true) {
+        store.want(rec, visibilityOf(state) === VIS_IN_VIEWPORT);
+      }
+    }
+    if (old !== NULL && s.i32[o + I_TEXTURE] === old) {
+      const src = s.i32[o + I_SOURCE_TEXTURE]!;
+      this.show(id, src === NULL ? NULL : store.pixelsOf(src));
+    }
+  }
+
+  /**
+   * What node `id` with an alt draws (R3, R6): its source's pixels once
+   * uploaded (switchSource and notifyOwners show them); with
+   * `keepPrevious`, the previous image it still shows; else its alt once
+   * uploaded; else its source's pixels: its placeholder colour, or
+   * nothing, until they arrive. The alt is drawn through I_TEXTURE, the
+   * path keepPrevious takes: ST_CONTENT_READY, the placeholder colour and
+   * the scene pass need nothing of their own for it.
+   */
+  private pick(id: number): void {
+    const s = this.nodes;
+    const store = this.store;
+    const o = id * I_STRIDE;
+    const src = s.i32[o + I_SOURCE_TEXTURE]!;
+    const alt = s.i32[o + I_ALT_TEXTURE]!;
+    if (src === NULL || alt === NULL) {
+      return;
+    }
+    const pixels = store.pixelsOf(src);
+    if (store.state[pixels] === TX_UPLOADED) {
+      return;
+    }
+    const shown = s.i32[o + I_TEXTURE]!;
+    if (
+      shown !== NULL &&
+      shown !== pixels &&
+      shown !== alt &&
+      store.state[shown] === TX_UPLOADED
+    ) {
+      const options = s.textureOptions[id] as TextureOptions | null;
+      if (options !== null && options.keepPrevious === true) {
+        return;
+      }
+    }
+    this.show(id, store.state[alt] === TX_UPLOADED ? alt : pixels);
   }
 
   /**
@@ -564,6 +715,11 @@ export class TextureNodes {
     const s = this.nodes;
     const store = this.store;
     s.u32[id * I_STRIDE + I_STATE] = s.u32[id * I_STRIDE + I_STATE]! | ST_WANT;
+    // The alt first: it queues ahead of the source.
+    const alt = s.i32[id * I_STRIDE + I_ALT_TEXTURE]!;
+    if (alt !== NULL) {
+      store.want(alt, viewport);
+    }
     const shown = s.i32[id * I_STRIDE + I_TEXTURE]!;
     if (shown !== NULL) {
       store.want(shown, viewport);
@@ -578,6 +734,10 @@ export class TextureNodes {
     const s = this.nodes;
     const store = this.store;
     s.u32[id * I_STRIDE + I_STATE] = s.u32[id * I_STRIDE + I_STATE]! & ~ST_WANT;
+    const alt = s.i32[id * I_STRIDE + I_ALT_TEXTURE]!;
+    if (alt !== NULL) {
+      store.unwant(alt);
+    }
     const shown = s.i32[id * I_STRIDE + I_TEXTURE]!;
     if (shown !== NULL) {
       store.unwant(shown);
@@ -627,18 +787,24 @@ export class TextureNodes {
       }
       return;
     }
-    // Sizes follow the source once its pixels are shown; mid-switch the old
+    // Sizes follow the source once its pixels are shown; the alt is fitted
+    // by its own size and never sizes the node (R7); mid-switch the old
     // image keeps the ones it had.
-    if (store.pixelsOf(s.i32[id * I_STRIDE + I_SOURCE_TEXTURE]!) === shown) {
-      const contain = this.applyTexSize(id);
+    const src = s.i32[id * I_STRIDE + I_SOURCE_TEXTURE]!;
+    let sized = false;
+    if (store.pixelsOf(src) === shown) {
+      const contain = this.applyTexSize(id, src);
       const autosize = this.applyAutosize(id);
-      if (contain === true || autosize === true) {
-        s.u32[id * I_STRIDE + I_STATE] =
-          s.u32[id * I_STRIDE + I_STATE]! & ~ST_CONTENT_READY;
-        s.markDirty(id, DIRTY_TEXTURE);
-        this.sizedInWalk(id, writes);
-        return;
-      }
+      sized = contain === true || autosize === true;
+    } else if (shown === s.i32[id * I_STRIDE + I_ALT_TEXTURE]) {
+      sized = this.applyTexSize(id, shown);
+    }
+    if (sized === true) {
+      s.u32[id * I_STRIDE + I_STATE] =
+        s.u32[id * I_STRIDE + I_STATE]! & ~ST_CONTENT_READY;
+      s.markDirty(id, DIRTY_TEXTURE);
+      this.sizedInWalk(id, writes);
+      return;
     }
     this.packShown(id);
     s.u32[id * I_STRIDE + I_STATE] =
@@ -668,12 +834,12 @@ export class TextureNodes {
   }
 
   /**
-   * Store the size node `id`'s source shows at; true when that changed its
-   * transform (contain).
+   * Store the size node `id` shows `rec` at (its source, or its alt); true
+   * when that changed its transform (contain).
    */
-  private applyTexSize(id: number): boolean {
+  private applyTexSize(id: number, rec: number): boolean {
     const s = this.nodes;
-    this.measure(s.i32[id * I_STRIDE + I_SOURCE_TEXTURE]!);
+    this.measure(rec);
     const w = this.dimW;
     const h = this.dimH;
     if (
@@ -732,9 +898,9 @@ export class TextureNodes {
 
   /**
    * Pack node `id`'s UVs for the uploaded image it shows: its source's
-   * region and size or, mid-switch, the old image's own size. A sprite
-   * sheet shown mid-switch keeps the UVs it had: the region it showed is
-   * not known any more.
+   * region and size, its alt's own size or, mid-switch, the old image's
+   * own size. A sprite sheet shown mid-switch keeps the UVs it had: the
+   * region it showed is not known any more.
    */
   private packShown(id: number): void {
     const s = this.nodes;
@@ -743,7 +909,10 @@ export class TextureNodes {
     const shown = s.i32[id * I_STRIDE + I_TEXTURE]!;
     if (store.pixelsOf(src) === shown) {
       this.packUv(id, src);
-    } else if (store.subs[shown] === null) {
+    } else if (
+      shown === s.i32[id * I_STRIDE + I_ALT_TEXTURE] ||
+      store.subs[shown] === null
+    ) {
       this.packUv(id, shown);
     }
   }
@@ -809,6 +978,28 @@ export class TextureNodes {
         this.notifyOwners(subs[i]!, rec, ok);
       }
     }
+    if (ok === true) {
+      this.markAlts(rec, true);
+    }
+  }
+
+  /**
+   * The nodes holding `rec` as their alt: on its upload (`pick`) each
+   * draws it unless its source is there first; either way they resolve
+   * again in their next visit. They hear nothing: an alt reports no event
+   * (R4), and a failed one leaves its nodes on their placeholder colour.
+   */
+  private markAlts(rec: number, pick: boolean): void {
+    const s = this.nodes;
+    let id = this.store.altHead[rec]!;
+    while (id !== NULL) {
+      const next = s.i32[id * I_STRIDE + I_ALT_NEXT]!;
+      if (pick === true) {
+        this.pick(id);
+      }
+      s.markDirty(id, DIRTY_TEXTURE);
+      id = next;
+    }
   }
 
   /**
@@ -825,6 +1016,8 @@ export class TextureNodes {
         this.freedOwners(subs[i]!);
       }
     }
+    // The same backstop for the nodes holding it as their alt, silently.
+    this.markAlts(rec, false);
   }
 
   private freedOwners(listRec: number): void {
@@ -875,7 +1068,13 @@ export class TextureNodes {
     let id = this.store.ownerHead[listRec]!;
     while (id !== NULL) {
       const shown = s.i32[id * I_STRIDE + I_TEXTURE]!;
-      if (shown !== NULL && shown !== pixels) {
+      // Not its alt: a placeholder is small, and pick() would show it
+      // again at the next resolve, to be let go at the next hold.
+      if (
+        shown !== NULL &&
+        shown !== pixels &&
+        shown !== s.i32[id * I_STRIDE + I_ALT_TEXTURE]
+      ) {
         this.show(id, pixels);
         // Resolves again in its next visit, so it is not drawn with the
         // old image's content flag.
@@ -903,14 +1102,24 @@ export class TextureNodes {
       this.show(id, pixels);
       s.markDirty(id, DIRTY_TEXTURE);
       if (ok === true) {
+        // Its placeholder or fallback has done its part.
+        this.switchAlt(id, NULL);
         // Before the event, so a listener reads the autosized w/h (1.10).
         s.u32[id * I_STRIDE + I_STATE] =
           s.u32[id * I_STRIDE + I_STATE]! | ST_AUTOSIZE_DUE;
-        this.applyTexSize(id);
+        this.applyTexSize(id, listRec);
         this.applyAutosize(id);
         this.loaded(id, listRec);
       } else {
         this.failedNode(id, pixels);
+        // R6: its fallback takes the alt (wanted now), or its placeholder
+        // stays; the node stays an owner of its source, so a later load of
+        // it (a re-arm, R5) replaces either.
+        const alt = this.altOf(id, listRec);
+        if (alt !== s.i32[id * I_STRIDE + I_ALT_TEXTURE]) {
+          this.switchAlt(id, alt);
+        }
+        this.pick(id);
       }
       id = next;
     }

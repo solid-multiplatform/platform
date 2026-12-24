@@ -29,7 +29,13 @@ export interface Editor {
   blur(): void;
   value(): string;
   setValue(text: string): void;
-  setBounds(rect: Rect): void;
+  /**
+   * Where the field draws its value, in scene units, after every ancestor's
+   * position and scale. `visible` is the part of it the field's clipping
+   * ancestors leave on screen (equal to `rect` when nothing clips it; empty
+   * when a clip hides it): a host that draws over the scene clips to it.
+   */
+  setBounds(rect: Rect, visible?: Rect): void;
   dispose(): void;
 }
 export interface EditorHost {
