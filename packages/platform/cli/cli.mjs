@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { CliError, createContext } from './context.mjs';
 import { configFiles } from './config.mjs';
 import { findTarget, targetNames, targets } from './targets/index.mjs';
+import { devTargets } from './build.mjs';
 
 /** @typedef {import('./types.d.ts').TargetContext} TargetContext */
 /** @typedef {import('./types.d.ts').TargetDefinition} TargetDefinition */
@@ -178,12 +179,17 @@ const commands = {
     },
   },
   dev: {
-    usage: 'dev <web|desktop|android|ios> [--device <id>]',
+    usage: `dev <${devTargets.join('|')}> [--device <id>]`,
     summary:
       'Reload a web or phone app on source changes, or build and open the desktop app.',
     run(args, flags, ctx) {
       arity(args, 1, 1, this);
       const target = resolveTarget(args[0], 'build');
+      if (!devTargets.includes(target.name))
+        throw new CliError(
+          `${target.name} has no dev session. Targets with dev: ${devTargets.join(', ')}. Use \`solid-platform build ${target.name}\`.`,
+          2,
+        );
       configured(ctx, target);
       return target.build(ctx, {
         dev: true,
@@ -308,10 +314,16 @@ const commands = {
   },
   add: {
     usage:
-      'add video <release.tgz> | add desktop [<release.tgz> | <url> | none]',
+      'add target <target> | add video <release.tgz> | add desktop [<release.tgz> | <url> | none]',
     summary:
-      'Install an optional package into the app: the video adapters, or the desktop host and its runtime.',
+      'Add a target to the app (lists it in solid-platform.config.json and creates targets/<target>), or install an optional package: the video adapters, or the desktop host and its runtime.',
     async run(args, _flags, ctx) {
+      if (args[0] === 'target' && args.length === 2) {
+        const { addTarget } = await import('./scaffold.mjs');
+        for (const line of addTarget(ctx.root, /** @type {string} */ (args[1])))
+          ctx.out(line);
+        return;
+      }
       if (args[0] === 'video' && args.length === 2) {
         const { addVideo } = await import('./add-video.mjs');
         addVideo(

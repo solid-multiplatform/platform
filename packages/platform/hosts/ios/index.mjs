@@ -20,6 +20,7 @@ export function runIOS(loadApp, options = {}) {
     'ios',
     loadApp,
     (canvas, _bridge, _platform, root, _history, back) => {
+      let viewport;
       // The renderer's platform: frames from a display link that sleeps
       // while the scene is idle, private canvases for SVG.
       const unbindPlatform = bindAppleCanvas(canvas, {
@@ -38,7 +39,7 @@ export function runIOS(loadApp, options = {}) {
             'application:supportedInterfaceOrientationsForWindow:',
           ),
         }),
-        systemBars: phoneSystemBars(root),
+        systemBars: phoneSystemBars(root, () => viewport?.refresh()),
         videoSurface: () =>
           import('../nativescript/video-surface.mjs').then((m) =>
             m.nativeVideoSurface(root, canvas),
@@ -46,7 +47,7 @@ export function runIOS(loadApp, options = {}) {
       });
       // The native controls overlay the host's black render surface.
       root.ios.overrideUserInterfaceStyle = 2; // UIUserInterfaceStyleDark
-      const stopViewport = bindMobileViewport(root, 'ios');
+      viewport = bindMobileViewport(root, 'ios');
       const touch = bindSceneTouch(canvas, 'ios');
       const stopBack = bindIOSEdgeBack(root.ios, back);
       return {
@@ -54,7 +55,7 @@ export function runIOS(loadApp, options = {}) {
         dispose() {
           stopBack();
           touch.dispose();
-          stopViewport();
+          viewport.dispose();
           removeServices();
           unbindPlatform();
         },

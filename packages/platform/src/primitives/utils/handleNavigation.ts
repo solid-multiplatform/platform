@@ -1,6 +1,7 @@
 import * as s from 'solid-js';
 import * as lng from '../../index.js';
 import * as lngp from '../index.js';
+import { clipBand, type ClipBand } from '../../sdk/reveal.js';
 
 export const defaultTransitionBack = {
   x: {
@@ -337,21 +338,33 @@ export const navigableHandleNavigation: lng.KeyHandler = function (
   );
 };
 
-/** How many items fit in the list's clipping ancestor, at least one. */
+const pageBand: ClipBand = {
+  start: 0,
+  end: 0,
+  clipped: false,
+  endClipped: false,
+};
+
+/**
+ * How many items fit in what is drawn of the list, at least one: its clip
+ * band (the stage cut by every clipping ancestor, in the list's units) and
+ * its own box when it clips. With nothing clipping, the list's own length.
+ */
 function visibleItems(
   el: lngp.NavigableElement,
   slot: number,
-  dimension: 'width' | 'height',
+  axis: 'x' | 'y',
 ): number {
-  let view: lng.ElementNode | undefined = el;
-  for (let at: lng.ElementNode | undefined = el; at; at = at.parent) {
-    if (at.clipping) {
-      view = at;
-      break;
-    }
-  }
-  const visible = view[dimension] || el[dimension] || 0;
   if (!(slot > 0)) return 1;
+  const size = el[axis === 'x' ? 'width' : 'height'] || 0;
+  const clipping = el.clipping;
+  const band = clipBand(el, axis, undefined, pageBand);
+  let visible = size;
+  if (clipping || band.clipped) {
+    const start = clipping && band.start < 0 ? 0 : band.start;
+    const end = clipping && band.end > size ? size : band.end;
+    visible = end > start ? end - start : 0;
+  }
   return Math.max(1, Math.floor(visible / slot));
 }
 
@@ -440,7 +453,7 @@ export function pageNavigation(axis: 'x' | 'y') {
   return function (this: lng.ElementNode, e: KeyboardEvent): boolean {
     if (e.key !== 'PageUp' && e.key !== 'PageDown') return false;
     const el = this as lngp.NavigableElement;
-    const page = visibleItems(el, itemSlot(el, dimension), dimension);
+    const page = visibleItems(el, itemSlot(el, dimension), axis);
     return moveSteps(el, e.key === 'PageDown' ? page : -page);
   };
 }

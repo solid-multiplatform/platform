@@ -17,9 +17,19 @@ import { buildWithPhoneBranding, pick } from './phone-branding.mjs';
 import { applyAndroidConfig } from './android-manifest.mjs';
 import { syncNativeAppLinks } from './native-links.mjs';
 import { applyAppleConfig } from './apple-plist.mjs';
+import { scaffoldTarget, scaffolded } from './scaffold.mjs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { constants } from 'node:os';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import {
   command,
   copy,
@@ -155,11 +165,10 @@ mount();
 ${tv ? '' : "if (import.meta.env.PROD && 'serviceWorker' in navigator) void registerServiceWorker({ url: './sw.js' });\n"}`;
 }
 
+/** The targets `solid-platform dev` runs. */
+export const devTargets = ['web', 'desktop', 'android', 'ios'];
+
 function buildTarget(root, target, dev, legacy, device) {
-  if (dev && !['web', 'desktop', 'android', 'ios'].includes(target))
-    throw new Error(
-      'Use build for native packages, then launch them with the device SDK.',
-    );
   if (legacy && !tvBrowsers.includes(target))
     throw new Error('--legacy requires a browser TV or PS4 target');
   const dir = path.join(root, 'targets', target);
@@ -396,7 +405,7 @@ export function mount(host = { target: '${target}' }) {
           `rokuHost({ namespace: ${JSON.stringify(project(root).name)} }).launch((context) => { setRendererFactory((settings) => context.createRenderer(settings), context.loadFonts); return mount({ target: 'roku', ...context }); });\n`
         : ''),
   );
-  if (target !== 'roku')
+  if (target !== 'roku' && existsSync(path.join(root, 'assets/fonts')))
     copy(
       path.join(root, 'assets/fonts'),
       browser ? path.join(dir, 'public/fonts') : path.join(work, 'fonts'),
@@ -419,12 +428,33 @@ export function mount(host = { target: '${target}' }) {
         `solid-platform.config.json: ${target} has no provider for ${manifest.unavailable.join(', ')}`,
       );
   }
+  // A package installed from a directory (an app that links a checkout) is a
+  // copy, which pnpm does not refresh in a hoisted node_modules (the
+  // NativeScript targets), and a frozen lockfile keeps the dependencies it
+  // had. Remove the copies and resolve again: every build installs the
+  // packages as they are now.
+  const directories = Object.entries(
+    json(path.join(dir, 'package.json')).dependencies ?? {},
+  )
+    .filter(
+      ([, spec]) =>
+        spec.startsWith('file:') &&
+        statSync(path.resolve(dir, spec.slice(5)), {
+          throwIfNoEntry: false,
+        })?.isDirectory(),
+    )
+    .map(([name]) => name);
+  for (const name of directories)
+    rmSync(path.join(dir, 'node_modules', name), {
+      recursive: true,
+      force: true,
+    });
   command(
     'corepack',
     [
       'pnpm',
       'install',
-      existsSync(path.join(dir, 'pnpm-lock.yaml'))
+      existsSync(path.join(dir, 'pnpm-lock.yaml')) && !directories.length
         ? '--frozen-lockfile'
         : '--no-frozen-lockfile',
     ],
@@ -524,26 +554,104 @@ export function mount(host = { target: '${target}' }) {
   }
 }
 
-export function build(root, target, dev = false, legacy = false, device) {
-  if (!project(root).targets.includes(target))
-    throw new Error('Unknown target: ' + target);
-  const lock = path.join(root, 'targets', target, '.solid-build.lock');
+// A build holds targets/<target>/.solid-build.lock, with its process id in
+// it, from start to end. A process writes its id right after it creates the
+// lock, so a lock without one that is older than this was left by a CLI
+// from before the id, or by a process killed in between.
+const lockWithoutId = 10_000;
+
+function running(pid) {
   try {
-    mkdirSync(lock);
+    process.kill(pid, 0);
+    return true;
   } catch (error) {
-    if (error.code !== 'EEXIST') throw error;
-    throw new Error(
-      'Build already active. If the previous process was interrupted, remove ' +
-        lock,
+    return error.code === 'EPERM';
+  }
+}
+
+/** Takes the target's build lock, or says who holds it. Returns the release. */
+export function lockTarget(root, target) {
+  const lock = path.join(root, 'targets', target, '.solid-build.lock');
+  const shown = `targets/${target}/.solid-build.lock`;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      mkdirSync(lock);
+      writeFileSync(path.join(lock, 'pid'), String(process.pid));
+      return () => rmSync(lock, { recursive: true, force: true });
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
+    let pid, age;
+    try {
+      const text = readFileSync(path.join(lock, 'pid'), 'utf8').trim();
+      if (/^[1-9]\d*$/.test(text)) pid = Number(text);
+    } catch {
+      // No id yet, or the lock is gone: its age says which.
+    }
+    try {
+      age = Date.now() - statSync(lock).mtimeMs;
+    } catch {
+      continue; // released meanwhile
+    }
+    if (pid === undefined ? age < lockWithoutId : running(pid))
+      throw new CliError(
+        `Build already active${pid === undefined ? '' : ` (pid ${pid})`}: ${shown}. Wait for it to end, or stop it.`,
+      );
+    rmSync(lock, { recursive: true, force: true });
+    console.log(
+      `Removed ${shown}: ${pid === undefined ? 'an interrupted build left it' : `pid ${pid} is no longer running`}.`,
     );
   }
-  const unlock = () => rmSync(lock, { recursive: true, force: true });
-  try {
-    const session = buildTarget(root, target, dev, legacy, device);
-    if (session) return session.finally(unlock);
-  } catch (error) {
-    unlock();
-    throw error;
+  throw new CliError(`Build already active: ${shown}.`);
+}
+
+export function build(root, target, dev = false, legacy = false, device) {
+  const config = project(root);
+  if (!config.targets.includes(target))
+    throw new Error('Unknown target: ' + target);
+  if (!scaffolded(root, target)) {
+    scaffoldTarget(root, target);
+    console.log(
+      `Created targets/${target}: ${config.source} lists ${target} and the app had no project for it.`,
+    );
   }
-  unlock();
+  const unlock = lockTarget(root, target);
+  // Ctrl+C reaches the whole foreground process group: the tool running now
+  // stops too, and with a listener this process outlives it to release the
+  // lock. A listener cannot run while spawnSync blocks, so SIGTERM keeps its
+  // default: caught, a SIGTERM sent to this process alone would wait for the
+  // whole build. It ends the process and leaves a lock the next build takes.
+  // Once: a second Ctrl+C, while a dev session shuts down, ends the process.
+  let signal;
+  const interrupt = (name) => (signal = name);
+  process.once('SIGINT', interrupt);
+  const release = () => {
+    process.off('SIGINT', interrupt);
+    unlock();
+  };
+  const stopped = (error) => {
+    const by = signal ?? error?.signal;
+    // The shell's code for a process a signal ended: 130 for Ctrl+C.
+    return by
+      ? new CliError(`Stopped (${by}).`, 128 + constants.signals[by])
+      : error;
+  };
+  let session;
+  try {
+    session = buildTarget(root, target, dev, legacy, device);
+  } catch (error) {
+    release();
+    throw stopped(error);
+  }
+  if (!session) return release();
+  return session.then(
+    () => {
+      release();
+      if (signal) throw stopped();
+    },
+    (error) => {
+      release();
+      throw stopped(error);
+    },
+  );
 }

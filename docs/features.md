@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1274 cells: 98 features on 13 targets.
+1287 cells: 99 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 219   |
+| tested      | 220   |
 | device      | 27    |
-| preview     | 548   |
+| preview     | 560   |
 | in progress | 12    |
 | no          | 468   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 42     | 0      | 34      | 0           | 22  |
-| `tizen`           | 5      | 0      | 60      | 0           | 33  |
-| `webos`           | 6      | 0      | 59      | 0           | 33  |
-| `vizio`           | 5      | 0      | 59      | 0           | 34  |
-| `ps4`             | 6      | 0      | 59      | 0           | 33  |
-| `roku`            | 5      | 16     | 21      | 0           | 56  |
-| `android`         | 42     | 6      | 30      | 0           | 20  |
-| `android-tv`      | 25     | 5      | 33      | 0           | 35  |
-| `ios`             | 30     | 0      | 38      | 0           | 30  |
-| `apple-tv`        | 19     | 0      | 31      | 0           | 48  |
-| `desktop-linux`   | 34     | 0      | 22      | 4           | 38  |
-| `desktop-windows` | 0      | 0      | 51      | 4           | 43  |
-| `desktop-macos`   | 0      | 0      | 51      | 4           | 43  |
+| `web`             | 42     | 0      | 35      | 0           | 22  |
+| `tizen`           | 5      | 0      | 61      | 0           | 33  |
+| `webos`           | 6      | 0      | 60      | 0           | 33  |
+| `vizio`           | 5      | 0      | 60      | 0           | 34  |
+| `ps4`             | 6      | 0      | 60      | 0           | 33  |
+| `roku`            | 6      | 16     | 21      | 0           | 56  |
+| `android`         | 42     | 6      | 31      | 0           | 20  |
+| `android-tv`      | 25     | 5      | 34      | 0           | 35  |
+| `ios`             | 30     | 0      | 39      | 0           | 30  |
+| `apple-tv`        | 19     | 0      | 32      | 0           | 48  |
+| `desktop-linux`   | 34     | 0      | 23      | 4           | 38  |
+| `desktop-windows` | 0      | 0      | 52      | 4           | 43  |
+| `desktop-macos`   | 0      | 0      | 52      | 4           | 43  |
 
 ## Rendering backends
 
@@ -102,7 +102,7 @@ Notes:
 - Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), web: `src/sdk/browser-viewport.ts` reads `env(safe-area-inset-*)` and `visualViewport`. No test reads an inset in a browser that has one.
 - Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), tizen, webos, vizio, ps4: `bindTVViewport` (`hosts/web-tv/viewport.mjs`) publishes a zero safe area: a TV browser reports no overscan margin.
 - Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), roku: The Roku host publishes no viewport; the insets keep their zero defaults.
-- Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), ios: The safe area and the keyboard through UIKit (`hosts/nativescript/viewport.mjs`); `systemBars` and `displayCutout` are zero. No test reads them on a simulator.
+- Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), ios: The safe area, its kinds (status bar, home indicator, sensor housing) and the keyboard with UIKit's duration and curve (`hosts/nativescript/ios-insets.mjs`; `tests/native/ios-viewport.test.mjs` with UIKit faked). No test reads them on a simulator.
 - Touch scrolling (`scroll="touch"` on Row and Column), tizen, webos, vizio, roku, android-tv, apple-tv: Touch scrolling is opt-in for pointer-touch hosts; televisions keep the focus-driven scroll modes, even when the browser reports a mouse (webOS).
 - Touch scrolling (`scroll="touch"` on Row and Column), ps4: The PS4 host feeds the same scene pointer and mouse events; no test drives the rail through `ps4Host`.
 - Touch scrolling (`scroll="touch"` on Row and Column), android, ios: Same engine through `hosts/nativescript/touch.mjs`; not yet driven on an emulator.
@@ -346,6 +346,7 @@ A command is `tested` for a target when a CI job runs it for that target and che
 | `solid-platform certify roku <metrics.json>`              | no      | no      | no      | no      | no      | preview | no      | no         | no      | no       | no            | no              | no            |
 | `solid-platform add video <release.tgz>`                  | preview | preview | preview | preview | preview | preview | tested  | tested     | tested  | tested   | preview       | preview         | preview       |
 | `solid-platform add desktop [<tarball> \| <url> \| none]` | no      | no      | no      | no      | no      | no      | no      | no         | no      | no       | tested        | preview         | preview       |
+| `solid-platform add target <target>`                      | preview | preview | preview | preview | preview | tested  | preview | preview    | preview | preview  | preview       | preview         | preview       |
 
 Notes:
 
@@ -357,6 +358,7 @@ Notes:
 - `solid-platform explain <target> <module>`, web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: The resolver has a unit test (tests/cli/variants.test.mjs); the command is not run for a target in CI.
 - `solid-platform package desktop`, desktop-linux, desktop-windows, desktop-macos: The `solid-platform` command is not run in CI; the host's `packageDesktop` is exercised by `packages/host-desktop/tests/package/run.mjs`, and the `Desktop packages` workflow runs only when started by hand.
 - `solid-platform add desktop [<tarball> | <url> | none]`, desktop-windows, desktop-macos: Resolution is unit-tested (`tests/cli/unit/add-desktop.test.mjs`); no CI job adds the host to an app on Windows or macOS.
+- `solid-platform add target <target>`, web, tizen, webos, vizio, ps4, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: Lists the target in a JSON config and writes the project `init` writes for it (`tests/cli/unit/scaffold.test.mjs`, `dispatch.test.mjs`); no CI job builds this target after adding it.
 
 ## Packaging
 
@@ -432,7 +434,7 @@ Notes:
 - Framework icons (`IconImage`, `CloseIcon`, `ChevronIcon`), web: packages/platform/tests/webgl/icons.test.tsx (test.yml: browser; a framework icon is loaded from the base the app's settings name, drawn at the node's size and tinted by its colour, on WebGL and Canvas in Chromium, WebKit and Firefox) with tests/cli/projects-smoke.sh (test.yml: projects; the web build serves the five icons and the app's own)
 - Shapes, borders, gradients and shadows, web: packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; shader cases, then `tests/visual/run.mjs` compares Canvas and WebGL pixels)
 - Animation (`animateProp`, transitions), web: packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; the shared conformance suite checks easing curves at sampled frames, colour, retargeting, pause, stop, restore, loop, repeat, reverse, delays, and that nothing is scheduled once an animation has ended, stopped or paused)
-- Spring animations (`spring` in the animation settings), web: packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; five springs, under-, critically and over-damped, with and without a starting velocity, are compared on each sampled frame with a numerical integration of the spring equation, and land on their targets)
+- Spring animations (`spring` in the animation settings), web: packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; eight springs, the default, the SwiftUI forms (`duration` and `bounce`, `response` and `dampingFraction`), and under-, critically and over-damped physics with and without a starting velocity, are compared on each sampled frame with a numerical integration of the spring equation, and land on their targets)
 - `/app` components the starter uses (`Screen`, `Text`, `Button`), web: packages/platform/tests/cli/browser-smoke.mjs (test.yml: projects; the generated starter is built from `/app` and driven with a keyboard and a real pointer in Chromium)
 - Generated starter app (one component), web: packages/platform/tests/cli/browser-smoke.mjs (test.yml: projects; `init` then build web, driven with a keyboard and a real pointer in Chromium)
 - Generated starter app (one component), desktop-linux: packages/platform/tests/cli/desktop-smoke.sh (desktop-runtime.yml: linux; `init --targets desktop`, `add desktop <tgz>` and `build desktop`, then the bytecode presents its first frame under Xvfb; the step fails unless the script reports that it passed)
@@ -581,6 +583,7 @@ Notes:
 - `solid-platform add video <release.tgz>`, android, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; the Media3 player is asserted inside the APK, for the TV and the phone)
 - `solid-platform add video <release.tgz>`, ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; the added adapter plays a clip in a simulator)
 - `solid-platform add desktop [<tarball> | <url> | none]`, desktop-linux: packages/platform/tests/cli/desktop-smoke.sh (desktop-runtime.yml: linux; `add desktop <tgz>` installs the packed host into a generated app, which then builds and runs)
+- `solid-platform add target <target>`, roku: packages/platform/tests/cli/workspace-smoke.sh (test.yml: projects; an app that links the checkout adds roku, builds it and gets the channel zip)
 - Browser TV package (Tizen `.wgt`, webOS `.ipk`), webos: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; `package webos` makes the .ipk; it is extracted, its appinfo.json checked by tests/cli/tv-manifest-check.mjs and its app driven in Chromium, and the legacy .ipk is extracted and run in Chromium 38 to verify Canvas 2D drawing and activation)
 - Roku channel zip, roku: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; opens the zip and asserts its components)
 - Android debug APK, android, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; asserts the APK and its three ABI slices for the TV and the phone; not installed on a device in CI)
