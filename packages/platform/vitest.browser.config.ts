@@ -1,6 +1,7 @@
 import { configDefaults, defineConfig } from 'vitest/config';
 import { playwright } from '@vitest/browser-playwright';
 import solid from 'vite-plugin-solid';
+import { rendererSources } from './vitest.config.ts';
 
 export default defineConfig(() => ({
   define: {
@@ -50,6 +51,7 @@ export default defineConfig(() => ({
     },
   },
   resolve: {
+    alias: rendererSources,
     conditions: ['@solidtv/source', 'browser', 'development'],
   },
 }));

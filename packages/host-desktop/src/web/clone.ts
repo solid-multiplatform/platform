@@ -6,7 +6,7 @@
 // other than the types below is refused rather than copied as a plain
 // object: that is what tells the platform's own objects (`URL`, `Headers`,
 // ...), which the standard refuses, from an app's.
-import { DOMException } from './dom-exception.js';
+import { DOMException } from '@solid-multiplatform/platform/web-standard';
 
 type Seen = Map<object, object>;
 

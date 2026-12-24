@@ -71,7 +71,10 @@ export class DOMException extends Error {
       writable: true,
       configurable: true,
     });
-    this.code = Object.hasOwn(CODES, this.name) ? CODES[this.name]! : 0;
+    // `hasOwnProperty`, not `Object.hasOwn`, for engines older than ES2022.
+    this.code = Object.prototype.hasOwnProperty.call(CODES, this.name)
+      ? CODES[this.name]!
+      : 0;
   }
 
   get [Symbol.toStringTag](): string {
