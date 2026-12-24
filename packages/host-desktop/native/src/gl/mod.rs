@@ -42,7 +42,8 @@ struct State {
     /// does not have: uploads apply them on the way in.
     premultiply: bool,
     flip: bool,
-    /// Reused for uploads that must be rewritten or zero-filled.
+    /// Reused for uploads that must be rewritten (`calls::unpacked`); a
+    /// large one gives its memory back afterwards.
     scratch: Vec<u8>,
     /// `GL_EXTENSIONS`, read once.
     extensions: String,
