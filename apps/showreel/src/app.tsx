@@ -19,10 +19,16 @@ import {
   HostScope,
   ThemeProvider,
   useColorScheme,
+  useMediaBase,
 } from '@solid-multiplatform/platform/app';
 import { readLaunch, type LaunchParams } from './automation/launch';
 import { installChannel } from './automation/channel';
-import { createProtocol } from './automation/protocol';
+import { createCommands, waitIdle } from './automation/commands';
+import { createProtocol, type Protocol } from './automation/protocol';
+import { runTour, tours } from './automation/tour';
+import type { AppHandle } from './automation/state';
+import type { BackDispatcher } from '@solid-multiplatform/platform/shortcuts';
+import { pendingOf } from './routes';
 import { Shell } from './shell/Shell';
 import { useRouter } from './shell/router';
 import { themeFor } from './theme';
@@ -63,7 +69,13 @@ function Automation(props: {
   const router = useRouter();
   const back = useContext(HostScope)?.back;
   const protocol = createProtocol({ run: launch.run });
-  const handle = { router, scheme: props.scheme, run: launch.run, back };
+  const handle = {
+    router,
+    scheme: props.scheme,
+    run: launch.run,
+    back,
+    media: useMediaBase(),
+  };
   onCleanup(installChannel(launch, handle, protocol));
   protocol.event('ready', { automation: launch.automation });
   // One line per navigation, for a driver that follows along.
@@ -72,8 +84,42 @@ function Automation(props: {
     protocol.event('route', {
       path: route.path,
       id: route.def.id,
-      pending: route.def.pending !== undefined,
+      pending: pendingOf(route) !== undefined,
     });
   });
+  if (launch.tour !== undefined) {
+    let stopped = false;
+    onCleanup(() => (stopped = true));
+    void startTour(launch, handle, protocol, () => stopped);
+  }
   return null;
+}
+
+/**
+ * Runs the tour the launch names once the scene has first gone still, and
+ * reports its end. An unknown name ends at once, failed.
+ */
+async function startTour(
+  launch: LaunchParams,
+  handle: AppHandle & { back?: BackDispatcher },
+  protocol: Protocol,
+  stopped: () => boolean,
+): Promise<void> {
+  const name = launch.tour!;
+  const load = tours[name];
+  if (load === undefined) {
+    protocol.event('error', { reason: 'no tour called ' + name });
+    protocol.done(name, false, [name]);
+    return;
+  }
+  const tour = await load();
+  await waitIdle();
+  if (stopped()) return;
+  const result = await runTour(tour, launch, {
+    commands: createCommands(handle, protocol),
+    protocol,
+    router: handle.router,
+    stopped,
+  });
+  if (!stopped()) protocol.done(name, result.ok, result.failed, result.pending);
 }
