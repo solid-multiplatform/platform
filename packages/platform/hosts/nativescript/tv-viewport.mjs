@@ -61,6 +61,8 @@ export function bindTVViewport(root, target, settings, observe) {
       height,
       scale: physical * logical,
       safeArea: toScene(measured.safeArea),
+      // The safe area a TV measures is its overscan margin.
+      insets: { overscan: toScene(measured.safeArea) },
       systemBars: toScene(measured.systemBars),
       displayCutout: toScene(measured.displayCutout),
       keyboardInset: 0,
@@ -77,6 +79,13 @@ export function bindTVViewport(root, target, settings, observe) {
   };
 }
 
+const largest = (...all) => ({
+  top: Math.max(...all.map((insets) => insets.top)),
+  right: Math.max(...all.map((insets) => insets.right)),
+  bottom: Math.max(...all.map((insets) => insets.bottom)),
+  left: Math.max(...all.map((insets) => insets.left)),
+});
+
 const edges = (insets) => ({
   top: insets.top,
   right: insets.right,
@@ -90,14 +99,12 @@ function measureAndroid(root) {
   const width = view?.getWidth();
   const height = view?.getHeight();
   if (!(width > 0 && height > 0)) return undefined;
-  const { safeArea, systemBars, displayCutout } = readAndroidInsets(
-    view,
-    1,
-  ) ?? {
-    safeArea: zeroInsets,
-    systemBars: zeroInsets,
-    displayCutout: zeroInsets,
-  };
+  const kinds = readAndroidInsets(view, 1);
+  const systemBars = kinds
+    ? largest(kinds.statusBars, kinds.navigationBars, kinds.captionBar)
+    : zeroInsets;
+  const displayCutout = kinds?.displayCutout ?? zeroInsets;
+  const safeArea = largest(systemBars, displayCutout);
   const reducedMotion =
     android.provider.Settings.Global.getFloat(
       view.getContext().getContentResolver(),

@@ -6,7 +6,11 @@
 // binding imports the built viewport module, the same one read here.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { updateViewport, viewport } from '../../dist/src/sdk/viewport.js';
+import {
+  insets,
+  updateViewport,
+  viewport,
+} from '../../dist/src/sdk/viewport.js';
 import { Config } from '../../dist/src/core/config.js';
 import { bindTVViewport } from '../../hosts/nativescript/tv-viewport.mjs';
 
@@ -29,12 +33,14 @@ function fakeRoot(native) {
 
 /** `android.*` as the binding reads it: API 36, insets per type mask. */
 function fakeAndroid({ width, height, bars = zero, cutout = zero }) {
-  const SYSTEM_BARS = 1;
-  const CUTOUT = 2;
-  const merge = (a, b) =>
-    Object.fromEntries(
-      Object.keys(zero).map((edge) => [edge, Math.max(a[edge], b[edge])]),
-    );
+  const STATUS_BARS = 1;
+  const NAVIGATION_BARS = 2;
+  const CUTOUT = 128;
+  const byType = {
+    [STATUS_BARS]: { ...zero, top: bars.top },
+    [NAVIGATION_BARS]: { ...bars, top: 0 },
+    [CUTOUT]: cutout,
+  };
   globalThis.android = {
     provider: { Settings: { Global: { getFloat: () => 1 } } },
   };
@@ -46,9 +52,14 @@ function fakeAndroid({ width, height, bars = zero, cutout = zero }) {
         },
         WindowInsetsCompat: {
           Type: {
-            systemBars: () => SYSTEM_BARS,
+            statusBars: () => STATUS_BARS,
+            navigationBars: () => NAVIGATION_BARS,
+            captionBar: () => 4,
+            ime: () => 8,
+            systemGestures: () => 16,
+            mandatorySystemGestures: () => 32,
+            tappableElement: () => 64,
             displayCutout: () => CUTOUT,
-            ime: () => 4,
           },
         },
       },
@@ -60,12 +71,7 @@ function fakeAndroid({ width, height, bars = zero, cutout = zero }) {
       getHeight: () => height,
       getContext: () => ({ getContentResolver: () => ({}) }),
       getRootWindowInsets: () => ({
-        getInsets: (mask) =>
-          mask === SYSTEM_BARS
-            ? bars
-            : mask === CUTOUT
-              ? cutout
-              : merge(bars, cutout),
+        getInsets: (mask) => byType[mask] ?? zero,
       }),
     },
   };
@@ -96,6 +102,8 @@ test('Android TV reports the window insets in scene units and keeps the scene', 
   assert.equal(v.framebufferWidth, 3840);
   assert.deepEqual(v.insets.systemBars, { ...zero, bottom: 48 });
   assert.deepEqual(v.safeArea, { ...zero, bottom: 48 });
+  // What a TV measures is its overscan margin.
+  assert.deepEqual(v.insets.overscan, { ...zero, bottom: 48 });
   assert.deepEqual(v.insets.displayCutout, zero);
   assert.deepEqual(v.insets.ime, zero);
   // The renderer settings are the app's: not written, so not changed.
@@ -143,6 +151,7 @@ test('an app design size and pixel ratio are the units of the insets', () => {
     bottom: 0,
     left: 40,
   });
+  assert.deepEqual(insets('overscan'), viewport().safeArea);
   assert.deepEqual(Config.rendererOptions, { appWidth: 1280, appHeight: 720 });
   stop();
 
@@ -186,6 +195,7 @@ test('tvOS reports the overscan safe area and follows UIKit changes', () => {
     left: 80,
   });
   assert.deepEqual(viewport().insets.systemBars, zero);
+  assert.deepEqual(insets('overscan'), viewport().safeArea);
   assert.deepEqual(Config.rendererOptions, {});
 
   ios.safeAreaInsets = { top: 0, right: 0, bottom: 0, left: 0 };

@@ -343,7 +343,7 @@
             },
             "ios": {
               "status": "preview",
-              "note": "The safe area and the keyboard through UIKit (`hosts/nativescript/viewport.mjs`); `systemBars` and `displayCutout` are zero. No test reads them on a simulator."
+              "note": "The safe area, its kinds (status bar, home indicator, sensor housing) and the keyboard with UIKit's duration and curve (`hosts/nativescript/ios-insets.mjs`; `tests/native/ios-viewport.test.mjs` with UIKit faked). No test reads them on a simulator."
             },
             "tizen,webos,vizio,ps4": {
               "status": "unavailable",
