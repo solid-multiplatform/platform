@@ -110,8 +110,11 @@ export function nativeEditorHost(root, target) {
           }
         },
         blur() {
-          if (options.overlay) field.visibility = 'collapsed';
+          // The keyboard first, while the field still has focus: NativeScript
+          // hides it only for a focused view, and a collapsed view has none
+          // (on Android the IME stayed up after a tap on a button).
           field.dismissSoftInput();
+          if (options.overlay) field.visibility = 'collapsed';
           if (apple) field.ios?.resignFirstResponder();
           else field.android?.clearFocus();
         },

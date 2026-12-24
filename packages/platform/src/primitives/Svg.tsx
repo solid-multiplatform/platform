@@ -21,9 +21,11 @@ export interface SvgProps {
 }
 
 /**
- * Render an SVG document as a texture. Full SVG is supported through the
- * host image decoder; browsers and desktop (sharp/librsvg) accept the encoded
- * data URL directly. For simple icons prefer `Icon`, which builds the SVG.
+ * Render an SVG document as a texture: it is passed as a `data:` URL, which
+ * the WebGL renderer rasterizes at the node's size through the platform's
+ * `<img>` (browsers, browser TVs, NativeScript hosts). The desktop runtime
+ * decodes no SVG, and Roku's Poster loads no `data:` URL. For simple icons
+ * prefer `Icon`, which builds the SVG.
  */
 export function Svg(props: SvgProps): JSX.Element {
   const source = () =>
@@ -34,7 +36,6 @@ export function Svg(props: SvgProps): JSX.Element {
     <Image
       ref={props.ref}
       src={source()}
-      placeholder={source()}
       x={props.x}
       y={props.y}
       width={props.width ?? 24}
@@ -98,7 +99,6 @@ export function Icon(props: IconProps): JSX.Element {
     <Image
       ref={props.ref}
       src={source()}
-      placeholder={source()}
       x={props.x}
       y={props.y}
       width={width()}

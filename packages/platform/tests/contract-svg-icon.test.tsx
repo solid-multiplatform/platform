@@ -80,14 +80,19 @@ v.describe('Svg and Icon', () => {
   v.it('renders an SVG source as an image texture', async () => {
     const source =
       '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#abcdef"/></svg>';
+    let node!: lng.ElementNode;
     const dispose = renderer.render(() => (
       <view width={100} height={100}>
-        <Svg source={source} width={32} height={32} />
+        <Svg ref={node} source={source} width={32} height={32} />
       </view>
     ));
     await waitForUpdate();
     const src = findSrc('<rect width="32" height="32"')!;
     v.expect(src.startsWith('data:image/svg+xml')).toBe(true);
+    // The document is the src alone: no placeholder of itself, which the
+    // renderer would hold as a second image (Image used to need one).
+    v.expect(node.src).toBe(src);
+    v.expect(node.placeholderSrc ?? null).toBe(null);
     dispose();
   });
 
