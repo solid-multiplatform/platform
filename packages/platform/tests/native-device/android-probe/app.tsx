@@ -68,7 +68,7 @@ import {
   bindColorScheme,
   useColorScheme,
 } from '@solid-multiplatform/platform/theme';
-import { viewport } from '@solid-multiplatform/platform/viewport';
+import { keyboard, viewport } from '@solid-multiplatform/platform/viewport';
 
 declare const android: any;
 declare const java: any;
@@ -255,7 +255,8 @@ export function mount(
     battery: () => device.batteryState(),
     memory: () => device.deviceMemory(),
     display: () => ({ ...displayInfo(), current: displayRefreshRate() }),
-    viewport: () => viewport(),
+    // The keyboard with the host's animation of its last change.
+    viewport: () => ({ ...viewport(), keyboard: keyboard() }),
     activityState: () => {
       const activity = app.foregroundActivity ?? app.startActivity;
       const config = activity.getResources().getConfiguration();

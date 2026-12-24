@@ -32,7 +32,7 @@ style is `display: 'flex'` with `gap: 30`; `Column` also sets
 | `wrap`                               | `boolean`                                                                    | Moving past the last child goes to the first, and the reverse.             |
 | `plinko`                             | `boolean`                                                                    | A sibling row takes the selected index of the row focus came from.         |
 | `onSelectedChanged`                  | `OnSelectedChanged`                                                          | Called with `(selectedIndex, container, activeChild, lastSelectedIndex)`.  |
-| `onScrolled`                         | `(elm, offset, isInitial) => void`                                           | Called when the container scrolls.                                         |
+| `onScrolled`                         | `(elm, offset, isInitial) => void`                                           | Called when the container scrolls; `isInitial` when it is at its start.    |
 | `onLeft` / `onRight`                 | `KeyHandler`                                                                 | `Row` only. Runs before the built-in navigation; return `true` to stop it. |
 | `onUp` / `onDown`                    | `KeyHandler`                                                                 | `Column` only. Runs before the built-in navigation.                        |
 | `transitionLeft` / `transitionRight` | `NodeStyles['transition']`                                                   | `Row` only. Transition used when scrolling in that direction.              |
@@ -41,9 +41,9 @@ style is `display: 'flex'` with `gap: 30`; `Column` also sets
 ## Scroll modes
 
 - `auto`: scroll as soon as the selection moves.
-- `edge`: scroll when focus reaches the last child on screen.
+- `edge`: scroll when the next child is no longer drawn.
 - `always`: the selected child stays at the first position.
-- `center`: the selected child is centered.
+- `center`: the selected child is centered in the visible band.
 - `none`: never scroll.
 - `bounded`: like `always`, but the last `upCount` children do not pin.
 - `touch`: pointer drag with momentum, a rubber band past either edge and,
@@ -52,10 +52,21 @@ style is `display: 'flex'` with `gap: 30`; `Column` also sets
   is never enabled on a television; TV remotes, browser TVs and the
   virtualised lists keep their focus-driven scrolling.
 
-With `auto` and `edge` the container stops scrolling once the last child is on
-screen. Both modes also finish each step by bringing the focused child wholly
-into view, so items of different sizes are not left half visible (the tvOS
-rule for focus). `scroll: "none"` still opts out of all scrolling.
+Every mode measures the visible band: the part of the screen that is drawn,
+which is the screen cut by every clipping ancestor (a panel the list sits in),
+in the list's own units when an ancestor is scaled. It is measured on each
+key press, so a resized panel or window applies at the next press. PageUp and
+PageDown move by the children that fit in the band; with nothing clipping,
+by the list's own length.
+
+With `auto` and `edge` the container stops scrolling once the last child ends
+at the band's end, less `2 * gap` when the screen's edge ends the band (a rail
+that bleeds to the edge). Both modes also finish each step by bringing the
+focused child wholly into the band, so items of different sizes are not left
+half visible (the tvOS rule for focus). A child's declared focus scale
+(`$focus: { scale: 1.2 }`) counts, about its pivot: the reveal makes room for
+the size the focus transition ends at, even past either end of the list.
+`scroll: "none"` still opts out of all scrolling.
 
 A `touch` rail needs a clipping viewport, so the content shows partial items
 at its edge and the drag has a visible boundary:

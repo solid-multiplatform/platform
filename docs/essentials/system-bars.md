@@ -107,11 +107,11 @@ Three things to know:
 - **The keyboard includes the navigation bar it covers.** `ime.bottom` is measured from the bottom of the window. The room to keep clear at the bottom is `Math.max(safeArea.bottom, ime.bottom)`, not their sum. `<Screen>` does this.
 - **The window does not shrink for the keyboard.** `viewport().height` stays the window's height while the keyboard is open; only `ime` changes.
 
-| Target        | `safeArea`                                               | `systemBars`, `displayCutout` | `ime`                 |
-| ------------- | -------------------------------------------------------- | ----------------------------- | --------------------- |
-| Android phone | bars and cutout, every Android version the host supports | each on its own               | the keyboard          |
-| iOS           | UIKit's safe area                                        | not separated: zero           | the keyboard          |
-| Web           | `env(safe-area-inset-*)`                                 | not separated: zero           | from `visualViewport` |
-| Desktop       | the scene's own title bar, at the top                    | the same, at the top          | none                  |
+| Target        | `safeArea`                                               | `systemBars`, `displayCutout`                 | `ime`                 |
+| ------------- | -------------------------------------------------------- | --------------------------------------------- | --------------------- |
+| Android phone | bars and cutout, every Android version the host supports | each on its own                               | the keyboard          |
+| iOS           | UIKit's safe area                                        | derived from the safe area and the status bar | the keyboard          |
+| Web           | `env(safe-area-inset-*)`                                 | not separated: zero                           | from `visualViewport` |
+| Desktop       | the scene's own title bar, at the top                    | the same, at the top                          | none                  |
 
 Which of these is tested where is in the [feature matrix](/features.md).

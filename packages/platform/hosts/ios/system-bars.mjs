@@ -81,7 +81,11 @@ export function createPhoneRoot() {
   return root;
 }
 
-export function phoneSystemBars(root) {
+/**
+ * `refresh` reads the window's insets again: hiding the status bar changes
+ * no safe area on a notched phone, so nothing else would report it.
+ */
+export function phoneSystemBars(root, refresh = () => {}) {
   return {
     apply({ statusBar, navigationBar }) {
       const controller = root.viewController;
@@ -93,6 +97,7 @@ export function phoneSystemBars(root) {
         if (statusBar?.hidden !== undefined) {
           controller.sceneStatusHidden = hideStatus;
           controller.setNeedsStatusBarAppearanceUpdate();
+          refresh();
         }
         if (navigationBar?.hidden !== undefined) {
           controller.sceneHomeHidden = hideHome;
