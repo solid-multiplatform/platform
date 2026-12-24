@@ -7,6 +7,7 @@
 // own KeyTarget, and only the focus manager mounted with it hears its events.
 import * as v from 'vitest';
 import type { JSX } from 'solid-js';
+import type { SceneRenderer } from '@solid-multiplatform/renderer/contracts';
 import type { ElementNode } from '@solid-multiplatform/platform';
 import {
   useFocusManager,
@@ -14,6 +15,14 @@ import {
   type KeyEventTarget,
   type KeyMap,
 } from '@solid-multiplatform/platform/primitives';
+import { mountApp, type AppOptions } from '../src/host.js';
+import { getRenderer, setRendererFactory } from '../src/core/lightningInit.js';
+import type { EditorHost } from '../src/sdk/editor.js';
+import type {
+  PointerSink,
+  PointerSource,
+  ScenePointer,
+} from '../src/sdk/input.js';
 import { renderer } from './setup.js';
 
 type KeyEventType = 'keydown' | 'keyup';
@@ -81,6 +90,98 @@ export async function mount(
   }) as unknown as () => void;
   await flush();
   return { target, dispose };
+}
+
+/**
+ * A host's pointer, driven in scene units: what the scene hears from a mouse,
+ * a touch screen or a pointer remote. Connected by `mountApp`.
+ */
+export class TestPointer implements PointerSource {
+  sink: PointerSink | undefined;
+
+  connect(sink: PointerSink) {
+    this.sink = sink;
+    return () => {
+      if (this.sink === sink) this.sink = undefined;
+    };
+  }
+
+  /** The scene pointer `mountApp` connected: Tab order and hover focus. */
+  get scene(): ScenePointer {
+    return this.sink as ScenePointer;
+  }
+
+  down(x: number, y: number, id = 1) {
+    return this.sink!.down(id, { x, y });
+  }
+
+  move(x: number, y: number, id = 1) {
+    this.sink!.move(id, { x, y });
+  }
+
+  up(x: number, y: number, id = 1) {
+    this.sink!.up(id, { x, y });
+  }
+
+  click(x: number, y: number) {
+    this.down(x, y);
+    this.up(x, y);
+  }
+
+  /** Clicks the middle of `node` where it is laid out. */
+  clickOn(node: ElementNode) {
+    const [x, y] = centre(node);
+    this.click(x, y);
+  }
+
+  /** Moves the pointer over the middle of `node`, as a hover does. */
+  moveOver(node: ElementNode) {
+    const [x, y] = centre(node);
+    this.move(x, y);
+  }
+}
+
+const centre = (node: ElementNode): [number, number] => [
+  (node.absX || 0) + (node.width || 0) / 2,
+  (node.absY || 0) + (node.height || 0) / 2,
+];
+
+export interface TestApp {
+  keys: KeyTarget;
+  pointer: TestPointer;
+  dispose(): void;
+}
+
+/**
+ * Mounts `view` as `startApp` does, through `mountApp`: a focus manager on its
+ * own KeyTarget, the scene pointer on a TestPointer (Tab included), and the
+ * given editor host. The scene renders on the test worker's one renderer.
+ */
+export async function mountTestApp(
+  view: () => JSX.Element,
+  options: {
+    editors?: EditorHost;
+    keyMap?: Partial<KeyMap>;
+    pointer?: AppOptions['pointer'];
+  } = {},
+): Promise<TestApp> {
+  const keys = new KeyTarget();
+  const pointer = new TestPointer();
+  // mountApp builds its renderer through the factory: hand it the worker's.
+  const shared = getRenderer() as SceneRenderer;
+  setRendererFactory(() => shared);
+  let dispose: () => void;
+  try {
+    dispose = mountApp(
+      view,
+      { keys, pointer, text: options.editors },
+      { keyMap: options.keyMap, pointer: options.pointer },
+    );
+  } finally {
+    setRendererFactory(undefined);
+  }
+  await flush();
+  return { keys, pointer, dispose };
 }
 
 export interface HandlerCall {

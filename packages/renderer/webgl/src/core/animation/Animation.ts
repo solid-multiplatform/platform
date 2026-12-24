@@ -8,7 +8,13 @@ import {
   type TimingFunction,
 } from '../../common/easing.js';
 import { mergeColorProgress } from '../../common/color.js';
-import { Spring } from '../../../../common/spring.js';
+import { Spring, restDelta } from '../../../../common/spring.js';
+import {
+  carriedSpeed,
+  carryCurve,
+  hermiteSlope,
+  type CarryCurve,
+} from '../../../../common/carry.js';
 import type {
   AnimationControllerState,
   AnimationSettings,
@@ -58,6 +64,31 @@ export interface AnimatedNode {
   id: number;
   readonly renderer: { readonly nodes: NodeStore };
   shader: object | null;
+}
+
+/**
+ * A node's runs, in `NodeStore.animations[id]`: the run that drives each
+ * prop (by track key), and `animateProp`'s controller per prop name, kept
+ * for the next call with the same settings object.
+ */
+export interface NodeMotion {
+  readonly owners: Map<string, Animation>;
+  slots: Map<string, Animation> | null;
+}
+
+/** The node's runs, made on first use; null for a destroyed node. */
+export function motionOf(node: AnimatedNode): NodeMotion | null {
+  const id = node.id;
+  if (id === NULL) {
+    return null;
+  }
+  const animations = node.renderer.nodes.animations;
+  let motion = animations[id] as NodeMotion | null;
+  if (motion === null || motion === undefined) {
+    motion = { owners: new Map(), slots: null };
+    animations[id] = motion;
+  }
+  return motion;
 }
 
 interface FastTrack {
@@ -191,6 +222,12 @@ function colorPropsOf(shader: object): string[] | null {
  * in a store buffer (`id * stride + field`) and marks dirty bits; a "setter" track writes `object[key]` through a
  * setter (zIndex, text w/h); a shaderProps track writes through the
  * accessors of the node's current shader.
+ *
+ * A prop has one run (contracts.ts): `keys` names each track's prop, and the
+ * node's `NodeMotion.owners` the run that drives it. A leg that starts takes
+ * each of its props from the run driving it, with the value and the speed
+ * the prop has; that run drops the track (`live`), and stops when it has
+ * none left.
  */
 export class Animation implements IAnimationController {
   state: AnimationControllerState = 'stopped';
@@ -219,6 +256,10 @@ export class Animation implements IAnimationController {
    * forward orientation.
    */
   private reversed = false;
+  /** The settings it was made with: `animateProp` reuses it for the same object. */
+  readonly settings: Partial<AnimationSettings>;
+  /** The easing as given, for the slope a velocity read needs. */
+  private readonly easing: string | TimingFunction;
   /** A custom easing function; null for a built-in easing (a name). */
   private readonly timing: TimingFunction | null;
   /**
@@ -234,28 +275,40 @@ export class Animation implements IAnimationController {
   private yb = 0;
   private yc = 0;
   /**
-   * The eased progress the next `write` applies. `ease` writes it and
-   * `write` reads it, and `progress`, from the instance: a double passed to
-   * or returned from a call V8 does not inline is boxed, a heap number per
-   * animation per frame each.
+   * `1 - a` of the sampling form (contracts.ts) the next `write` applies:
+   * the eased progress, less the carried leg's Hermite term. `ease` writes
+   * it and `write` reads it, and `progress`, from the instance: a double
+   * passed to or returned from a call V8 does not inline is boxed, a heap
+   * number per animation per frame each.
    */
   private eased = 0;
   /**
+   * `b` of the sampling form: what a track's `vel` adds per unit of speed.
+   * A spring's from its solver, a carried leg's from the Hermite term; 0
+   * otherwise.
+   */
+  private basis = 0;
+  /**
    * The spring of a `spring` animation, null for an eased one. `ease`
-   * samples it once a frame for all tracks: `eased` is the share of the way
-   * covered, and `kick` what the starting velocity adds to every track.
+   * samples it once a frame for all tracks.
    */
   private readonly spring: Spring | null;
-  /** The starting velocity of a spring, in units per second. */
-  springVelocity: number;
-  private kick = 0;
+  /** A spring's starting speed for a prop at rest, in units per second. */
+  private readonly restVelocity: number;
   /**
-   * `eased` as of the step before the last, and the ms that last step
-   * advanced: the slope `velocity` reads for an eased run.
+   * Per track, the speed the leg began with, in units per second: what a
+   * spring starts at, or what a carried leg carries. Null while no leg has
+   * needed one.
    */
-  private easedBefore = 0;
-  private lastStep = 0;
-  lastRunTime = 0;
+  private vel: Float64Array | null = null;
+  /** The leg carries speed through the Hermite term (an eased leg only). */
+  private carrying = false;
+  /** The carried leg's `c` (common/carry.ts). */
+  private carryC = 0;
+  /** The curve's carry record, null for a step or before it is needed. */
+  private curve: CarryCurve | null = null;
+  /** Has played: a later `start()` plays again from the values it began at. */
+  private played = false;
   /** Position in the manager's active list, -1 when inactive. */
   index = -1;
   /**
@@ -286,6 +339,11 @@ export class Animation implements IAnimationController {
   private readonly ints: Uint16Array;
   /** TRACK entries per track (R_*). */
   private readonly refs: unknown[];
+  /** The prop each track drives, the key of `NodeMotion.owners`. */
+  private readonly keys: string[];
+  /** 1 while the track is this run's, 0 once another run took its prop. */
+  private readonly live: Uint8Array;
+  private liveCount: number;
   /** `NodeStore.generation` when the arrays were last bound; see `rebind`. */
   private gen: number;
   /**
@@ -321,6 +379,7 @@ export class Animation implements IAnimationController {
   ) {
     this.manager = manager;
     this.node = node;
+    this.settings = settings;
     this.duration = settings.duration ?? 0;
     this.delay = settings.delay ?? 0;
     this.delayFor = this.delay;
@@ -335,17 +394,17 @@ export class Animation implements IAnimationController {
     this.stopMethod = settings.stopMethod ?? false;
     this.reverses = this.stopMethod === 'reverse';
     const easing = settings.easing ?? 'linear';
+    this.easing = easing;
     const spring = settings.spring;
     if (spring !== undefined && spring !== null) {
       // A spring gives its own duration and easing.
-      this.spring = new Spring(spring.stiffness, spring.damping, spring.mass);
-      this.springVelocity = spring.velocity ?? 0;
-      this.duration = this.spring.duration;
+      this.spring = Spring.from(spring);
+      this.restVelocity = spring.velocity ?? 0;
       this.timing = null;
       this.easeKind = EASE_SPRING;
     } else {
       this.spring = null;
-      this.springVelocity = 0;
+      this.restVelocity = 0;
       if (typeof easing === 'string') {
         this.timing = null;
         this.setBuiltInEasing(easing);
@@ -353,8 +412,6 @@ export class Animation implements IAnimationController {
         this.timing = easing;
       }
     }
-    const adaptiveDuration = settings.adaptiveDuration ?? false;
-    this.lastRunTime = adaptiveDuration === true ? manager.clock() : 0;
 
     // Pass 1: count tracks. The shaderProps tracks start from the node's
     // shader props as the animation is made; without any, there are none.
@@ -377,6 +434,9 @@ export class Animation implements IAnimationController {
     this.targets = new Float64Array(count);
     this.ints = new Uint16Array(count * TRACK);
     this.refs = new Array<unknown>(count * TRACK);
+    this.keys = new Array<string>(count);
+    this.live = new Uint8Array(count);
+    this.liveCount = count;
     this.shaderTracks = shaderCount === 0 ? null : new Uint8Array(count);
 
     // Pass 2: fill tracks.
@@ -408,6 +468,7 @@ export class Animation implements IAnimationController {
         }
       }
     }
+    this.live.fill(1);
   }
 
   /**
@@ -440,6 +501,7 @@ export class Animation implements IAnimationController {
     value: number,
     isText: boolean,
   ): void {
+    this.keys[i] = key;
     const fast = FAST[key];
     const useFast =
       fast !== undefined && !(isText === true && (key === 'w' || key === 'h'));
@@ -482,6 +544,7 @@ export class Animation implements IAnimationController {
       if (value === undefined) {
         continue;
       }
+      this.keys[at] = 'shader.' + k;
       const start = current[k];
       if (typeof value !== 'number') {
         this.shaderTracks![at] = RAW_TRACK;
@@ -550,23 +613,35 @@ export class Animation implements IAnimationController {
 
   start(): Animation {
     if (this.state !== 'running' && this.state !== 'scheduled') {
-      if (this.stoppedResolve === null) {
-        this.stoppedResolve = noWaiter;
+      if (this.state !== 'paused') {
+        // A new leg. The first play goes on from where a moving prop is; a
+        // later one plays again from the values it began at.
+        this.begin(this.played === false, false, 0);
       }
-      this.manager.register(this);
-      this.state = 'scheduled';
-      this.firstStep = true;
+      this.arm();
     }
     return this;
   }
 
+  /** Registers the run: its next step is its first. */
+  private arm(): void {
+    if (this.stoppedResolve === null) {
+      this.stoppedResolve = noWaiter;
+    }
+    this.manager.register(this);
+    this.state = 'scheduled';
+    this.firstStep = true;
+  }
+
   stop(): Animation {
     this.manager.unregister(this);
+    this.release();
     const resolve = this.stoppedResolve;
     this.stoppedResolve = null;
     this.stoppedPromise = null;
     this.progress = 0;
     this.eased = 0;
+    this.basis = 0;
     this.delayFor = this.delay;
     this.repeatsLeft = this.repeatsTotal;
     // Always rest in the forward orientation: mid-reverse-leg or after an
@@ -636,56 +711,330 @@ export class Animation implements IAnimationController {
   }
 
   /**
-   * The speed of the first track now, in its units per second: a spring's
-   * from its solver as of the last frame, an eased run's from its last
-   * step. 0 when stopped or paused, and on the frame a lap begins. A run
-   * not yet stepped reports the speed it starts with, so that one replaced
-   * within a frame hands that speed on.
+   * The speed of the first prop this run still drives, in its units per
+   * second, at the run's progress: 0 unless the run is under way (not
+   * stopped, paused or waiting out a delay). A run not yet stepped reports
+   * the speed it starts with, so that one replaced within a frame hands
+   * that speed on.
    */
   get velocity(): number {
+    const n = this.count;
+    for (let i = 0; i < n; i++) {
+      if (this.live[i] === 1) {
+        return this.trackVelocity(i);
+      }
+    }
+    return 0;
+  }
+
+  /** Under way: running or scheduled, and past its delay. */
+  private moving(): boolean {
+    return (
+      (this.state === 'running' || this.state === 'scheduled') &&
+      this.delayFor <= 0
+    );
+  }
+
+  /** The speed of track `i` now, in units per second; see `velocity`. */
+  private trackVelocity(i: number): number {
+    if (this.moving() === false) {
+      return 0;
+    }
     if (
-      (this.state !== 'running' && this.state !== 'scheduled') ||
-      this.count === 0
+      this.ints[i * TRACK + T_COLOR] === 1 ||
+      (this.shaderTracks !== null && this.shaderTracks[i] === RAW_TRACK)
     ) {
       return 0;
     }
-    const distance = this.targets[0]! - this.starts[0]!;
+    const d = this.starts[i]! - this.targets[i]!;
+    const v = this.vel === null ? 0 : this.vel[i]!;
     const spring = this.spring;
     if (spring !== null) {
-      return spring.velocityOf(-distance, this.springVelocity);
+      return spring.velocityOf(d, v);
     }
-    const slope = this.eased - this.easedBefore;
-    return this.lastStep > 0 && slope > 0
-      ? (distance * slope * 1000) / this.lastStep
-      : 0;
+    const duration = this.duration;
+    if (duration <= 0) {
+      return 0;
+    }
+    const curve = this.curveOf();
+    if (curve === null) {
+      return 0;
+    }
+    // value = target + d * a + v * b, with a = 1 - E + c H and
+    // b = (T / 1000) H (common/carry.ts).
+    const p = this.progress;
+    let da = -curve.slope(p);
+    let db = 0;
+    if (this.carrying === true) {
+      const h = hermiteSlope(p);
+      da += this.carryC * h;
+      db = h;
+    }
+    return (d * da * 1000) / duration + v * db;
+  }
+
+  /** The easing's carry record (null for a step); found once per run. */
+  private curveOf(): CarryCurve | null {
+    if (this.curve === null && this.easeKind !== EASE_STEP_START && this.easeKind !== EASE_STEP_END) {
+      this.curve = carryCurve(this.easing);
+    }
+    return this.curve;
+  }
+
+  /** This run's track for prop `key`, -1 when it has none. */
+  private trackOf(key: string): number {
+    const keys = this.keys;
+    const n = this.count;
+    for (let i = 0; i < n; i++) {
+      if (keys[i] === key && this.live[i] === 1) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  /** Another run took track `i`'s prop: a run left with none stops. */
+  private drop(i: number): void {
+    if (this.live[i] === 0) {
+      return;
+    }
+    this.live[i] = 0;
+    this.liveCount--;
+    if (this.liveCount === 0) {
+      this.stop();
+    }
+  }
+
+  /** Gives up the props this run drives, at its end. */
+  private release(): void {
+    const id = this.node.id;
+    if (id === NULL) {
+      return;
+    }
+    const motion = this.node.renderer.nodes.animations[id] as NodeMotion | null;
+    if (motion === null || motion === undefined) {
+      return;
+    }
+    const owners = motion.owners;
+    const keys = this.keys;
+    const n = this.count;
+    for (let i = 0; i < n; i++) {
+      if (this.live[i] === 1 && owners.get(keys[i]!) === this) {
+        owners.delete(keys[i]!);
+      }
+    }
+  }
+
+  /**
+   * Begins a leg: every prop becomes this run's, taken from the run that
+   * drives it. With `fromHere`, a prop another run (or this one) moves goes
+   * on from its value and at its speed (a carried leg); without, the leg
+   * starts from the values it began at and carries nothing. With
+   * `retarget`, every track starts from its prop's value now and heads for
+   * `target`.
+   */
+  private begin(fromHere: boolean, retarget: boolean, target: number): void {
+    const motion = motionOf(this.node);
+    if (motion === null) {
+      return;
+    }
+    const n = this.count;
+    const owners = motion.owners;
+    const keys = this.keys;
+    const spring = this.spring;
+    // A leg that loops, repeats, turns round or waits carries nothing: the
+    // speed would come back on a later lap, or after the wait.
+    const mayCarry =
+      fromHere === true &&
+      this.loop === false &&
+      this.repeatsTotal === 0 &&
+      this.reverses === false &&
+      this.delay <= 0 &&
+      (spring !== null || (this.duration > 0 && this.curveOf() !== null));
+    let vel = this.vel;
+    let carried = false;
+    for (let i = 0; i < n; i++) {
+      const key = keys[i]!;
+      const owner = owners.get(key);
+      let v = NaN;
+      if (owner !== undefined) {
+        const j = owner === this ? i : owner.trackOf(key);
+        if (j !== -1) {
+          if (mayCarry === true && owner.moving() === true) {
+            v = owner.trackVelocity(j);
+          }
+          if (owner !== this) {
+            owner.drop(j);
+          }
+        }
+      }
+      if (v === v) {
+        carried = true;
+        if (vel === null) {
+          vel = this.vel = new Float64Array(n);
+        }
+        vel[i] = v;
+      } else if (vel !== null) {
+        vel[i] = NaN;
+      }
+      owners.set(key, this);
+    }
+    // Every track is this run's again; the speeds are read, so the run may
+    // reset.
+    this.live.fill(1);
+    this.liveCount = n;
+    this.progress = 0;
+    this.eased = 0;
+    this.basis = 0;
+    if (retarget === true) {
+      this.retargetTracks(target);
+    } else if (carried === true) {
+      // A carried prop goes on from where it is.
+      this.readStarts(vel!);
+    }
+    this.played = true;
+    if (spring !== null) {
+      this.springLeg(vel);
+      return;
+    }
+    this.carrying = carried === true && mayCarry === true;
+    if (this.carrying === false) {
+      if (vel !== null) {
+        vel.fill(0);
+      }
+      return;
+    }
+    // The carried speeds, capped toward each target (common/carry.ts).
+    const curve = this.curve!;
+    this.carryC = curve.c;
+    const ints = this.ints;
+    for (let i = 0; i < n; i++) {
+      const v = vel![i]!;
+      vel![i] =
+        v !== v || ints[i * TRACK + T_COLOR] === 1
+          ? 0
+          : carriedSpeed(v, this.starts[i]!, this.targets[i]!, this.duration, curve);
+    }
+  }
+
+  /**
+   * A spring leg: each prop starts at its carried speed or, at rest, at the
+   * spring's `velocity` (a colour at none), and the run lasts until every
+   * prop is within its rest delta of its target (common/spring.ts).
+   */
+  private springLeg(vel: Float64Array | null): void {
+    const spring = this.spring!;
+    const n = this.count;
+    const ints = this.ints;
+    const shaderTracks = this.shaderTracks;
+    if (vel === null && this.restVelocity !== 0) {
+      vel = this.vel = new Float64Array(n).fill(NaN);
+    }
+    let longest = 0;
+    for (let i = 0; i < n; i++) {
+      const raw = shaderTracks !== null && shaderTracks[i] === RAW_TRACK;
+      const color = ints[i * TRACK + T_COLOR] === 1;
+      let v = 0;
+      if (vel !== null) {
+        v = vel[i]!;
+        if (v !== v) {
+          v = this.restVelocity;
+        }
+        if (raw === true || color === true) {
+          v = 0;
+        }
+        vel[i] = v;
+      }
+      let d = this.starts[i]! - this.targets[i]!;
+      if (raw === true) {
+        d = 0;
+      } else if (color === true) {
+        // A colour blends on a 0..1 progress.
+        d = d === 0 ? 0 : 1;
+      }
+      // A colour rests on its blend, also one a shader flags without
+      // 'color' in its name (`border-fill`).
+      const ms = spring.restTime(
+        d,
+        v,
+        restDelta(color === true ? 'color' : this.keys[i]!),
+      );
+      if (ms > longest) {
+        longest = ms;
+      }
+    }
+    this.duration = longest;
+    spring.sample(0);
+  }
+
+  /** Every track's start is its prop's value now; `targets` stay. */
+  private readStarts(vel: Float64Array): void {
+    this.rebind(this.node.renderer.nodes);
+    const n = this.count;
+    for (let i = 0; i < n; i++) {
+      const v = vel[i]!;
+      if (v === v) {
+        this.starts[i] = this.valueOf(i);
+      }
+    }
+  }
+
+  /** The value track `i`'s prop has now. */
+  private valueOf(i: number): number {
+    const o = i * TRACK;
+    const refs = this.refs;
+    const arr = refs[o + R_ARRAY] as Arr | null;
+    if (arr !== null) {
+      const ints = this.ints;
+      return arr[this.node.id * ints[o + T_STRIDE]! + ints[o + T_FIELD]!]! || 0;
+    }
+    const key = refs[o + R_KEY] as string;
+    const object = refs[o + R_OBJECT] as Record<string, number> | null;
+    if (object !== null) {
+      return object[key] || 0;
+    }
+    // A shaderProps track reads the node's shader as of now; one whose
+    // target is no number keeps its start.
+    const shaderProps = shaderPropsOf(this.node);
+    if (this.shaderTracks![i] === RAW_TRACK || shaderProps === null) {
+      return this.starts[i]!;
+    }
+    const value = shaderProps[key];
+    return (
+      ((Array.isArray(value) === true
+        ? (value as number[])[0]
+        : value) as number) || 0
+    );
+  }
+
+  /**
+   * animateProp with the same settings object: a new leg from where every
+   * prop is to `target`, taken over from the run that drives it (this one,
+   * while it runs) with the speed it has.
+   */
+  retarget(target: number): Animation {
+    if (this.node.id === NULL) {
+      return this;
+    }
+    this.begin(true, true, target);
+    // A new leg: armed again, also when the run is under way.
+    this.manager.register(this);
+    this.state = 'scheduled';
+    this.firstStep = true;
+    if (this.stoppedResolve === null) {
+      this.stoppedResolve = noWaiter;
+    }
+    return this;
   }
 
   /** Re-read every track's start from the current value and set a new target. */
-  retarget(target: number): void {
-    // The run begins again: `velocity` must not read the last one's frame.
-    this.eased = 0;
-    this.kick = 0;
-    if (this.spring !== null) {
-      this.spring.sample(0);
-    }
+  private retargetTracks(target: number): void {
     this.rebind(this.node.renderer.nodes);
-    const id = this.node.id;
     const n = this.count;
-    const ints = this.ints;
-    const refs = this.refs;
     for (let i = 0; i < n; i++) {
-      const o = i * TRACK;
-      const arr = refs[o + R_ARRAY] as Arr | null;
-      const object = refs[o + R_OBJECT] as Record<string, number> | null;
-      if (arr !== null) {
-        this.starts[i] =
-          arr[id * ints[o + T_STRIDE]! + ints[o + T_FIELD]!]! || 0;
-      } else if (object !== null) {
-        // A setter track re-reads its start. The test is defensive only:
-        // retarget serves animateProp, whose one track is a node prop,
-        // never a shaderProps track (no object), which would keep its start.
-        this.starts[i] = object[refs[o + R_KEY] as string] || 0;
-      }
+      // A shaderProps track keeps its start. The test is defensive only:
+      // retarget serves animateProp, whose one track is a node prop.
+      this.starts[i] = this.valueOf(i);
       this.targets[i] = target;
     }
     // A reused controller (animateProp with the same settings object) must
@@ -698,13 +1047,10 @@ export class Animation implements IAnimationController {
     // the earlier leg), and stop()'s own reversed-swap would then corrupt
     // the very pair just set here, so restore() writes the new target
     // instead of the value at retarget time. Reset all three the same way
-    // stop() does; progress and delayFor are the caller's responsibility
-    // (animateProp sets progress itself).
+    // stop() does.
     this.reversed = false;
     this.stopMethod = this.reverses === true ? 'reverse' : false;
     this.repeatsLeft = this.repeatsTotal;
-    // A new leg, whose start() is a no-op on a running controller.
-    this.firstStep = true;
   }
 
   /** Advance by `dt` ms. Called by the manager. */
@@ -757,8 +1103,6 @@ export class Animation implements IAnimationController {
         finished = true;
       }
     }
-    this.easedBefore = this.eased;
-    this.lastStep = remaining;
     // Linear, the default, here: a lone animation's step is optimized long
     // before a method it calls once a frame, which boxes the doubles it
     // reads until it is.
@@ -766,6 +1110,13 @@ export class Animation implements IAnimationController {
       this.eased = this.progress;
     } else {
       this.ease();
+    }
+    if (this.carrying === true) {
+      // The carried leg's Hermite term (common/carry.ts): one cubic a run.
+      const p = this.progress;
+      const h = p * (1 - p) * (1 - p);
+      this.eased -= this.carryC * h;
+      this.basis = (this.duration / 1000) * h;
     }
     this.write();
     if (finished === false) {
@@ -808,7 +1159,7 @@ export class Animation implements IAnimationController {
       const spring = this.spring!;
       spring.sample(time * this.duration);
       this.eased = 1 - spring.a;
-      this.kick = spring.b * this.springVelocity;
+      this.basis = spring.b;
       return;
     }
     if (kind === EASE_CUSTOM) {
@@ -870,7 +1221,7 @@ export class Animation implements IAnimationController {
     this.eased = t * (t * (t * this.ya + this.yb) + this.yc);
   }
 
-  /** Apply `progress` and `eased` to every track. */
+  /** Apply `progress`, `eased` and `basis` to every track this run drives. */
   private write(): void {
     // Nothing to write for a destroyed node (e.g. restore() called late): a
     // fast-track write to index -1 and a markDirty(NULL) call are no-ops, a
@@ -884,14 +1235,17 @@ export class Animation implements IAnimationController {
     this.rebind(store);
     const progress = this.progress;
     const eased = this.eased;
-    // 0 for every animation but a spring begun with a velocity.
-    const kick = this.kick;
+    // Null for every animation but a spring or a carried leg begun with a
+    // speed; its tracks' speeds times `basis` are what they add.
+    const vel = this.vel;
+    const basis = this.basis;
     const id = this.node.id;
     const n = this.count;
     const starts = this.starts;
     const targets = this.targets;
     const ints = this.ints;
     const refs = this.refs;
+    const live = this.live;
     const shaderTracks = this.shaderTracks;
     // Read once per write: the node's current shader (see shaderTracks).
     const shaderProps = shaderTracks === null ? null : shaderPropsOf(this.node);
@@ -900,6 +1254,9 @@ export class Animation implements IAnimationController {
     // track.
     let bitsOr = 0;
     for (let i = 0; i < n; i++) {
+      if (live[i] === 0) {
+        continue;
+      }
       const o = i * TRACK;
       const shaderTrack = shaderTracks === null ? 0 : shaderTracks[i]!;
       if (shaderTrack === RAW_TRACK) {
@@ -920,7 +1277,10 @@ export class Animation implements IAnimationController {
       } else if (ints[o + T_COLOR] === 1) {
         v = mergeColorProgress(start, target, eased);
       } else {
-        v = start + (target - start) * eased + kick;
+        v = start + (target - start) * eased;
+        if (vel !== null) {
+          v += vel[i]! * basis;
+        }
       }
       const arr = refs[o + R_ARRAY] as Arr | null;
       if (arr !== null) {

@@ -2,7 +2,7 @@
 
 Target names: `tizen` (Samsung), `webos` (LG), `vizio`.
 
-These TVs run a browser engine, so they use the web backends and the web service providers with a TV-specific viewport and remote input. The phone's services (`haptics`, `orientation`, `systemBars`) are not installed and report `unavailable`.
+These TVs run a browser engine, so they use the web backends and the web service providers with a TV-specific viewport and remote input. The phone's services (`haptics`, `orientation`, `systemBars`) are not installed and report `unavailable`. `keepAwake` is installed only where the engine has the Screen Wake Lock API or, on Tizen, where the app loads Samsung's `$WEBAPIS/webapis/webapis.js` (it then turns the TV's screen saver off); elsewhere it reports `unavailable` ([services](../services.md)).
 
 ## What it is built from
 

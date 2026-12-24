@@ -17,13 +17,6 @@ export class AnimationManager {
    */
   maxFirstStep = Infinity;
   /**
-   * The current time for `adaptiveDuration`, in the same ms as `now`. `now`
-   * stands still while the loop sleeps, so a press, an idle pause and a
-   * second press would measure no time between the presses; the Renderer
-   * points this at `platform.now()`. The headless default reads `now`.
-   */
-  clock: () => number = () => this.now;
-  /**
    * Called whenever an animation is newly added to the active list (mirrors
    * `NodeStore.onDirty`). Reaches `RendererCore.requestRender()`, which
    * calls the frame-request funnel (`onFrameRequest()`); `requestRender()`

@@ -1,6 +1,7 @@
 import { RenderState } from '@solid-multiplatform/renderer/contracts';
 import type { ElementNode, ElementText, Styles } from '../../core/index.js';
 import { getRenderer } from '../../core/lightningInit.js';
+import { followingFocus } from '../../core/focusManager.js';
 
 export type Scroller = (
   selected: number | ElementNode,
@@ -223,8 +224,11 @@ export function withScrolling(isRow: boolean): Scroller {
     if (scrollProp === 'none' || !childCount) return;
     // Focus can land on an already selected item: a later key after a
     // programmatic `selected`, or focus re-entering the container. The scroll
-    // modes would step again, so only the visibility guarantee runs here.
-    if (selected === lastSelected) {
+    // modes would step again, so only the visibility guarantee runs here. So
+    // does focus a pointer, Tab or setFocus moved (followingFocus 'reveal'):
+    // the list must not move under a pointer that is over the item.
+    const follow = followingFocus();
+    if (selected === lastSelected || follow === 'reveal') {
       ensureSelectionVisible(
         componentRef,
         isRow,
@@ -354,7 +358,15 @@ export function withScrolling(isRow: boolean): Scroller {
         nextPosition = isIncrementing ? maxOffset : offset;
       }
     } else if (scroll === 'auto') {
-      if (scrollIndex && scrollIndex > 0) {
+      if (follow === 'land') {
+        // A restore lands where a walk with the arrows from the first child
+        // leaves the list: from `scrollIndex` on, each step scrolls by one
+        // child, so the selected child sits where that child started.
+        const from =
+          children[scrollIndex && scrollIndex > 0 ? scrollIndex - 1 : 0];
+        const fromPosition = (from?.[axis] as number | undefined) ?? 0;
+        nextPosition = offset - Math.max(0, selectedPosition - fromPosition);
+      } else if (scrollIndex && scrollIndex > 0) {
         // Prevent scrolling if the selected item is within the last scrollIndex items
         const nearEndIndex = childCount - scrollIndex;
         const currentSelected = componentRef.selected;

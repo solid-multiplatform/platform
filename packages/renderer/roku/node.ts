@@ -677,7 +677,11 @@ export class RokuNode extends Events {
   markClip() { this._clipDirty = true; this.renderer.markDirty(this); }
   requestRender() { this.renderer.markDirty(this); }
 
-  private _anims: Map<string, { settings: AnimationSettings; controller: AnimationController }> | null = null;
+  /**
+   * The last controller of each prop, and for `animateProp`'s own the
+   * settings object it reuses it for.
+   */
+  private _anims: Map<string, { settings: AnimationSettings; controller: AnimationController; single: boolean }> | null = null;
   get text() { return this._textValue; }
   set text(v: string) {
     const next = v === undefined || v === null ? '' : String(v);
@@ -1256,10 +1260,15 @@ export class RokuNode extends Events {
     const animator = this.renderer.animator;
     const controller = animator.create(this, props || {}, settings, () => this.renderer.ensureTicker());
     if (!this._anims) this._anims = new Map();
-    for (const key in props || {}) this._anims.set(key, { settings, controller });
+    for (const key in props || {}) this._anims.set(key, { settings, controller, single: false });
     return controller;
   }
 
+  /**
+   * One prop, started, taking it from the run that drives it (a prop has
+   * one run; the animator stops that run's track for it). The same settings
+   * object again reuses the controller on a new leg.
+   */
   animateProp(name: string, value: number, settings: AnimationSettings = {}): AnimationController {
     const animator = this.renderer.animator;
     if (!this._anims) this._anims = new Map();
@@ -1268,14 +1277,12 @@ export class RokuNode extends Events {
     // Colour animations restart from the current colour. Retargeting the
     // progress-based colour animation would replace its 0..1 progress target
     // with a colour value.
-    if (!color && existing && existing.settings === settings) {
+    if (!color && existing && existing.single && existing.settings === settings) {
       existing.controller.retarget(value);
       return existing.controller;
     }
-    const carried = existing ? existing.controller.velocity : 0;
-    if (existing) existing.controller.stop();
-    const controller = animator.create(this, { [name]: value }, settings, () => this.renderer.ensureTicker(), carried);
-    this._anims.set(name, { settings, controller });
+    const controller = animator.create(this, { [name]: value }, settings, () => this.renderer.ensureTicker());
+    this._anims.set(name, { settings, controller, single: true });
     return controller.start();
   }
 
