@@ -35,7 +35,8 @@ export function createNativeTextEntry(
       typeof value === 'string' &&
       // eslint-disable-next-line no-control-regex -- Native text must exclude control characters.
       !/[\u0000-\u001f\u007f-\u009f]/.test(value) &&
-      Array.from(value).length <= request.maximumLength &&
+      (request.maximumLength === undefined ||
+        Array.from(value).length <= request.maximumLength) &&
       (!request.numeric || /^\d*$/.test(value));
     const handle = {
       close() {
