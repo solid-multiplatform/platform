@@ -12,4 +12,6 @@
 
 The fixture is the one `run-host.mjs` drives; only its console was read (`run-host.mjs` itself did not run, so its other checks are not part of this record). The answers matched what the firmware reported when a throwaway build printed `roDeviceInfo` directly: `GetDisplayProperties` Hdr10 and HLG true, DolbyVision false; `GetDrmInfoEx` PlayReady and Widevine; `CanDecodeVideo` for AV1 false.
 
+A second run, from the reviewed head on `overhaul` (0c8809d9), built the same fixture, installed it through `scripts/lab/lab.mjs` and read `roku logs --replay`: the same `HOST CAPS` and `HOST VIDEOFEATURES` answers in 31 ms, and `HOST FETCH abort rejected AbortError`. With the query answered, `lab roku idle --seconds 10` on the settled fixture drew 0 frames and used 50 ms of CPU in 10.06 s (limit 101 ms), and passed.
+
 The raw console output is not in the repository.

@@ -394,10 +394,10 @@ v.describe('reproductions', () => {
       await flush();
       await waitForUpdate();
       // The parent scales by 0.5 about its centre (600, 400): the trigger at
-      // its top-left is drawn at (400, 250), 140 by 24.
+      // its top-left is drawn at (400, 250), half its size.
       const panel = only('menu');
       v.expect(panel.x).toBe(400);
-      v.expect(panel.y).toBe(250 + 24 + 8);
+      v.expect(panel.y).toBe(250 + trigger.height / 2 + 8);
     },
   );
 });

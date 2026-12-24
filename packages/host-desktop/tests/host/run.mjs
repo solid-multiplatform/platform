@@ -447,19 +447,24 @@ try {
     `no result (exit ${small.status}):\n${small.stdout}${small.stderr}`,
   );
   const scaled = JSON.parse(drawn.slice(6));
-  assert.deepEqual(scaled.viewport, {
-    width: 640,
-    height: 360,
-    scale: 2,
-    framebufferWidth: 1280,
-    framebufferHeight: 720,
-  });
-  assert.deepEqual(scaled.canvas, [1280, 720]);
-  assert.deepEqual(scaled.pixels, [
-    [0x4f, 0xb3, 0xff, 0xff],
-    [0x4f, 0xb3, 0xff, 0xff],
-    [0, 0, 0, 0],
-  ]);
+  // The scale is asked for through X11's variable; under another driver
+  // (CI's Wayland job) the compositor's own scale applies instead.
+  const x11 = (process.env.SDL_VIDEODRIVER ?? 'x11') === 'x11';
+  if (x11) {
+    assert.deepEqual(scaled.viewport, {
+      width: 640,
+      height: 360,
+      scale: 2,
+      framebufferWidth: 1280,
+      framebufferHeight: 720,
+    });
+    assert.deepEqual(scaled.canvas, [1280, 720]);
+    assert.deepEqual(scaled.pixels, [
+      [0x4f, 0xb3, 0xff, 0xff],
+      [0x4f, 0xb3, 0xff, 0xff],
+      [0, 0, 0, 0],
+    ]);
+  }
   if (xdotool) {
     assert.ok(
       small.stdout.split('\n').includes('CLICKED 150,50'),
@@ -476,7 +481,9 @@ try {
     `exit ${small.status} ${small.signal ?? ''}\n${small.stderr}`,
   );
   console.log(
-    'host: a display scale of 2 gives a 640 x 360 scene in 1280 x 720 pixels; SIGTERM disposes of the app',
+    x11
+      ? 'host: a display scale of 2 gives a 640 x 360 scene in 1280 x 720 pixels; SIGTERM disposes of the app'
+      : `host: SIGTERM disposes of the app (the scale is not set under ${process.env.SDL_VIDEODRIVER})`,
   );
 } finally {
   for (const timer of pending) clearTimeout(timer);
