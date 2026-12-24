@@ -2,8 +2,9 @@
  * The fixed-shape layout records every ElementNode carries (design: layout
  * track, section 1.1). `LayoutBox` holds the geometry the app authored and
  * the targets of x/y/w/h; `LayoutStyle` holds the flex and box-model inputs
- * as written and decoded. Every field is initialised in the class body, so
- * each record has one hidden class whatever props a node sets.
+ * as written and decoded. Every field is assigned in the constructor, so
+ * each record has one hidden class whatever props a node sets. The
+ * accessors that fill them are in layoutProps.ts.
  */
 import { isDev } from './env.js';
 
@@ -13,24 +14,36 @@ export const LF_AUTOSIZE = 2; // an autosized image: the same rule as text
 export const LF_LOADED = 4; // the batched `loaded` listener is registered
 
 export class LayoutBox {
-  flags: number;
+  declare flags: number;
   // Authored geometry: what the app wrote, NaN when it wrote nothing.
-  ax = NaN;
-  ay = NaN;
-  aw = NaN;
-  ah = NaN;
+  declare ax: number;
+  declare ay: number;
+  declare aw: number;
+  declare ah: number;
   // Targets: the last value written by the app, layout, render()'s snapshot
   // or the end of a landing animation. NaN until the first write; the
   // getters then read the backend.
-  x = NaN;
-  y = NaN;
-  w = NaN;
-  h = NaN;
+  declare x: number;
+  declare y: number;
+  declare w: number;
+  declare h: number;
   /** Scratch for the layout flush: the node's depth in the tree. */
-  depth = 0;
+  declare depth: number;
 
+  // Fields are assigned here, not initialised in the class body: an app
+  // build that lowers class fields for an old engine turns each initialiser
+  // into an Object.defineProperty call.
   constructor(flags: number) {
     this.flags = flags;
+    this.ax = NaN;
+    this.ay = NaN;
+    this.aw = NaN;
+    this.ah = NaN;
+    this.x = NaN;
+    this.y = NaN;
+    this.w = NaN;
+    this.h = NaN;
+    this.depth = 0;
   }
 }
 
@@ -41,83 +54,152 @@ export const A_END = 2;
 export const A_CENTER = 3;
 export const A_STRETCH = 4;
 
-type Sides = number | number[] | undefined;
+export type Sides = number | number[] | undefined;
 
 export class LayoutStyle {
   // Raw values, returned unchanged by the getters (undefined = not written).
-  display: 'flex' | 'block' | undefined = undefined;
-  flexDirection: string | undefined = undefined;
-  flexWrap: string | undefined = undefined;
-  justifyContent: string | undefined = undefined;
-  alignItems: string | undefined = undefined;
-  alignSelf: string | undefined = undefined;
-  direction: string | undefined = undefined;
-  flexBoundary: string | undefined = undefined;
-  flexCrossBoundary: string | undefined = undefined;
-  gap: number | undefined = undefined;
-  rowGap: number | undefined = undefined;
-  columnGap: number | undefined = undefined;
-  padding: Sides = undefined;
-  paddingTop: number | undefined = undefined;
-  paddingRight: number | undefined = undefined;
-  paddingBottom: number | undefined = undefined;
-  paddingLeft: number | undefined = undefined;
-  margin: Sides = undefined;
-  marginTop: number | undefined = undefined;
-  marginRight: number | undefined = undefined;
-  marginBottom: number | undefined = undefined;
-  marginLeft: number | undefined = undefined;
-  flexGrow: number | undefined = undefined;
-  flexShrink: number | undefined = undefined;
-  flexBasis: number | string | undefined = undefined;
-  flexOrder: number | undefined = undefined;
-  flexItem: boolean | undefined = undefined;
-  minWidth: number | undefined = undefined;
-  minHeight: number | undefined = undefined;
-  right: number | undefined = undefined;
-  bottom: number | undefined = undefined;
-  center: boolean | undefined = undefined;
-  centerX: boolean | undefined = undefined;
-  centerY: boolean | undefined = undefined;
+  declare display: 'flex' | 'block' | undefined;
+  declare flexDirection: string | undefined;
+  declare flexWrap: string | undefined;
+  declare justifyContent: string | undefined;
+  declare alignItems: string | undefined;
+  declare alignSelf: string | undefined;
+  declare direction: string | undefined;
+  declare flexBoundary: string | undefined;
+  declare flexCrossBoundary: string | undefined;
+  declare gap: number | undefined;
+  declare rowGap: number | undefined;
+  declare columnGap: number | undefined;
+  declare padding: Sides;
+  declare paddingTop: number | undefined;
+  declare paddingRight: number | undefined;
+  declare paddingBottom: number | undefined;
+  declare paddingLeft: number | undefined;
+  declare margin: Sides;
+  declare marginTop: number | undefined;
+  declare marginRight: number | undefined;
+  declare marginBottom: number | undefined;
+  declare marginLeft: number | undefined;
+  declare flexGrow: number | undefined;
+  declare flexShrink: number | undefined;
+  declare flexBasis: number | string | undefined;
+  declare flexOrder: number | undefined;
+  declare flexItem: boolean | undefined;
+  declare minWidth: number | undefined;
+  declare minHeight: number | undefined;
+  declare right: number | undefined;
+  declare bottom: number | undefined;
+  declare center: boolean | undefined;
+  declare centerX: boolean | undefined;
+  declare centerY: boolean | undefined;
 
   // Decoded, read by the engine; updated in the setters.
   /** 0 row, 1 column, 2 row-reverse, 3 column-reverse */
-  dir = 0;
+  declare dir: number;
   /** 0 nowrap, 1 wrap, 2 wrap-reverse */
-  wrap = 0;
+  declare wrap: number;
   /** 0 start, 1 end, 2 center, 3 between, 4 around, 5 evenly */
-  justify = 0;
-  items = A_STRETCH;
-  self = A_AUTO;
-  rtl = false;
+  declare justify: number;
+  declare items: number;
+  declare self: number;
+  declare rtl: boolean;
   /** 0 unset, 1 contain, 2 fixed */
-  boundary = 0;
-  crossFixed = false;
-  padT = 0;
-  padR = 0;
-  padB = 0;
-  padL = 0;
-  marT = 0;
-  marR = 0;
-  marB = 0;
-  marL = 0;
-  gapV = NaN;
-  rowGapV = NaN;
-  columnGapV = NaN;
-  grow = 0;
-  shrink = 1;
-  basis = NaN;
-  order = 0;
-  isItem = true;
-  minW = NaN;
-  minH = NaN;
-  maxW = NaN;
-  maxH = NaN;
-  rightV = NaN;
-  bottomV = NaN;
+  declare boundary: number;
+  declare crossFixed: boolean;
+  declare padT: number;
+  declare padR: number;
+  declare padB: number;
+  declare padL: number;
+  declare marT: number;
+  declare marR: number;
+  declare marB: number;
+  declare marL: number;
+  declare gapV: number;
+  declare rowGapV: number;
+  declare columnGapV: number;
+  declare grow: number;
+  declare shrink: number;
+  declare basis: number;
+  declare order: number;
+  declare isItem: boolean;
+  declare minW: number;
+  declare minH: number;
+  declare maxW: number;
+  declare maxH: number;
+  declare rightV: number;
+  declare bottomV: number;
   /** bit 1 centerX, bit 2 centerY */
-  centerBits = 0;
-  aspect = NaN;
+  declare centerBits: number;
+  declare aspect: number;
+
+  constructor() {
+    this.display = undefined;
+    this.flexDirection = undefined;
+    this.flexWrap = undefined;
+    this.justifyContent = undefined;
+    this.alignItems = undefined;
+    this.alignSelf = undefined;
+    this.direction = undefined;
+    this.flexBoundary = undefined;
+    this.flexCrossBoundary = undefined;
+    this.gap = undefined;
+    this.rowGap = undefined;
+    this.columnGap = undefined;
+    this.padding = undefined;
+    this.paddingTop = undefined;
+    this.paddingRight = undefined;
+    this.paddingBottom = undefined;
+    this.paddingLeft = undefined;
+    this.margin = undefined;
+    this.marginTop = undefined;
+    this.marginRight = undefined;
+    this.marginBottom = undefined;
+    this.marginLeft = undefined;
+    this.flexGrow = undefined;
+    this.flexShrink = undefined;
+    this.flexBasis = undefined;
+    this.flexOrder = undefined;
+    this.flexItem = undefined;
+    this.minWidth = undefined;
+    this.minHeight = undefined;
+    this.right = undefined;
+    this.bottom = undefined;
+    this.center = undefined;
+    this.centerX = undefined;
+    this.centerY = undefined;
+    this.dir = 0;
+    this.wrap = 0;
+    this.justify = 0;
+    this.items = A_STRETCH;
+    this.self = A_AUTO;
+    this.rtl = false;
+    this.boundary = 0;
+    this.crossFixed = false;
+    this.padT = 0;
+    this.padR = 0;
+    this.padB = 0;
+    this.padL = 0;
+    this.marT = 0;
+    this.marR = 0;
+    this.marB = 0;
+    this.marL = 0;
+    this.gapV = NaN;
+    this.rowGapV = NaN;
+    this.columnGapV = NaN;
+    this.grow = 0;
+    this.shrink = 1;
+    this.basis = NaN;
+    this.order = 0;
+    this.isItem = true;
+    this.minW = NaN;
+    this.minH = NaN;
+    this.maxW = NaN;
+    this.maxH = NaN;
+    this.rightV = NaN;
+    this.bottomV = NaN;
+    this.centerBits = 0;
+    this.aspect = NaN;
+  }
 }
 
 /**
@@ -148,14 +230,18 @@ export function sideOf(val: Sides, index: number): number {
   return typeof v === 'number' ? v : 0;
 }
 
-const DIRS: Record<string, number> = {
+export const DIRS: Record<string, number> = {
   row: 0,
   column: 1,
   'row-reverse': 2,
   'column-reverse': 3,
 };
-const WRAPS: Record<string, number> = { nowrap: 0, wrap: 1, 'wrap-reverse': 2 };
-const JUSTIFY: Record<string, number> = {
+export const WRAPS: Record<string, number> = {
+  nowrap: 0,
+  wrap: 1,
+  'wrap-reverse': 2,
+};
+export const JUSTIFY: Record<string, number> = {
   flexStart: 0,
   flexEnd: 1,
   center: 2,
@@ -163,125 +249,20 @@ const JUSTIFY: Record<string, number> = {
   spaceAround: 4,
   spaceEvenly: 5,
 };
-const ALIGN: Record<string, number> = {
+export const ALIGN: Record<string, number> = {
   flexStart: A_START,
   flexEnd: A_END,
   center: A_CENTER,
   stretch: A_STRETCH,
 };
 
-function lookup(table: Record<string, number>, v: unknown, d: number) {
+/** The code of an enum-like string prop, or `d` when it is not in `table`. */
+export function lookup(
+  table: Record<string, number>,
+  v: unknown,
+  d: number,
+): number {
   if (typeof v !== 'string') return d;
   const r = table[v];
   return r === undefined ? d : r;
 }
-
-/** Writes the decoded field(s) of one style prop from its raw value. */
-export type Decode = (s: LayoutStyle) => void;
-
-function decodePadding(s: LayoutStyle) {
-  const p = s.padding;
-  s.padT = s.paddingTop ?? sideOf(p, 0);
-  s.padR = s.paddingRight ?? sideOf(p, 1);
-  s.padB = s.paddingBottom ?? sideOf(p, 2);
-  s.padL = s.paddingLeft ?? sideOf(p, 3);
-}
-
-function decodeMargin(s: LayoutStyle) {
-  const m = s.margin;
-  s.marT = s.marginTop ?? sideOf(m, 0);
-  s.marR = s.marginRight ?? sideOf(m, 1);
-  s.marB = s.marginBottom ?? sideOf(m, 2);
-  s.marL = s.marginLeft ?? sideOf(m, 3);
-}
-
-function decodeCenter(s: LayoutStyle) {
-  const both = s.center === true;
-  s.centerBits =
-    (both || s.centerX === true ? 1 : 0) | (both || s.centerY === true ? 2 : 0);
-}
-
-/** How a write of a layout prop invalidates (design table 2.1). */
-export const MARK_SELF = 1;
-export const MARK_PARENT = 2;
-export const MARK_BOTH = 3;
-
-/**
- * The flex and box-model props kept in `LayoutStyle`: name, what a write
- * marks dirty, and its decoder. `display`, `aspectRatio`, `maxWidth` and
- * `maxHeight` have accessors of their own in elementNode.ts.
- */
-export const STYLE_PROPS: ReadonlyArray<
-  [name: keyof LayoutStyle & string, mark: number, decode: Decode]
-> = [
-  [
-    'flexDirection',
-    MARK_SELF,
-    (s) => (s.dir = lookup(DIRS, s.flexDirection, 0)),
-  ],
-  ['flexWrap', MARK_SELF, (s) => (s.wrap = lookup(WRAPS, s.flexWrap, 0))],
-  [
-    'justifyContent',
-    MARK_SELF,
-    (s) => (s.justify = lookup(JUSTIFY, s.justifyContent, 0)),
-  ],
-  [
-    'alignItems',
-    MARK_SELF,
-    (s) => (s.items = lookup(ALIGN, s.alignItems, A_STRETCH)),
-  ],
-  ['direction', MARK_SELF, (s) => (s.rtl = s.direction === 'rtl')],
-  [
-    'flexBoundary',
-    MARK_SELF,
-    (s) =>
-      (s.boundary =
-        s.flexBoundary === 'fixed' ? 2 : s.flexBoundary === 'contain' ? 1 : 0),
-  ],
-  [
-    'flexCrossBoundary',
-    MARK_SELF,
-    (s) => (s.crossFixed = s.flexCrossBoundary === 'fixed'),
-  ],
-  ['gap', MARK_SELF, (s) => (s.gapV = num(s.gap))],
-  ['rowGap', MARK_SELF, (s) => (s.rowGapV = num(s.rowGap))],
-  ['columnGap', MARK_SELF, (s) => (s.columnGapV = num(s.columnGap))],
-  ['padding', MARK_SELF, decodePadding],
-  ['paddingTop', MARK_SELF, decodePadding],
-  ['paddingRight', MARK_SELF, decodePadding],
-  ['paddingBottom', MARK_SELF, decodePadding],
-  ['paddingLeft', MARK_SELF, decodePadding],
-  ['minWidth', MARK_BOTH, (s) => (s.minW = num(s.minWidth))],
-  ['minHeight', MARK_BOTH, (s) => (s.minH = num(s.minHeight))],
-  ['margin', MARK_PARENT, decodeMargin],
-  ['marginTop', MARK_PARENT, decodeMargin],
-  ['marginRight', MARK_PARENT, decodeMargin],
-  ['marginBottom', MARK_PARENT, decodeMargin],
-  ['marginLeft', MARK_PARENT, decodeMargin],
-  [
-    'flexGrow',
-    MARK_PARENT,
-    (s) =>
-      (s.grow = s.flexGrow !== undefined && s.flexGrow > 0 ? s.flexGrow : 0),
-  ],
-  [
-    'flexShrink',
-    MARK_PARENT,
-    (s) =>
-      (s.shrink =
-        s.flexShrink === undefined ? 1 : s.flexShrink > 0 ? s.flexShrink : 0),
-  ],
-  ['flexBasis', MARK_PARENT, (s) => (s.basis = num(s.flexBasis))],
-  ['flexOrder', MARK_PARENT, (s) => (s.order = num(s.flexOrder) || 0)],
-  ['flexItem', MARK_PARENT, (s) => (s.isItem = s.flexItem !== false)],
-  [
-    'alignSelf',
-    MARK_PARENT,
-    (s) => (s.self = lookup(ALIGN, s.alignSelf, A_AUTO)),
-  ],
-  ['right', MARK_PARENT, (s) => (s.rightV = num(s.right))],
-  ['bottom', MARK_PARENT, (s) => (s.bottomV = num(s.bottom))],
-  ['center', MARK_PARENT, decodeCenter],
-  ['centerX', MARK_PARENT, decodeCenter],
-  ['centerY', MARK_PARENT, decodeCenter],
-];

@@ -80,17 +80,17 @@ import {
 import {
   DEFAULT_STYLE,
   LayoutBox,
-  LayoutStyle,
-  LF_AUTOSIZE,
   LF_LOADED,
   LF_TEXT,
-  MARK_BOTH,
-  MARK_PARENT,
-  MARK_SELF,
-  STYLE_PROPS,
   num,
-  type Decode,
+  type LayoutStyle,
 } from './layoutBox.js';
+import {
+  GEOMETRY_ACCESSORS,
+  markBoth,
+  ownStyle,
+  STYLE_ACCESSORS,
+} from './layoutProps.js';
 
 export { enqueueDelete } from './postMutation.js';
 export { withoutTransitions } from './transitionScope.js';
@@ -158,22 +158,6 @@ function pinTarget(node: ElementNode, name: string): void {
   if (slot === undefined) return;
   const t = (node._targets ??= newTargets());
   if (t[slot] !== t[slot]) t[slot] = num(lng[name]);
-}
-
-/** The node's own style record, copied from the shared default on first write. */
-function ownStyle(node: ElementNode): LayoutStyle {
-  let style = node._lstyle;
-  if (style === DEFAULT_STYLE) style = node._lstyle = new LayoutStyle();
-  return style;
-}
-
-/** Marks what a write of a layout input lays out again (layoutBox.ts MARK_*). */
-function invalidateLayout(node: ElementNode, mark: number): void {
-  if ((mark & MARK_SELF) !== 0) markNeedsLayout(node);
-  if ((mark & MARK_PARENT) !== 0) {
-    const parent = node._parent;
-    if (parent !== undefined) markNeedsLayout(parent);
-  }
 }
 
 /**
@@ -1428,7 +1412,7 @@ export class ElementNode {
     if (ratio !== this._aspectRatio) {
       this._aspectRatio = ratio;
       ownStyle(this).aspect = num(ratio);
-      if (!inLayout) invalidateLayout(this, MARK_BOTH);
+      markBoth(this);
     }
     if (this._aspectRatio) {
       if (this.w && !this.h) this.h = this.w / this._aspectRatio;
@@ -2477,117 +2461,9 @@ LightningRendererNumberProps.forEach((key, slot) => {
   });
 });
 
-/**
- * x, y, w and h. A write outside layout is the app's: it records the authored
- * value and the target, and marks what a size change lays out again (x and y
- * are not layout inputs yet). A write from the engine records the target
- * only. Either goes to the backend through `_sendToLightningAnimatable`,
- * which honours `transition`. Reads return the target. A text reads the
- * backend's measured size until the app sets one; an autosized image always
- * reads the backend, which sizes it to its texture.
- */
-function defineGeometry(
-  key: 'x' | 'y' | 'w' | 'h',
-  authored: 'ax' | 'ay' | 'aw' | 'ah',
-  mark: number,
-  measured: number,
-) {
-  Object.defineProperty(ElementNode.prototype, key, {
-    get(this: ElementNode): number {
-      const box = this._lbox;
-      const kind = box.flags & measured;
-      if (
-        kind !== 0 &&
-        ((kind & LF_AUTOSIZE) !== 0 || box[authored] !== box[authored])
-      ) {
-        return (this.lng as Record<string, number>)[key]!;
-      }
-      const target = box[key];
-      return target === target
-        ? target
-        : (this.lng as Record<string, number>)[key]!;
-    },
-    set(this: ElementNode, v: number) {
-      const box = this._lbox;
-      const value = num(v);
-      if (inLayout) {
-        box[key] = value;
-        this._sendToLightningAnimatable(key, v);
-        return;
-      }
-      const changed = value !== box[authored] || value !== box[key];
-      box[authored] = value;
-      box[key] = value;
-      this._sendToLightningAnimatable(key, v);
-      if (changed && mark !== 0) invalidateLayout(this, mark);
-    },
-  });
-}
-defineGeometry('x', 'ax', 0, 0);
-defineGeometry('y', 'ay', 0, 0);
-defineGeometry('w', 'aw', MARK_BOTH, LF_TEXT | LF_AUTOSIZE);
-defineGeometry('h', 'ah', MARK_BOTH, LF_TEXT | LF_AUTOSIZE);
-
-/** A flex or box-model prop kept in `_lstyle` (layoutBox.ts STYLE_PROPS). */
-function defineStyleProp(
-  name: keyof LayoutStyle & string,
-  mark: number,
-  decode: Decode,
-) {
-  Object.defineProperty(ElementNode.prototype, name, {
-    get(this: ElementNode): unknown {
-      return this._lstyle[name];
-    },
-    set(this: ElementNode, v: unknown) {
-      if (this._lstyle[name] === v) return;
-      const style = ownStyle(this);
-      (style as unknown as Record<string, unknown>)[name] = v;
-      decode(style);
-      if (!inLayout) invalidateLayout(this, mark);
-    },
-  });
-}
-for (let i = 0; i < STYLE_PROPS.length; i++) {
-  const [name, mark, decode] = STYLE_PROPS[i]!;
-  defineStyleProp(name, mark, decode);
-}
-
-// A text's bounds and a view's size limits. The backend keeps the value (a
-// text wraps and cuts by it); `_lstyle` keeps it decoded.
-(
-  [
-    ['maxWidth', 'maxW'],
-    ['maxHeight', 'maxH'],
-  ] as const
-).forEach(([key, field]) => {
-  Object.defineProperty(ElementNode.prototype, key, {
-    get(this: ElementNode): unknown {
-      return (this.lng as Record<string, unknown>)[key];
-    },
-    set(this: ElementNode, v: unknown) {
-      const lng = this.lng as Record<string, unknown>;
-      const changed = lng[key] !== v;
-      lng[key] = v;
-      if (changed) {
-        ownStyle(this)[field] = num(v);
-        if (!inLayout) invalidateLayout(this, MARK_BOTH);
-      }
-    },
-  });
-});
-
-// An autosized image takes its size from its texture: its w/h getters read
-// the backend.
-Object.defineProperty(ElementNode.prototype, 'autosize', {
-  get(this: ElementNode): unknown {
-    return (this.lng as Record<string, unknown>).autosize;
-  },
-  set(this: ElementNode, v: unknown) {
-    (this.lng as Record<string, unknown>).autosize = v;
-    const box = this._lbox;
-    box.flags = v ? box.flags | LF_AUTOSIZE : box.flags & ~LF_AUTOSIZE;
-  },
-});
+// Layout inputs and x/y/w/h (layoutProps.ts).
+Object.defineProperties(ElementNode.prototype, STYLE_ACCESSORS);
+Object.defineProperties(ElementNode.prototype, GEOMETRY_ACCESSORS);
 
 LightningRendererNonAnimatingProps.forEach((key) => {
   Object.defineProperty(ElementNode.prototype, key, {
