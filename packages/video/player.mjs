@@ -406,6 +406,9 @@ export function createPlayer(driver) {
       loaded();
       const { seekableRange: range, live, liveEdge } = snapshot;
       if (!live) throw unsupported('The source is not live');
+      // The edge now: the snapshot's is as old as the latest report.
+      if (driver.seekToLive)
+        return void (await run(generation, () => driver.seekToLive()));
       if (liveEdge === null)
         throw unsupported('The engine reports no live edge');
       const target = range
@@ -434,7 +437,25 @@ export function createPlayer(driver) {
 
     async setRate(rate) {
       need('rate');
-      await hold('rate', rate, () => driver.setRate(rate));
+      alive();
+      await run(generation, () => driver.setRate(rate));
+      if (disposed) return;
+      // Playing, the position moved at the old rate until now: the clock
+      // goes on from here at the new one, with no jump.
+      const at = now();
+      const { state, position, positionAt, rate: was, duration } = snapshot;
+      update(
+        state === 'playing'
+          ? {
+              rate,
+              position: Math.min(
+                position + (was * (at - positionAt)) / 1000,
+                duration ?? Infinity,
+              ),
+              positionAt: at,
+            }
+          : { rate },
+      );
     },
     async setVolume(level) {
       need('volume');

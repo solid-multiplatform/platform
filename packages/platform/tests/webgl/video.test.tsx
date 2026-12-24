@@ -276,6 +276,7 @@ describe.runIf(plays)(
       },
       source: { src: CLIP },
       missing: { src: new URL('./no-such-clip.webm', CLIP).href },
+      missingCode: 'not-found' as const,
       elapse: (seconds: number) => wait(seconds * 1000),
       scheduled: () => pending.size,
       // A browser enters picture-in-picture only from a user's gesture: a

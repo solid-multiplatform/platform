@@ -259,13 +259,13 @@ snapshot.position +
   (snapshot.rate * (performance.now() - snapshot.positionAt)) / 1000;
 ```
 
-so a progress bar can move on each frame it already draws, without a timer of its own. The core stamps `positionAt` when an engine reports a position or the state changes.
+so a progress bar can move on each frame it already draws, without a timer of its own. The core stamps `positionAt` when an engine reports a position or the state changes, and when the rate changes while playing it moves `position` on to that moment, so the clock goes on without a jump.
 
 ### Live streams
 
-A live stream has `live` true and `duration` null. With DVR, `seekableRange` is the window the playlist still holds. Its `start` and `end` grow while the stream plays, and `position` and `liveEdge` are on the same timeline. `liveEdge` is a little behind `end`: where the engine plays from without stalling. `seekToLive()` moves there; on a source that is not live it rejects with `unsupported`.
+A live stream has `live` true and `duration` null. With DVR, `seekableRange` is the window the playlist still holds. Its `start` and `end` grow while the stream plays, and `position` and `liveEdge` are on the same timeline. `liveEdge` is a little behind `end`: where the engine plays from without stalling. `seekToLive()` moves to the live edge as the engine knows it at that moment; on a source that is not live it rejects with `unsupported`.
 
-A paused live stream loads nothing. When it plays again after the window has moved past the paused position, it plays from inside the window: the browser engine from the live edge, the fake player from the window's start.
+A paused live stream loads nothing, so its snapshot keeps the window and the live edge it had when it paused; `seekToLive()` still goes to the edge as it is now. When it plays again after the window has moved past the paused position, it plays from inside the window: the browser engine from the live edge, the fake player from the window's start. The browser engine reads such a stream again (hls.js 1.7.3 cannot follow its alternate audio into a window that has left everything it held), and the timeline then starts again from the window it reads: `position`, `seekableRange` and `liveEdge` jump together.
 
 | Engine                 | Live, window and live edge                                                                                                                          |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -346,15 +346,15 @@ A `load` that fails leaves the player in `error` with the same code in `snapshot
 
 The browser engine types a failure by what failed:
 
-| Failure                                                     | Code                                                                               |
-| ----------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| An HTTP response 401 or 403 (playlist, segment, licence)    | `unauthorized`, with `status`                                                      |
-| An HTTP response 404 or 410                                 | `not-found`, with `status`                                                         |
-| Another HTTP response of 400 or more                        | `network`, with `status`                                                           |
-| No response                                                 | `network`                                                                          |
-| A playlist or segment hls.js cannot parse, an unknown codec | `unsupported-format`                                                               |
-| A key system error, a licence the key system refuses        | `drm`                                                                              |
-| A media error in hls.js                                     | recovered twice (the second time with the audio codec swapped), then `load-failed` |
+| Failure                                                     | Code                                                                                                                                         |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| An HTTP response 401 or 403 (playlist, segment, licence)    | `unauthorized`, with `status`                                                                                                                |
+| An HTTP response 404 or 410                                 | `not-found`, with `status`                                                                                                                   |
+| Another HTTP response of 400 or more                        | `network`, with `status`                                                                                                                     |
+| No response                                                 | `network`                                                                                                                                    |
+| A playlist or segment hls.js cannot parse, an unknown codec | `unsupported-format`                                                                                                                         |
+| A key system error, a licence the key system refuses        | `drm`                                                                                                                                        |
+| A media error in hls.js                                     | recovered twice (the second time with the audio codec swapped); one more within 10 s of that is `load-failed`, a later one is recovered anew |
 
 A file the element refuses (`MEDIA_ERR_SRC_NOT_SUPPORTED`) is read once more with a one-byte ranged request to find the status. A 200 there means `unsupported-format`. hls.js retries a failed segment itself, so a short outage does not reach the player.
 

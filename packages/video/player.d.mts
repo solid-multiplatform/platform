@@ -105,10 +105,16 @@ export interface Driver {
   play(): Result;
   pause(): Result;
   /**
-   * `seconds` is already held inside the seekable range (`seekToLive` is a
-   * seek to the live edge).
+   * `seconds` is already held inside the seekable range (without the
+   * driver's own `seekToLive`, a seek to the live edge is one of these).
    */
   seek(seconds: number): Result;
+  /**
+   * Moves a live source to its live edge as the engine knows it now. The
+   * snapshot's `liveEdge` is as old as the latest report: while paused, as
+   * old as the pause. Without it, the core seeks to `snapshot.liveEdge`.
+   */
+  seekToLive?(): Result;
   /** Releases the source; the engine stays for the next one. */
   stop(): Result;
   dispose(): Result;

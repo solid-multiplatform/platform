@@ -12,9 +12,10 @@
  * - `/__video/sibling/main/master.m3u8`: the VOD master whose audio
  *   playlists sit in a sibling directory, list segments in a third one, and
  *   whose video playlist URL answers 302.
- * - `/__video/live/master.m3u8?session=<id>`: a live stream over the VOD
- *   segments, a window of 4 one-second segments that moves with the clock
- *   from the session's first request, with no end.
+ * - `/__video/live/master.m3u8?session=<id>[&window=<n>]`: a live stream
+ *   over the VOD segments, a window of 4 (or `n`, up to 60) one-second
+ *   segments that moves with the clock from the session's first request,
+ *   with no end.
  * - `/__video/stats?session=<id>`: the playlist and segment requests of a
  *   session so far.
  * - `/__video/status/<code>[/<anything>]`: an empty response with that HTTP
@@ -79,7 +80,7 @@ function rewrite(playlist, to) {
 const withSession = (uri, session) =>
   session ? uri + (uri.includes('?') ? '&' : '?') + 'session=' + session : uri;
 
-function livePlaylist(name, session, elapsed) {
+function livePlaylist(name, session, elapsed, window = WINDOW) {
   const { map, segments } = parse(`stream/${name}.m3u8`);
   const head = Math.floor(elapsed);
   const at = (uri) => withSession('/__video/stream/' + uri, session);
@@ -92,7 +93,7 @@ function livePlaylist(name, session, elapsed) {
     '#EXT-X-DISCONTINUITY-SEQUENCE:' + Math.floor(head / LOOP),
     `#EXT-X-MAP:URI="${at(map)}"`,
   ];
-  for (let i = head; i < head + WINDOW; i++) {
+  for (let i = head; i < head + window; i++) {
     if (i > head && i % LOOP === 0) lines.push('#EXT-X-DISCONTINUITY');
     const segment = segments[i % LOOP];
     lines.push('#EXTINF:' + segment.duration, at(segment.uri));
@@ -129,6 +130,8 @@ export function createHandler() {
           // Segment requests still to fail: a count, or Infinity.
           outage: 0,
           failed: 0,
+          // The live window, in segments.
+          window: WINDOW,
           log: [],
         }),
       );
@@ -223,11 +226,19 @@ export function createHandler() {
       res.setHeader('Location', withSession('/__video/stream/video.m3u8', id));
       return res.end();
     }
-    if (path === 'live/master.m3u8')
+    if (path === 'live/master.m3u8') {
+      const window = Number(url.searchParams.get('window'));
+      if (id && window > 0) session(id).window = Math.min(window, LOOP);
       return send(res, 200, TYPES['.m3u8'], liveMaster(id));
+    }
     const live = /^live\/([a-z-]+)\.m3u8$/.exec(path);
     if (live && LIVE.includes(live[1]))
-      return send(res, 200, TYPES['.m3u8'], livePlaylist(live[1], id, elapsed));
+      return send(
+        res,
+        200,
+        TYPES['.m3u8'],
+        livePlaylist(live[1], id, elapsed, id ? session(id).window : WINDOW),
+      );
 
     const file = join(ROOT, path);
     if (relative(ROOT, file).split(sep).includes('..'))

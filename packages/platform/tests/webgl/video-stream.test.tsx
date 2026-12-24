@@ -14,6 +14,7 @@ import { server, userEvent } from 'vitest/browser';
 import { playerConformance } from '../../../video/conformance.mjs';
 import type { Player, Source } from '../../../video/contract.mjs';
 import { createWebVideo, webVideo } from '../../../video/web.mjs';
+import { loadHls } from '../../../video/web-hls.mjs';
 
 const plays = server.browser === 'chromium' || server.browser === 'firefox';
 const at = (path: string) => new URL(path, location.origin).href;
@@ -580,6 +581,137 @@ describe.runIf(plays)('live, failures and recovery', () => {
         );
         expect(player.snapshot.error).toBeNull();
       } finally {
+        await player.dispose();
+        cleanUp();
+      }
+    },
+  );
+
+  test(
+    'going live from a pause reaches the edge as it is now, and then loads and schedules nothing',
+    { timeout: 90000 },
+    async () => {
+      // A window longer than the pause, which hls.js reads again, and one
+      // shorter, which it cannot: the stream is read again from its edge.
+      for (const window of [30, 4]) {
+        const session = `golive-${window}-${Date.now()}`;
+        const idle = pending.size;
+        const { player, video } = await create();
+        try {
+          await player.load({
+            src: at(
+              `/__video/live/master.m3u8?session=${session}&window=${window}`,
+            ),
+          });
+          await player.play();
+          await until(() => player.snapshot.state === 'playing', 'playing');
+          await player.pause();
+          await until(() => player.snapshot.state === 'paused', 'paused');
+          const paused = player.snapshot;
+          await sleep(6000);
+          // The snapshot still holds the edge of 6 s ago; the engine not.
+          expect(player.snapshot.liveEdge).toBe(paused.liveEdge);
+          const landed = seeked(video);
+          await player.seekToLive();
+          await landed;
+          let s = player.snapshot;
+          expect(s.state).toBe('paused');
+          expect(s.error).toBeNull();
+          expect(Math.abs(s.position - s.liveEdge!)).toBeLessThanOrEqual(1.5);
+          // Read again, the shorter window's timeline starts again.
+          if (window === 30)
+            expect(s.position).toBeGreaterThan(paused.liveEdge! + 4);
+          // Paused at the edge, it loads and schedules nothing.
+          await sleep(500);
+          const early = await stats(session);
+          const counts = [];
+          for (let i = 0; i < 20; i++) {
+            counts.push(pending.size);
+            await sleep(100);
+          }
+          const late = await stats(session);
+          expect(new Set(counts)).toEqual(new Set([idle]));
+          expect(late.segments).toBe(early.segments);
+          expect(late.playlists).toBe(early.playlists);
+          // Played, it plays on; playing, it goes live at once.
+          await player.play();
+          await until(() => player.snapshot.state === 'playing', 'playing');
+          const from = player.snapshot.position;
+          await until(() => player.snapshot.position > from + 1, 'playing on');
+          await player.seekToLive();
+          await until(
+            () =>
+              player.snapshot.state === 'playing' &&
+              Math.abs(player.snapshot.position - player.snapshot.liveEdge!) <=
+                1,
+            'playing at the live edge',
+            5000,
+          );
+          s = player.snapshot;
+          expect(s.audioTrack).toBe(paused.audioTrack);
+          expect(s.error).toBeNull();
+        } finally {
+          await player.dispose();
+          cleanUp();
+        }
+      }
+    },
+  );
+
+  test(
+    'a fatal media error mid-play is recovered, again when it comes back much later, and fails when it comes back at once',
+    { timeout: 60000 },
+    async () => {
+      const Hls = await loadHls();
+      let hls: InstanceType<typeof Hls> | null = null;
+      const attach = Hls.prototype.attachMedia;
+      Hls.prototype.attachMedia = function (
+        this: InstanceType<typeof Hls>,
+        media,
+      ) {
+        hls = this;
+        return attach.call(this, media);
+      };
+      // The recovery window, passed at once: hls.js keeps its own clock.
+      const real = performance.now;
+      let shift = 0;
+      const { player } = await create();
+      try {
+        await play(player, { src: VOD }, 1);
+        const fail = () =>
+          hls!.trigger(Hls.Events.ERROR, {
+            type: Hls.ErrorTypes.MEDIA_ERROR,
+            details: Hls.ErrorDetails.BUFFER_APPEND_ERROR,
+            fatal: true,
+            error: new Error('A media error'),
+          });
+        const playsOn = async (what: string) => {
+          const from = player.snapshot.position;
+          await until(
+            () =>
+              player.snapshot.state === 'playing' &&
+              player.snapshot.position > from + 1,
+            what,
+          );
+          expect(player.snapshot.error).toBeNull();
+        };
+        fail();
+        await playsOn('playing on after a recovery');
+        fail();
+        await playsOn('playing on after a recovery with the codec swapped');
+        performance.now = () => real.call(performance) + shift;
+        shift = 11000;
+        fail();
+        performance.now = real;
+        await playsOn('playing on after a new failure much later');
+        fail();
+        await playsOn('playing on after its second recovery');
+        fail();
+        await until(() => player.snapshot.state === 'error', 'a failure');
+        expect(player.snapshot.error?.code).toBe('load-failed');
+      } finally {
+        performance.now = real;
+        Hls.prototype.attachMedia = attach;
         await player.dispose();
         cleanUp();
       }

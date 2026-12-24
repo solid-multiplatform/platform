@@ -29,6 +29,11 @@ export function loadHls() {
   return (imported ??= import('hls.js').then((module) => module.default));
 }
 
+// Milliseconds: a media error this long after the last recovery is not the
+// same failure coming back. Long enough that a recovery which fails again
+// once it has fetched and appended (seconds, on a TV) is still the same one.
+const RECOVERY_WINDOW = 10000;
+
 const named = (track, index, what) =>
   track.name || track.lang || `${what} ${index + 1}`;
 const described = (id, label, language) =>
@@ -91,8 +96,10 @@ export function hlsFailure(Hls, data) {
  * Recovery is hls.js's own: its load policies retry a request that failed,
  * with their own timers, before an error is fatal. A fatal media error is
  * met with `recoverMediaError()` once, then once more with the audio codec
- * swapped, and is the source's error after that. A fatal network error is
- * the source's error at once.
+ * swapped, and is the source's error when it comes back within
+ * `RECOVERY_WINDOW` of that. One that comes later is a new failure, met the
+ * same way: a stream that plays for hours may meet a few. A fatal network
+ * error is the source's error at once.
  */
 export function createHls(Hls, video, request, events) {
   const parts = {};
@@ -199,13 +206,21 @@ export function createHls(Hls, video, request, events) {
   ])
     hls.on(event, () => events.tracks());
   hls.on(E.LEVEL_LOADED, (_, data) => events.live(data.details.live));
+  // Recoveries of the failure in hand: a media error later than
+  // RECOVERY_WINDOW after the last recovery is a new failure.
   let recovered = 0;
+  let recoveredAt = -Infinity;
   hls.on(E.ERROR, (_, data) => {
     if (!data.fatal) return;
-    if (data.type === Hls.ErrorTypes.MEDIA_ERROR && recovered < 2) {
-      if (recovered++) hls.swapAudioCodec();
-      hls.recoverMediaError();
-      return;
+    if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+      const at = performance.now();
+      if (at - recoveredAt > RECOVERY_WINDOW) recovered = 0;
+      if (recovered < 2) {
+        if (recovered++) hls.swapAudioCodec();
+        recoveredAt = at;
+        hls.recoverMediaError();
+        return;
+      }
     }
     events.error(hlsFailure(Hls, data));
   });
@@ -213,6 +228,34 @@ export function createHls(Hls, video, request, events) {
   const sync = () => parts.gap?.quietSync();
   const watched = ['play', 'playing', 'pause', 'seeking', 'seeked', 'ended'];
   for (const type of watched) video.addEventListener(type, sync);
+
+  /** Stops everything hls.js would do while the element waits. */
+  function quiet() {
+    hls.pauseBuffering();
+    hls.stopLoad();
+    parts.abr?.clearTimer();
+    sync();
+  }
+
+  // Reads the stream again from its live edge, with the tracks it plays.
+  // From the playlists it holds after loading stopped for longer than the
+  // window, hls.js moves its main loader into the new window but aligns its
+  // alternate audio twice, past what can load, and waits for good (1.7.3:
+  // level-helper.ts adjustSliding, then alignStream).
+  const reread = () => {
+    const option = (track) => track && { name: track.name, lang: track.lang };
+    const text = hls.subtitleTracks[hls.subtitleTrack];
+    Object.assign(hls.config, {
+      startPosition: -1,
+      audioPreference: option(hls.audioTracks[hls.audioTrack]),
+      subtitlePreference: option(text),
+    });
+    if (!text)
+      hls.once(E.SUBTITLE_TRACKS_UPDATED, () => {
+        hls.subtitleTrack = -1;
+      });
+    hls.loadSource(hls.url);
+  };
 
   return {
     tracks,
@@ -232,21 +275,12 @@ export function createHls(Hls, video, request, events) {
       hls.attachMedia(video);
       hls.loadSource(request.src);
     },
-    /** Stops everything hls.js would do while the element waits. */
-    quiet() {
-      hls.pauseBuffering();
-      hls.stopLoad();
-      parts.abr?.clearTimer();
-      sync();
-    },
+    quiet,
     /**
      * Loads again, from `position`, when loading was stopped. A live window
      * moves on meanwhile, as fast as the clock, past the playlists hls.js
-     * holds. When it has left `position` behind, hls.js reads the stream
-     * again from its live edge, with the tracks it plays: from the playlists
-     * it holds, hls.js moves its main loader into the new window but aligns
-     * its alternate audio twice, past what can load, and waits for good
-     * (1.7.3: level-helper.ts adjustSliding, then alignStream).
+     * holds. When it has left `position` behind, the stream is read again
+     * from its live edge.
      */
     resume(position) {
       const details = hls.latestLevelDetails;
@@ -256,22 +290,44 @@ export function createHls(Hls, video, request, events) {
         position < details.fragmentStart + details.age;
       if (hls.loadingEnabled) {
         // Loading already.
-      } else if (left) {
-        const option = (track) =>
-          track && { name: track.name, lang: track.lang };
-        const text = hls.subtitleTracks[hls.subtitleTrack];
-        Object.assign(hls.config, {
-          startPosition: -1,
-          audioPreference: option(hls.audioTracks[hls.audioTrack]),
-          subtitlePreference: option(text),
-        });
-        if (!text)
-          hls.once(E.SUBTITLE_TRACKS_UPDATED, () => {
-            hls.subtitleTrack = -1;
-          });
-        hls.loadSource(hls.url);
-      } else hls.startLoad(position, true);
+      } else if (left) reread();
+      else hls.startLoad(position, true);
       sync();
+    },
+    /**
+     * Moves to the live edge as it is now, and returns false when the
+     * element is to report where once it has sought there. While hls.js
+     * loads, its playlists are fresh and `liveSyncPosition` is the edge.
+     * Stopped, they are as old as the pause: hls.js reads them again and
+     * then knows it, or, stopped for longer than the window, reads the
+     * stream again from its edge.
+     */
+    seekToLive() {
+      if (hls.loadingEnabled) {
+        const at = hls.liveSyncPosition;
+        if (at !== null) video.currentTime = at;
+        sync();
+        return true;
+      }
+      const details = hls.latestLevelDetails;
+      if (
+        details?.live &&
+        details.type !== 'EVENT' &&
+        details.fragmentStart + details.age >= details.edge
+      )
+        reread();
+      else {
+        hls.once(E.LEVEL_UPDATED, () => {
+          const at = hls.liveSyncPosition;
+          if (at !== null && Math.abs(at - video.currentTime) > 0.1)
+            video.currentTime = at;
+          // Already there: nothing to seek, and nothing to load paused.
+          else if (video.paused) quiet();
+        });
+        hls.startLoad(video.currentTime, true);
+      }
+      sync();
+      return false;
     },
     selectAudioTrack(id) {
       const at = hls.audioTracks.findIndex(

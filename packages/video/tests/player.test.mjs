@@ -423,6 +423,53 @@ test('the core seeks into the range, and to the live edge with seekToLive', asyn
   ]);
 });
 
+test('a rate change goes on from the position the clock had reached', async (t) => {
+  const time = clock(t);
+  const driver = recorder({ rate: true });
+  driver.setRate = (rate) => driver.calls.push(['rate', rate]);
+  const player = createPlayer(driver);
+  time.set(1000);
+  await player.load({ src: 'https://cdn.test/a.mp4' });
+  const report = driver.reports[0];
+  report({ state: 'playing', position: 2 });
+  // 400 ms at 1x since the last report, then 2x from here.
+  time.set(1400);
+  await player.setRate(2);
+  let s = player.snapshot;
+  assert.equal(s.rate, 2);
+  assert.equal(s.positionAt, 1400);
+  assert.ok(Math.abs(s.position - 2.4) < 1e-9, 'position ' + s.position);
+  time.set(1900);
+  assert.ok(
+    Math.abs(s.position + (s.rate * (1900 - s.positionAt)) / 1000 - 3.4) < 1e-9,
+  );
+  // Paused, the position does not move: the rate alone changes.
+  report({ state: 'paused', position: 3.4 });
+  time.set(5000);
+  await player.setRate(1);
+  s = player.snapshot;
+  assert.deepEqual([s.rate, s.position, s.positionAt], [1, 3.4, 1900]);
+});
+
+test('seekToLive asks a driver that knows the live edge now', async () => {
+  const driver = recorder();
+  driver.seekToLive = () => driver.calls.push('live');
+  const player = createPlayer(driver);
+  await player.load({ src: 'https://cdn.test/live.m3u8' });
+  // The snapshot's edge is as old as the latest report.
+  driver.reports[0]({
+    live: true,
+    duration: null,
+    seekableRange: { start: 100, end: 104 },
+    liveEdge: 101,
+  });
+  await player.seekToLive();
+  assert.deepEqual(driver.calls, ['live']);
+  driver.reports[0]({ live: false });
+  await assert.rejects(player.seekToLive(), { code: 'unsupported' });
+  assert.deepEqual(driver.calls, ['live']);
+});
+
 test('load with play resolves playing, in one command to the driver', async () => {
   const player = createFakePlayer();
   const states = [];

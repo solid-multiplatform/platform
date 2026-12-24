@@ -546,6 +546,19 @@ function webDriver(surface, options, keySystems) {
       if (video.paused) source?.hls?.resume(seconds);
       report(time());
     },
+    // The live edge as it is now: a paused stream's snapshot holds the edge
+    // it had when it paused.
+    seekToLive() {
+      const hls = source?.hls;
+      if (hls) {
+        // Read again from the edge: `seeked` reports where it is.
+        if (!hls.seekToLive()) return;
+      } else {
+        const range = seekable();
+        if (range) video.currentTime = range.end;
+      }
+      report(time());
+    },
     async stop() {
       release(true);
       await keyWrites;
