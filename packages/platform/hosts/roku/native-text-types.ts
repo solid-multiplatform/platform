@@ -14,8 +14,11 @@ export interface NativeTextRequest {
   domain?: 'generic' | 'email' | 'alphanumeric' | 'numeric' | 'password';
   /** Allow Roku voice dictation. Defaults to true. */
   voice?: boolean;
-  /** The most characters the keyboard dialog takes. The PIN pad has no limit. */
-  maximumLength?: number;
+  /**
+   * The most characters the dialog takes. On the PIN pad it is also the
+   * number of digit slots it draws (4 unless set).
+   */
+  maximumLength: number;
   confirm: string;
   change: (value: string) => void;
   done: (value: string) => void;

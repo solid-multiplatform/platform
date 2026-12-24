@@ -64,25 +64,6 @@ v.describe('Roku native text entry', () => {
     v.expect(parent.children).toHaveLength(0);
   });
 
-  v.it('takes a PIN of any length when the request sets no maximum', () => {
-    const { parent, entry, events, request } = setup();
-    entry.open({ ...request, numeric: true, maximumLength: undefined });
-    const node = parent.children[0];
-    v.expect(node.props.request).toMatchObject({ numeric: true });
-    v.expect(
-      (node.props.request as Record<string, unknown>).maximumLength,
-    ).toBeUndefined();
-    (node.props.onEdit as (value: unknown) => void)({ text: '0123456789' });
-    (node.props.onResult as (value: unknown) => void)({
-      action: 'done',
-      text: '0123456789',
-    });
-    v.expect(events).toEqual([
-      ['change', '0123456789'],
-      ['done', '0123456789'],
-    ]);
-  });
-
   it_cleanup();
 });
 
@@ -104,11 +85,16 @@ v.describe('Roku editor: which dialog a field opens', () => {
     return sent!;
   };
 
-  v.it('a one-time code opens the PIN pad, with no length limit', () => {
+  v.it('a one-time code opens the PIN pad, with room for 8 digits', () => {
     const request = requestFor('one-time-code');
-    v.expect(request.numeric).toBe(true);
-    v.expect(request.maximumLength).toBeUndefined();
-    v.expect(request.secret).toBe(false);
+    // Not the keyboard's 1024: the PIN pad draws one slot per digit. Not
+    // its own 4 either: a 6-digit code would not fit.
+    v.expect(request).toMatchObject({
+      numeric: true,
+      secret: false,
+      domain: undefined,
+      maximumLength: 8,
+    });
   });
 
   v.it('a number opens the keyboard dialog in its numeric domain', () => {

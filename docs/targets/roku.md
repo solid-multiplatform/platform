@@ -21,7 +21,7 @@ They cost about 38 KB of the minified bundle (the URL parser is half of it).
 
 SceneGraph sends one press and one release for a held key, nothing in between. The host repeats a held arrow itself, as a keyboard does: a `keydown` with `repeat` set after 400 ms, then every 110 ms, for as long as the app consumes the repeats. A repeat that nothing consumes (the end of a list), the key's release, another key's press, a system dialog taking the remote, an Instant Resume suspend or the anchor losing SceneGraph focus stops it, so its one timer exists only while a key is held. OK, Back and the media keys act once per press. `rokuHost({ keyRepeat: { delay, interval, keys } })` changes the timing or the keys; `keyRepeat: false` turns repeating off.
 
-Text entry opens a system dialog. A one-time-code field (`purpose: 'one-time-code'`) opens the PIN pad (`StandardPinPadDialog`), which takes digits only. Every other field opens the keyboard dialog (`StandardKeyboardDialog`), in its `numeric` domain for a number field (`TextField numeric`), `email` for an e-mail address and `password` for a password.
+Text entry opens a system dialog. A one-time-code field (`purpose: 'one-time-code'`) opens the PIN pad (`StandardPinPadDialog`), which takes digits only, shown as typed, up to 8 of them (the field states no length, and the pad's own 4 would not fit a 6-digit code). Every other field opens the keyboard dialog (`StandardKeyboardDialog`), in its `numeric` domain for a number field (`TextField numeric`), `email` for an e-mail address and `password` for a password.
 
 ## Build
 
@@ -35,7 +35,7 @@ Output: `targets/roku/dist-roku/solid-multiplatform.zip`, a developer ZIP to sid
 
 - `browser` job: `packages/platform/tests/webgl/conformance-roku.test.tsx` runs the scene conformance cases on the SceneGraph backend, and `fixture-roku.test.tsx` runs the shared app fixture on it. Both run in Chromium on a fake of the Roku SDK (`tests/webgl/scenegraph-sdk`). They test the backend's logic, not a device.
 - `renderer` job: `packages/renderer/tests/roku-contract-props.test.mjs`, on fakes.
-- `unit` job: `tests/roku-native-text.test.ts`, `tests/host-roku/keys.test.ts`, `tests/roku-video-bridge.test.ts` and `tests/roku-video.test.mjs`, in jsdom or Node. `tests/host/roku-suspend-keys.test.ts` suspends the app while an arrow repeats. `tests/host/roku-runtime.test.ts` takes away the globals the firmware lacks and runs screen history's Back restore, deep links, the network deadline and the maps fallback, without and then with the web-standard globals; it also runs the injected installer in a realm that has only the language's built-ins and the firmware's own globals.
+- `unit` job: `tests/roku-native-text.test.ts`, `tests/host-roku/keys.test.ts` (and `keys-focus.test.tsx`, a held Down walking a Column through the focus manager), `tests/roku-video-bridge.test.ts` and `tests/roku-video.test.mjs`, in jsdom or Node. `tests/host/roku-suspend-keys.test.ts` suspends the app while an arrow repeats. `tests/host/roku-runtime.test.ts` takes away the globals the firmware lacks and runs screen history's Back restore, deep links, the network deadline and the maps fallback, without and then with the web-standard globals; it also runs the injected installer in a realm that has only the language's built-ins and the firmware's own globals.
 - `projects` job: `tests/cli/projects-smoke.sh` builds `roku` from a generated app and checks that the ZIP contains the compiled plugin component.
 
 No CI job runs a channel on a Roku device or on Roku OS.
@@ -64,6 +64,6 @@ Keep device addresses and credentials out of the repository.
 - The video adapter owns a `Video` node beneath the app surface. DRM was not exercised (no licence server), and per-player volume is not available on SceneGraph (mute only).
 - Clipping children to a rounded shape is not implemented.
 - The image-fallback tier has only been forced on an OpenGL TV, never on a device that needs it.
-- The host's key repeat and the dialog a numeric field opens have not run on a TV. `run-host.mjs` checks both (a 2 s hold, the PIN pad and the numeric keyboard); its last recorded run, on 2026-11-18, predates them.
+- The host's key repeat and the dialog a numeric field opens have not run on a TV. `run-host.mjs` checks both (a 2 s hold, the PIN pad and the numeric keyboard); its last recorded run, on 2026-11-18, predates them. The dialog bridge has run only in a BrightScript simulator (`brs-node` 2.7.3), not on a TV.
 - The web-standard globals have not run on a TV. They are lowered by the SDK's Babel pass and compile with its `hermesc` 0.12, and their tests pass in that lowered form in Node; no device run has used them yet.
 - `HashRouter` does not load: `@solidjs/router`, which it wraps, reads `window.history` when its module is evaluated (`dist/index.js` line 43), and the device has no `window`. Seen in Node with the device's globals, not yet on a TV.

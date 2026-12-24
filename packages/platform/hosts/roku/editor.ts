@@ -22,8 +22,8 @@ export function rokuEditorHost(
           close();
           const before = value;
           const purpose = options.purpose;
-          // A one-time code goes on the PIN pad, which takes digits only and
-          // has no length limit to set; every other field on the keyboard.
+          // A one-time code goes on the PIN pad, which takes digits only;
+          // every other field on the keyboard.
           const pin = purpose === 'one-time-code';
           active = port.open({
             title: options.label,
@@ -38,7 +38,10 @@ export function rokuEditorHost(
                 : purpose === 'number'
                   ? 'numeric'
                   : undefined,
-            maximumLength: pin ? undefined : 1024,
+            // The PIN pad draws one slot per digit and takes 4 unless told:
+            // room for the longest common code (HOTP/TOTP codes are 6 to 8
+            // digits). The field states no length of its own.
+            maximumLength: pin ? 8 : 1024,
             confirm: 'Done',
             change(next) {
               value = next;

@@ -19,9 +19,9 @@ sub openDialog()
         scene.dialog.close = true
     end if
     m.finished = false
-    ' The PIN pad takes digits into "pin". It is given only the fields
-    ' StandardPinPadDialog lists (title, buttons, pin): no keyboard domain and
-    ' no text edit box settings.
+    ' The PIN pad takes digits into "pin" and has no keyboard domain. Both
+    ' dialogs expose their VoiceTextEditBox as textEditBox; the PIN pad's
+    ' starts at 4 digits, masked.
     if request.numeric then
         m.valueField = "pin"
         m.dialog = CreateObject("roSGNode", "StandardPinPadDialog")
@@ -42,13 +42,13 @@ sub openDialog()
             end if
         end if
         m.dialog.keyboardDomain = domain
-        editBox = m.dialog.textEditBox
-        if editBox <> invalid then
-            if request.voice = false then editBox.voiceEnabled = false
-            if request.maximumLength <> invalid then editBox.maxTextLength = request.maximumLength
-            editBox.secureMode = request.secret
-            editBox.clearOnDownKey = false
-        end if
+    end if
+    editBox = m.dialog.textEditBox
+    if editBox <> invalid then
+        if request.voice = false then editBox.voiceEnabled = false
+        editBox.maxTextLength = request.maximumLength
+        editBox.secureMode = request.secret
+        editBox.clearOnDownKey = false
     end if
     m.dialog[m.valueField] = request.initial
     m.dialog.observeFieldScoped(m.valueField, "edited")
