@@ -277,6 +277,238 @@ v.describe('a Row reveals the focused item inside the clip band', () => {
       v.expect(xs.at(-1)).toBe(-2380);
     },
   );
+
+  v.it(
+    'onScrolled reports the start when the first poster is shown, its focus bleed included',
+    async () => {
+      let row!: lng.ElementNode;
+      const calls: [number, boolean][] = [];
+      dispose = await mount(() => (
+        <view width={1920} height={1080}>
+          <view x={400} y={100} width={800} height={300} clipping>
+            <Row
+              ref={row}
+              autofocus
+              gap={20}
+              onScrolled={(_row, x, isInitial) => {
+                calls.push([x, isInitial]);
+              }}
+            >
+              {posters(10, { $focus: { scale: 1.2 } })}
+            </Row>
+          </view>
+        </view>
+      ));
+      await pressAll(
+        ['ArrowRight', 'ArrowRight', 'ArrowLeft', 'ArrowLeft'],
+        () => undefined,
+      );
+      // When focus enters, p0's bleed (30, whole units) moves the content 30
+      // before where it rests: that is its start (comparing x with the rest
+      // said it was not). Away from p0 it is not.
+      v.expect(calls).toEqual([
+        [30, true],
+        [-290, false],
+        [-610, false],
+        [-290, false],
+        [30, true],
+      ]);
+    },
+  );
+
+  v.it(
+    'a Column under an ancestor scaled 2/3 about its centre (a Screen), clipped: inside on y',
+    async () => {
+      let column!: lng.ElementNode;
+      // The 1920x1080 design is drawn at 2/3 about its centre: y 180..900.
+      // The clip inside it is at design y 100..800.
+      dispose = await mount(() => (
+        <view width={1920} height={1080}>
+          <view width={1920} height={1080} scale={2 / 3}>
+            <view y={100} width={1920} height={700} clipping>
+              <Column ref={column} autofocus y={50} gap={20}>
+                {Array.from({ length: 12 }, (_, i) => (
+                  <view id={`r${i}`} width={600} height={200} />
+                ))}
+              </Column>
+            </view>
+          </view>
+        </view>
+      ));
+      const k = 2 / 3;
+      const origin = 1080 * 0.5 * (1 - k);
+      const inside = (step: string) => {
+        const item = focused();
+        const start = origin + k * (100 + column.y + item.y);
+        v.expect(start, `${step}: ${item.id} start`).toBeGreaterThanOrEqual(
+          origin + k * 100 - 1e-9,
+        );
+        v.expect(
+          start + k * 200,
+          `${step}: ${item.id} end`,
+        ).toBeLessThanOrEqual(origin + k * 800 + 1e-9);
+      };
+      await pressAll(
+        [
+          ...Array<string>(11).fill('ArrowDown'),
+          ...Array<string>(11).fill('ArrowUp'),
+        ],
+        inside,
+      );
+      v.expect(focused().id).toBe('r0');
+    },
+  );
+
+  v.it(
+    'a right-to-left Row: the reveal keeps every focused poster inside the clip',
+    async () => {
+      let row!: lng.ElementNode;
+      dispose = await mount(() => (
+        <view width={1920} height={1080}>
+          <view x={400} y={100} width={800} height={300} clipping>
+            <view>
+              <Row ref={row} autofocus gap={20} direction="rtl">
+                {posters(10)}
+              </Row>
+            </view>
+          </view>
+        </view>
+      ));
+      // p0 is laid out last (x 2880): the stepping modes assume the next
+      // index lies further along, so the nearest correction does the work.
+      const inside = (step: string) => {
+        const item = focused();
+        const start = 400 + row.x + item.x;
+        v.expect(start, `${step}: ${item.id} start`).toBeGreaterThanOrEqual(
+          400,
+        );
+        v.expect(start + 300, `${step}: ${item.id} end`).toBeLessThanOrEqual(
+          1200,
+        );
+      };
+      inside('mount');
+      await pressAll([...nine('ArrowRight'), ...nine('ArrowLeft')], inside);
+    },
+  );
+
+  for (const mode of ['auto', 'edge', 'always', 'center'] as const) {
+    v.it(
+      `scroll="${mode}": a scrollToIndex jump before any key, then back to the start`,
+      async () => {
+        let row!: lng.ElementNode;
+        dispose = await mount(() => (
+          <view width={1920} height={1080}>
+            <view x={400} y={100} width={800} height={300} clipping>
+              <view>
+                <Row ref={row} autofocus gap={20} scroll={mode}>
+                  {posters(20)}
+                </Row>
+              </view>
+            </view>
+          </view>
+        ));
+        // The jump is the first reveal: where the row rests stays where it
+        // was laid out (taken at the first step, the jump became the rest
+        // and `always` drew p14..p0 at 400 - 3900).
+        (
+          row as unknown as { scrollToIndex(index: number): void }
+        ).scrollToIndex(15);
+        await flush();
+        v.expect(focused().id).toBe('p15');
+        const inside = (step: string) => {
+          const item = focused();
+          const start = 400 + row.x + item.x;
+          v.expect(start, `${step}: ${item.id} start`).toBeGreaterThanOrEqual(
+            400,
+          );
+          v.expect(start + 300, `${step}: ${item.id} end`).toBeLessThanOrEqual(
+            1200,
+          );
+        };
+        inside('jump');
+        await pressAll(Array<string>(15).fill('ArrowLeft'), inside);
+        v.expect(focused().id).toBe('p0');
+        v.expect(row.x).toBe(0);
+      },
+    );
+  }
+
+  v.it(
+    'a Row scaled 0.5 about its centre moves by its own scale: inside the clip',
+    async () => {
+      let row!: lng.ElementNode;
+      dispose = await mount(() => (
+        <view width={1920} height={1080}>
+          <view x={400} y={100} width={800} height={300} clipping>
+            <Row ref={row} autofocus gap={20} scale={0.5}>
+              {posters(10)}
+            </Row>
+          </view>
+        </view>
+      ));
+      // The row's 0 is drawn at x + w * 0.5 * (1 - 0.5); its items at half size.
+      const inside = (step: string) => {
+        const item = focused();
+        const start = 400 + row.x + row.width * 0.25 + 0.5 * item.x;
+        v.expect(start, `${step}: ${item.id} start`).toBeGreaterThanOrEqual(
+          400,
+        );
+        v.expect(start + 150, `${step}: ${item.id} end`).toBeLessThanOrEqual(
+          1200,
+        );
+      };
+      await pressAll([...nine('ArrowRight'), ...nine('ArrowLeft')], inside);
+    },
+  );
+
+  v.it(
+    "the app's offset is where the row rests, and the stage's edge less 2 * gap where it ends",
+    async () => {
+      let row!: lng.ElementNode;
+      dispose = await mount(() => (
+        <view width={1920} height={1080}>
+          <Row ref={row} autofocus x={100} offset={100} gap={20}>
+            {posters(10)}
+          </Row>
+        </view>
+      ));
+      await pressAll(nine('ArrowRight'), () => undefined);
+      // p9 ends at 1920 - 40 (the old code also counted the offset as the
+      // row's screen position, and went 100 further: p9 ended at 1780).
+      v.expect(row.x + 2880 + 300).toBe(1880);
+      await pressAll(nine('ArrowLeft'), () => undefined);
+      v.expect(row.x).toBe(100);
+    },
+  );
+
+  v.it(
+    'a zero-width clip and an ancestor at scale 0 leave a finite position',
+    async () => {
+      let a!: lng.ElementNode;
+      let b!: lng.ElementNode;
+      dispose = await mount(() => (
+        <view width={1920} height={1080}>
+          <view x={400} width={0} height={300} clipping>
+            <Row ref={a} autofocus gap={20}>
+              {posters(5)}
+            </Row>
+          </view>
+          <view y={400} width={1920} height={300} scale={0}>
+            <Row ref={b} gap={20}>
+              {posters(5)}
+            </Row>
+          </view>
+        </view>
+      ));
+      await pressAll(['ArrowRight', 'ArrowRight', 'ArrowLeft'], () => {
+        v.expect(Number.isFinite(a.x)).toBe(true);
+      });
+      b.setFocus();
+      await pressAll(['ArrowRight', 'ArrowRight', 'ArrowLeft'], () => {
+        v.expect(Number.isFinite(b.x)).toBe(true);
+      });
+    },
+  );
 });
 
 v.describe('page keys count what the band shows', () => {

@@ -32,7 +32,7 @@ style is `display: 'flex'` with `gap: 30`; `Column` also sets
 | `wrap`                               | `boolean`                                                                    | Moving past the last child goes to the first, and the reverse.             |
 | `plinko`                             | `boolean`                                                                    | A sibling row takes the selected index of the row focus came from.         |
 | `onSelectedChanged`                  | `OnSelectedChanged`                                                          | Called with `(selectedIndex, container, activeChild, lastSelectedIndex)`.  |
-| `onScrolled`                         | `(elm, offset, isInitial) => void`                                           | Called when the container scrolls.                                         |
+| `onScrolled`                         | `(elm, offset, isInitial) => void`                                           | Called when the container scrolls; `isInitial` when it is at its start.    |
 | `onLeft` / `onRight`                 | `KeyHandler`                                                                 | `Row` only. Runs before the built-in navigation; return `true` to stop it. |
 | `onUp` / `onDown`                    | `KeyHandler`                                                                 | `Column` only. Runs before the built-in navigation.                        |
 | `transitionLeft` / `transitionRight` | `NodeStyles['transition']`                                                   | `Row` only. Transition used when scrolling in that direction.              |

@@ -103,6 +103,8 @@ export function revealOffset(req: RevealRequest): number {
   } else if (policy === 'always') {
     s = i0;
   } else if (policy === 'bounded') {
+    // upCount 6: the default of the primitives' withScrolling this ports
+    // (vynxc/solid 9ab7982, PROVENANCE.md); Row and Column's goldens pin it.
     const zone = Math.max(0, req.count - (req.upCount || 6));
     const index = req.index;
     const previous = req.previous;
@@ -222,7 +224,9 @@ function originOf(
  *
  * Composed from the contract's props (position, mount, scale about the
  * pivot) at call time, not from a backend's last composed frame, which is
- * empty before a new subtree's first frame. Rotation is not followed.
+ * empty before a new subtree's first frame. Rotation is not followed. An
+ * array `clipping` counts as the box: the contract reads it as `[x, y, w, h]`
+ * inside the box (Roku), WebGL and Canvas as margins around it.
  */
 export function clipBand(
   node: ElementNode,
@@ -321,7 +325,11 @@ export function focusBleed(
     out.start = out.end = 0;
     return out;
   }
-  const grow = ((axis === 'x' ? item.width : item.height) || 0) * (scale - 1);
+  const size = (axis === 'x' ? item.width : item.height) || 0;
+  // `size * scale - size`, not `size * (scale - 1)`: 1.2 - 1 is not 0.2 in
+  // binary, and the position written would be 29.999999999999993, not 30.
+  const grow = size * scale - size;
+  // Every backend's default pivot is the centre (WebGL, DOM and Roku nodes).
   const pivot = (axis === 'x' ? item.pivotX : item.pivotY) ?? item.pivot ?? 0.5;
   out.start = grow * pivot;
   out.end = grow * (1 - pivot);

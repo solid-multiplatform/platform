@@ -78,6 +78,7 @@ test('a rail in a clipped panel under a scaled parent keeps the focused, scaled 
                 <view
                   width={300}
                   height={200}
+                  scale={1}
                   color={0x3070c0ff}
                   transition={{ scale: { duration: 120 } }}
                   $focus={{ scale: 1.2 }}
@@ -120,6 +121,72 @@ test('a rail in a clipped panel under a scaled parent keeps the focused, scaled 
         expectInside(`${key} ${i}`);
       }
     }
+  } finally {
+    dispose();
+    Config.animationsEnabled = animations;
+  }
+});
+
+test('presses 35 ms apart, reversing while the rail and the focus scale are still moving: the focused poster lands inside the panel', async () => {
+  registerDefaultShaders(renderer);
+  setCapabilities('android-tv');
+  const animations = Config.animationsEnabled;
+  Config.animationsEnabled = true;
+  const keys = new Keys();
+  let panel!: ElementNode;
+  const dispose = render(() => {
+    useFocusManager(undefined, keys);
+    return (
+      <view width={1920} height={1080}>
+        <view ref={panel} x={400} y={100} width={800} height={300} clipping>
+          <view>
+            <Row autofocus y={40} gap={20}>
+              {Array.from({ length: 20 }, (_, i) => (
+                <view
+                  width={300}
+                  height={200}
+                  scale={1}
+                  color={0x3070c0ff}
+                  transition={{ scale: { duration: 120 } }}
+                  $focus={{ scale: 1.2 }}
+                  id={`p${i}`}
+                />
+              ))}
+            </Row>
+          </view>
+        </view>
+      </view>
+    );
+  });
+  try {
+    await rest();
+    const clip = world(panel);
+    // Each burst starts while the previous one's moves may still run; a
+    // reversal starts from where the rail is going, not where it is drawn.
+    for (const [key, count] of [
+      ['ArrowRight', 12],
+      ['ArrowLeft', 5],
+      ['ArrowRight', 7],
+      ['ArrowLeft', 14],
+    ] as const) {
+      for (let i = 0; i < count; i++) {
+        keys.press(key);
+        await new Promise((resolve) => setTimeout(resolve, 35));
+      }
+      await rest();
+      await rest();
+      const focused = activeElement()!;
+      const box = world(focused);
+      expect(box.width, `${key}: ${focused.id} width`).toBeCloseTo(360, 3);
+      expect(box.x, `${key}: ${focused.id} start`).toBeGreaterThanOrEqual(
+        clip.x - 0.5,
+      );
+      expect(
+        box.x + box.width,
+        `${key}: ${focused.id} end`,
+      ).toBeLessThanOrEqual(clip.x + clip.width + 0.5);
+    }
+    expect(activeElement()!.id).toBe('p0');
   } finally {
     dispose();
     Config.animationsEnabled = animations;

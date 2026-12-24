@@ -81,8 +81,7 @@ function reveal(
     (isRow ? component.scaleX : component.scaleY) ?? component.scale ?? 1;
   if (scale === 0) return;
   const position = component[axis];
-  const initialPosition = component._initialPosition ?? position;
-  const base = component.offset ?? initialPosition;
+  const base = component.offset ?? component._initialPosition ?? position;
   // Where the container is going. A step starts from the target of its
   // running transition, unless something else (a window shift) has moved it
   // further in the travel direction; `nearest` from where it is.
@@ -97,6 +96,9 @@ function reveal(
   const gap = component.gap || 0;
   clipBand(component, axis, base, band);
   const extent = component[dimension] || 0;
+  // 2 * gap at the stage's edge is the primitives' withScrolling default
+  // (vynxc/solid 9ab7982, PROVENANCE.md); 0 at a clip is what it derived
+  // for a directly clipping parent. Row and Column's goldens pin both.
   const endInset = component.endOffset ?? (band.endClipped ? 0 : 2 * gap);
   const itemStart = selectedEl[axis] || 0;
   focusBleed(selectedEl, axis, bleed);
@@ -127,13 +129,16 @@ function reveal(
   request.upCount = component.upCount;
   request.stopLast = component.scrollStopLast;
   request.centerScroll = selectedEl.centerScroll === true;
-  const next = base - scale * revealOffset(request);
+  const offset = revealOffset(request);
+  const next = base - scale * offset;
 
   // One write, through the container's transition (Roku runs it natively).
   if (position === next) return;
   const onScrolled = component.onScrolled;
   if (onScrolled) {
-    onScrolled.call(component, component, next, next === initialPosition);
+    // At its start: a first item's focus bleed may hold the content just
+    // before it (offset < 0), which is still the start.
+    onScrolled.call(component, component, next, offset <= 0);
   }
   component[axis] = next;
   // Store the new position to keep track during animations
@@ -159,20 +164,31 @@ export function ensureSelectionVisible(
   reveal(component, isRow, 'nearest', selectedEl, selected, selected, true);
 }
 
+/**
+ * A jump (`scrollToIndex`): the list scrolls, so where it rests is taken
+ * first, as a step takes it. Otherwise a jump before any key became the
+ * rest, and `always`, `center` and `bounded` could not return to the start.
+ * Focus landing on the selected item does not take it: that can run when a
+ * list mounts, before its parent's layout has placed it.
+ */
+function jump(
+  component: ScrollableElement,
+  isRow: boolean,
+  selectedElement?: ElementNode | ElementText,
+): void {
+  if (component._initialPosition === undefined)
+    component._initialPosition = component[isRow ? 'x' : 'y'];
+  ensureSelectionVisible(component, isRow, selectedElement);
+}
+
 export const scrollRowIntoView = /* @__PURE__ */ (
   component: ElementNode,
   selectedElement?: ElementNode | ElementText,
-): void =>
-  ensureSelectionVisible(component as ScrollableElement, true, selectedElement);
+): void => jump(component as ScrollableElement, true, selectedElement);
 export const scrollColumnIntoView = /* @__PURE__ */ (
   component: ElementNode,
   selectedElement?: ElementNode | ElementText,
-): void =>
-  ensureSelectionVisible(
-    component as ScrollableElement,
-    false,
-    selectedElement,
-  );
+): void => jump(component as ScrollableElement, false, selectedElement);
 /*
   Auto Scrolling starts scrolling right away until the last item is shown. Keeping a full view of the list.
   Edge starts scrolling when it reaches the edge of the viewport.
