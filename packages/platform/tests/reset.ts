@@ -36,13 +36,16 @@ v.afterAll(() => {
   // resolved against one file's `navigator` must not answer the next file.
   resetServices();
   installServices(webServices);
+  // Every inset kind the input leaves out is zero, the keyboard included:
+  // the next file starts from a window with no insets and no keyboard.
   setChromeInset(0);
   updateViewport({
     width: 1920,
     height: 1080,
     scale: 1,
     safeArea: zeroInsets,
-    keyboardInset: 0,
+    insets: {},
+    keyboard: { height: 0 },
     reducedMotion: false,
   });
 });

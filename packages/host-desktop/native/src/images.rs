@@ -3,15 +3,23 @@
 //! A decoded image reaches JavaScript as `{ width, height, data, close() }`,
 //! the shape of an `ImageBitmap` plus its pixels. `data` is a `Uint8Array`
 //! over the decoder's own buffer, so nothing is copied on the way to
-//! `gl.texImage2D`, and `close()` frees the pixels at once instead of when
-//! the collector gets to them.
+//! `gl.texImage2D`, and `close()` frees the pixels at once.
+//!
+//! Hermes does neither for memory it is handed: it does not count it toward
+//! a collection, and detaching the buffer does not free it, a later
+//! collection does. So the pixels sit in a slot that the buffer and the
+//! image share. `close()` detaches the buffer, after which no view reaches
+//! the memory, and frees what is in the slot; the collector frees only what
+//! is still there. The renderer closes every image once it has uploaded it.
 
 use crate::gl::BITMAP_TAG;
 use crate::napi::*;
 use crate::runtime::invoke;
 use crate::worker::{self, Callback};
 use std::cell::Cell;
+use std::ffi::{c_void, CStr};
 use std::ptr;
+use std::rc::Rc;
 
 struct Decoded {
     width: u32,
@@ -70,8 +78,22 @@ thread_local! {
     static CLOSE: Cell<napi_ref> = const { Cell::new(ptr::null_mut()) };
 }
 
-/// `image.close()`: frees the pixels. The image is empty afterwards, and an
-/// upload of it throws.
+/// Decoded pixels, empty once freed. The `ArrayBuffer` JavaScript reads them
+/// through holds one share and the image another, until its `close()`; the
+/// last share to go frees what is left. Only the JavaScript thread has them.
+type Pixels = Rc<Cell<Option<Box<[u8]>>>>;
+
+unsafe fn share(pixels: &Pixels) -> *mut c_void {
+    Box::into_raw(Box::new(pixels.clone())).cast()
+}
+
+/// The finalizer of either share: `hint` is a `Box<Pixels>`.
+unsafe extern "C" fn release(_env: napi_env, _data: *mut c_void, hint: *mut c_void) {
+    drop(Box::from_raw(hint.cast::<Pixels>()));
+}
+
+/// `image.close()`: frees the pixels. The image is empty afterwards, an
+/// upload of it throws, and closing it again does nothing.
 unsafe extern "C" fn close(env: napi_env, info: napi_callback_info) -> napi_value {
     let mut this = ptr::null_mut();
     let mut argc = 0usize;
@@ -80,32 +102,63 @@ unsafe extern "C" fn close(env: napi_env, info: napi_callback_info) -> napi_valu
     if napi_check_object_type_tag(env, this, &BITMAP_TAG, &mut decoded) != NAPI_OK || !decoded {
         return throw(env, "close: not a decoded image");
     }
-    let mut key = ptr::null_mut();
-    node_api_create_property_key_utf8(env, c"data".as_ptr(), NAPI_AUTO_LENGTH, &mut key);
+    // The first close takes the image's share; a second finds none.
+    let mut pixels = ptr::null_mut();
+    if napi_remove_wrap(env, this, &mut pixels) != NAPI_OK || pixels.is_null() {
+        return undefined(env);
+    }
+    let pixels = Box::from_raw(pixels.cast::<Pixels>());
+    // `data` is read-only, so its buffer is the one over the pixels.
     let (mut data, mut buffer) = (ptr::null_mut(), ptr::null_mut());
-    napi_get_property(env, this, key, &mut data);
-    let (mut kind, mut length) = (0, 0usize);
-    if napi_get_typedarray_info(env, data, &mut kind, &mut length, ptr::null_mut(), &mut buffer, ptr::null_mut())
-        == NAPI_OK
-    {
-        // Fails on a buffer that is detached already: a second close.
-        napi_detach_arraybuffer(env, buffer);
+    napi_get_named_property(env, this, c"data".as_ptr(), &mut data);
+    let detached = napi_get_typedarray_info(
+        env,
+        data,
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        &mut buffer,
+        ptr::null_mut(),
+    ) == NAPI_OK
+        && napi_detach_arraybuffer(env, buffer) == NAPI_OK;
+    if detached {
+        drop(pixels.take());
     }
     undefined(env)
 }
 
 unsafe fn bitmap(env: napi_env, decoded: Decoded) -> napi_value {
-    let length = decoded.pixels.len();
-    let buffer = adopt_bytes(env, decoded.pixels);
+    let mut pixels = decoded.pixels.into_boxed_slice();
+    let (address, length) = (pixels.as_mut_ptr(), pixels.len());
+    let pixels: Pixels = Rc::new(Cell::new(Some(pixels)));
+    let mut buffer = ptr::null_mut();
+    napi_create_external_arraybuffer(env, address.cast(), length, Some(release), share(&pixels), &mut buffer);
     let mut data = ptr::null_mut();
     napi_create_typedarray(env, NAPI_UINT8_ARRAY, length, buffer, 0, &mut data);
     let mut object = ptr::null_mut();
     napi_create_object(env, &mut object);
-    napi_set_named_property(env, object, c"width".as_ptr(), number(env, decoded.width as f64));
-    napi_set_named_property(env, object, c"height".as_ptr(), number(env, decoded.height as f64));
-    napi_set_named_property(env, object, c"data".as_ptr(), data);
-    napi_set_named_property(env, object, c"close".as_ptr(), dereference(env, CLOSE.get()));
+    // Read-only, as an `ImageBitmap`'s are: `close()` relies on `data`.
+    let property = |name: &CStr, value: napi_value| napi_property_descriptor {
+        utf8name: name.as_ptr(),
+        name: ptr::null_mut(),
+        method: None,
+        getter: None,
+        setter: None,
+        value,
+        attributes: NAPI_ENUMERABLE,
+        data: ptr::null_mut(),
+    };
+    let properties = [
+        property(c"width", number(env, decoded.width as f64)),
+        property(c"height", number(env, decoded.height as f64)),
+        property(c"data", data),
+        property(c"close", dereference(env, CLOSE.get())),
+    ];
+    napi_define_properties(env, object, properties.len(), properties.as_ptr());
     napi_type_tag_object(env, object, &BITMAP_TAG);
+    // The image's share: `close()` takes it back, or the collector does.
+    let image_share = share(&pixels);
+    napi_wrap(env, object, image_share, Some(release), image_share, ptr::null_mut());
     object
 }
 
@@ -137,8 +190,9 @@ unsafe extern "C" fn decode_image(env: napi_env, info: napi_callback_info) -> na
     let mut multiply = false;
     napi_get_value_bool(env, premultiply, &mut multiply);
     // The one copy on this path: the worker cannot read memory the
-    // collector owns.
-    let encoded = std::slice::from_raw_parts(data, length).to_vec();
+    // collector owns. A null pointer (a closed image's `data`) comes only
+    // with a length of 0.
+    let encoded = if length == 0 { Vec::new() } else { std::slice::from_raw_parts(data, length).to_vec() };
     let done = Callback(reference(env, done));
     worker::submit(move || {
         let result = decode(&encoded, crop, multiply);

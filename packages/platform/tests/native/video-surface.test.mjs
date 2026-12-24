@@ -1,0 +1,103 @@
+// The NativeScript video surface (hosts/nativescript/video-surface.mjs): on
+// iOS and tvOS the scene's canvas layer lets the video under it through
+// only while a surface is live, and is opaque again, as it was, once the
+// last one is released. An opaque layer is not blended by the compositor.
+//
+// The module imports the NativeScript runtime, the platform and the shader:
+// those resolve to stand-ins here.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+
+const stubs = {
+  '@nativescript/core': 'export class GridLayout {}',
+  '@solid-multiplatform/platform':
+    'export const getRenderer = () => globalThis.videoSurfaceRenderer;',
+  '@solid-multiplatform/renderer/webgl/shaders': 'export const Cutout = {};',
+};
+registerHooks({
+  resolve(specifier, context, next) {
+    const source = stubs[specifier];
+    if (source === undefined) return next(specifier, context);
+    return {
+      url: 'data:text/javascript,' + encodeURIComponent(source),
+      shortCircuit: true,
+    };
+  },
+});
+const { nativeVideoSurface } =
+  await import('../../hosts/nativescript/video-surface.mjs');
+
+const registered = [];
+globalThis.videoSurfaceRenderer = {
+  registerShaderType: (name) => registered.push(name),
+};
+
+/** The host's root layout: it holds the surfaces' containers. */
+function fakeRoot() {
+  const children = [];
+  return {
+    children,
+    insertChild: (child, index) => children.splice(index, 0, child),
+    removeChild: (child) => children.splice(children.indexOf(child), 1),
+  };
+}
+
+/** The scene's Canvas view on Apple: `ios` is its UIView. */
+function appleCanvas() {
+  return { opacity: 1, ios: { opaque: true, layer: { opaque: true } } };
+}
+
+const opacity = (canvas) => ({
+  view: canvas.ios.opaque,
+  layer: canvas.ios.layer.opaque,
+});
+
+test('the scene layer is opaque again once the last surface is released', () => {
+  registered.length = 0;
+  const root = fakeRoot();
+  const canvas = appleCanvas();
+  const service = nativeVideoSurface(root, canvas);
+  assert.deepEqual(opacity(canvas), { view: true, layer: true });
+
+  const first = service.create();
+  assert.deepEqual(opacity(canvas), { view: false, layer: false });
+  const second = service.create();
+  assert.equal(root.children.length, 2);
+  // The shader is registered once, with the first surface.
+  assert.deepEqual(registered, ['cutout']);
+
+  first.release();
+  // A surface is still live: video may still show under the scene.
+  assert.deepEqual(opacity(canvas), { view: false, layer: false });
+  first.release();
+  assert.deepEqual(opacity(canvas), { view: false, layer: false });
+  second.release();
+  assert.deepEqual(opacity(canvas), { view: true, layer: true });
+  assert.equal(root.children.length, 0);
+
+  // A later video makes it transparent again, and its release restores it.
+  const third = service.create();
+  assert.deepEqual(opacity(canvas), { view: false, layer: false });
+  third.release();
+  assert.deepEqual(opacity(canvas), { view: true, layer: true });
+  assert.deepEqual(registered, ['cutout']);
+});
+
+test('a full-window surface shows the scene again when released', () => {
+  const canvas = appleCanvas();
+  const surface = nativeVideoSurface(fakeRoot(), canvas).create();
+  surface.fullWindow(true);
+  assert.equal(canvas.opacity, 0);
+  surface.release();
+  assert.equal(canvas.opacity, 1);
+  assert.deepEqual(opacity(canvas), { view: true, layer: true });
+});
+
+test('an Android canvas has no layer to change', () => {
+  const canvas = { opacity: 1, android: {} };
+  const service = nativeVideoSurface(fakeRoot(), canvas);
+  const surface = service.create();
+  surface.release();
+  assert.deepEqual(canvas, { opacity: 1, android: {} });
+});

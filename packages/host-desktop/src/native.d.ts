@@ -51,12 +51,16 @@ interface SolidIntl {
   zoneOffset(zone: string, epochSeconds: number): number;
 }
 
-/** A decoded image: 8-bit RGBA pixels, row by row from the top. */
+/**
+ * A decoded image: 8-bit RGBA pixels, row by row from the top. The pixels
+ * are the runtime's own memory, which the collector does not count: close
+ * the image once they are uploaded or copied.
+ */
 interface SolidDecodedImage {
   readonly width: number;
   readonly height: number;
   readonly data: Uint8Array;
-  /** Frees the pixels now rather than at the next collection. */
+  /** Frees the pixels now; `data` is empty afterwards. Closing again does nothing. */
   close(): void;
 }
 

@@ -64,19 +64,19 @@ export const HOST_SETTINGS: Partial<RendererMainSettings> = {
 };
 
 /**
- * Platform for the NativeScript runtime on Apple TV and iOS.
+ * Base platform for the NativeScript runtime. The hosts subclass it: the
+ * Android platform (hosts/android-tv/platform.android.ts) and the iOS and
+ * tvOS platform (hosts/apple/platform.ts).
  *
  * @remarks
  * Canvas sizing differs from {@link WebPlatform}, the canvas and the target
  * come from the host rather than the DOM, and the settings the host cannot
- * honour are corrected. The clock is inherited on purpose: the runtime
- * implements `performance.now()` natively from its monotonic platform
- * clock, and its `requestAnimationFrame` stamps frames on that same
- * timeline, so `deltaTime` and `elapsedTime` stay on one clock.
- * `CACurrentMediaTime` is monotonic too, but it counts from boot, and
- * mixing it with the frame stamps would put `elapsedTime` days off. The
- * loop runs on the runtime's `requestAnimationFrame`, and
- * `createImageBitmap` is the polyfill's.
+ * honour are corrected. The clock is inherited: `performance.now()`. Frames
+ * come from the runtime's `requestAnimationFrame` unless a subclass runs its
+ * own. The Apple platform does: a display link that is paused while no frame
+ * is requested, whose vsync stamps it moves onto the `performance.now()`
+ * clock (`CACurrentMediaTime` counts from boot, so a raw stamp would put
+ * `elapsedTime` days off). `createImageBitmap` is the polyfill's.
  */
 export class TvPlatform extends WebPlatform {
   /** The view {@link bindCanvas} registered; throws before that. */
