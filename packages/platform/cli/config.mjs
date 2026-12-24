@@ -170,17 +170,27 @@ export function validateConfig(raw, source = 'config', allowed = available) {
   const schemes = strings('deepLinks.schemes', config.deepLinks?.schemes);
   schemes.forEach((scheme, i) => {
     if (!/^[a-z][a-z0-9+.-]*$/.test(scheme) || /^(?:http|https)$/.test(scheme))
-      fail(`deepLinks.schemes[${i}]`, 'expected a custom URL scheme without "://"');
+      fail(
+        `deepLinks.schemes[${i}]`,
+        'expected a custom URL scheme without "://"',
+      );
   });
-  const hosts = strings('deepLinks.hosts', config.deepLinks?.hosts).map((host, i) => {
-    const name = host.replace(/^\*\./, '');
-    if (
-      name.length > 253 ||
-      !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(name)
-    )
-      fail(`deepLinks.hosts[${i}]`, 'expected a DNS host without protocol, port or path');
-    return host.toLowerCase();
-  });
+  const hosts = strings('deepLinks.hosts', config.deepLinks?.hosts).map(
+    (host, i) => {
+      const name = host.replace(/^\*\./, '');
+      if (
+        name.length > 253 ||
+        !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(
+          name,
+        )
+      )
+        fail(
+          `deepLinks.hosts[${i}]`,
+          'expected a DNS host without protocol, port or path',
+        );
+      return host.toLowerCase();
+    },
+  );
   const services = strings('services', config.services);
   // What the video package may do beyond playing: each needs an entry in
   // the app's manifest, which the build writes.
@@ -198,16 +208,51 @@ export function validateConfig(raw, source = 'config', allowed = available) {
       fail('video.' + key, 'expected true or false');
   }
 
-  // The desktop window's chrome is chosen at startup: the runtime builds the
-  // window before the app runs, so it cannot be an option of `desktopHost`.
+  // The desktop window's chrome and size are chosen at startup: the runtime
+  // builds the window before the app runs, so they cannot be options of
+  // `desktopHost`.
   const titleBars = ['native', 'custom', 'hidden'];
   const desktop = config.desktop ?? {};
-  if (!isObject(desktop)) fail('desktop', 'expected { titleBar }');
+  if (!isObject(desktop)) fail('desktop', 'expected { titleBar, window }');
   for (const key of Object.keys(desktop))
-    if (key !== 'titleBar')
-      fail('desktop.' + key, 'unknown key (known: titleBar)');
+    if (key !== 'titleBar' && key !== 'window')
+      fail('desktop.' + key, 'unknown key (known: titleBar, window)');
   if (desktop.titleBar !== undefined && !titleBars.includes(desktop.titleBar))
     fail('desktop.titleBar', 'expected one of ' + titleBars.join(', '));
+  // In layout units, as the app lays itself out: the display's scale makes
+  // them pixels. The runtime's limit is 65535 either way.
+  const windowKeys = ['width', 'height', 'minWidth', 'minHeight'];
+  const window = desktop.window;
+  if (window !== undefined) {
+    if (!isObject(window))
+      fail('desktop.window', 'expected { ' + windowKeys.join(', ') + ' }');
+    for (const [key, value] of Object.entries(window)) {
+      if (!windowKeys.includes(key))
+        fail(
+          'desktop.window.' + key,
+          'unknown key (known: ' + windowKeys.join(', ') + ')',
+        );
+      const least = key.startsWith('min') ? 0 : 1;
+      if (
+        typeof value !== 'number' ||
+        !Number.isFinite(value) ||
+        value < least ||
+        value > 65535
+      )
+        fail(
+          'desktop.window.' + key,
+          `expected a number from ${least} to 65535`,
+        );
+    }
+    if (
+      (window.minWidth ?? 0) > (window.width ?? 1280) ||
+      (window.minHeight ?? 0) > (window.height ?? 720)
+    )
+      fail(
+        'desktop.window',
+        'the minimum is larger than the size (1280 x 720 when not given)',
+      );
+  }
 
   if (config.signing !== undefined && !isObject(config.signing))
     fail('signing', 'expected an object keyed by target');
@@ -236,10 +281,7 @@ export function validateConfig(raw, source = 'config', allowed = available) {
     fail('tizen', 'expected { ' + tizenKeys.join(', ') + ' }');
   for (const key of Object.keys(tizen))
     if (!tizenKeys.includes(key))
-      fail(
-        'tizen.' + key,
-        'unknown key (known: ' + tizenKeys.join(', ') + ')',
-      );
+      fail('tizen.' + key, 'unknown key (known: ' + tizenKeys.join(', ') + ')');
   if (
     tizen.packageId !== undefined &&
     (typeof tizen.packageId !== 'string' ||
@@ -324,7 +366,10 @@ export function validateConfig(raw, source = 'config', allowed = available) {
     displayName: config.displayName,
     version: config.version,
     targets: [...config.targets],
-    desktop: { titleBar: desktop.titleBar },
+    desktop: {
+      titleBar: desktop.titleBar,
+      ...(window === undefined ? {} : { window: { ...window } }),
+    },
     icons: config.icons,
     splash: config.splash,
     deepLinks: { schemes, hosts },

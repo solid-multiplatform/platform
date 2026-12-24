@@ -5,8 +5,9 @@
 # fields, services, requests, idle, closing), then frame pacing, frames held
 # out of sight, idle and the stats line (tests/perf), then an app packaged,
 # moved and run from its package, then accessibility and the services of the
-# session bus, each on a bus of the test's own. Exits non-zero on the first
-# failure.
+# session bus, each on a bus of the test's own, then the window (its size at
+# several display scales, cursors, Back, closing, reduced motion). Exits
+# non-zero on the first failure.
 #
 #   bash tests/run.sh
 #
@@ -49,4 +50,9 @@ fi
 virtual node "$here/package/run.mjs"
 virtual node "$here/a11y/run.mjs"
 node "$here/services/run.mjs"
+# It starts its own X servers, one per screen size and display scale, so it
+# runs under X11 only and never on the caller's display.
+if [[ "$driver" == x11 ]]; then
+  node "$here/window/run.mjs"
+fi
 echo "desktop host tests passed"
