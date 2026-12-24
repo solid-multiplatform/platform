@@ -1,7 +1,7 @@
 import { ImageWorkerManager } from './lib/ImageWorker.js';
 import type { CoreRenderer } from './renderers/CoreRenderer.js';
 import { ColorTexture } from './textures/ColorTexture.js';
-import { ImageTexture } from './textures/ImageTexture.js';
+import { ImageTexture, isLocalPixels } from './textures/ImageTexture.js';
 import { NoiseTexture } from './textures/NoiseTexture.js';
 import { SubTexture } from './textures/SubTexture.js';
 import { Texture, TextureType } from './textures/Texture.js';
@@ -614,7 +614,7 @@ export class CoreTextureManager extends EventEmitter {
     // them behind an async capability probe only delays the first frame. The
     // default texture, which backs every plain-colour node, is one of them.
     const isImage = texture.type === TextureType.image;
-    const localPixels = isImage && typeof ImageData !== 'undefined' && (texture as ImageTexture).props.src instanceof ImageData;
+    const localPixels = isImage && isLocalPixels((texture as ImageTexture).props.src);
     if (isImage === true && !localPixels && this.initialized === false) {
       this.uploadTextureQueue.add(texture);
       this.stage.wakeLoop();
@@ -634,7 +634,7 @@ export class CoreTextureManager extends EventEmitter {
       // Focus colors need decoded Canvas pixels before this frame is painted.
       if (localPixels && this.renderer.mode === 'canvas' && (texture as ImageTexture).props.type !== 'compressed') {
         const image = texture as ImageTexture;
-        texture.textureData = { data: image.props.src as ImageData,
+        texture.textureData = { data: image.props.src as ImageData | HTMLCanvasElement,
           premultiplyAlpha: image.props.premultiplyAlpha ?? true };
         this.uploadTexture(texture);
         return;

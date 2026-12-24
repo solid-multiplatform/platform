@@ -1587,11 +1587,14 @@ export class RendererMain extends EventEmitter {
     stage.viewportW = o.appWidth = width;
     stage.viewportH = o.appHeight = height;
     o.devicePhysicalPixelRatio = dpr;
+    const ratioChanged = stage.pixelRatio !== logical*dpr;
     stage.pixelRatio = logical*dpr;
     stage.canvasH = this.canvas.height;
     this.root.w = width;
     this.root.h = height;
     stage.updateViewportBounds();
+    // Canvas text is a bitmap at the old ratio: rasterize it at the new one.
+    if (ratioChanged) stage.pixelRatioChanged();
     stage.requestRender();
   }
 

@@ -6,8 +6,8 @@ import {
   type JSX,
 } from 'solid-js';
 import type { Rect } from '../sdk/input.js';
-import { viewport } from '../sdk/viewport.js';
 import { Portal } from './portal.jsx';
+import { OVERLAY_GAP, overlayRoom } from './utils/overlayRoom.js';
 
 /** Handlers a control spreads to show a tooltip the way Apple describes. */
 export interface TooltipTrigger {
@@ -97,22 +97,29 @@ export interface TooltipProps {
 export function Tooltip(props: TooltipProps): JSX.Element {
   const visible = () =>
     typeof props.visible === 'function' ? props.visible() : props.visible;
+  // Placed in the safe room (the viewport less the safe area and the
+  // keyboard): on the preferred side of the anchor, on the other side when
+  // that one is too small and the other has more, then kept inside.
   const rect = () => {
     const a =
       typeof props.anchor === 'function' ? props.anchor() : props.anchor;
-    const width = props.width ?? Math.min(320, viewport().width - 32);
-    const height = 38;
-    const v = viewport();
-    const safe = v.insets.safeArea;
-    let y =
-      (props.placement ?? 'top') === 'top'
-        ? a.y - height - 8
-        : a.y + a.height + 8;
-    if (y < safe.top) y = a.y + a.height + 8;
-    if (y + height > v.height - safe.bottom)
-      y = Math.max(safe.top, a.y - height - 8);
-    const x = Math.max(safe.left, Math.min(a.x, v.width - safe.right - width));
-    return { x, y, width, height };
+    const room = overlayRoom();
+    const width = Math.min(props.width ?? 320, room.width);
+    const height = Math.min(38, room.height);
+    const gap = OVERLAY_GAP;
+    const bottom = room.y + room.height;
+    const above = a.y - gap - room.y;
+    const below = bottom - (a.y + a.height + gap);
+    let top = (props.placement ?? 'top') === 'top';
+    if (top && above < height && below > above) top = false;
+    else if (!top && below < height && above > below) top = true;
+    const y = top ? a.y - height - gap : a.y + a.height + gap;
+    return {
+      x: Math.max(room.x, Math.min(a.x, room.x + room.width - width)),
+      y: Math.max(room.y, Math.min(y, bottom - height)),
+      width,
+      height,
+    };
   };
   return (
     <Show when={visible()}>
