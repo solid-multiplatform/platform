@@ -248,15 +248,18 @@ A player that is not playing schedules nothing: no timer and no poll runs while 
 ### Playback callback cadence
 
 The contract leaves playback cadence to the engine. These measurements count
-callbacks during a three-second window after a local clip started playing.
+subscriber callbacks during a three-second window, half a second after a local
+clip (or, for HLS, the local test stream) started playing.
 
-| Engine                  | Callbacks | Window  | Callbacks per second |
-| ----------------------- | --------- | ------- | -------------------- |
-| Chromium browser player | 11        | 3.001 s | 3.67                 |
-| Firefox browser player  | 10        | 3.014 s | 3.32                 |
-| Media3 phone emulator   | 3         | 3.002 s | 1.00                 |
+| Engine                        | Callbacks | Window  | Callbacks per second |
+| ----------------------------- | --------- | ------- | -------------------- |
+| Chromium browser engine, file | 12        | 3.000 s | 4.00                 |
+| Chromium browser engine, HLS  | 12        | 3.000 s | 4.00                 |
+| Firefox browser engine, file  | 11        | 3.011 s | 3.65                 |
+| Firefox browser engine, HLS   | 12        | 3.002 s | 4.00                 |
+| Media3 phone emulator         | 3         | 3.002 s | 1.00                 |
 
-The browser player follows the media element's time events. Media3 polls once
+The browser engine follows the media element's time events. Media3 polls once
 per second during playback. The AVPlayer bridge registers a half-second
 observer, and the Roku adapter requests one-second position notifications.
 Apple and Roku still need runtime measurements.

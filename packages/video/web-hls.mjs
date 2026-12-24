@@ -9,7 +9,12 @@
  *   cannot set.
  * - hls.js's own buffer targets and retries.
  * - Idle: after `quiet()` nothing of hls.js runs. `stopLoad()` ends the
- *   stream, audio, subtitle and playlist timers; two more are hls.js's past
+ *   stream, audio, subtitle and playlist timers, but does not hold alone: a
+ *   fragment load it aborts puts its loader back to idle when the abort
+ *   settles (hls.js 1.7.3, base-stream-controller.ts resetFragmentLoading),
+ *   and the next tick loads on, fragment after fragment, up to the buffer
+ *   target. `pauseBuffering()` first keeps every loader from taking another
+ *   fragment; `startLoad()` resumes both. Two more timers are hls.js's past
  *   it, and are replaced here. The gap controller ticks every 100 ms for as
  *   long as media is attached (hls.js 1.7.3, gap-controller.ts:89); here it
  *   ticks only while the element plays, or seeks with loading on. The ABR
@@ -180,6 +185,7 @@ export function createHls(Hls, video, request, events) {
     },
     /** Stops everything hls.js would do while the element waits. */
     quiet() {
+      hls.pauseBuffering();
       hls.stopLoad();
       parts.abr?.clearTimer();
       sync();

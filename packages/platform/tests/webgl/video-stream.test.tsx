@@ -18,6 +18,7 @@ import { createWebVideo, webVideo } from '../../../video/web.mjs';
 const plays = server.browser === 'chromium' || server.browser === 'firefox';
 const at = (path: string) => new URL(path, location.origin).href;
 const VOD = at('/__video/stream/master.m3u8');
+const HLS_TYPE = 'application/vnd.apple.mpegurl';
 
 // The page's own timers, unwrapped: waiting must not count as scheduling.
 const sleep = (
@@ -323,6 +324,124 @@ describe.runIf(plays)('HLS through hls.js', () => {
   );
 
   test(
+    'zapping: the last of many loads wins, and nothing of the others runs on',
+    { timeout: 40000 },
+    async () => {
+      const idle = pending.size;
+      const { player, container } = await create();
+      try {
+        const loads: Promise<void>[] = [];
+        for (let i = 0; i < 8; i++)
+          loads.push(
+            player.load({
+              src: i % 3 === 1 ? at('/__video/audio.webm') : VOD,
+              startAt: i,
+            }),
+          );
+        const results = await Promise.allSettled(loads);
+        expect(
+          results.map((result) =>
+            result.status === 'fulfilled'
+              ? 'loaded'
+              : (result.reason as { code: string }).code,
+          ),
+        ).toEqual([...Array(7).fill('aborted'), 'loaded']);
+        expect(player.snapshot.state).toBe('paused');
+        expect(player.snapshot.position).toBeCloseTo(7, 0);
+        expect(container.querySelectorAll('video')).toHaveLength(1);
+        expect(pending.size).toBe(idle);
+        await player.play();
+        await until(() => player.snapshot.position > 7.5, 'playing');
+        await player.pause();
+        expect(pending.size).toBe(idle);
+      } finally {
+        await player.dispose();
+        cleanUp();
+      }
+    },
+  );
+
+  test(
+    'a seek while paused loads what it shows, then loads and schedules nothing',
+    { timeout: 30000 },
+    async () => {
+      const session = 'seek-' + Date.now();
+      const idle = pending.size;
+      const { player, video } = await create();
+      try {
+        await player.load({
+          src: at('/__video/hls?session=' + session),
+          type: 'application/x-mpegURL',
+        });
+        // The engine hears `seeked` before this listener does.
+        const seeked = new Promise((resolve) =>
+          video.addEventListener('seeked', resolve, { once: true }),
+        );
+        await player.seek(40);
+        await seeked;
+        // hls.js answers `seeked` with one tick of each loader, on the next
+        // task; they find loading stopped and schedule nothing more.
+        await sleep(50);
+        expect(player.snapshot).toMatchObject({ state: 'paused' });
+        expect(player.snapshot.position).toBeCloseTo(40, 0);
+        expect(pending.size).toBe(idle);
+        const before = await stats(session);
+        await sleep(1500);
+        expect((await stats(session)).segments).toBe(before.segments);
+        expect(pending.size).toBe(idle);
+        await player.play();
+        await until(() => player.snapshot.position > 41, 'playing from 40 s');
+      } finally {
+        await player.dispose();
+        cleanUp();
+      }
+    },
+  );
+
+  test(
+    'a stream that fails while playing ends in error where it failed, and holds nothing',
+    { timeout: 40000 },
+    async () => {
+      // A live playlist over the VOD segments that disappears once playing:
+      // hls.js gives up on reloading it.
+      const lines = [
+        '#EXTM3U',
+        '#EXT-X-VERSION:6',
+        '#EXT-X-TARGETDURATION:1',
+        `#EXT-X-MAP:URI="${at('/__video/stream/init-stream0.m4s')}"`,
+      ];
+      for (let i = 1; i <= 20; i++)
+        lines.push(
+          '#EXTINF:1.000000,',
+          at(`/__video/stream/chunk-stream0-${String(i).padStart(5, '0')}.m4s`),
+        );
+      const src = URL.createObjectURL(
+        new Blob([lines.join('\n') + '\n'], { type: 'application/x-mpegURL' }),
+      );
+      const idle = pending.size;
+      const { player } = await create();
+      try {
+        await play(player, { src, type: 'application/x-mpegURL' });
+        URL.revokeObjectURL(src);
+        await until(() => player.snapshot.state === 'error', 'error', 30000);
+        const failed = player.snapshot;
+        expect(failed.error?.code).toBe('network');
+        expect(failed.position).toBeGreaterThan(1);
+        await sleep(1000);
+        expect(player.snapshot).toBe(failed);
+        expect(pending.size).toBe(idle);
+        // The player loads again.
+        await player.load({ src: VOD });
+        expect(player.snapshot.state).toBe('paused');
+        expect(player.snapshot.error).toBeNull();
+      } finally {
+        await player.dispose();
+        cleanUp();
+      }
+    },
+  );
+
+  test(
     'a paused live stream loads nothing and schedules nothing',
     { timeout: 40000 },
     async () => {
@@ -394,4 +513,59 @@ describe.runIf(plays)('HLS with the path chosen by the engine', () => {
       }
     },
   );
+
+  test(
+    "on a TV whose own HLS refuses the stream, hls.js gets one try ('auto')",
+    { timeout: 30000 },
+    async ({ skip }) => {
+      // A Tizen user agent whose element claims HLS: this browser has none,
+      // so the element fails the stream before its metadata.
+      skip(
+        document.createElement('video').canPlayType(HLS_TYPE) !== '',
+        'this browser plays HLS itself',
+      );
+      const agent = Object.getOwnPropertyDescriptor(navigator, 'userAgent');
+      const canPlayType = HTMLMediaElement.prototype.canPlayType;
+      Object.defineProperty(navigator, 'userAgent', {
+        configurable: true,
+        get: () =>
+          'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) AppleWebKit/537.36',
+      });
+      HTMLMediaElement.prototype.canPlayType = function (type: string) {
+        return /mpegurl/i.test(type) ? 'maybe' : canPlayType.call(this, type);
+      };
+      const { player, video } = await create(webVideo);
+      try {
+        await play(player, { src: VOD });
+        expect(video.src.startsWith('blob:')).toBe(true);
+        expect(player.snapshot.error).toBeNull();
+      } finally {
+        HTMLMediaElement.prototype.canPlayType = canPlayType;
+        if (agent) Object.defineProperty(navigator, 'userAgent', agent);
+        else Reflect.deleteProperty(navigator, 'userAgent');
+        await player.dispose();
+        cleanUp();
+      }
+    },
+  );
+
+  test("'native' in a browser without its own HLS fails as unsupported-format", async ({
+    skip,
+  }) => {
+    skip(
+      document.createElement('video').canPlayType(HLS_TYPE) !== '',
+      'this browser plays HLS itself',
+    );
+    const { player } = await create(createWebVideo({ hls: 'native' }));
+    try {
+      await expect(player.load({ src: VOD })).rejects.toMatchObject({
+        name: 'PlayerError',
+        code: 'unsupported-format',
+      });
+      expect(player.snapshot.state).toBe('error');
+    } finally {
+      await player.dispose();
+      cleanUp();
+    }
+  });
 });

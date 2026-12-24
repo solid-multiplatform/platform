@@ -152,13 +152,17 @@ function webDriver(surface, options, keySystems) {
     source.hls ? source.hls.tracks() : elementTracks().patch;
   // Nothing of hls.js runs while the element waits.
   const idle = () => source?.hls?.quiet();
-  // A failure of the source in place.
+  // A failure of the source in place. What the torn-down media does next
+  // (its position back to 0, its tracks gone) is not the source's: the
+  // snapshot keeps where it failed.
   const fail = (error) => {
     if (!source) return;
     if (!source.ready) return source.fail?.(error);
-    source.hls?.destroy();
-    source.hls = null;
-    report(reported(error));
+    const own = source;
+    own.hls?.destroy();
+    own.hls = null;
+    own.report(reported(error));
+    own.report = () => {};
   };
 
   const handlers = {
