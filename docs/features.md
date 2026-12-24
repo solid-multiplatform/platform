@@ -227,6 +227,7 @@ Notes:
 - `jobs` (`src/sdk/services.ts`), android, android-tv: Only when the app passes `jobs` to the host (`services: { jobs }`), as the probe does.
 - `jobs` (`src/sdk/services.ts`), ios: The app installs `appleJobs` with its background task identifiers. Not probed on the simulator.
 - `request` (`src/sdk/services.ts`), web: The showcase probe reads back a `data:` URL in headless Chromium, but `apps/showcase` (the app track's) carries no `feature-matrix verifies` line. Behaviour test in services-u02.
+- `request` (`src/sdk/services.ts`), roku: Since that run, an abort or a `timeoutMs` deadline rejects at once and the firmware's later answer is dropped (the firmware's fetch takes no signal), and headers may be a `Headers` object or pairs. That is unit-tested only; no device run has aborted a request.
 - `clipboard` (`src/sdk/device.ts`), web: The showcase probe round-trips a value in headless Chromium, but `apps/showcase` (the app track's) carries no `feature-matrix verifies` line. Behaviour test in services-u02.
 - `clipboard` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `share` (`src/sdk/device.ts`), web: The showcase probe reports unverified: it opens the system share sheet.
@@ -279,7 +280,7 @@ Notes:
 - `videoPlayer` (`@solid-multiplatform/video/scene`), roku: The Roku adapter (`packages/video/roku.mjs`) drives a SceneGraph Video node of its own; `<Video>` of `/scene` does not run there.
 - `videoPlayer` (`@solid-multiplatform/video/scene`), desktop-linux, desktop-windows, desktop-macos: PR #154 embeds libmpv in the desktop runtime and plays through `<Video>`.
 - `mediaCapabilities` (`src/sdk/drm.ts`), web: Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02.
-- `mediaCapabilities` (`src/sdk/drm.ts`), roku: `rokuServices` installs it (`packages/platform/hosts/roku/services.ts`); it reports FairPlay, which a Roku does not play (services-u06). No device run has checked it.
+- `mediaCapabilities` (`src/sdk/drm.ts`), roku: `rokuServices` installs it (`packages/platform/hosts/roku/services.ts`). The first `get()` asks `roDeviceInfo` once on the Task thread (`CanDecodeVideo`, `CanDecodeAudio`, `GetDrmInfoEx`, `GetDisplayProperties`); when that fails it reports the documented baseline (PlayReady, Widevine, H.264, AAC, no HEVC, no HDR). It never reports FairPlay. The mapping and the single query are unit-tested; the BrightScript query ran only in a simulator, and no device run has checked it.
 - `camera` (`src/sdk/capture.ts`), web: The showcase probe reports unverified: it asks for the camera.
 - `camera` (`src/sdk/capture.ts`), android, android-tv: Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES` in `providers/android/manifest.ts`): written but not verified on a device.
 - `microphone` (`src/sdk/capture.ts`), web: The showcase probe reports unverified: it asks for the microphone.

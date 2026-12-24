@@ -6,7 +6,8 @@
 //     then exits the channel);
 //   - the links service has the launch deep link and hears input events;
 //   - a setting written on one launch is read on the next;
-//   - deviceInfo and locale answer from the device;
+//   - deviceInfo, locale and mediaCapabilities answer from the device;
+//   - an aborted request rejects at once;
 //   - nothing is scheduled once the scene has settled;
 //   - a held arrow repeats until its release;
 //   - launched with contentId=boot-error, the app throws while starting;
@@ -22,6 +23,7 @@ import {
 import {
   activeElement,
   deviceInfo,
+  mediaCapabilities,
   type ElementNode,
 } from '@solid-multiplatform/platform';
 import {
@@ -175,6 +177,23 @@ async function report(): Promise<void> {
   } catch (error) {
     log('FETCH missing rejected ' + String(error).slice(0, 120));
   }
+  // Aborted while the firmware's fetch is on its way: it rejects at once.
+  const controller = new AbortController();
+  const aborted = request('https://example.com/', {
+    signal: controller.signal,
+  });
+  controller.abort();
+  try {
+    await aborted;
+    log('FETCH abort resolved');
+  } catch (error) {
+    log('FETCH abort rejected ' + (error as Error).name);
+  }
+
+  // What the device plays, as roDeviceInfo answers on the Task thread.
+  const asked = Date.now();
+  const caps = await mediaCapabilities();
+  log(`CAPS ${JSON.stringify(caps)} ms=${Date.now() - asked}`);
 }
 
 function Modal(props: { close: () => void }): JSXElement {

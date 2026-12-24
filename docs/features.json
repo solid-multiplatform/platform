@@ -1003,7 +1003,8 @@
             },
             "roku": {
               "status": "device",
-              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a public HTTPS page returns 200 and a missing host fails; HOST RESULT passed=48 failed=0)"
+              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a public HTTPS page returns 200 and a missing host fails; HOST RESULT passed=48 failed=0)",
+              "note": "Since that run, an abort or a `timeoutMs` deadline rejects at once and the firmware's later answer is dropped (the firmware's fetch takes no signal), and headers may be a `Headers` object or pairs. That is unit-tested only; no device run has aborted a request."
             },
             "desktop-linux": {
               "status": "tested",
@@ -1685,7 +1686,7 @@
             },
             "roku": {
               "status": "preview",
-              "note": "`rokuServices` installs it (`packages/platform/hosts/roku/services.ts`); it reports FairPlay, which a Roku does not play (services-u06). No device run has checked it."
+              "note": "`rokuServices` installs it (`packages/platform/hosts/roku/services.ts`). The first `get()` asks `roDeviceInfo` once on the Task thread (`CanDecodeVideo`, `CanDecodeAudio`, `GetDrmInfoEx`, `GetDisplayProperties`); when that fails it reports the documented baseline (PlayReady, Widevine, H.264, AAC, no HEVC, no HDR). It never reports FairPlay. The mapping and the single query are unit-tested; the BrightScript query ran only in a simulator, and no device run has checked it."
             },
             "android": {
               "status": "tested",
