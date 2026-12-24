@@ -9,6 +9,13 @@ import {
   setDefaultPlatform,
 } from '@solid-multiplatform/renderer/platform';
 import { ApplePlatform, bindAppleCanvas } from '../hosts/apple/platform.js';
+// The renderer's own frame loop, which no package export names: the link's
+// pausing is only right if it holds under the loop's real request pattern
+// (in-frame requests, the wake fallback's cancel, stop on destroy).
+import {
+  FrameLoop,
+  type LoopHost,
+} from '../../renderer/webgl/src/core/loop.js';
 
 /** A `CADisplayLink`: what the platform sets, and a vsync to fire it. */
 class FakeLink {
@@ -295,6 +302,117 @@ describe('ApplePlatform frames', () => {
     expect(links).toHaveLength(2);
     expect(links[1]!.vsync(5000.033)).toBe(true);
     expect(ran).toEqual(['later']);
+  });
+});
+
+describe("ApplePlatform under the renderer's frame loop", () => {
+  /** A loop owner that needs `frames` more frames, and logs each drawn. */
+  const owner = (frames: number) => {
+    let left = frames;
+    const drawn: { time: number; dt: number }[] = [];
+    const host: LoopHost = {
+      needsFrame: () => left > 0,
+      animating: () => left > 0,
+      frame(time, dt) {
+        drawn.push({ time, dt });
+        left--;
+      },
+      idle() {},
+      paused() {},
+      maintain() {},
+      error(error) {
+        throw error;
+      },
+    };
+    return { host, drawn };
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('sleeps once an animation ends, and no vsync reaches it after', () => {
+    vi.spyOn(performance, 'now').mockReturnValue(100);
+    const { host, drawn } = owner(3);
+    const loop = new FrameLoop(new ApplePlatform(), host);
+    loop.wakeFallbackDelay = 50;
+    loop.schedule();
+    const created = link();
+    expect(created.paused).toBe(false);
+    let seconds = media;
+    const fired: boolean[] = [];
+    for (let i = 0; i < 5; i++) fired.push(created.vsync((seconds += 0.01)));
+    // Three frames drawn, one vsync apart on the performance.now() clock.
+    expect(drawn.map((frame) => Math.round(frame.time))).toEqual([
+      110, 120, 130,
+    ]);
+    expect(drawn.slice(1).map((frame) => Math.round(frame.dt))).toEqual([
+      10, 10,
+    ]);
+    expect(fired).toEqual([true, true, true, false, false]);
+    expect(created.paused).toBe(true);
+    // The idle maintenance timer runs; nothing wakes the link.
+    vi.advanceTimersByTime(1000);
+    expect(created.paused).toBe(true);
+  });
+
+  it('sleeps when the wake fallback ran the frame and cancelled the request (no vsync: the app is in the background)', () => {
+    const { host, drawn } = owner(1);
+    const loop = new FrameLoop(new ApplePlatform(), host);
+    loop.wakeFallbackDelay = 50;
+    loop.schedule();
+    const created = link();
+    expect(created.paused).toBe(false);
+    vi.advanceTimersByTime(60);
+    expect(drawn).toHaveLength(1);
+    expect(created.paused).toBe(true);
+  });
+
+  it('keeps running after a fallback frame that asks for more, then sleeps', () => {
+    const { host, drawn } = owner(3);
+    const loop = new FrameLoop(new ApplePlatform(), host);
+    loop.wakeFallbackDelay = 50;
+    loop.schedule();
+    const created = link();
+    vi.advanceTimersByTime(60);
+    expect(drawn).toHaveLength(1);
+    expect(created.paused).toBe(false);
+    let seconds = media;
+    for (let i = 0; i < 4; i++) created.vsync((seconds += 0.01));
+    expect(drawn).toHaveLength(3);
+    expect(created.paused).toBe(true);
+  });
+
+  it('sleeps when the renderer stops with a frame pending', () => {
+    const loop = new FrameLoop(new ApplePlatform(), owner(5).host);
+    loop.schedule();
+    loop.stop();
+    expect(link().paused).toBe(true);
+    expect(link().vsync(media + 0.01)).toBe(false);
+  });
+
+  it('sleeps through a capped loop’s timer waits', () => {
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    const { host, drawn } = owner(3);
+    const loop = new FrameLoop(new ApplePlatform(), host);
+    loop.targetFrameTime = 1000 / 30;
+    loop.schedule();
+    const created = link();
+    let seconds = media;
+    const pausedAfter: boolean[] = [];
+    for (let i = 0; i < 20 && drawn.length < 3; i++) {
+      created.vsync((seconds += 1 / 60));
+      pausedAfter.push(created.paused);
+      vi.advanceTimersByTime(1000 / 60);
+    }
+    expect(drawn).toHaveLength(3);
+    // A vsync the cap skips leaves a timer, not a request: the link sleeps.
+    expect(pausedAfter).toContain(true);
+    vi.advanceTimersByTime(1000);
+    expect(created.paused).toBe(true);
   });
 });
 

@@ -70,11 +70,22 @@ if (process.argv[2] === 'ios') {
 }
 JS
 corepack pnpm build "$target"
+# The probe build, kept aside: later CI steps build into the same platforms
+# folder (apple-ui-test.sh's runner app under derived-ui-tests, ios-dev.sh's
+# dev variant), and the launch and idle phases must install this one.
+built=$(find "targets/$target/platforms" -path '*/Debug-*simulator/*.app' -type d | head -1)
+test -d "$built"
+rm -rf "$scratch/probe-app"
+mkdir -p "$scratch/probe-app"
+ditto "$built" "$scratch/probe-app/$(basename "$built")"
 if [[ "$phase" == build ]]; then exit; fi
 fi
 cd "$scratch/swift-probe"
-app=$(find "targets/$target/platforms" -path '*/Debug-*simulator/*.app' -type d | head -1)
-test -d "$app"
+app=$(find "$scratch/probe-app" -mindepth 1 -maxdepth 1 -name '*.app' -type d 2>/dev/null | head -1 || true)
+if ! test -d "$app"; then
+  echo "::error::No probe build in $scratch/probe-app: run the build phase first"
+  exit 1
+fi
 bundle=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
 # The newest runtime's simulator of that model; if the image has none, its
 # first simulator of the family, with a warning.
@@ -145,6 +156,10 @@ check_idle() {
   local before after used percent
   before=$(cpu_seconds "$pid")
   sleep "$window"
+  if ! ps -p "$pid" > /dev/null; then
+    echo "::error::The app (pid $pid) exited during the idle window"
+    return 1
+  fi
   after=$(cpu_seconds "$pid")
   used=$(awk -v a="$before" -v b="$after" 'BEGIN { printf "%.2f", b - a }')
   percent=$(awk -v u="$used" -v w="$window" 'BEGIN { printf "%.2f", 100 * u / w }')
@@ -173,8 +188,13 @@ check_idle() {
     echo "::error::The idle scene used $percent% CPU, over 1% of the window"
     failed=1
   fi
-  if grep -Eq 'DisplayLinkCallbackHolder|display_link|canvas_native_raf|canvas_c::raf' "$main"; then
-    echo "::error::The canvas plugin's own display link (@nativescript/canvas: DisplayLinkCallbackHolder, canvas_native_raf) fires on the main thread while the scene is idle. That is a defect of the plugin (apple-hosts-16): patch the plugin, do not loosen this gate."
+  # The canvas plugin's display link (alpha.10): its WebGL context starts one
+  # when it is made (WebGLRenderingContextBase's constructor, continuous
+  # render mode on), through the Rust `display_link` crate (canvas_c::raf),
+  # and each vsync calls OnRafCallbackOnFrame, which swaps only a frame
+  # drawn since. The crate's name survives Rust mangling as well.
+  if grep -Eq 'display_link|canvas_c::raf|canvas_native_raf|OnRafCallback' "$main"; then
+    echo "::error::The canvas plugin's own display link (@nativescript/canvas: display_link::ios, canvas_c::raf, OnRafCallbackOnFrame) fires on the main thread while the scene is idle. That is a defect of the plugin's presentation (apple-hosts-16): stop it while the renderer is idle, do not loosen this gate."
     failed=1
   elif grep -Eq 'CA::Display::DisplayLink|CADisplayLink' "$main"; then
     echo "::error::A display link fires on the main thread while the scene is idle: the renderer's (ApplePlatform), NativeScript core's requestAnimationFrame or UIKit's is left running with nothing to draw."
