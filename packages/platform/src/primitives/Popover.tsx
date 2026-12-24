@@ -5,8 +5,8 @@ import { isElementNode } from '../core/utils.js';
 import type { Rect } from '../sdk/input.js';
 import type { SemanticsRole } from '../sdk/semantics.js';
 import { useTheme } from '../sdk/theme.jsx';
-import { viewport } from '../sdk/viewport.js';
 import { Modal } from './Modal.jsx';
+import { OVERLAY_GAP, overlayRoom } from './utils/overlayRoom.js';
 
 // Focus on the panel goes to the first of its children that takes it; with
 // none the panel keeps it.
@@ -40,40 +40,61 @@ export interface PopoverProps {
   children?: JSX.Element;
 }
 
+const clamp = (value: number, min: number, max: number) =>
+  Math.max(min, Math.min(value, max));
+
 /**
  * Anchored overlay following the Flutter `MenuAnchor` / Radix Popover pattern:
- * positioned next to its trigger, flipped when it would leave the safe area,
+ * positioned next to its trigger, flipped when it would leave the safe room,
  * dismissible by tapping the barrier or pressing Back/Escape.
+ *
+ * The panel is placed in window coordinates inside {@link overlayRoom} (the
+ * viewport less the safe area and the keyboard). It is never larger than the
+ * room, and it clips what it holds to its own box.
  */
 export function Popover(props: PopoverProps): JSX.Element {
   const theme = () => useTheme();
   const anchor = () =>
     typeof props.anchor === 'function' ? props.anchor() : props.anchor;
-  const width = () => props.width ?? 280;
-  const height = () => props.height ?? 240;
-  const gap = 8;
+  const gap = OVERLAY_GAP;
   const rect = () => {
     const a = anchor();
-    const v = viewport();
-    const safe = v.insets.safeArea;
-    const placement = props.placement ?? 'bottom';
+    const room = overlayRoom();
+    const width = Math.min(props.width ?? 280, room.width);
+    const height = Math.min(props.height ?? 240, room.height);
+    const right = room.x + room.width;
+    const bottom = room.y + room.height;
+    // Flip to the opposite side when the preferred one is too small for the
+    // panel and the opposite one has more room.
+    let placement = props.placement ?? 'bottom';
+    const below = bottom - (a.y + a.height + gap);
+    const above = a.y - gap - room.y;
+    const after = right - (a.x + a.width + gap);
+    const before = a.x - gap - room.x;
+    if (placement === 'bottom' && below < height && above > below)
+      placement = 'top';
+    else if (placement === 'top' && above < height && below > above)
+      placement = 'bottom';
+    else if (placement === 'right' && after < width && before > after)
+      placement = 'left';
+    else if (placement === 'left' && before < width && after > before)
+      placement = 'right';
     let x = a.x;
     let y = a.y + a.height + gap;
-    if (placement === 'top') y = a.y - height() - gap;
+    if (placement === 'top') y = a.y - height - gap;
     else if (placement === 'left') {
-      x = a.x - width() - gap;
+      x = a.x - width - gap;
       y = a.y;
     } else if (placement === 'right') {
       x = a.x + a.width + gap;
       y = a.y;
     }
-    // Flip when the preferred side leaves the safe area.
-    if (y + height() > v.height - safe.bottom) {
-      y = a.y - height() - gap;
-    }
-    if (y < safe.top) y = safe.top;
-    x = Math.max(safe.left, Math.min(x, v.width - safe.right - width()));
-    return { x, y, width: width(), height: height() };
+    return {
+      x: clamp(x, room.x, right - width),
+      y: clamp(y, room.y, bottom - height),
+      width,
+      height,
+    };
   };
   return (
     <Modal
@@ -81,10 +102,12 @@ export function Popover(props: PopoverProps): JSX.Element {
       onRequestClose={props.onRequestClose}
       label={props.label}
       transparent
+      useSafeArea={false}
       initialFocus={props.initialFocus}
     >
       <view
         {...rect()}
+        clipping
         color={theme().colors.surfaceRaised}
         borderRadius={theme().radius.medium}
         role={props.role ?? 'none'}
