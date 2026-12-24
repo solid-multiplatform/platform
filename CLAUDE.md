@@ -33,10 +33,10 @@ The structure is mid-restructure. The plan and its phase order are in the pull r
 Run from the repository root:
 
 ```sh
-corepack pnpm install
+corepack pnpm install --frozen-lockfile
 corepack pnpm build      # renderer, then platform
 corepack pnpm test       # renderer + platform (vitest, jsdom) + video
-corepack pnpm lint       # prettier check + oxlint (type-aware)
+corepack pnpm lint       # prettier check + oxlint (type-aware); build first
 ```
 
 From `packages/platform`:
@@ -50,7 +50,7 @@ bash tests/cli/projects-smoke.sh              # pack, init an app, build web/Tiz
 node bench/run.mjs --arms C --modes time,count --runs 3 --out <dir>
 ```
 
-Type-aware lint needs `packages/platform/examples/roku` installed (`corepack pnpm install` there) because its tsconfig extends a Roku SDK file.
+Type-aware lint reads types from `packages/*/dist`, so build before linting, and it needs `packages/platform/examples/roku` installed (`corepack pnpm install --frozen-lockfile` there; a plain install rewrites its lockfile) because its tsconfig extends a Roku SDK file. `prelint` stops with the command to run when either is missing.
 
 ## How things fit
 
@@ -59,7 +59,7 @@ Type-aware lint needs `packages/platform/examples/roku` installed (`corepack pnp
 - `src/core/focusManager.ts`: key handling and the focus path; takes a key event target.
 - `ElementNode.lng` is the backend's node, typed by the scene contract (`SceneNode`). Core and primitives may use only what the contract declares; a backend difference is fixed in the backend, never by branching in core.
 - Unit tests run against the renderer package's DOM backend in jsdom (`SOLIDTV_DOM_RENDERING` define in `vitest.config.ts`); each test imports `tests/setup.ts` itself. WebGL, Canvas and the Roku backend are covered by `tests/webgl` and the renderer's own tests.
-- The `@solidtv/source` import condition resolves package subpaths to TypeScript sources in tests and dev.
+- The `@solidtv/source` import condition resolves package subpaths to TypeScript sources in tests and dev. The vitest configs resolve every `@solid-multiplatform/renderer` subpath to its TypeScript source too (`rendererSources` in `vitest.config.ts`), so platform tests see a renderer edit without a build; the renderer's own tests, the video tests, `tests/native` and lint still read `dist`.
 - `cli/init.mjs` scaffolds an app from `cli/templates` and `examples/*`; `cli/renderer-archive.mjs` packs the workspace renderer for it.
 
 ## Devices and secrets

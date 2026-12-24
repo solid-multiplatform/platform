@@ -52,8 +52,12 @@ One dispatcher owns Back on every host:
    app shell; Back while it is open only cancels), or a function.
 
 Hosts construct one dispatcher beside the history and expose it as
-`HostContext.back`. Roku's Back, Android's hardware Back, a browser TV's Back
-key and the PS4 cancel button all call it. A browser toolbar/gesture Back
+`HostContext.back`. Roku's Back, Android's hardware Back, the Siri Remote's
+Menu on tvOS, a browser TV's Back key and the PS4 cancel button all call it.
+On tvOS each Menu press runs `handle()` once, however long it is held, and no
+Backspace reaches the scene's key handler; when nothing takes the press (the
+root screen with the default `'exit'` policy) the system returns to the Home
+screen, since tvOS has no exit action. A browser toolbar/gesture Back
 enters `HashRouter` with a traversal flag: a focus handler that consumes the
 press makes the router compensate with `go(-delta)`; otherwise the moved
 location is accepted. Exit exists on Roku, Android and Tizen/webOS; plain web

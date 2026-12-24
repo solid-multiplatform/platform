@@ -14,6 +14,11 @@ export interface ComputedLinearGradientValues {
   colors: string[];
   /** The corner radii to clip to; null when the node is square. */
   radius: Vec4 | null;
+  /**
+   * The gradient in the node's own space, built on first draw and kept
+   * until the props or the size change (`update` clears it).
+   */
+  gradient: CanvasGradient | null;
 }
 
 export const LinearGradient: CanvasShaderType<
@@ -37,6 +42,7 @@ export const LinearGradient: CanvasShaderType<
       y1: line * Math.sin(angle + Math.PI) + nHeight * 0.5,
       colors: this.props!.colors.map((value) => this.toColorString(value)),
       radius: clipRadius(this.props!.radius, nWidth, nHeight),
+      gradient: null,
     };
   },
   render(ctx, node, renderContext) {
@@ -53,19 +59,24 @@ export const LinearGradient: CanvasShaderType<
       ctx.clip();
     }
     renderContext();
-    const gradient = ctx.createLinearGradient(
-      tx + computed.x0,
-      ty + computed.y0,
-      tx + computed.x1,
-      ty + computed.y1,
-    );
-    const colors = computed.colors;
-    const stops = this.props!.stops;
-    for (let i = 0; i < colors.length; i++) {
-      gradient.addColorStop(stops[i]!, colors[i]!);
+    let gradient = computed.gradient;
+    if (gradient === null) {
+      gradient = computed.gradient = ctx.createLinearGradient(
+        computed.x0,
+        computed.y0,
+        computed.x1,
+        computed.y1,
+      );
+      const colors = computed.colors;
+      const stops = this.props!.stops;
+      for (let i = 0; i < colors.length; i++) {
+        gradient.addColorStop(stops[i]!, colors[i]!);
+      }
     }
     ctx.fillStyle = gradient;
-    ctx.fillRect(tx, ty, w, h);
+    ctx.translate(tx, ty);
+    ctx.fillRect(0, 0, w, h);
+    ctx.translate(-tx, -ty);
     if (radius !== null) {
       ctx.restore();
     }

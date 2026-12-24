@@ -24,7 +24,6 @@ const everywhere = [
   'deviceInfo',
   'fileSystem',
   'keepAwake',
-  'keyEvents',
   'lifecycle',
   'locale',
   'mediaSession',
@@ -33,6 +32,10 @@ const everywhere = [
   'secureStorage',
   'settings',
 ];
+// Installed where the host feeds keys: the Siri Remote's key bridge on tvOS.
+// iOS has no key input until a hardware-keyboard binding exists, so the
+// service must be absent there rather than listen where nothing arrives.
+const tvOnly = ['keyEvents'];
 // Installed by the host only when the application-delegate method they need
 // is live. Where it is not, the service is absent: reported, not a failure.
 const hooked = tv ? ['links'] : ['links', 'orientation'];
@@ -56,9 +59,17 @@ for (const name of phoneOnly) {
 }
 if (tv && installed('orientation'))
   failures.push('orientation must be unavailable on tvOS');
+for (const name of tvOnly) {
+  if (tv) {
+    if (!installed(name)) failures.push(name + ' is not installed');
+  } else if (installed(name))
+    failures.push(name + ' must be absent on iOS: nothing feeds it keys');
+  else console.log(name + ' absent on iOS, as required');
+}
 
 const probed = [
   ...everywhere,
+  ...(tv ? tvOnly : []),
   ...(tv ? [] : ['sceneSemantics']),
   // The share sheet is not presented: availability only.
   ...(tv ? [] : phoneOnly.filter((name) => name !== 'share')),

@@ -15,6 +15,12 @@ export interface ComputedRadialGradientValues {
   colors: string[];
   /** The corner radii to clip to; null when the node is square. */
   radius: Vec4 | null;
+  /**
+   * The gradient in the node's own space (divided by the scale when the
+   * gradient is elliptical), built on first draw and kept until the props or
+   * the size change (`update` clears it).
+   */
+  gradient: CanvasGradient | null;
 }
 
 export const RadialGradient: CanvasShaderType<
@@ -42,11 +48,12 @@ export const RadialGradient: CanvasShaderType<
       size: Math.min(pWidth, pHeight),
       colors: props.colors.map((value) => this.toColorString(value)),
       radius: clipRadius(props.radius, node.w, node.h),
+      gradient: null,
     };
   },
   render(ctx, node, renderContext) {
-    const { scaleX, scaleY, pivotX, pivotY, colors, size, radius } = this
-      .computed as ComputedRadialGradientValues;
+    const computed = this.computed as ComputedRadialGradientValues;
+    const { scaleX, scaleY, radius } = computed;
     const { tx, ty } = node.globalTransform!;
     const { w, h } = node.props;
     // The gradient is the node's shader, so it rounds the node's corners
@@ -58,39 +65,37 @@ export const RadialGradient: CanvasShaderType<
       ctx.clip();
     }
     renderContext();
-    let x = tx + pivotX;
-    let y = ty + pivotY;
-    const stops = this.props!.stops;
-
-    if (scaleX === scaleY) {
-      const gradient = ctx.createRadialGradient(x, y, 0, x, y, size);
-
+    let gradient = computed.gradient;
+    if (gradient === null) {
+      const x = computed.pivotX / scaleX;
+      const y = computed.pivotY / scaleY;
+      gradient = computed.gradient = ctx.createRadialGradient(
+        x,
+        y,
+        0,
+        x,
+        y,
+        computed.size,
+      );
+      const colors = computed.colors;
+      const stops = this.props!.stops;
       for (let i = 0; i < colors.length; i++) {
         gradient.addColorStop(stops[i]!, colors[i]!);
       }
-
-      ctx.fillStyle = gradient;
-      ctx.fillRect(tx, ty, w, h);
-      if (radius !== null) {
-        ctx.restore();
-      }
-      return;
     }
-
-    ctx.save();
-    ctx.scale(scaleX, scaleY);
-    x = x / scaleX;
-    y = y / scaleY;
-    const gradient = ctx.createRadialGradient(x, y, 0, x, y, size);
-
-    for (let i = 0; i < colors.length; i++) {
-      gradient.addColorStop(stops[i]!, colors[i]!);
-    }
-
     ctx.fillStyle = gradient;
-    ctx.fillRect(tx / scaleX, ty / scaleY, w / scaleX, h / scaleY);
 
-    ctx.restore();
+    if (scaleX === scaleY) {
+      ctx.translate(tx, ty);
+      ctx.fillRect(0, 0, w, h);
+      ctx.translate(-tx, -ty);
+    } else {
+      ctx.save();
+      ctx.translate(tx, ty);
+      ctx.scale(scaleX, scaleY);
+      ctx.fillRect(0, 0, w / scaleX, h / scaleY);
+      ctx.restore();
+    }
     if (radius !== null) {
       ctx.restore();
     }

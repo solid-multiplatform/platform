@@ -13,19 +13,24 @@ export function runAppleTV(loadApp, options = {}) {
   return runNativeApp(
     'apple-tv',
     loadApp,
-    (canvas, bridge, platform, root) => {
+    (canvas, bridge, platform, root, _history, back) => {
       // Lazy providers: nothing is constructed until the app uses a service.
+      // The key bridge is the app's key source, so the key-events service
+      // (shortcuts, media keys) listens on it.
       const removeServices = installServices({
         ...appleServices({
           form: 'tv',
           links: liveDelegateHook(links, 'application:openURL:options:'),
+          keyTarget: bridge,
         }),
         videoSurface: () =>
           import('../nativescript/video-surface.mjs').then((m) =>
             m.nativeVideoSurface(root, canvas),
           ),
       });
-      const remote = bindRemote(bridge, Application.ios.window);
+      // Menu is Back: it runs the dispatcher the screen history registers
+      // with, and goes Home only when nothing took it.
+      const remote = bindRemote(bridge, Application.ios.window, { back });
       // The system's overscan safe area in scene units; the scene keeps its
       // design size.
       const stopViewport = bindTVViewport(
