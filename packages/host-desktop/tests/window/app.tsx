@@ -7,15 +7,18 @@
 //   turn of the loop; with `shrink`, after `setSize(300, 200)` too.
 // - `cursor`: the cursor the runtime shows as the pointer crosses a text
 //   node, a button and empty space, and that a settled scene calls nothing.
-// - `back`: two screens of a screen history; the mouse's back button,
-//   Alt+Left and Escape.
+// - `back`: a screen history of keyed cards and a detail screen; the
+//   mouse's back button, Alt+Left, Escape and Left on the detail screen,
+//   and the card focused after Back though `restore` reordered them.
 // - `close`: a close listener that refuses, a real close request from the
 //   window manager (`STEP wm-close`), then one that accepts.
 // - `quit`: a close listener that refuses, then the system's quit.
-// - `motion`: the system's reduced-motion setting at start, after run.mjs
-//   changed it (`STEP flip`) and the window gained focus.
-import { onCleanup } from 'solid-js';
-import { createScreenHistory } from '@solid-multiplatform/platform/app';
+// - `motion`: the system's reduced-motion setting at start, an animation
+//   started while it is on, and the setting after run.mjs changed it
+//   (`STEP flip`) and the window gained focus.
+import { createSignal, onCleanup, Show } from 'solid-js';
+import { activeElement, type ElementNode } from '@solid-multiplatform/platform';
+import { createScreenHistory, List } from '@solid-multiplatform/platform/app';
 import { startApp, type HostContext } from '@solid-multiplatform/platform/host';
 import { viewport } from '@solid-multiplatform/platform/viewport';
 import {
@@ -50,26 +53,56 @@ function press([scancode, keycode]: number[], modifiers = 0): void {
 }
 
 let context!: HostContext<DesktopSurface>;
+let button: ElementNode | undefined;
 let path = (): string => '';
 let push = (_path: string): void => {};
+const cards = new Map<string, ElementNode>();
+const [order, setOrder] = createSignal(['a', 'b', 'c']);
+
+/** Keyed cards, and a detail screen over them; Back reorders the cards. */
+function Screens() {
+  const history = createScreenHistory<undefined>({
+    capture: () => undefined,
+    restore: () => {
+      setOrder(['c', 'a', 'b']);
+    },
+    fallbackPath: '/',
+  });
+  path = () => history.current().path;
+  push = (to) => history.push(to);
+  return (
+    <view width={1280} height={720}>
+      <Show
+        when={path() === '/detail'}
+        fallback={
+          <List focusKey="cards" each={order()} itemKey={(id: string) => id}>
+            {(id: string) => (
+              <view
+                id={id}
+                width={300}
+                height={200}
+                ref={(node: ElementNode) => cards.set(id, node)}
+              />
+            )}
+          </List>
+        }
+      >
+        <view id="detail" width={1280} height={720} autofocus />
+      </Show>
+    </view>
+  );
+}
 
 function App(host: HostContext<DesktopSurface>) {
   context = host;
   onCleanup(() => console.log('DISPOSED'));
-  if (mode === 'back') {
-    const history = createScreenHistory<undefined>({
-      capture: () => undefined,
-      restore: () => undefined,
-      fallbackPath: '/',
-    });
-    path = () => history.current().path;
-    push = (to) => history.push(to);
-  }
+  if (mode === 'back') return <Screens />;
   return (
     <view width={1280} height={720} color={0x101010ff}>
       {/* A text node, a button and, below them, empty space. */}
       <view x={100} y={100} width={200} height={100} cursorStyle="text" />
       <view
+        ref={button}
         x={400}
         y={100}
         width={200}
@@ -137,11 +170,16 @@ async function cursor(): Promise<void> {
 }
 
 async function back(): Promise<void> {
+  await turn();
+  cards.get('b')!.setFocus();
+  await turn();
   const paths: string[] = [path()];
+  const focused: Array<string | undefined> = [activeElement()?.id];
   const step = async (action: () => void): Promise<void> => {
     action();
     await sleep(100);
     paths.push(path());
+    focused.push(activeElement()?.id);
   };
   await step(() => push('/detail'));
   // The mouse's back button: SDL's button 4 (X1).
@@ -157,6 +195,9 @@ async function back(): Promise<void> {
   // Neither is a plain Left.
   await step(() => press(LEFT));
   result.paths = paths;
+  result.focused = focused;
+  // Focus came back by key: the card was second and is now last.
+  result.order = order();
 }
 
 async function close(): Promise<void> {
@@ -204,6 +245,12 @@ async function motion(): Promise<void> {
   const seen: boolean[] = [viewport().reducedMotion];
   await until(() => viewport().reducedMotion !== seen[0], 2000);
   seen.push(viewport().reducedMotion);
+  if (viewport().reducedMotion) {
+    // With the preference on, an animation lands at once and runs no frame.
+    const controller = button!.animate({ y: 300 }, { duration: 1000 });
+    controller.start();
+    result.animation = [button!.y, controller.state];
+  }
   if (options.includes('flip')) {
     console.log('STEP flip');
     // run.mjs changes the setting; the window gaining focus is when the

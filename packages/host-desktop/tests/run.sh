@@ -50,9 +50,7 @@ fi
 virtual node "$here/package/run.mjs"
 virtual node "$here/a11y/run.mjs"
 node "$here/services/run.mjs"
-# It starts its own X servers, one per screen size and display scale, so it
-# runs under X11 only and never on the caller's display.
-if [[ "$driver" == x11 ]]; then
-  node "$here/window/run.mjs"
-fi
+# It starts its own X servers, one per screen size and display scale, never
+# on the caller's display; under another driver it says so and skips.
+node "$here/window/run.mjs"
 echo "desktop host tests passed"

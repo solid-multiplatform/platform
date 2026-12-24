@@ -332,8 +332,12 @@ try {
       '/detail', // Escape is not Back
       '/detail', // nor a plain Left
     ]);
+    // Back focuses the card that was focused, though `restore` moved it
+    // from second to last.
+    assert.deepEqual(report.focused, ['b', 'detail', 'b', 'detail', 'b', 'detail', 'detail', 'detail']);
+    assert.deepEqual(report.order, ['c', 'a', 'b']);
     console.log(
-      'window: the mouse back button and Alt+Left go back; Escape and Left do not',
+      'window: the mouse back button and Alt+Left go back and focus the same card after a reorder; Escape and Left do not',
     );
   }
 
@@ -454,6 +458,8 @@ try {
         flip ? [false, true, false] : [false, true],
         kind,
       );
+      // An animation started while it was on landed at once.
+      assert.deepEqual(report.animation, [300, 'stopped'], kind);
       assert.deepEqual(errors, [], kind);
       assert.ok(
         report.idleWakeups <= 1,
@@ -472,7 +478,7 @@ try {
     }
     await stopped(daemon.child);
     console.log(
-      'window: reduced motion from the portal (GNOME, KDE, the appearance key, a version 1 portal), read again when the window gains focus; not reduced without a portal or a bus; idle afterwards',
+      'window: reduced motion from the portal (GNOME, KDE, the appearance key, a version 1 portal), an animation landing at once while it is on, read again when the window gains focus; not reduced without a portal or a bus; idle afterwards',
     );
   }
   console.log('window tests passed');

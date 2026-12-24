@@ -409,7 +409,7 @@
             },
             "desktop-linux": {
               "status": "preview",
-              "note": "The desktop host feeds the same sink; secondary clicks arrive as button 2 and the wheel in layout pixels. The runtime exposes no cursor-shape API, so `setCursor` is not implemented, and no desktop-runtime test drives a context menu."
+              "note": "The desktop host feeds the same sink; secondary clicks arrive as button 2 and the wheel in layout pixels. The cursor follows `cursorStyle` through the runtime's system cursors (`packages/host-desktop/tests/window/run.mjs`, desktop-runtime.yml: linux: text, pointer and default as the pointer crosses a text node, a button and empty space; SDL called only on a change and never in a settled scene), and hover is checked by `packages/host-desktop/tests/host/run.mjs`. No desktop-runtime test drives a context menu or a tooltip."
             },
             "tizen,webos,vizio,roku,android-tv,apple-tv": {
               "status": "unavailable",
@@ -473,9 +473,14 @@
               "status": "preview",
               "note": "The Siri Remote's Menu goes through the dispatcher once per press; at the root the system returns to the Home screen. `packages/platform/tests/native-device/apple-probe/TVRemoteTests.swift` (test.yml: apple (apple-tv), Check tvOS remote) drives it with XCUIRemote in a simulator but has not run in CI yet, and no test asserts keyed restore."
             },
-            "desktop-linux,desktop-windows,desktop-macos": {
-              "status": "unavailable",
-              "note": "The desktop host does not yet supply a dispatcher or exit action; an app's screen history still traverses its history but root Back has no exit."
+            "desktop-linux": {
+              "status": "tested",
+              "evidence": "packages/host-desktop/tests/window/run.mjs (desktop-runtime.yml: linux; the host supplies a memory history and the Back dispatcher; a keyed card opens a detail screen, `restore` reorders the cards, and the mouse's back button and Alt+Left go Back and focus the same card; Escape and a plain Left do not go Back)",
+              "note": "At the root Back does nothing: closing the window ends a desktop app."
+            },
+            "desktop-windows,desktop-macos": {
+              "status": "preview",
+              "note": "The same host code: the mouse's back button, Alt+Left on Windows and Cmd+[ on macOS, and a keyboard's BrowserBack key. Built in CI; no job opens a window there."
             }
           }
         },
@@ -619,7 +624,20 @@
             "status": "preview",
             "note": "Decided in core, in one place, and covered by `packages/platform/tests/contract-reduced-motion.test.tsx` in jsdom; no test turns the preference on on a target."
           },
-          "cells": {}
+          "cells": {
+            "desktop-linux": {
+              "status": "tested",
+              "evidence": "packages/host-desktop/tests/window/run.mjs (desktop-runtime.yml: linux; a stand-in desktop portal on a test bus turns the preference on through GNOME's `enable-animations`, KDE's `AnimationDurationFactor`, `org.freedesktop.appearance reduced-motion` and a version 1 portal; `viewport().reducedMotion` follows at start and again when the window gains focus, an animation started while it is on lands at once, it is false without a portal or a bus, and the scene stays idle)"
+            },
+            "desktop-windows": {
+              "status": "preview",
+              "note": "Read from `SPI_GETCLIENTAREAANIMATION` at start, on focus and on a theme change. Built in CI; no job opens a window on Windows."
+            },
+            "desktop-macos": {
+              "status": "unavailable",
+              "note": "The runtime does not read the macOS setting yet; `reducedMotion` stays false."
+            }
+          }
         },
         {
           "id": "text-scale",
