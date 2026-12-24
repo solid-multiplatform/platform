@@ -38,11 +38,12 @@ impl Histogram {
     }
 
     /// The upper edge of the bucket the `p`-th fraction falls in, in ms.
+    /// The last bucket has no upper edge: the largest value stands for it.
     fn percentile(&self, p: f64) -> f64 {
         let max = self.max_ns as f64 / 1e6;
         let rank = ((p * self.count as f64).ceil() as u32).max(1);
         let mut seen = 0;
-        for (index, count) in self.counts.iter().enumerate() {
+        for (index, count) in self.counts[..BUCKETS - 1].iter().enumerate() {
             seen += count;
             if seen >= rank {
                 return ((index + 1) as f64 / 10.0).min(max);
@@ -189,5 +190,17 @@ mod tests {
         assert_eq!(histogram.percentile(0.99), 33.4);
         assert_eq!(histogram.json(), r#"{"count":5,"p50":16.80,"p90":33.40,"p99":33.40,"max":33.40}"#);
         assert_eq!(Histogram::new().json(), r#"{"count":0}"#);
+    }
+
+    #[test]
+    fn values_past_the_last_edge_report_the_maximum() {
+        // A 138 ms frame is past the 100 ms of edges: its percentile is the
+        // largest value, not 100.
+        let mut histogram = Histogram::new();
+        for ns in [16_700_000, 138_400_000, 150_000_000] {
+            histogram.add(ns);
+        }
+        assert_eq!(histogram.percentile(0.5), 150.0);
+        assert_eq!(histogram.percentile(0.3), 16.8);
     }
 }

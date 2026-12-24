@@ -85,8 +85,11 @@ case "$system" in
     ;;
   *)
     SOLID_DESKTOP_STATS=1 "$bin" --headless "$here/stats.js" >"$scratch/out" &
-    sleep 0.8
-    kill -USR1 $!
+    for _ in $(seq 500); do
+      grep -q '^five frames$' "$scratch/out" && break
+      sleep 0.01
+    done
+    kill -USR1 $! || fail "the runtime ended before SIGUSR1: $(cat "$scratch/out")"
     wait $! || fail "SIGUSR1 ended the runtime (status $?)"
     [[ $(grep -c '^SOLID_STATS ' "$scratch/out") == 2 ]] || { cat "$scratch/out" >&2; fail "expected two SOLID_STATS lines"; }
     expect "$scratch/out" '^SOLID_STATS \{"ms":[0-9.]+,"wakeups":[0-9]+,"frames":5,"presents":0,"missed":[0-9]+,"periodMs":16.67,"intervalMs":\{"count":4,'
