@@ -70,13 +70,14 @@ jobs:
           # and xdotool for the tests; a session bus, the accessibility bus
           # with its registry, and Python's GLib bindings (the stand-in for
           # a notification service) for the tests on a bus of their own.
+          # xprop (x11-utils) is how the title bar test sees Openbox run.
           packages="build-essential cmake ninja-build pkg-config python3
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev
             libxi-dev libxss-dev libxtst-dev libxkbcommon-dev
             libwayland-dev wayland-protocols libdecor-0-dev
             libegl1-mesa-dev libgles2-mesa-dev libgl1-mesa-dev libdrm-dev libgbm-dev
             libdbus-1-dev libibus-1.0-dev libudev-dev
-            xvfb xauth xdotool openbox openssl libgl1-mesa-dri libegl1 libgles2
+            xvfb xauth xdotool x11-utils openbox openssl libgl1-mesa-dri libegl1 libgles2
             at-spi2-core python3-gi gir1.2-glib-2.0"
           # From this runner, downloads from the package mirrors over plain
           # HTTP stop in the middle and apt waits on them for many minutes,
@@ -248,13 +249,9 @@ jobs:
             packages/host-desktop/native/target/release/solid-desktop --first-frame-exit \
             --script apps/gallery/dist/desktop/app.js 2>&1 | tee "$RUNNER_TEMP/gallery-desktop.log"
           grep -Fxq 'first frame presented' "$RUNNER_TEMP/gallery-desktop.log"
-      # The scene-drawn title bar needs a window manager and a window that
-      # reports its state; a hosted runner with Openbox and software GL does
-      # not always provide the latter, so this step reports rather than
-      # blocks. The behaviour is verified locally (Xvfb + Openbox + xdotool)
-      # and on any runner where it starts.
+      # The scene-drawn title bar under Openbox: real drags, resizes and
+      # window states.
       - name: Title bar (window manager, real drags and resizes)
-        continue-on-error: true
         run: |
           SDL_VIDEODRIVER=x11 LIBGL_ALWAYS_SOFTWARE=1 \
             xvfb-run -a -s "-screen 0 1280x720x24" \
