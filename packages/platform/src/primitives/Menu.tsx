@@ -85,13 +85,10 @@ export function Menu(props: MenuProps): JSX.Element {
   // How the list moves inside its window. A pointer or touch host drags it
   // and reveals the focused row in the window (the scroll engine measures
   // the window, the clipping view). A TV keeps the focused row on the
-  // screen's centre line, clamped at both ends of the list, as Android TV's
-  // Leanback lists do. That line is the screen's, not the window's: it holds
-  // because a scrolling TV menu's window is eight 72-unit rows (576), which
-  // always contains the centre row of a 720- or 1080-unit screen. The
-  // position does not depend on which rows the renderer reports as on
-  // screen, nor on stepping one row at a time from the top: a select opens
-  // on its current value.
+  // window's centre line (the clip band's), clamped at both ends of the
+  // list, as Android TV's Leanback lists do. The position does not depend on
+  // which rows the renderer reports as on screen, nor on stepping one row at
+  // a time from the top: a select opens on its current value.
   const scroll = tv ? 'center' : 'touch';
   let list: ElementNode | undefined;
   return (

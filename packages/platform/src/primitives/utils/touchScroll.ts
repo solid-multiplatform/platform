@@ -16,6 +16,7 @@ import {
   type ScrollEngine,
 } from '../../sdk/scroll.js';
 import type { ElementNode } from '../../core/elementNode.js';
+import { focusBleed, type FocusBleed } from '../../sdk/reveal.js';
 
 export interface TouchScrollOptions {
   axis: 'x' | 'y';
@@ -99,10 +100,7 @@ function treeRoot(node: ElementNode): ElementNode {
   return root;
 }
 
-function childScale(child: ElementNode): number {
-  const focus = (child as unknown as { $focus?: { scale?: number } }).$focus;
-  return (child.scale as number | undefined) ?? focus?.scale ?? 1;
-}
+const bleed: FocusBleed = { start: 0, end: 0 };
 
 /**
  * Bind a scroll engine to `node`. The caller wires `binding.drag` to the
@@ -174,9 +172,15 @@ export function bindTouchScroll(
 
   function reveal(child: ElementNode | undefined, duration = 180) {
     if (!ready || child === undefined) return;
-    const start = inset + ((child[axis] as number) || 0);
-    const end = start + ((child[dimension] as number) || 0) * childScale(child);
-    engine.reveal(start, end, viewportSize, duration);
+    // The child as its declared focus scale draws it, about its pivot.
+    focusBleed(child, axis, bleed);
+    const at = inset + ((child[axis] as number) || 0);
+    engine.reveal(
+      at - bleed.start,
+      at + ((child[dimension] as number) || 0) + bleed.end,
+      viewportSize,
+      duration,
+    );
   }
 
   // ---- Nested routing. The scene's pointer hands the drag to the nearest
