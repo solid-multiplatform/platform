@@ -24,6 +24,10 @@
 //
 // The services `verify` fails the run on: offered without `preview` on that
 // form, with a check in ./android-verify.mjs whose failure is a failed row.
+// Absence is not yet one: a service the emulator lacks the hardware or app
+// for is reported unavailable and the run passes. That the launcher installs
+// each of them, given the probe's manifest, is
+// tests/host/contract-matrix-providers.test.ts's part.
 // scripts/feature-matrix.mjs reads these lines.
 // feature-matrix verifies on android, android-tv: settings, secureStorage, lifecycle
 // feature-matrix verifies on android, android-tv: connectivity, links, jobs, clipboard

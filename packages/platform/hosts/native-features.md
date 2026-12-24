@@ -32,7 +32,7 @@ The Android phone and Android TV hosts install the device's own services when th
 | jobs              | verified by `verify`                    | verified by `verify`                      |
 | locale            | verified by `verify`                    | verified by `verify`                      |
 | colorScheme       | verified by `verify`                    | verified by `verify` (state only)         |
-| keyEvents         | absent (the phone host has no key port) | preview (shortcuts do not match its keys) |
+| keyEvents         | absent (the phone host has no key port) | preview (needs a passing TV emulator run) |
 | biometrics        | preview                                 | absent (phone only)                       |
 | camera            | preview                                 | preview                                   |
 | fileSystem        | verified by `verify`                    | verified by `verify`                      |

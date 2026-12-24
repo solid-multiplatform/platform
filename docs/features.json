@@ -703,7 +703,7 @@
     },
     {
       "title": "SDK services",
-      "note": "One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlayer` in `packages/video/scene.d.mts`). `tests/host/contract-matrix-providers.test.ts` holds every cell to the code: it fails when the rows and the ports differ, and it runs each host's launcher with the device faked. A service the launcher installs is `tested`, `device` or `preview`. One installed only through an opt-in the launcher does not pass (`preview: true` or `jobs` for Android, a service worker through `webAppServices`, `instantResume` on Roku, `platform add video`, a port the app installs itself) is `preview`, or `tested` or `device` with evidence, and its note names the opt-in. A service nothing installs is `no`, or `in progress` while an open pull request adds it. `tested` also needs a check that can fail: the cited file carries a `feature-matrix verifies:` line listing the service only where its check fails the job when the service is absent or misbehaves (`node scripts/feature-matrix.mjs --check`). A probe that only warns, or only checks that a port has the right shape, leaves the cell `preview`. Unit tests in jsdom are not a target and are not counted. Browser TV cells are `preview`: their generated builds run in desktop Chromium, never on TV hardware.",
+      "note": "One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlayer` in `packages/video/scene.d.mts`). `tests/host/contract-matrix-providers.test.ts` holds every cell to the code: it fails when the rows and the ports differ, and it runs each host's launcher with the device faked. A service the launcher installs is `tested`, `device` or `preview`. One installed only through an opt-in the launcher does not pass (`preview: true` or `jobs` for Android, a permission or package query that an Android app's config writes for the services it lists in `services`, a service worker through `webAppServices`, `instantResume` on Roku, `platform add video`, a port the app installs itself) is `preview`, or `tested` or `device` with evidence, and its note names the opt-in. A service nothing installs is `no`, or `in progress` while an open pull request adds it. `tested` also needs a check that can fail: the cited file carries a `feature-matrix verifies:` line listing the service only where its check fails the job when the service is absent or misbehaves (`node scripts/feature-matrix.mjs --check`). A probe that only warns, or only checks that a port has the right shape, leaves the cell `preview`. Unit tests in jsdom are not a target and are not counted. Browser TV cells are `preview`: their generated builds run in desktop Chromium, never on TV hardware.",
       "rows": [
         {
           "id": "service-settings",
@@ -714,7 +714,7 @@
           "cells": {
             "web": {
               "status": "preview",
-              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
+              "note": "The showcase probe round-trips a value in headless Chromium, but `apps/showcase` (the app track's) carries no `feature-matrix verifies` line. Behaviour test in services-u02."
             },
             "roku": {
               "status": "device",
@@ -917,7 +917,8 @@
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: refused while revoked; posted and listed by dumpsys notification once granted)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: refused while revoked; posted and listed by dumpsys notification once granted)",
+              "note": "On Android 13 and later only when the app lists it in `services` (solid-platform.config.json), which declares `POST_NOTIFICATIONS` in its manifest; the probe lists every service."
             },
             "ios": {
               "status": "tested",
@@ -991,7 +992,7 @@
           "cells": {
             "web": {
               "status": "preview",
-              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
+              "note": "The showcase probe reads back a `data:` URL in headless Chromium, but `apps/showcase` (the app track's) carries no `feature-matrix verifies` line. Behaviour test in services-u02."
             },
             "tizen,webos,vizio,ps4,desktop-windows,desktop-macos": {
               "status": "preview"
@@ -1015,7 +1016,7 @@
           "cells": {
             "web": {
               "status": "preview",
-              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
+              "note": "The showcase probe round-trips a value in headless Chromium, but `apps/showcase` (the app track's) carries no `feature-matrix verifies` line. Behaviour test in services-u02."
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -1058,11 +1059,13 @@
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the chooser appears and Back dismisses it)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the chooser appears and Back dismisses it)",
+              "note": "Only when the app lists it in `services` (solid-platform.config.json), which declares the package query for the share sheet in its manifest (Android 11 and later hide other apps without it); the probe lists every service."
             },
             "android-tv": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks share on an API 36 TV emulator)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks share on an API 36 TV emulator)",
+              "note": "Only when the app lists it in `services` (solid-platform.config.json), which declares the package query for the share sheet in its manifest (Android 11 and later hide other apps without it); the probe lists every service."
             },
             "ios": {
               "status": "preview",
@@ -1087,7 +1090,8 @@
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; phone verify checks vibrator_manager for vibration and selection, success, warning and error feedback constants)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; phone verify checks vibrator_manager for vibration and selection, success, warning and error feedback constants)",
+              "note": "Only when the app lists it in `services` (solid-platform.config.json), which declares `VIBRATE` in its manifest; the probe lists every service."
             },
             "ios": {
               "status": "tested",
@@ -1293,11 +1297,13 @@
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a browser activity on top, then the probe brought back)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a browser activity on top, then the probe brought back)",
+              "note": "Only when the app lists it in `services` (solid-platform.config.json), which declares the package query for a browser in its manifest (Android 11 and later hide other apps without it); the probe lists every service."
             },
             "android-tv": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks openExternal on an API 36 TV emulator)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks openExternal on an API 36 TV emulator)",
+              "note": "Only when the app lists it in `services` (solid-platform.config.json), which declares the package query for a browser in its manifest (Android 11 and later hide other apps without it); the probe lists every service."
             },
             "ios": {
               "status": "tested",
@@ -1832,7 +1838,8 @@
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a geo fix read once and by a watch; no registration after dispose)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a geo fix read once and by a watch; no registration after dispose)",
+              "note": "Only when the app lists it in `services` (solid-platform.config.json), which declares a location permission in its manifest; the probe lists every service."
             },
             "android-tv": {
               "status": "preview",
@@ -1881,7 +1888,8 @@
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the geo: intent resolved, then the probe brought back)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the geo: intent resolved, then the probe brought back)",
+              "note": "Only when the app lists it in `services` (solid-platform.config.json), which declares the package query for `geo:` addresses in its manifest (Android 11 and later hide other apps without it); the probe lists every service."
             }
           }
         },
@@ -1898,7 +1906,8 @@
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: 2,000 contacts read in pages without a long frame; search finds one)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: 2,000 contacts read in pages without a long frame; search finds one)",
+              "note": "Only when the app lists it in `services` (solid-platform.config.json), which declares `READ_CONTACTS` in its manifest; the probe lists every service."
             }
           }
         },
@@ -1915,7 +1924,8 @@
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: inserted events read in order within limit and range, then removed)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: inserted events read in order within limit and range, then removed)",
+              "note": "Only when the app lists it in `services` (solid-platform.config.json), which declares `READ_CALENDAR` in its manifest; the probe lists every service."
             }
           }
         },
@@ -2058,8 +2068,8 @@
               "note": "The adapter owns a SceneGraph Video node beneath the app surface; the player is never stacked above the UI. DRM was not exercised (no licence server); per-player volume is not available (mute only)."
             },
             "desktop-linux,desktop-windows,desktop-macos": {
-              "status": "unavailable",
-              "note": "`packages/video/desktop.mjs` drives mpv through `node:net` and `node:child_process` and needs `host.window.nativeVideoId`; the Rust + Hermes desktop runtime has none of them, and the package README says it does not run there."
+              "status": "in-progress",
+              "note": "PR #154 embeds libmpv in the Rust desktop runtime and plays through `<Video>`. Until it lands, `packages/video/desktop.mjs` needs `node:net`, `node:child_process` and `host.window.nativeVideoId`, which the Rust + Hermes desktop runtime does not have."
             }
           }
         },
@@ -2093,6 +2103,10 @@
             "vizio,ps4": {
               "status": "preview",
               "note": "The generated entry installs the same browser video engine as web. Device playback awaits a run."
+            },
+            "desktop-linux,desktop-windows,desktop-macos": {
+              "status": "in-progress",
+              "note": "PR #154 renders the embedded libmpv into a scene texture under `<Video>`."
             }
           }
         },

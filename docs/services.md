@@ -151,7 +151,7 @@ export async function installWorkerServices(): Promise<() => void> {
 
 Each other host's launcher installs its own providers when it starts; nothing in them runs until an app uses a service:
 
-- Android and Android TV: `androidServices({ form, app })` from `@solid-multiplatform/platform/services/android`, installed by `runAndroid` and `runAndroidTV`. The services without device evidence need `preview: true` (`ANDROID_PREVIEW_SERVICES`), and background jobs need the app's `jobs`, both passed as `services`.
+- Android and Android TV: `androidServices({ form, app })` from `@solid-multiplatform/platform/services/android`, installed by `runAndroid` and `runAndroidTV`. The services without device evidence need `preview: true` (`ANDROID_PREVIEW_SERVICES`), and background jobs need the app's `jobs`, both passed in the launcher's `services` option. A service that needs a manifest permission or package query (notifications on Android 13 and later, haptics, geolocation, contacts, calendar, biometrics, share, openExternal, maps, filePicker, camera) is there only when the app lists it in `services` of `solid-platform.config.json`, which writes those declarations.
 - iOS and tvOS: `appleServices({ form })` (`hosts/nativescript/providers/apple/manifest.ts`), installed by `runIOS` and `runAppleTV`. `keyEvents` is there on tvOS only, where the Siri Remote feeds the host's key bridge.
 - Desktop: `desktopServices` (`packages/host-desktop/src/services/manifest.ts`), installed by the desktop host.
 - Roku: `rokuServices(namespace, keys)` from `@solid-multiplatform/platform/services/roku`, installed by the Roku host. `lifecycle` needs a channel that opts in to Instant Resume (`instantResume`).

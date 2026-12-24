@@ -161,8 +161,10 @@ const record = (
 ) => {
   const base = new Set(launcher);
   const extra = new Map<string, string>();
+  // The first opt-in that installs a service is the one its note names.
   for (const [words, names] of Object.entries(optIns))
-    for (const name of names) if (!base.has(name)) extra.set(name, words);
+    for (const name of names)
+      if (!base.has(name) && !extra.has(name)) extra.set(name, words);
   // The CLI's generated entry installs the playback engine for an app that
   // depends on the video package.
   if (videoEngine(target) !== '' && !base.has('videoPlayer'))
@@ -192,6 +194,30 @@ const everything: AndroidFeatures = {
   maps: true,
   documents: true,
   playReview: true,
+};
+
+/**
+ * The same device with a generated app's manifest: the template declares
+ * no service's permission, package query or file provider. Those are written
+ * for the services the app lists in `services` of solid-platform.config.json
+ * (cli/android-manifest.mjs), and without a query Android 11 and later hide
+ * the apps that answer an intent. The Play review library is the app's to add.
+ */
+const androidTemplates = [
+  'packages/platform/hosts/android/AndroidManifest.xml',
+  'packages/platform/examples/android-tv/App_Resources/Android/src/main/AndroidManifest.xml',
+];
+const generated: AndroidFeatures = {
+  ...everything,
+  permissions: ['INTERNET', 'ACCESS_NETWORK_STATE'].map(
+    (name) => 'android.permission.' + name,
+  ),
+  camera: false,
+  share: false,
+  browser: false,
+  maps: false,
+  documents: false,
+  playReview: false,
 };
 
 /** Starts a browser host as the CLI's generated entry does. */
@@ -232,7 +258,9 @@ beforeAll(() => {
     '`instantResume`': Object.keys(rokuServices('app', keys as never)),
   });
 
-  // Android: the app's `services` option passes the opt-ins.
+  // Android: a generated app's manifest, then the opt-ins: the services the
+  // app lists in its config (their permissions and queries), and what the
+  // launcher's `services` option passes.
   const loadApp = () => Promise.resolve({ mount: () => () => {} });
   for (const [target, run] of [
     ['android', runAndroid],
@@ -240,7 +268,8 @@ beforeAll(() => {
   ] as const) {
     const start = (services: object): string[] =>
       run(loadApp, { services: { features: everything, ...services } });
-    record(target, start({}), {
+    record(target, start({ features: generated }), {
+      '`services`': start({}),
       '`preview: true`': start({ preview: true }),
       '`jobs`': start({ jobs: { sync: { className: 'app.Sync', id: 1 } } }),
     });
@@ -290,6 +319,19 @@ test('every target of the matrix was started', () => {
   expect([...installed.keys()].sort()).toEqual([...targets].sort());
 });
 
+test("a generated Android app's manifest is the one modelled here", () => {
+  for (const file of androidTemplates) {
+    const xml = readFileSync(path.join(root, file), 'utf8');
+    const permissions = [
+      ...xml.matchAll(/<uses-permission\s+android:name="([^"]+)"/g),
+    ].map(([, name]) => name);
+    expect(
+      { permissions, queries: /<queries|<provider/.test(xml) },
+      `${file} changed: update \`generated\` in this test to what it declares`,
+    ).toEqual({ permissions: generated.permissions, queries: false });
+  }
+});
+
 test('every services cell agrees with what the hosts install', () => {
   const group = matrix.groups.find(
     (each: { title: string }) => each.title === servicesGroup,
@@ -322,21 +364,34 @@ test('every services cell agrees with what the hosts install', () => {
   ).toEqual([]);
 });
 
+/**
+ * Every TypeScript source of the packages, wherever a port may be declared:
+ * not tests (their ports are fakes), builds, examples or dependencies.
+ */
+function sources(directory: string): string[] {
+  const skip = /^(\.|node_modules$|dist$|tests?$|examples$|bench$|native$)/;
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>
+    skip.test(entry.name)
+      ? []
+      : entry.isDirectory()
+        ? sources(path.join(directory, entry.name))
+        : /\.(tsx?|mts)$/.test(entry.name)
+          ? [path.join(directory, entry.name)]
+          : [],
+  );
+}
+
 test('the services rows are exactly the ports of ServiceProviders', () => {
-  const sdk = path.join(root, 'packages/platform/src/sdk');
-  const files = [
-    ...readdirSync(sdk)
-      .filter((name) => /\.tsx?$/.test(name))
-      .map((name) => path.join(sdk, name)),
-    path.join(root, 'packages/video/scene.d.mts'),
-  ];
   const ports = new Set<string>();
-  for (const file of files)
+  for (const file of sources(path.join(root, 'packages')))
     for (const [, body] of readFileSync(file, 'utf8').matchAll(
       /interface ServiceProviders \{([^}]*)\}/g,
     ))
-      for (const [, name] of body!.matchAll(/^\s*(\w+)\??:/gm))
+      for (const [, name] of body!.matchAll(/^\s*(?:readonly\s+)?(\w+)\??:/gm))
         ports.add(name!);
+  // The scan found the declarations it must (a moved file is still read).
+  for (const port of ['settings', 'keyEvents', 'videoSurface', 'videoPlayer'])
+    expect(ports.has(port), `no ServiceProviders declares ${port}`).toBe(true);
   const group = matrix.groups.find(
     (each: { title: string }) => each.title === servicesGroup,
   );

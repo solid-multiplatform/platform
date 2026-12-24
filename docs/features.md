@@ -19,8 +19,8 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | tested      | 204   |
 | device      | 27    |
 | preview     | 553   |
-| in progress | 6     |
-| no          | 471   |
+| in progress | 12    |
+| no          | 465   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
@@ -34,9 +34,9 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `android-tv`      | 25     | 5      | 32      | 0           | 35  |
 | `ios`             | 30     | 0      | 37      | 0           | 30  |
 | `apple-tv`        | 18     | 0      | 31      | 0           | 48  |
-| `desktop-linux`   | 34     | 0      | 22      | 2           | 39  |
-| `desktop-windows` | 0      | 0      | 51      | 2           | 44  |
-| `desktop-macos`   | 0      | 0      | 51      | 2           | 44  |
+| `desktop-linux`   | 34     | 0      | 22      | 4           | 37  |
+| `desktop-windows` | 0      | 0      | 51      | 4           | 42  |
+| `desktop-macos`   | 0      | 0      | 51      | 4           | 42  |
 
 ## Rendering backends
 
@@ -152,7 +152,7 @@ Notes:
 
 ## SDK services
 
-One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlayer` in `packages/video/scene.d.mts`). `tests/host/contract-matrix-providers.test.ts` holds every cell to the code: it fails when the rows and the ports differ, and it runs each host's launcher with the device faked. A service the launcher installs is `tested`, `device` or `preview`. One installed only through an opt-in the launcher does not pass (`preview: true` or `jobs` for Android, a service worker through `webAppServices`, `instantResume` on Roku, `platform add video`, a port the app installs itself) is `preview`, or `tested` or `device` with evidence, and its note names the opt-in. A service nothing installs is `no`, or `in progress` while an open pull request adds it. `tested` also needs a check that can fail: the cited file carries a `feature-matrix verifies:` line listing the service only where its check fails the job when the service is absent or misbehaves (`node scripts/feature-matrix.mjs --check`). A probe that only warns, or only checks that a port has the right shape, leaves the cell `preview`. Unit tests in jsdom are not a target and are not counted. Browser TV cells are `preview`: their generated builds run in desktop Chromium, never on TV hardware.
+One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlayer` in `packages/video/scene.d.mts`). `tests/host/contract-matrix-providers.test.ts` holds every cell to the code: it fails when the rows and the ports differ, and it runs each host's launcher with the device faked. A service the launcher installs is `tested`, `device` or `preview`. One installed only through an opt-in the launcher does not pass (`preview: true` or `jobs` for Android, a permission or package query that an Android app's config writes for the services it lists in `services`, a service worker through `webAppServices`, `instantResume` on Roku, `platform add video`, a port the app installs itself) is `preview`, or `tested` or `device` with evidence, and its note names the opt-in. A service nothing installs is `no`, or `in progress` while an open pull request adds it. `tested` also needs a check that can fail: the cited file carries a `feature-matrix verifies:` line listing the service only where its check fails the job when the service is absent or misbehaves (`node scripts/feature-matrix.mjs --check`). A probe that only warns, or only checks that a port has the right shape, leaves the cell `preview`. Unit tests in jsdom are not a target and are not counted. Browser TV cells are `preview`: their generated builds run in desktop Chromium, never on TV hardware.
 
 | Feature                                            | web     | tizen   | webos   | vizio   | ps4     | roku    | android | android-tv | ios     | apple-tv | desktop-linux | desktop-windows | desktop-macos |
 | -------------------------------------------------- | ------- | ------- | ------- | ------- | ------- | ------- | ------- | ---------- | ------- | -------- | ------------- | --------------- | ------------- |
@@ -204,7 +204,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlaye
 
 Notes:
 
-- `settings` (`src/sdk/services.ts`), web: Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02.
+- `settings` (`src/sdk/services.ts`), web: The showcase probe round-trips a value in headless Chromium, but `apps/showcase` (the app track's) carries no `feature-matrix verifies` line. Behaviour test in services-u02.
 - `secureStorage` (`src/sdk/services.ts`), ios, apple-tv: The simulator probe only warns when the Keychain refuses the unsigned build (OSStatus -34018), so its check cannot fail.
 - `lifecycle` (`src/sdk/services.ts`), web: Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02.
 - `lifecycle` (`src/sdk/services.ts`), roku: Only for a channel that opts in to Instant Resume (`instantResume` in the Roku preset, which writes `sdk_instant_resume=1`).
@@ -216,6 +216,7 @@ Notes:
 - `links` (`src/sdk/services.ts`), apple-tv: The probe only warns when the delegate hook is not live, so its check cannot fail.
 - `links` (`src/sdk/services.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `notifications` (`src/sdk/services.ts`), web: The showcase probe reports unverified: a permission prompt is required.
+- `notifications` (`src/sdk/services.ts`), android: On Android 13 and later only when the app lists it in `services` (solid-platform.config.json), which declares `POST_NOTIFICATIONS` in its manifest; the probe lists every service.
 - `notifications` (`src/sdk/services.ts`), ios: The probe reads the permission state; displaying a notification is not verified in the simulator.
 - `push` (`src/sdk/services.ts`), web: Only with the app's own service worker registration, installed through `webAppServices`. Not verified end to end.
 - `push` (`src/sdk/services.ts`), tizen, webos, vizio, ps4: Only with the app's own service worker registration, installed through `webAppServices`; whether the TV's browser runs one is unverified.
@@ -224,13 +225,15 @@ Notes:
 - `jobs` (`src/sdk/services.ts`), tizen, webos, vizio, ps4: Only with the app's own service worker registration, installed through `webAppServices`; whether the TV's browser runs one is unverified.
 - `jobs` (`src/sdk/services.ts`), android, android-tv: Only when the app passes `jobs` to the host (`services: { jobs }`), as the probe does.
 - `jobs` (`src/sdk/services.ts`), ios: The app installs `appleJobs` with its background task identifiers. Not probed on the simulator.
-- `request` (`src/sdk/services.ts`), web: Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02.
-- `clipboard` (`src/sdk/device.ts`), web: Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02.
+- `request` (`src/sdk/services.ts`), web: The showcase probe reads back a `data:` URL in headless Chromium, but `apps/showcase` (the app track's) carries no `feature-matrix verifies` line. Behaviour test in services-u02.
+- `clipboard` (`src/sdk/device.ts`), web: The showcase probe round-trips a value in headless Chromium, but `apps/showcase` (the app track's) carries no `feature-matrix verifies` line. Behaviour test in services-u02.
 - `clipboard` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `share` (`src/sdk/device.ts`), web: The showcase probe reports unverified: it opens the system share sheet.
+- `share` (`src/sdk/device.ts`), android, android-tv: Only when the app lists it in `services` (solid-platform.config.json), which declares the package query for the share sheet in its manifest (Android 11 and later hide other apps without it); the probe lists every service.
 - `share` (`src/sdk/device.ts`), ios: Availability only: the simulator probe does not present the share sheet.
 - `haptics` (`src/sdk/device.ts`), web: The showcase probe reports unverified: only a person can feel a vibration.
 - `haptics` (`src/sdk/device.ts`), tizen, webos, vizio: Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`).
+- `haptics` (`src/sdk/device.ts`), android: Only when the app lists it in `services` (solid-platform.config.json), which declares `VIBRATE` in its manifest; the probe lists every service.
 - `deviceInfo` (`src/sdk/device.ts`), web: Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02.
 - `deviceInfo` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `battery` (`src/sdk/device.ts`), web: Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02.
@@ -242,6 +245,7 @@ Notes:
 - `keepAwake` (`src/sdk/device.ts`), web: The showcase probe reports denied: headless Chromium refuses the screen wake lock.
 - `keepAwake` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `openExternal` (`src/sdk/device.ts`), web: The showcase probe reports unverified: it opens another application.
+- `openExternal` (`src/sdk/device.ts`), android, android-tv: Only when the app lists it in `services` (solid-platform.config.json), which declares the package query for a browser in its manifest (Android 11 and later hide other apps without it); the probe lists every service.
 - `openExternal` (`src/sdk/device.ts`), apple-tv: The probe opens a URL only when `links` is live and only warns when it is not, so its check cannot fail.
 - `openExternal` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `orientation` (`src/sdk/device.ts`), web: The showcase probe reports unverified: it rotates the screen.
@@ -286,12 +290,16 @@ Notes:
 - `filePicker` (`src/sdk/files.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `fileSystem` (`src/sdk/files.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `geolocation` (`src/sdk/geolocation.ts`), web: The showcase probe reports unverified: it asks for the location permission.
+- `geolocation` (`src/sdk/geolocation.ts`), android: Only when the app lists it in `services` (solid-platform.config.json), which declares a location permission in its manifest; the probe lists every service.
 - `geolocation` (`src/sdk/geolocation.ts`), android-tv: Offered on a TV only with `preview: true` (`ANDROID_TV_PREVIEW_SERVICES`); the TV probe needs a location fix that was not sent to the shared device.
 - `sensors` (`src/sdk/sensors.ts`), web: Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02.
 - `sensors` (`src/sdk/sensors.ts`), android-tv: Offered on a TV only with `preview: true` (`ANDROID_TV_PREVIEW_SERVICES` in `providers/android/manifest.ts`); the TV emulator could not check it.
 - `maps` (`src/sdk/maps.ts`), web, tizen, webos, vizio, ps4: No browser provider: `openMap` and `openDirections` open a map link through `openExternal` instead (`src/sdk/maps.ts`).
+- `maps` (`src/sdk/maps.ts`), android: Only when the app lists it in `services` (solid-platform.config.json), which declares the package query for `geo:` addresses in its manifest (Android 11 and later hide other apps without it); the probe lists every service.
 - `contacts` (`src/sdk/contacts.ts`), web, tizen, webos, vizio, ps4: No browser provider.
+- `contacts` (`src/sdk/contacts.ts`), android: Only when the app lists it in `services` (solid-platform.config.json), which declares `READ_CONTACTS` in its manifest; the probe lists every service.
 - `calendar` (`src/sdk/calendar.ts`), web, tizen, webos, vizio, ps4: No browser provider.
+- `calendar` (`src/sdk/calendar.ts`), android: Only when the app lists it in `services` (solid-platform.config.json), which declares `READ_CALENDAR` in its manifest; the probe lists every service.
 - `biometrics` (`src/sdk/biometrics.ts`), android: Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES` in `providers/android/manifest.ts`): written but not verified on a device.
 - `biometrics` (`src/sdk/biometrics.ts`), ios: The probe verifies the refusal; a successful authentication needs a person and is not verified.
 - `menus` (`src/sdk/menus.ts`), desktop-linux, desktop-windows, desktop-macos: The Rust + Hermes desktop host does not provide it (`packages/host-desktop/src/services/manifest.ts`).
@@ -304,8 +312,8 @@ Notes:
 | ------------------------------------------------------------------ | ------- | ------- | ------- | ------- | ------- | ------ | ------- | ---------- | ------- | -------- | ------------- | --------------- | ------------- |
 | Encrypted playback through the player (`Source.drm`)               | tested  | no      | no      | no      | no      | no     | preview | preview    | preview | preview  | no            | no              | no            |
 | Background audio through the player (`setBackgroundAudio`)         | preview | no      | no      | no      | no      | no     | device  | preview    | preview | no       | no            | no              | no            |
-| Playback adapter (`packages/video`)                                | tested  | preview | preview | preview | preview | device | tested  | device     | tested  | tested   | no            | no              | no            |
-| `<Video>` scene component (`@solid-multiplatform/video/scene`)     | tested  | preview | preview | preview | preview | no     | tested  | device     | preview | preview  | no            | no              | no            |
+| Playback adapter (`packages/video`)                                | tested  | preview | preview | preview | preview | device | tested  | device     | tested  | tested   | in progress   | in progress     | in progress   |
+| `<Video>` scene component (`@solid-multiplatform/video/scene`)     | tested  | preview | preview | preview | preview | no     | tested  | device     | preview | preview  | in progress   | in progress     | in progress   |
 | Picture-in-picture through the player (`enterPip`, `snapshot.pip`) | tested  | no      | no      | no      | no      | no     | tested  | no         | preview | no       | no            | no              | no            |
 
 Notes:
@@ -318,10 +326,11 @@ Notes:
 - Playback adapter (`packages/video`), web: Chromium and Firefox. Playwright's WebKit is not asked to decode the clip.
 - Playback adapter (`packages/video`), roku: The adapter owns a SceneGraph Video node beneath the app surface; the player is never stacked above the UI. DRM was not exercised (no licence server); per-player volume is not available (mute only).
 - Playback adapter (`packages/video`), android: Rate, volume, audio and text tracks, video quality selection, picture-in-picture, and opt-in background audio.
-- Playback adapter (`packages/video`), desktop-linux, desktop-windows, desktop-macos: `packages/video/desktop.mjs` drives mpv through `node:net` and `node:child_process` and needs `host.window.nativeVideoId`; the Rust + Hermes desktop runtime has none of them, and the package README says it does not run there.
+- Playback adapter (`packages/video`), desktop-linux, desktop-windows, desktop-macos: PR #154 embeds libmpv in the Rust desktop runtime and plays through `<Video>`. Until it lands, `packages/video/desktop.mjs` needs `node:net`, `node:child_process` and `host.window.nativeVideoId`, which the Rust + Hermes desktop runtime does not have.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), tizen, webos: The generated TV projects play the clip in Chromium, including legacy Canvas 2D on Tizen. TV hardware playback awaits a device run.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), vizio, ps4: The generated entry installs the same browser video engine as web. Device playback awaits a run.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), ios, apple-tv: The host places an AVPlayerLayer under the scene.
+- `<Video>` scene component (`@solid-multiplatform/video/scene`), desktop-linux, desktop-windows, desktop-macos: PR #154 renders the embedded libmpv into a scene texture under `<Video>`.
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), web: Chromium. Firefox has no picture-in-picture a page can ask for, and the engine reports the capability as absent there, which the same test checks.
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), android: Needs `"video": { "pictureInPicture": true }` in the app's config, which the build writes into the manifest. Entering by itself needs Android 12.
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), ios: Uses AVPictureInPictureController on supported devices.
