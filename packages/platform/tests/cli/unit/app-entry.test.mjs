@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { readFileSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync, rmSync } from 'node:fs';
 import {
   NATIVE_FORMS,
   appModule,
@@ -124,6 +124,24 @@ test('a Canvas 2D build of an app without a font file warns once', { skip: proce
   const webgl = app.run('build', 'webos');
   assert.equal(webgl.status, 0, webgl.stderr);
   assert.equal(webgl.stderr, '');
+});
+
+test('only a Canvas 2D build ships the font files; every build ships the atlases', { skip: process.platform === 'win32' && 'needs a POSIX shell' }, (t) => {
+  const app = stubbedApp(t, {
+    'assets/fonts/Lato-Regular.msdf.json': '{}',
+    'assets/fonts/Lato-Regular.ttf': '',
+    'assets/fonts/Lato-OFL.txt': '',
+  });
+  const staged = (target) =>
+    readdirSync(path.join(app.root, 'targets', target, 'public/fonts')).sort();
+  assert.equal(app.run('build', 'web').status, 0);
+  assert.deepEqual(staged('web'), ['Lato-OFL.txt', 'Lato-Regular.msdf.json']);
+  assert.equal(app.run('build', 'webos', '--backend', 'canvas').status, 0);
+  assert.deepEqual(staged('webos'), [
+    'Lato-OFL.txt',
+    'Lato-Regular.msdf.json',
+    'Lato-Regular.ttf',
+  ]);
 });
 
 test('the design size reaches TV targets only', (t) => {

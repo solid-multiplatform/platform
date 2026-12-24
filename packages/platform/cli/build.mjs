@@ -23,6 +23,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { constants } from 'node:os';
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -166,6 +167,19 @@ mount();
 ${tv ? '' : "if (import.meta.env.PROD && 'serviceWorker' in navigator) void registerServiceWorker({ url: './sw.js' });\n"}`;
 }
 
+// assets/fonts holds the MSDF atlases WebGL draws text from and the font
+// files Canvas 2D draws it from (and Roku, from targets/roku/fonts). A build
+// stages the font files only where they are loaded.
+function stageFonts(root, dest, canvas) {
+  const source = path.join(root, 'assets/fonts');
+  if (!existsSync(source)) return;
+  mkdirSync(path.dirname(dest), { recursive: true });
+  cpSync(source, dest, {
+    recursive: true,
+    filter: (file) => canvas || !/\.(ttf|otf|woff2?)$/i.test(file),
+  });
+}
+
 /** The targets `solid-platform dev` runs. */
 export const devTargets = ['web', 'desktop', 'android', 'ios'];
 
@@ -217,8 +231,7 @@ function buildTarget(root, target, { dev, legacy, backend, device }) {
     const cli = requireHostDesktopCli(root);
     const out = path.join(work, 'bundle');
     const fonts = path.join(work, 'fonts');
-    if (existsSync(path.join(root, 'assets/fonts')))
-      copy(path.join(root, 'assets/fonts'), fonts);
+    stageFonts(root, fonts, false);
     const hasFonts = existsSync(fonts);
     if (dev === 'plugins') {
       // The plugin command fixture, run by the runtime without a window.
@@ -408,10 +421,11 @@ export function mount(host = { target: '${target}' }) {
           `rokuHost({ namespace: ${JSON.stringify(project(root).name)} }).launch((context) => { setRendererFactory((settings) => context.createRenderer(settings), context.loadFonts); return mount({ target: 'roku', ...context }); });\n`
         : ''),
   );
-  if (target !== 'roku' && existsSync(path.join(root, 'assets/fonts')))
-    copy(
-      path.join(root, 'assets/fonts'),
+  if (target !== 'roku')
+    stageFonts(
+      root,
       browser ? path.join(dir, 'public/fonts') : path.join(work, 'fonts'),
+      canvas,
     );
   if (target === 'android-tv' || target === 'android') {
     android(root, work, plugins, target);
