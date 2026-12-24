@@ -59,7 +59,7 @@ Type-aware lint needs `packages/platform/examples/roku` installed (`corepack pnp
 - `src/core/focusManager.ts`: key handling and the focus path; takes a key event target.
 - `ElementNode.lng` is the backend's node, typed by the scene contract (`SceneNode`). Core and primitives may use only what the contract declares; a backend difference is fixed in the backend, never by branching in core.
 - Unit tests run against the renderer package's DOM backend in jsdom (`SOLIDTV_DOM_RENDERING` define in `vitest.config.ts`); each test imports `tests/setup.ts` itself. WebGL, Canvas and the Roku backend are covered by `tests/webgl` and the renderer's own tests.
-- The `@solidtv/source` import condition resolves package subpaths to TypeScript sources in tests and dev.
+- The `@solidtv/source` import condition resolves package subpaths to TypeScript sources in tests and dev. The vitest configs resolve every `@solid-multiplatform/renderer` subpath to its TypeScript source too (`rendererSources` in `vitest.config.ts`), so platform tests see a renderer edit without a build; the renderer's own tests, the video tests, `tests/native` and lint still read `dist`.
 - `cli/init.mjs` scaffolds an app from `cli/templates` and `examples/*`; `cli/renderer-archive.mjs` packs the workspace renderer for it.
 
 ## Devices and secrets
