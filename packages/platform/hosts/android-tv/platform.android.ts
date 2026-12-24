@@ -7,7 +7,11 @@ import type { RendererMainSettings } from '@solid-multiplatform/renderer';
 import { createNativeContext } from './gl-context.mjs';
 import { httpArrayBuffer } from './http-buffer.android';
 import { bindDisplayRefreshRate } from './refresh-rate.mjs';
-import { createPresentation, offscreenCanvas } from './presentation.mjs';
+import {
+  createPresentation,
+  offscreenCanvas,
+  presentationSettings,
+} from './presentation.mjs';
 import {
   currentDisplayRefreshRate,
   display,
@@ -23,10 +27,26 @@ let presentation: ReturnType<typeof createPresentation> | undefined;
 
 /**
  * Runs the latest `tick` on the main thread's next vsync, through one
- * reused Choreographer callback.
+ * reused frame callback: the runtime's `__postFrameCallback` posts it to
+ * the thread's native choreographer, the one the plugin's chain is on, so a
+ * tick posted while that choreographer runs a vsync's callbacks (where the
+ * loop's frames run) comes on the next vsync, after the chain's callback
+ * posted before it. The Java `Choreographer` is a separate queue that may
+ * still run that vsync after the native one: it is the fallback for a
+ * runtime without the function, as in core's FPSCallback.
  */
 function vsyncPoster(): (tick: () => void) => void {
   let run = () => {};
+  const native = (
+    globalThis as { __postFrameCallback?: (callback: () => void) => void }
+  ).__postFrameCallback;
+  if (typeof native === 'function') {
+    const callback = () => run();
+    return (tick) => {
+      run = tick;
+      native(callback);
+    };
+  }
   let callback: android.view.Choreographer.FrameCallback | undefined;
   return (tick) => {
     run = tick;
@@ -64,7 +84,7 @@ export class AndroidPlatform extends TvPlatform {
     return super.requestAnimationFrame(callback);
   }
 
-  /** The renderer went idle: presentation stops once its last frame is swapped. */
+  /** The renderer went idle or paused: presentation stops once its last frame is swapped. */
   override present(): void {
     presentation?.idle();
   }
@@ -135,8 +155,8 @@ export class AndroidPlatform extends TvPlatform {
         : {}),
       canvas: surface as any,
       forceWebGL2: webgl2,
-      // present() is how the host learns that the scene went idle.
-      presentOnIdle: true,
+      // present() and a loop error tell the presentation that drawing stopped.
+      ...presentationSettings(settings, () => presentation?.idle()),
     };
   }
 

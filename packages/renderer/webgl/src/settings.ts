@@ -97,13 +97,13 @@ export interface RendererSettings
    */
   wakeFallbackDelay: number;
   /**
-   * Once the loop goes idle, ask the platform to put the last drawn frame
-   * on screen (`Platform.present`: the web platform flips the canvas's
-   * opacity between 1 and 0.999, so the canvas's inline opacity is the
-   * renderer's while this is on), for hosts (Xumo's WPE) that show a WebGL
-   * frame drawn in an animation frame woken from idle only once something
-   * repaints the page. The cost is one style write per idle period.
-   * Default false.
+   * Once the loop goes idle or pauses, ask the platform to put the last
+   * drawn frame on screen (`Platform.present`: the web platform flips the
+   * canvas's opacity between 1 and 0.999, so the canvas's inline opacity is
+   * the renderer's while this is on), for hosts (Xumo's WPE) that show a
+   * WebGL frame drawn in an animation frame woken from idle only once
+   * something repaints the page. The cost is one style write per idle
+   * period or pause. Default false.
    */
   presentOnIdle: boolean;
   /**

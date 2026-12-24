@@ -24,20 +24,27 @@ const DISPOSED = 4;
  * @remarks
  * `setContinuous(on)` writes the context's `continuousRenderMode`.
  * `postVsync(tick)` runs `tick` once on the next vsync of the main thread
- * (the host passes `Choreographer.postFrameCallback` through one reused
- * callback); it is the only scheduling done here, and only after an idle.
+ * (the host posts one reused callback to the thread's native choreographer,
+ * which the plugin's chain is on); it is the only scheduling done here, and
+ * only after an idle.
  *
  * - `frameRequested()` is called with every animation frame the loop asks
  *   for. Its cost while presenting is one comparison. It starts the chain
  *   when stopped, and cancels a stop that is counting down.
- * - `idle()` is called once the renderer has drawn its last frame. The chain
- *   stops after {@link STOP_AFTER_VSYNCS} vsyncs, so the native callback that
- *   swaps that frame runs first: the Java and native choreographers run in no
- *   guaranteed order within a vsync.
+ * - `idle()` is called once the renderer has drawn its last frame, or has
+ *   otherwise stopped drawing (a pause, a loop error). The chain stops after
+ *   {@link STOP_AFTER_VSYNCS} vsyncs, so the native callback that swaps that
+ *   frame runs first: the chain swaps a frame drawn in a vsync's callbacks on
+ *   the next vsync, and the margin of one more covers a callback queue that
+ *   runs in no fixed order against the chain's (the Java `Choreographer`
+ *   fallback).
  * - `suspend()` stops at once (the app left the foreground) and keeps the
  *   chain stopped until `resume()`. A frame requested in between starts it
  *   on `resume()`: the renderer's pause asks for one frame to notice it is
  *   paused, and that request must not restart the chain in the background.
+ *   The plugin's Canvas view also restarts the chain when it loads again
+ *   (activity onStart), past `continuousRenderMode`; the frame the resumed
+ *   renderer draws (bindLifecycle) ends in an idle that stops it.
  * - `dispose()` stops for good.
  *
  * The plugin starts the chain with the context; the presentation stops it at
@@ -104,6 +111,26 @@ export function createPresentation({ setContinuous, postVsync }) {
       const running = state === ON || state === STOPPING;
       state = DISPOSED;
       if (running) setContinuous(false);
+    },
+  };
+}
+
+/**
+ * The renderer settings that tell a presentation when drawing stops, over
+ * the app's `settings`: `presentOnIdle`, so the renderer calls
+ * `Platform.present` when its loop goes idle or pauses, and a
+ * `handleLoopError` that calls `idle` before the app's own handler. A frame
+ * that throws with nothing left to draw leaves the loop asleep without an
+ * idle; an error the loop recovers from is followed by a frame request,
+ * which cancels the stop.
+ */
+export function presentationSettings(settings, idle) {
+  const handle = settings.handleLoopError;
+  return {
+    presentOnIdle: true,
+    handleLoopError(error) {
+      idle();
+      if (handle !== undefined) handle(error);
     },
   };
 }

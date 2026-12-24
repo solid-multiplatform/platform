@@ -4,6 +4,7 @@ import {
   STOP_AFTER_VSYNCS,
   createPresentation,
   offscreenCanvas,
+  presentationSettings,
 } from '../../hosts/android-tv/presentation.mjs';
 
 /** A presentation over fakes: the writes it made, and the vsync callbacks it queued. */
@@ -195,4 +196,31 @@ test("a private canvas's context stops its own chain as it is created", () => {
   // A canvas that has no context of that kind answers null, untouched.
   const none = offscreenCanvas({ getContext: () => null });
   assert.equal(none.getContext('webgl'), null);
+});
+
+test("a loop error stops the presentation before the app's handler runs", () => {
+  const calls = [];
+  const idle = () => calls.push('idle');
+  const own = presentationSettings({}, idle);
+  assert.equal(own.presentOnIdle, true);
+  own.handleLoopError(new Error('frame'));
+  assert.deepEqual(calls, ['idle']);
+
+  const error = new Error('frame');
+  const app = presentationSettings(
+    {
+      handleLoopError: (seen) => {
+        calls.push(seen);
+        throw seen;
+      },
+    },
+    idle,
+  );
+  calls.length = 0;
+  assert.throws(() => app.handleLoopError(error), error);
+  assert.deepEqual(
+    calls,
+    ['idle', error],
+    'idle first, even when the handler rethrows',
+  );
 });
