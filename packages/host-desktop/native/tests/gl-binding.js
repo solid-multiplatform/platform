@@ -515,6 +515,7 @@ function decoded(done) {
             );
             gl.bindFramebuffer(gl.FRAMEBUFFER, null);
             image.close();
+            image.close();
             throws(
               'closed image',
               /gl\.texImage2D: .* need 32 bytes, the source has 0/,
@@ -538,16 +539,157 @@ function decoded(done) {
   );
 }
 
+/** The process's resident memory in MB; null where /proc is not. */
+function resident(done) {
+  __solid.readText('/proc/self/status', function (error, text) {
+    var match = error === null && /^VmRSS:\s+(\d+) kB/m.exec(text);
+    done(match ? Number(match[1]) / 1024 : null);
+  });
+}
+
+// An allocation without pixels (how the renderer makes atlas pages and
+// render targets) is transparent black even over stale contents, is cleared
+// on the GPU without a CPU buffer of its size left behind, leaves the state
+// a clear reads as it was, and is not a frame. `done(frames)` says how many
+// frames it drew afterwards.
+function allocation(done) {
+  resident(function (before) {
+    requestAnimationFrame(function () {
+      var presents = __solid.stats().presents;
+      var SIZE = 4096;
+      var big = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, big);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA,
+        SIZE,
+        SIZE,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        null,
+      );
+      var own = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, own);
+      gl.framebufferTexture2D(
+        gl.FRAMEBUFFER,
+        gl.COLOR_ATTACHMENT0,
+        gl.TEXTURE_2D,
+        big,
+        0,
+      );
+      gl.clearColor(1, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      expectPixel('stale contents first', 7, 7, [255, 0, 0, 255]);
+      // State a clear reads, none of it the default.
+      gl.clearColor(0.25, 0.5, 0.75, 1);
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(0, 0, 1, 1);
+      gl.colorMask(true, false, true, false);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA,
+        SIZE,
+        SIZE,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        null,
+      );
+      check(
+        'allocation keeps the framebuffer',
+        gl.getParameter(gl.FRAMEBUFFER_BINDING) === own,
+      );
+      var colour = Array.prototype.join.call(
+        gl.getParameter(gl.COLOR_CLEAR_VALUE),
+      );
+      check(
+        'allocation keeps the clear colour',
+        colour === '0.25,0.5,0.75,1',
+        colour,
+      );
+      check(
+        'allocation keeps the scissor test',
+        gl.getParameter(gl.SCISSOR_TEST) === true,
+      );
+      var mask = gl.getParameter(gl.COLOR_WRITEMASK).join();
+      check(
+        'allocation keeps the colour mask',
+        mask === 'true,false,true,false',
+        mask,
+      );
+      gl.disable(gl.SCISSOR_TEST);
+      gl.colorMask(true, true, true, true);
+      gl.clearColor(0, 0, 0, 1);
+      var probes = [0, SIZE / 2, SIZE - 1];
+      for (var i = 0; i < probes.length; i++)
+        for (var j = 0; j < probes.length; j++)
+          expectPixel(
+            'allocation is transparent at ' + probes[i] + ',' + probes[j],
+            probes[i],
+            probes[j],
+            [0, 0, 0, 0],
+          );
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.deleteFramebuffer(own);
+      gl.deleteTexture(big);
+      check('no GL error after the allocation', gl.getError() === gl.NO_ERROR);
+      setTimeout(function () {
+        check(
+          'an allocation is not a frame',
+          __solid.stats().presents === presents,
+          __solid.stats().presents - presents,
+        );
+        if (before === null) {
+          print('note: no /proc here, resident memory not checked');
+          return done(0);
+        }
+        // With software GL the texture is this process's memory too, and
+        // the driver frees a deleted one only once a frame or two have
+        // drawn: frames until it has, or ten. A CPU copy would stay.
+        var frames = 0;
+        (function settle() {
+          resident(function (after) {
+            if (after - before >= 16 && frames < 10) {
+              return requestAnimationFrame(function () {
+                gl.clear(gl.COLOR_BUFFER_BIT);
+                frames++;
+                setTimeout(settle, 0);
+              });
+            }
+            print(
+              'resident memory across a 4096 x 4096 allocation:',
+              Math.round(after - before),
+              'MB after',
+              frames,
+              'frames',
+            );
+            check(
+              'no CPU copy of the texture stays resident',
+              after - before < 16,
+              Math.round(after - before) + ' MB',
+            );
+            done(frames);
+          });
+        })();
+      }, 0);
+    });
+  });
+}
+
 requestAnimationFrame(function () {
   draw();
   var before = __solid.stats().presents;
   decoded(function () {
-    // The frame that drew was presented; the one that only filled a
-    // texture and a framebuffer of its own was not.
-    setTimeout(function () {
+    allocation(function (frames) {
+      // The frames that drew were presented; the ones that only filled
+      // textures and framebuffers of their own were not.
       check(
-        'only the drawn frame was presented',
-        __solid.stats().presents === before + 1,
+        'only the drawn frames were presented',
+        __solid.stats().presents === before + 1 + frames,
         __solid.stats().presents - before,
       );
       for (var i = 0; i < failures.length; i++) print('FAILED', failures[i]);
@@ -556,6 +698,6 @@ requestAnimationFrame(function () {
         failures.length === 0 ? 'ok' : failures.length + ' failed',
       );
       __solid.exit(failures.length === 0 ? 0 : 5);
-    }, 0);
+    });
   });
 });

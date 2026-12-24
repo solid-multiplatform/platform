@@ -336,14 +336,12 @@ unsafe fn upload_from_source(
 }
 
 /// The bytes GL reads for `upload`: the caller's own, unless WebGL's unpack
-/// settings or its zero-filled allocation call for a rewritten copy, which
-/// lands in the scratch buffer.
+/// settings call for a rewritten copy, which lands in the scratch buffer.
+/// None for an allocation without pixels.
 unsafe fn unpacked(state: &mut State, upload: &Upload) -> *const c_void {
     let length = upload.width as usize * upload.height as usize * 4;
     let Some(data) = upload.data else {
-        state.scratch.clear();
-        state.scratch.resize(length, 0);
-        return state.scratch.as_ptr().cast();
+        return ptr::null();
     };
     if !upload.unpack || !(state.premultiply || state.flip) {
         return data.cast();
@@ -367,6 +365,56 @@ unsafe fn unpacked(state: &mut State, upload: &Upload) -> *const c_void {
     state.scratch.as_ptr().cast()
 }
 
+/// Once GL has the pixels, a scratch buffer grown past this is given back:
+/// one large image must not keep its size resident for the process.
+const SCRATCH_KEPT: usize = 8 << 20;
+
+fn release_scratch(state: &mut State) {
+    if state.scratch.capacity() > SCRATCH_KEPT {
+        state.scratch.clear();
+        state.scratch.shrink_to(SCRATCH_KEPT);
+    }
+}
+
+/// Fills a level just allocated without pixels with transparent black, as
+/// WebGL defines it, on the GPU: a clear through a framebuffer of its own.
+/// What a clear reads (the draw framebuffer, the scissor test and the colour
+/// mask) is put back, and it is not a frame: the window is not drawn to.
+unsafe fn clear_level(target: u32, level: i32) {
+    const TEXTURE_2D: u32 = 0x0DE1;
+    const TEXTURE_BINDING_2D: u32 = 0x8069;
+    const TEXTURE_BINDING_CUBE_MAP: u32 = 0x8514;
+    const DRAW_FRAMEBUFFER: u32 = 0x8CA9;
+    const DRAW_FRAMEBUFFER_BINDING: u32 = 0x8CA6;
+    const COLOR_ATTACHMENT0: u32 = 0x8CE0;
+    const SCISSOR_TEST: u32 = 0x0C11;
+    const COLOR_WRITEMASK: u32 = 0x0C23;
+    const COLOR: u32 = 0x1800;
+    let mut texture = 0;
+    glGetIntegerv(if target == TEXTURE_2D { TEXTURE_BINDING_2D } else { TEXTURE_BINDING_CUBE_MAP }, &mut texture);
+    if texture == 0 {
+        return;
+    }
+    let (mut previous, mut mask) = (0, [1u8; 4]);
+    glGetIntegerv(DRAW_FRAMEBUFFER_BINDING, &mut previous);
+    glGetBooleanv(COLOR_WRITEMASK, mask.as_mut_ptr());
+    let scissor = glIsEnabled(SCISSOR_TEST) != 0;
+    let mut framebuffer = 0;
+    glGenFramebuffers(1, &mut framebuffer);
+    glBindFramebuffer(DRAW_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(DRAW_FRAMEBUFFER, COLOR_ATTACHMENT0, target, texture as u32, level);
+    glDisable(SCISSOR_TEST);
+    glColorMask(1, 1, 1, 1);
+    // Unlike glClear, this reads no clear colour.
+    glClearBufferfv(COLOR, 0, [0.0f32; 4].as_ptr());
+    glColorMask(mask[0], mask[1], mask[2], mask[3]);
+    if scissor {
+        glEnable(SCISSOR_TEST);
+    }
+    glBindFramebuffer(DRAW_FRAMEBUFFER, previous as u32);
+    glDeleteFramebuffers(1, &framebuffer);
+}
+
 /// `texImage2D(target, level, internalformat, width, height, border, format,
 /// type, pixels)` or `texImage2D(target, level, internalformat, format, type,
 /// source)`.
@@ -385,17 +433,13 @@ pub unsafe extern "C" fn tex_image_2d(env: napi_env, info: napi_callback_info) -
             Err(reason) => return throw(env, &format!("gl.texImage2D: {reason}")),
         };
         let border = if count == 9 { number_or(env, a[5], 0.0) as i32 } else { 0 };
-        glTexImage2D(
-            number_or(env, a[0], 0.0) as u32,
-            number_or(env, a[1], 0.0) as i32,
-            RGBA as i32,
-            upload.width,
-            upload.height,
-            border,
-            RGBA,
-            UNSIGNED_BYTE,
-            unpacked(state, &upload),
-        );
+        let (target, level) = (number_or(env, a[0], 0.0) as u32, number_or(env, a[1], 0.0) as i32);
+        let pixels = unpacked(state, &upload);
+        glTexImage2D(target, level, RGBA as i32, upload.width, upload.height, border, RGBA, UNSIGNED_BYTE, pixels);
+        if pixels.is_null() && upload.width > 0 && upload.height > 0 {
+            clear_level(target, level);
+        }
+        release_scratch(state);
         undefined(env)
     })
 }
@@ -426,6 +470,7 @@ pub unsafe extern "C" fn tex_sub_image_2d(env: napi_env, info: napi_callback_inf
             UNSIGNED_BYTE,
             unpacked(state, &upload),
         );
+        release_scratch(state);
         undefined(env)
     })
 }
@@ -479,8 +524,9 @@ pub unsafe extern "C" fn read_pixels(env: napi_env, info: napi_callback_info) ->
 
 // --- Queries --------------------------------------------------------------------
 
-/// `getParameter(name)` for the limits the renderer reads and the strings
-/// that identify the driver. Any other parameter throws.
+/// `getParameter(name)` for the limits the renderer reads, the strings that
+/// identify the driver and the state a clear reads, which the tests check is
+/// left as it was. Any other parameter throws.
 pub unsafe extern "C" fn get_parameter(env: napi_env, info: napi_callback_info) -> napi_value {
     const MAX_TEXTURE_SIZE: u32 = 0x0D33;
     const MAX_TEXTURE_IMAGE_UNITS: u32 = 0x8872;
@@ -488,6 +534,10 @@ pub unsafe extern "C" fn get_parameter(env: napi_env, info: napi_callback_info) 
     const RENDERER: u32 = 0x1F01;
     const VERSION: u32 = 0x1F02;
     const SHADING_LANGUAGE_VERSION: u32 = 0x8B8C;
+    const FRAMEBUFFER_BINDING: u32 = 0x8CA6;
+    const SCISSOR_TEST: u32 = 0x0C11;
+    const COLOR_WRITEMASK: u32 = 0x0C23;
+    const COLOR_CLEAR_VALUE: u32 = 0x0C22;
     let [name] = arguments::<1>(env, info);
     let name = number_or(env, name, 0.0) as u32;
     match name {
@@ -495,6 +545,33 @@ pub unsafe extern "C" fn get_parameter(env: napi_env, info: napi_callback_info) 
             let mut value = 0;
             glGetIntegerv(name, &mut value);
             number(env, value as f64)
+        }
+        FRAMEBUFFER_BINDING => {
+            let mut value = 0;
+            glGetIntegerv(name, &mut value);
+            if value == 0 { null(env) } else { number(env, value as f64) }
+        }
+        SCISSOR_TEST => boolean(env, glIsEnabled(name) != 0),
+        COLOR_WRITEMASK => {
+            let mut mask = [0u8; 4];
+            glGetBooleanv(name, mask.as_mut_ptr());
+            let mut array = ptr::null_mut();
+            napi_create_array(env, &mut array);
+            for (index, flag) in mask.iter().enumerate() {
+                napi_set_element(env, array, index as u32, boolean(env, *flag != 0));
+            }
+            array
+        }
+        COLOR_CLEAR_VALUE => {
+            let mut colour = [0f32; 4];
+            glGetFloatv(name, colour.as_mut_ptr());
+            let mut data = ptr::null_mut();
+            let mut buffer = ptr::null_mut();
+            napi_create_arraybuffer(env, 16, &mut data, &mut buffer);
+            ptr::copy_nonoverlapping(colour.as_ptr(), data.cast::<f32>(), 4);
+            let mut array = ptr::null_mut();
+            napi_create_typedarray(env, NAPI_FLOAT32_ARRAY, 4, buffer, 0, &mut array);
+            array
         }
         VENDOR | RENDERER | VERSION | SHADING_LANGUAGE_VERSION => {
             let text = glGetString(name);
