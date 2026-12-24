@@ -263,7 +263,7 @@ export function sdkPortShapes(blob: Blob) {
 // Every type-only export of each entry point today. Importing a name that is
 // gone is a type error. (Runtime names are pinned in publicApi.test.ts.)
 
-// @solid-multiplatform/platform: Solid's own types (82). Six of them, the Shader*Props
+// @solid-multiplatform/platform: Solid's own types (87). Six of them, the Shader*Props
 // names and WebGlShader, are re-exported by src/core/shaders.ts as aliases
 // of @solid-multiplatform/renderer types (the renderer does not export these names, so
 // they are not in the next list).
@@ -279,6 +279,7 @@ export type {
   DefaultKeyMap,
   DollarString,
   DomRendererMainSettings,
+  Edges,
   Effects,
   ElementText,
   EventHandlers,
@@ -315,6 +316,10 @@ export type {
   NodeStyles,
   NodeTypes,
   OnEvent,
+  OverflowAuditOptions,
+  OverflowFinding,
+  OverflowReport,
+  OverflowRule,
   Rect,
   RemoveUnderscoreProps,
   RenderedNode,

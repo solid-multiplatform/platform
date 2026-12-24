@@ -28,7 +28,7 @@ import * as appEntryModule from '@solid-multiplatform/platform/app/entry';
 const names = (mod: object) => Object.keys(mod).sort();
 
 v.describe('Exports: runtime export names of every entry point', () => {
-  v.test('@solid-multiplatform/platform (src/index.ts): 296 names', () => {
+  v.test('@solid-multiplatform/platform (src/index.ts): 298 names', () => {
     v.expect(names(main)).toEqual([
       'Config',
       'DOMNode',
@@ -56,6 +56,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'activeElement',
       'applySystemBarStyle',
       'assertTruthy',
+      'auditOverflow',
       'auditSemantics',
       'authenticate',
       'batteryState',
@@ -151,6 +152,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'formatDisplayName',
       'formatList',
       'formatNumber',
+      'formatOverflowFinding',
       'formatRelativeTime',
       'gamepadEdges',
       'getCalendarEvents',
