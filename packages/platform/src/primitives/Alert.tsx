@@ -1,7 +1,6 @@
 import type { JSX } from 'solid-js';
 import type { ElementNode } from '../core/elementNode.js';
-import { focusRing, useTheme } from '../sdk/theme.jsx';
-import { supports } from '../sdk/capabilities.js';
+import { focusRing, useThemeAccessor } from '../sdk/theme.jsx';
 import type { NodeStyles } from '../core/intrinsicTypes.js';
 import { Modal } from './Modal.jsx';
 import { Row } from './Row.jsx';
@@ -31,12 +30,12 @@ export interface AlertProps {
  * It uses the shared `Modal` focus trap, safe area and Back/Escape handling.
  */
 export function Alert(props: AlertProps): JSX.Element {
-  const theme = () => useTheme();
+  // The alert is drawn at the window's origin: its sizes are in window units.
+  const theme = useThemeAccessor('window');
   // The dialog takes the app's surfaces: a fixed palette made every app's
   // alerts look like someone else's. Focus is a ring around the action, as
-  // the theme has no lighter shade of a colour to fill it with. A style is
-  // read once, when the alert opens; each has the border it goes back to
-  // when focus leaves.
+  // the theme has no lighter shade of a colour to fill it with. Each style
+  // has the border it goes back to when focus leaves.
   const cancelStyle = (): NodeStyles => ({
     ...focusRing(theme()),
     color: theme().colors.surfaceRaised,
@@ -47,49 +46,61 @@ export function Alert(props: AlertProps): JSX.Element {
   // against the action, and can be the panel's own colour).
   const confirmStyle = (): NodeStyles =>
     focusRing(theme(), theme().colors.text);
-  // Apple's alert is a compact card (270 pt on a phone), not a wide dialog:
-  // the text decides the height, within the safe room (the viewport less the
+  // A compact card (Apple's is 270 points on a phone), as wide as the UI
+  // family's dialog: the same content is a larger box across the room. The
+  // text decides the height, within the safe room (the viewport less the
   // safe area and the keyboard), where the card is centred.
-  // A ten-foot alert is not a phone card: the same content, a larger box.
-  const tv = () => supports('remote');
   const room = () => overlayRoom();
+  const pad = () => theme().spacing(6);
+  const gap = () => theme().spacing(3);
   const width = () =>
-    tv() ? Math.min(760, room().width - 160) : Math.min(360, room().width - 48);
-  const actionHeight = () => (tv() ? 72 : 52);
-  const titleSize = () =>
-    tv() ? 40 : Math.min(24, theme().typography.label + 6);
-  const bodySize = () =>
-    tv() ? 28 : Math.min(19, theme().typography.label + 1);
+    Math.max(
+      0,
+      Math.min(
+        theme().metrics.dialogWidth,
+        room().width - 2 * theme().metrics.gutter,
+      ),
+    );
+  const actionHeight = () => theme().metrics.controlHeight;
+  const actionWidth = () => (width() - 2 * pad() - gap()) / 2;
+  const titleSize = () => theme().typography.title;
+  const bodySize = () => theme().typography.body;
   const lineHeight = () => Math.round(bodySize() * 1.35);
-  const messageTop = () => 24 + titleSize() + 14;
-  const messageLines = () => {
-    const message = props.message ?? '';
-    if (message === '') return 0;
+  const titleLineHeight = () => Math.round(titleSize() * 1.35);
+  // Lines a text wraps to across the card at a size, estimated from its
+  // length (text is not measured here).
+  const linesOf = (text: string, size: number) => {
+    if (text === '') return 0;
     const perLine = Math.max(
       12,
-      Math.floor((width() - 48) / (bodySize() * 0.52)),
+      Math.floor((width() - 2 * pad()) / (size * 0.52)),
     );
     let lines = 0;
-    for (const line of message.split('\n'))
+    for (const line of text.split('\n'))
       lines += Math.max(1, Math.ceil(line.length / perLine));
     return lines;
   };
+  // A title that wraps pushes the message down.
+  const titleHeight = () =>
+    Math.max(1, linesOf(props.title, titleSize())) * titleLineHeight();
+  const messageTop = () => pad() + titleHeight() + gap();
+  const messageLines = () => linesOf(props.message ?? '', bodySize());
   const height = () => {
-    const text = 28 + titleSize() + 10 + messageLines() * lineHeight();
-    const actions = actionHeight() + 24;
+    const message = messageLines();
+    const text =
+      pad() + titleHeight() + (message ? gap() + message * lineHeight() : 0);
     return Math.min(
-      room().height - 32,
-      Math.max(tv() ? 240 : 150, text + actions + 44),
+      room().height - 2 * theme().spacing(4),
+      text + 2 * gap() + actionHeight() + pad(),
     );
   };
+  const actionsTop = () => height() - pad() - actionHeight();
   // A message longer than the card can hold is cut at the last line that
   // fits above the actions, rather than drawn under them.
   const messageMaxLines = () =>
     Math.max(
       1,
-      Math.floor(
-        (height() - messageTop() - actionHeight() - 24 - 12) / lineHeight(),
-      ),
+      Math.floor((actionsTop() - 2 * gap() - messageTop()) / lineHeight()),
     );
   let actions: ElementNode | undefined;
   // Each action takes its Enter: it does not go on to what is behind the
@@ -125,9 +136,9 @@ export function Alert(props: AlertProps): JSX.Element {
         onMouseClick={() => true}
       >
         <text
-          x={24}
-          y={24}
-          width={width() - 48}
+          x={pad()}
+          y={pad()}
+          width={width() - 2 * pad()}
           contain="width"
           fontSize={titleSize()}
           color={theme().colors.text}
@@ -136,9 +147,9 @@ export function Alert(props: AlertProps): JSX.Element {
         </text>
         {props.message ? (
           <text
-            x={24}
+            x={pad()}
             y={messageTop()}
-            width={width() - 48}
+            width={width() - 2 * pad()}
             height={
               Math.min(messageLines(), messageMaxLines()) * lineHeight() + 4
             }
@@ -157,16 +168,16 @@ export function Alert(props: AlertProps): JSX.Element {
           ref={(node) => {
             actions = node;
           }}
-          x={24}
-          y={height() - actionHeight() - 24}
-          width={width() - 48}
+          x={pad()}
+          y={actionsTop()}
+          width={width() - 2 * pad()}
           height={actionHeight()}
-          gap={12}
+          gap={gap()}
           selected={1}
           scroll="none"
         >
           <view
-            width={(width() - 60) / 2}
+            width={actionWidth()}
             height={actionHeight()}
             style={/* @once */ cancelStyle()}
             role="button"
@@ -174,18 +185,19 @@ export function Alert(props: AlertProps): JSX.Element {
             onEnter={cancel}
           >
             <text
-              x={16}
-              y={tv() ? 20 : 14}
-              width={(width() - 60) / 2 - 32}
+              x={theme().spacing(4)}
+              y={(actionHeight() - bodySize()) / 2}
+              width={actionWidth() - 2 * theme().spacing(4)}
               contain="width"
-              fontSize={tv() ? 26 : 18}
+              maxLines={1}
+              fontSize={bodySize()}
               color={theme().colors.text}
             >
               {props.cancelLabel ?? 'Cancel'}
             </text>
           </view>
           <view
-            width={(width() - 60) / 2}
+            width={actionWidth()}
             height={actionHeight()}
             color={
               props.destructive ? theme().colors.danger : theme().colors.primary
@@ -196,11 +208,12 @@ export function Alert(props: AlertProps): JSX.Element {
             onEnter={confirm}
           >
             <text
-              x={16}
-              y={tv() ? 20 : 14}
-              width={(width() - 60) / 2 - 32}
+              x={theme().spacing(4)}
+              y={(actionHeight() - bodySize()) / 2}
+              width={actionWidth() - 2 * theme().spacing(4)}
               contain="width"
-              fontSize={tv() ? 26 : 18}
+              maxLines={1}
+              fontSize={bodySize()}
               color={theme().colors.onPrimary}
             >
               {props.confirmLabel ?? 'OK'}

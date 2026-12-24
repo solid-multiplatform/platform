@@ -9,6 +9,7 @@ import { startApp } from '@solid-multiplatform/platform/host';
 import { webHost } from '@solid-multiplatform/platform/host/web';
 import { installServices } from '@solid-multiplatform/platform/services';
 import { App } from './App';
+import { fonts } from './fonts';
 
 declare const __GALLERY_TARGET__: 'web' | 'tizen' | 'webos';
 
@@ -27,25 +28,5 @@ startApp(
     ? webHost({ target, namespace: 'gallery' })
     : tvHost(webHost, { target, namespace: 'gallery' }),
   () => <App />,
-  {
-    fonts: [
-      {
-        // The family, and the weight names the scene builds from it: bold is
-        // a real face ("Roboto700"), not a synthesised one. A weight with no
-        // face registered parks its text, so only real faces are listed.
-        type: 'msdf',
-        fontFamily: 'Roboto',
-        aliases: ['Roboto500'],
-        atlasUrl: './fonts/Roboto-Regular.msdf.png',
-        atlasDataUrl: './fonts/Roboto-Regular.msdf.json',
-      },
-      {
-        type: 'msdf',
-        fontFamily: 'Roboto700',
-        aliases: ['Roboto900'],
-        atlasUrl: './fonts/Roboto-Bold.msdf.png',
-        atlasDataUrl: './fonts/Roboto-Bold.msdf.json',
-      },
-    ],
-  },
+  { fonts },
 );
