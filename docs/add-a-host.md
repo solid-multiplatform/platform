@@ -52,7 +52,7 @@ A host also installs its service providers. Do it in `launch`, before `run`, and
 This is what its `launch` does, in order:
 
 1. Finds the surface: `webSurface(options.root)` returns the element, or throws if there is none.
-2. Installs services: `installServices({ ...webServices, ...webAppServices(namespace) })`. This comes first because binding the viewport reads the colour scheme service.
+2. Installs services: `installServices({ ...webServices, ...browserDeviceServices(target), ...webAppServices(namespace) })`. `browserDeviceServices` leaves out what this browser cannot do (a TV's phone services, haptics without a vibration motor, keepAwake without a wake lock). This comes first because binding the viewport reads the colour scheme service.
 3. Binds the viewport: `bindBrowserViewport(surface)` reports size, safe area, on-screen keyboard and colour scheme.
 4. Creates pointer input: `createInputScope()` and `bindPointerEvents(surface, pointer, toLocal)`, which converts page coordinates to surface coordinates.
 5. Calls `run` with the context: `keys: document`, `pointer`, `text: browserEditorHost(surface)`, `native: surface`, and `createRenderer: (settings) => createRenderer(settings, surface)`.
