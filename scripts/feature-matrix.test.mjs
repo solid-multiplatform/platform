@@ -11,6 +11,7 @@ import {
   render,
   statuses,
   validate,
+  verifiedServices,
 } from './feature-matrix.mjs';
 
 const script = fileURLToPath(new URL('./feature-matrix.mjs', import.meta.url));
@@ -135,6 +136,86 @@ test('a tested cell must name a workflow and job that run the file', () => {
   assert.match(
     named('tests/a.test.ts (other.yml: unit)'),
     /other\.yml: unit does not run/,
+  );
+});
+
+test('a tested service cell must cite a file that says its check can fail', () => {
+  const services = (cells) => ({
+    targets: ['web', 'roku'],
+    groups: [
+      {
+        title: 'SDK services',
+        rows: [
+          {
+            id: 'service-settings',
+            feature: '`settings`',
+            default: { status: 'unavailable' },
+            cells,
+          },
+        ],
+      },
+    ],
+  });
+  const tested = {
+    status: 'tested',
+    evidence: 'tests/probe.mjs (test.yml: unit; reads back)',
+  };
+  const reading = (text) => ({ ...ok, read: () => text });
+  const errors = (data, text) => validate(data, reading(text)).join('\n');
+
+  // Listed, on its own line of a comment or among others.
+  for (const text of [
+    '// feature-matrix verifies: settings\n',
+    '# feature-matrix verifies: links, settings, locale\nrun\n',
+    '// feature-matrix verifies: links\n// feature-matrix verifies: settings',
+  ])
+    assert.equal(errors(services({ web: tested }), text), '', text);
+  // No marker at all.
+  assert.match(
+    errors(services({ web: tested }), 'test("settings", () => {});\n'),
+    /SDK services \/ service-settings \/ web: tests\/probe\.mjs has no "feature-matrix verifies: settings" line for web; .*else mark the cell preview/,
+  );
+  // A marker that does not list the service: a prefix is not the name.
+  assert.match(
+    errors(services({ web: tested }), '// feature-matrix verifies: links, set'),
+    /has no "feature-matrix verifies: settings" line for web/,
+  );
+  assert.match(
+    errors(
+      services({ web: tested }),
+      '// feature-matrix verifies: linksettings',
+    ),
+    /has no "feature-matrix verifies: settings" line/,
+  );
+  // A line for other targets only does not count here.
+  const scoped = '// feature-matrix verifies on roku, ios: settings\n';
+  assert.match(
+    errors(services({ web: tested }), scoped),
+    /service-settings \/ web: .* line for web/,
+  );
+  assert.equal(errors(services({ roku: tested }), scoped), '');
+  // Other groups, and cells that are not tested, need no marker.
+  assert.equal(errors(matrix(tested), ''), '');
+  assert.equal(errors(services({ web: { status: 'preview' } }), ''), '');
+});
+
+test('the marker lines are read per target', () => {
+  assert.deepEqual(
+    Object.fromEntries(
+      verifiedServices(
+        [
+          '// feature-matrix verifies: settings, links',
+          '# feature-matrix verifies on ios: battery',
+          'feature-matrix verifies on android, android-tv: maps,contacts.',
+        ].join('\n'),
+      ),
+    ),
+    {
+      all: ['settings', 'links'],
+      ios: ['battery'],
+      android: ['maps', 'contacts'],
+      'android-tv': ['maps', 'contacts'],
+    },
   );
 });
 

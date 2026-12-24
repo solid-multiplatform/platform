@@ -1,3 +1,4 @@
+import { Config } from '@solid-multiplatform/platform';
 import { createInputScope } from '@solid-multiplatform/platform/input';
 import { pressKey } from '@solid-multiplatform/platform/focusManager';
 import { bindTVViewport } from './viewport.mjs';
@@ -69,6 +70,14 @@ export function bindBrowserTV(target, root, toScene, pointer = true) {
   };
   on(document, 'keydown', fixKey, true);
   on(document, 'keyup', fixKey, true);
+  if (target === 'webos') {
+    // LG's OK button can swallow its key-up: a key with no key-up yet is not
+    // known to be held until it repeats (useHold resolves such a press as a
+    // tap).
+    const keyUpReliable = Config.keyUpReliable;
+    Config.keyUpReliable = false;
+    release.push(() => (Config.keyUpReliable = keyUpReliable));
+  }
   if (target === 'tizen' && globalThis.tizen?.tvinputdevice) {
     const device = tizen.tvinputdevice;
     const keys = device

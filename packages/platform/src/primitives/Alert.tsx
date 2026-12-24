@@ -2,10 +2,10 @@ import type { JSX } from 'solid-js';
 import type { ElementNode } from '../core/elementNode.js';
 import { useTheme } from '../sdk/theme.jsx';
 import { supports } from '../sdk/capabilities.js';
-import { viewport } from '../sdk/viewport.js';
 import type { NodeStyles } from '../core/intrinsicTypes.js';
 import { Modal } from './Modal.jsx';
 import { Row } from './Row.jsx';
+import { overlayRoom } from './utils/overlayRoom.js';
 
 export interface AlertProps {
   visible: boolean | (() => boolean);
@@ -50,18 +50,20 @@ export function Alert(props: AlertProps): JSX.Element {
     $focus: { border: { width: 2, color: theme().colors.text } },
   });
   // Apple's alert is a compact card (270 pt on a phone), not a wide dialog:
-  // the text decides the height, within the safe area.
+  // the text decides the height, within the safe room (the viewport less the
+  // safe area and the keyboard), where the card is centred.
   // A ten-foot alert is not a phone card: the same content, a larger box.
   const tv = () => supports('remote');
+  const room = () => overlayRoom();
   const width = () =>
-    tv()
-      ? Math.min(760, viewport().width - 160)
-      : Math.min(360, viewport().width - 48);
+    tv() ? Math.min(760, room().width - 160) : Math.min(360, room().width - 48);
   const actionHeight = () => (tv() ? 72 : 52);
   const titleSize = () =>
     tv() ? 40 : Math.min(24, theme().typography.label + 6);
   const bodySize = () =>
     tv() ? 28 : Math.min(19, theme().typography.label + 1);
+  const lineHeight = () => Math.round(bodySize() * 1.35);
+  const messageTop = () => 24 + titleSize() + 14;
   const messageLines = () => {
     const message = props.message ?? '';
     if (message === '') return 0;
@@ -75,17 +77,22 @@ export function Alert(props: AlertProps): JSX.Element {
     return lines;
   };
   const height = () => {
-    const text =
-      28 + titleSize() + 10 + messageLines() * Math.round(bodySize() * 1.35);
+    const text = 28 + titleSize() + 10 + messageLines() * lineHeight();
     const actions = actionHeight() + 24;
     return Math.min(
-      viewport().height -
-        viewport().insets.safeArea.top -
-        viewport().insets.safeArea.bottom -
-        32,
+      room().height - 32,
       Math.max(tv() ? 240 : 150, text + actions + 44),
     );
   };
+  // A message longer than the card can hold is cut at the last line that
+  // fits above the actions, rather than drawn under them.
+  const messageMaxLines = () =>
+    Math.max(
+      1,
+      Math.floor(
+        (height() - messageTop() - actionHeight() - 24 - 12) / lineHeight(),
+      ),
+    );
   let actions: ElementNode | undefined;
   const confirm = () => {
     props.onConfirm?.();
@@ -102,16 +109,15 @@ export function Alert(props: AlertProps): JSX.Element {
       label={props.title}
       role="alertdialog"
       dismissOnBackdrop={false}
+      useSafeArea={false}
       initialFocus={props.initialFocus ?? (() => actions)}
     >
       <view
-        x={(viewport().width - width()) / 2}
-        y={Math.max(
-          viewport().insets.safeArea.top + 16,
-          (viewport().height - height()) / 2,
-        )}
+        x={room().x + (room().width - width()) / 2}
+        y={room().y + (room().height - height()) / 2}
         width={width()}
         height={height()}
+        clipping
         color={theme().colors.surfaceRaised}
         borderRadius={theme().radius.medium}
         onMouseClick={() => true}
@@ -129,9 +135,12 @@ export function Alert(props: AlertProps): JSX.Element {
         {props.message ? (
           <text
             x={24}
-            y={24 + titleSize() + 14}
+            y={messageTop()}
             width={width() - 48}
-            height={messageLines() * Math.round(bodySize() * 1.35) + 4}
+            height={
+              Math.min(messageLines(), messageMaxLines()) * lineHeight() + 4
+            }
+            maxLines={messageMaxLines()}
             contain="width"
             fontSize={bodySize()}
             color={theme().colors.textMuted}

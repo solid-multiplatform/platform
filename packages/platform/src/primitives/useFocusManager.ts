@@ -4,6 +4,7 @@ export {
   setActiveElementCore,
   suppressKeyUntilRelease,
   releaseKeySuppression,
+  isKeyHeld,
   printFocusHistory,
   getFocusHistory,
   type FocusHistoryEntry,
