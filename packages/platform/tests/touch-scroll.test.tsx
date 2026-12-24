@@ -465,4 +465,132 @@ v.describe('a touch on moving content catches it', () => {
       }
     },
   );
+
+  v.test(
+    'a caught rail that the finger drags along the page is let go into a slot at the lift, and the next tap is a tap',
+    async () => {
+      const enter = v.vi.fn();
+      const m = await mount({ onEnter: enter });
+      await fakeTime();
+      try {
+        await flickRail(m);
+        await tick(80);
+        const drawn = m.row.x;
+        v.expect(drawn).toBeLessThan(-150);
+        // The press catches the rail; the drag is vertical, so the page
+        // takes it and the rail stays where it was caught.
+        await gesture(m, 2, [
+          [100, 190, 0],
+          [100, 170, 16],
+          [100, 150, 16],
+          [100, 130, 16],
+          [100, 130, 100],
+        ]);
+        // From the slop crossing at 170 to 130.
+        v.expect(m.column.y).toBe(-40);
+        await untilRest();
+        v.expect(m.row.x % 150 === 0 || m.row.x === -1100).toBe(true);
+        v.expect(Math.abs(m.row.x - drawn)).toBeLessThanOrEqual(75);
+        v.expect(enter).not.toHaveBeenCalled();
+
+        // Nothing is held any more: a tap on the resting rail activates.
+        const y = (m.row.absY || 0) + 60;
+        await gesture(m, 3, [
+          [100, y, 0],
+          [100, y, 30],
+        ]);
+        await tick(16);
+        v.expect(enter).toHaveBeenCalledTimes(1);
+        await untilRest();
+      } finally {
+        v.vi.useRealTimers();
+        m.dispose();
+      }
+    },
+  );
+
+  v.test('a caught press the platform cancels lets the rail settle', async () => {
+    const m = await mount();
+    await fakeTime();
+    try {
+      await flickRail(m);
+      await tick(80);
+      m.pointer.down(2, { x: 100, y: 150, time: performance.now() });
+      const drawn = m.row.x;
+      await tick(50);
+      v.expect(m.row.x).toBe(drawn);
+      m.pointer.cancel(2);
+      await untilRest();
+      v.expect(-m.row.x).toBe(Math.round(-drawn / 150) * 150);
+    } finally {
+      v.vi.useRealTimers();
+      m.dispose();
+    }
+  });
+
+  v.test(
+    'a bounce caught past the edge and lifted without a drag returns to the edge',
+    async () => {
+      const m = await mount();
+      await fakeTime();
+      try {
+        m.pointer.down(1, { x: 100, y: 260, time: performance.now() });
+        await tick(16);
+        m.pointer.move(1, { x: 100, y: 280, time: performance.now() });
+        await tick(16);
+        m.pointer.move(1, { x: 100, y: 420, time: performance.now() });
+        m.pointer.cancel(1);
+        await tick(32);
+        const drawn = m.column.y;
+        v.expect(drawn).toBeGreaterThan(20);
+        m.pointer.down(2, { x: 100, y: 200, time: performance.now() });
+        await tick(300);
+        v.expect(m.column.y).toBe(drawn);
+        m.pointer.up(2, { x: 100, y: 200, time: performance.now() });
+        await untilRest();
+        v.expect(m.column.y).toBe(0);
+      } finally {
+        v.vi.useRealTimers();
+        m.dispose();
+      }
+    },
+  );
+});
+
+v.describe('a release that does not fling', () => {
+  v.beforeEach(() => lng.setCapabilities('android'));
+  v.afterEach(() => {
+    v.vi.useRealTimers();
+    lng.resetCapabilities();
+  });
+
+  v.test(
+    'a rail released with a slow last sample settles into the slot nearest the finger, however fast the drag was',
+    async () => {
+      const m = await mount();
+      await fakeTime();
+      try {
+        // 2 units/ms, then 3 units in the last 16 ms (0.19 units/ms): the
+        // blend still reads about 1.9, the last sample says no fling.
+        await gesture(m, 1, [
+          [300, 150, 0],
+          [268, 150, 16],
+          [236, 150, 16],
+          [204, 150, 16],
+          [172, 150, 16],
+          [169, 150, 16],
+          [169, 150, 0],
+        ]);
+        const left = -m.row.x;
+        v.expect(left).toBeCloseTo(99, 0);
+        await untilRest();
+        // Without slots the same release stays where it is; with them it
+        // goes to the nearest one, not to one ten slots away.
+        v.expect(-m.row.x).toBe(150);
+      } finally {
+        v.vi.useRealTimers();
+        m.dispose();
+      }
+    },
+  );
 });

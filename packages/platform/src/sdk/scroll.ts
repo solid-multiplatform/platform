@@ -979,7 +979,11 @@ export function createScrollEngine(options: ScrollEngineOptions): ScrollEngine {
     }
 
     if (slot > 0) {
-      const landing = offset() + flingDistance(v, RATE, FLOOR);
+      // Only a fling projects: a release the tracker says does not fling
+      // (it stopped, or its last sample was slow) settles from where the
+      // finger left the content, as it does without slots, however fast the
+      // blend still reads.
+      const landing = offset() + (fling ? flingDistance(v, RATE, FLOOR) : 0);
       const target = nearestSnap(landing, slot);
       const distance = target - offset();
       if (

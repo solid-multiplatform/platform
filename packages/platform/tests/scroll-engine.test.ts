@@ -220,6 +220,28 @@ describe('scroll engine physics', () => {
     runToRest(clock);
   });
 
+  test('a release that does not fling does not travel on a snap rail either', () => {
+    // 2 units/ms, then 0.2 in the last sample: the blend still reads 1.9,
+    // which would project about 950 units. The gate says no fling, so the
+    // rail settles into the slot nearest where the finger left it, as a
+    // rail without slots stays there.
+    for (const [snap, rest] of [
+      [undefined, 99],
+      [120, 120],
+    ] as const) {
+      const clock = fakeClock();
+      const engine = engineAt(clock, snap);
+      engine.layout(100_000, 1_000);
+      engine.drag('start', { x: 0, y: 0, time: 0 });
+      for (let i = 1; i <= 3; i++)
+        engine.drag('move', { x: -32 * i, y: 0, time: 16 * i });
+      engine.drag('move', { x: -99.2, y: 0, time: 64 });
+      engine.drag('end', { x: -99.2, y: 0, time: 64 });
+      runToRest(clock);
+      expect(engine.offset(), `snap ${snap}`).toBe(rest);
+    }
+  });
+
   test('the release low-pass runs only when the previous blend is not zero', () => {
     const clock = fakeClock();
     const engine = engineAt(clock);
