@@ -58,24 +58,30 @@ function projectFonts(root, target) {
  * The `settings` argument of `appEntry` for `target`, as source text, with
  * the imports it needs. `fontRoot` is a JavaScript expression for where the
  * target serves assets/fonts; without it (Canvas 2D) no atlas is loaded.
- * `iconBase` is the URL the target serves the staged icons from.
+ * `iconBase` and `mediaBase` are the URLs the target serves the staged
+ * icons and media from.
+ *
+ * Roku draws text from font files, which the generated entry imports: a
+ * `file` of `app.fonts` is read from the app's assets/fonts when it is
+ * there (a target project is generated, so the app keeps its fonts), else
+ * from targets/roku/fonts (where init puts the starter's).
  */
-export function appSettings(root, target, fontRoot, iconBase) {
+export function appSettings(root, target, fontRoot, iconBase, mediaBase) {
   const { designSize, theme } = project(root).app;
   const imports = [];
   const fonts = [];
   for (const [i, font] of projectFonts(root, target).entries()) {
     const family = JSON.stringify(font.family);
     if (target === 'roku') {
-      // Roku draws text from font files, which the bundle imports.
-      if (
-        !font.file ||
-        !existsSync(path.join(root, 'targets/roku/fonts', font.file))
-      )
-        continue;
-      imports.push(
-        `import font${i} from ${JSON.stringify('../fonts/' + font.file)};`,
-      );
+      if (!font.file) continue;
+      // From targets/roku/work/main.ts.
+      const from = existsSync(path.join(root, 'assets/fonts', font.file))
+        ? '../../../assets/fonts/'
+        : existsSync(path.join(root, 'targets/roku/fonts', font.file))
+          ? '../fonts/'
+          : undefined;
+      if (from === undefined) continue;
+      imports.push(`import font${i} from ${JSON.stringify(from + font.file)};`);
       fonts.push(`{ fontFamily: ${family}, fontUrl: font${i} }`);
     } else if (font.atlas && fontRoot) {
       const url = (ext) =>
@@ -91,6 +97,7 @@ export function appSettings(root, target, fontRoot, iconBase) {
     settings.push(`designSize: ${JSON.stringify(designSize)}`);
   if (theme) settings.push(`theme: ${JSON.stringify(theme)}`);
   if (iconBase) settings.push(`icons: ${JSON.stringify(iconBase)}`);
+  if (mediaBase) settings.push(`media: ${JSON.stringify(mediaBase)}`);
   return {
     imports: imports.join('\n'),
     settings: `{ ${settings.join(', ')} }`,

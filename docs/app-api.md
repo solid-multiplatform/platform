@@ -357,6 +357,8 @@ visual content from its current position to that box.
 - `usePlugins<T>()`: the project's plugins built for this target, by name.
 - `usePlugin<T>(name)`: one plugin, or `undefined` when it is not built for this target.
 - `useViewport()`: the viewport's `width`, `height`, `scale` and `insets` (`safeArea`, `systemBars`, `displayCutout`, `ime`; see [System bars and insets](/essentials/system-bars.md)), with `safeArea` and `keyboardInset` as shorthands. Reactive.
+- `useDesignSize()`: the design space `Screen` scales to the viewport (the project's `app.designSize`, on TV targets), or `undefined` where screens use the viewport's units. With `useViewport().scale` it gives the device pixels a design unit covers, which an image request is sized by.
+- `useMediaBase()`: where the target serves the app's `assets/media` folder, which the build stages beside the fonts: `./media` on browsers and the desktop, `file:///app/media` on Android and iOS, `pkg:/media` on Roku.
 - `useBreakpoint()`: `compact`, `medium` or `expanded`, from the viewport's width. Reactive.
 - `useTheme()`: the current theme's tokens.
 - `useColorScheme()`: an accessor of `light` or `dark`, following the device while the caller is mounted. Import `deviceColorScheme` for the raw reactive accessor, without binding the host service.

@@ -23,6 +23,8 @@ import {
   useLocale,
   usePlugin,
   usePlugins,
+  useDesignSize,
+  useMediaBase,
   useTheme,
   useViewport,
 } from '@solid-multiplatform/platform/app';
@@ -394,6 +396,26 @@ v.describe('hooks', () => {
       'string',
       'light',
     ]);
+  });
+
+  v.test('useMediaBase and useDesignSize read the settings the entry was given', async () => {
+    let seen: unknown[] = [];
+    await mount(
+      () => {
+        seen = [useMediaBase(), useDesignSize()];
+        return <Screen />;
+      },
+      {},
+      { media: 'pkg:/media', designSize: { width: 1920, height: 1080 } },
+    );
+    v.expect(seen).toEqual(['pkg:/media', { width: 1920, height: 1080 }]);
+    dispose!();
+    // Without them: the media where a browser build serves it, no design space.
+    await mount(() => {
+      seen = [useMediaBase(), useDesignSize()];
+      return <Screen />;
+    });
+    v.expect(seen).toEqual(['./media', undefined]);
   });
 
   v.test('service hooks follow the service while mounted and are undefined without it', async () => {

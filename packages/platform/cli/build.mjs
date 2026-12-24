@@ -12,7 +12,13 @@ import {
   videoEngine,
   rokuComponentEntry,
 } from './app-entry.mjs';
-import { iconPlace, stageIcons } from './icons.mjs';
+import {
+  hasMedia,
+  iconPlace,
+  mediaPlace,
+  stageIcons,
+  stageMedia,
+} from './icons.mjs';
 import { buildWithPhoneBranding, pick } from './phone-branding.mjs';
 import { applyAndroidConfig } from './android-manifest.mjs';
 import { syncNativeAppLinks } from './native-links.mjs';
@@ -243,9 +249,17 @@ function buildTarget(root, target, dev, legacy, device) {
       );
     // One component, one startApp call: the runtime bundles the entry and
     // runs it.
-    // The icons go beside the script as the fonts do: one more `--assets`.
+    // The icons and the media go beside the script as the fonts do: one
+    // more `--assets` each.
     const icons = stageIcons(root, 'desktop');
-    const settings = appSettings(root, 'desktop', "'./fonts'", icons.base);
+    const media = stageMedia(root, 'desktop');
+    const settings = appSettings(
+      root,
+      'desktop',
+      "'./fonts'",
+      icons.base,
+      media?.base,
+    );
     write(
       path.join(work, 'entry.tsx'),
       settings.imports +
@@ -263,6 +277,7 @@ function buildTarget(root, target, dev, legacy, device) {
         ...(hasFonts ? ['--assets', fonts] : []),
         '--assets',
         icons.dir,
+        ...(media ? ['--assets', media.dir] : []),
         ...(dev === true ? [] : ['--bytecode', '--minify']),
       ],
       work,
@@ -278,6 +293,7 @@ function buildTarget(root, target, dev, legacy, device) {
           ...(hasFonts ? ['--assets', fonts] : []),
           '--assets',
           icons.dir,
+          ...(media ? ['--assets', media.dir] : []),
         ],
         work,
       );
@@ -329,14 +345,16 @@ function buildTarget(root, target, dev, legacy, device) {
   // Android, Android TV, iOS and tvOS run a component through `startApp` on
   // their `HostDefinition`; Roku installs its renderer and mounts directly.
   const nativeForm = NATIVE_FORMS[target];
-  // Where this target serves the icons: the app's settings carry the base,
-  // as they do the fonts. The files are staged further down.
+  // Where this target serves the icons and the app's media: the app's
+  // settings carry the bases, as they do the fonts. The files are staged
+  // further down.
   const settings = app.component
     ? appSettings(
         root,
         target,
         legacy ? undefined : fonts,
         iconPlace(target).base,
+        hasMedia(root) ? mediaPlace(target).base : undefined,
       )
     : undefined;
   write(
@@ -469,8 +487,9 @@ export function mount(host = { target: '${target}' }) {
       path.join(dir, 'fonts/Lato-OFL.txt'),
       path.join(work, 'assets/fonts/Lato-OFL.txt'),
     );
-  // The framework's icons and the app's own.
+  // The framework's icons and the app's own, and the app's media.
   stageIcons(root, target);
+  stageMedia(root, target);
   if (target === 'apple-tv' || target === 'ios') {
     // What every Apple app needs and the app's config asks for. Info.plist
     // is the app's own file: say what the build put in it.
