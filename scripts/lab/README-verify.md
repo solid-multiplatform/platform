@@ -1,6 +1,8 @@
 # Verification playbook
 
-How to prove a screen keeps its content in view, and what the fast lab gates
+How to prove a screen keeps its content in view, that a settled screen
+schedules nothing, that a framework animation runs natively on Roku, how to
+read and burn down a list of expected failures, and what the fast lab gates
 check. Paths are from the repository root.
 
 ## Assert no overflow
@@ -93,6 +95,184 @@ subtree is skipped) and name it in the change that adds it.
   renders. Name test nodes with `id`, or set those on the rendered node.
 - The unit project is `isolate: false`: remove what a test left on `rootNode`.
 
+## Prove a screen is idle
+
+A settled scene schedules nothing: no frame, timer, interval, microtask,
+message or idle callback, and no timer left armed (CLAUDE.md rule 5). The
+scheduling probe, `packages/platform/tests/verify/scheduling.ts`, proves it on
+every backend. It patches `requestAnimationFrame`, `setTimeout`,
+`setInterval`, `queueMicrotask`, `MessagePort.prototype.postMessage` and
+`requestIdleCallback` (and their cancel functions) on `globalThis`, calling
+through to whatever was there before, so it chains to earlier patches such as
+`packages/platform/tests/webgl/conformance-harness.ts`.
+
+```ts
+import {
+  expectSceneIdle,
+  installSchedulingProbe,
+  settleScene,
+} from './verify/scheduling.ts';
+
+const probe = installSchedulingProbe(); // before mounting
+// mount the screen, act (press a key, open the overlay)
+await settleScene(); // waits out the transitions it started
+await expectSceneIdle({ label: 'settings.open' }); // throws the sites
+probe.uninstall(); // in afterEach
+```
+
+`expectSceneIdle` watches 3 windows of 150 ms, settling between them, and
+passes when one window saw nothing (the renderer conformance's `quiet` case,
+held for framework scenes): a late one-off wake passes on the next try, a loop
+fails every try. A failure names each site, the repository-relative file of
+the first stack frame past the probe and vitest (`node_modules/<package>` for a
+library a source file did not call):
+
+```
+marquee is not idle: in each of 3 windows of 150 ms it scheduled
+  packages/renderer/roku/frame-clock.ts: 1 timeout (17 ms) armed before the window, 9 timeout (17 ms)
+```
+
+`checkSceneIdle` returns the tries instead of throwing; `scheduleKeys` turns a
+try's sites into burn-down keys `<entry>@<backend>:idle:<site-file>`.
+
+The framework corpus, `packages/platform/tests/verify/corpus/framework.tsx`, is
+24 scenes with an owning track each: every overlay opened through its own
+props, Row, Column, Grid, VirtualRow and VirtualGrid rails of image cards,
+controls, a text field, Marquee, long text, focus moved by a key, a screen
+pushed with `ScreenTransition`, a `Presence` toggled, and a touch Row after a
+fling. It is held idle on four backends:
+
+| File (in `packages/platform/tests/`)      | Backend                                                     | Entries | Wall time on the lab host |
+| ----------------------------------------- | ----------------------------------------------------------- | ------- | ------------------------- |
+| `verify/scene-idle-dom.test.tsx`          | the DOM test backend in jsdom (the form a unit test copies) | 3       | about 1 s                 |
+| `webgl/verify/scene-idle-webgl.test.tsx`  | WebGL in Chromium                                           | 24      | about 11 s                |
+| `webgl/verify/scene-idle-canvas.test.tsx` | Canvas 2D in Chromium                                       | 24      | about 11 s                |
+| `webgl/verify/scene-idle-roku.test.tsx`   | `rokuLikeProduction()` on the in-browser SceneGraph fake    | 24      | about 12 s                |
+
+```sh
+cd packages/platform
+npx vitest run tests/verify/scheduling.test.ts tests/verify/scene-idle-dom.test.tsx
+npx vitest run --config=vitest.webgl.config.ts --project=chromium tests/webgl/verify/
+```
+
+Their failures are listed in `packages/platform/tests/verify/burndown/idle.json`
+("Read and burn down a list" below).
+
+To add a scene, add a `CorpusEntry` to `frameworkCorpus`: an `id` (the key's
+entry part), the `owner` track, `mount(variant)` and, when the state to check
+needs one, `act()` (open the overlay through its props, press keys through the
+entry's own `CorpusKeys`, never `document`). Use only data-URI images
+(`IMAGES`). The three browser files then run it on every backend.
+
+Pitfalls:
+
+- Install the probe before mounting: a timer armed before it is not seen.
+  Uninstall it and dispose the mount in `afterEach`; the unit project is
+  `isolate: false`.
+- Call `settleScene()` before the check, and again after acting. It returns
+  once nothing is scheduled for 20 ms and no frame or timer is armed that is
+  due before its `maxMs` (default 2 s); an interval or a later timer is left
+  for the check to report.
+- A self-sustaining promise chain cannot be counted, but it starves the event
+  loop: the window's own sleep never returns and the test times out. Read a
+  timeout in an idle test as a microtask loop.
+- jsdom's `requestAnimationFrame` arms its own interval; the probe records the
+  frame request and drops jsdom's interval.
+- Never list a failure the test causes: a toast with a countdown is waiting to
+  dismiss, not looping, so the corpus shows it with `duration={0}`.
+
+## Prove an animation is native on Roku
+
+A framework animation on Roku runs on SceneGraph's render thread, not on the
+JavaScript clock. `rokuLikeProduction()` in
+`packages/platform/tests/verify/backends.ts` builds the renderer as a Roku app
+does (`new SceneGraphRenderer({}, createElement('group'),
+createRokuMotionHost())`, as `packages/platform/hosts/roku/anchor.tsx` does),
+over the in-browser fake of the Roku SDK. It is the one place to change when
+the Roku host changes.
+
+`expectNoJsClock(during, { maxCallbacks: 4, maxPerSite: 2 })` records what
+JavaScript schedules while `during` runs an animation: at most 4 callbacks for
+the whole run (the flushes that send the requests and a deadline timer) and no
+site more than twice. A JS-stepped animation re-arms its timer every frame and
+fails, naming the site. `measureJsClock` returns the offenders instead of
+throwing.
+
+`packages/platform/tests/webgl/verify/native-motion-roku.test.tsx` makes each
+move, waits 50 ms for the trigger's own flushes, then measures for 350 ms. It
+also takes the time from the move to the renderer's next `idle` (the renderer
+holds `idle` while a run is in flight, native or not): a gated move must keep
+the scene busy for at least 100 ms, so a move that animated nothing cannot
+pass. Keys are `<scenario>.<move>@roku:js-clock:<site>`.
+
+- Gated, against `burndown/native-motion.json`: Row and Column focus scrolls
+  both ways, a screen push and pop, `Presence` fades and slides in and out.
+- Reported in a printed table, not gated: Modal open and close, Toast,
+  SharedElementFlight, a VirtualRow shift, a focus scale and a default spring.
+  The roku and motion tracks gate them once they are native.
+- The control: a test-only scenario that writes `x` from a
+  `requestAnimationFrame` loop must fail `expectNoJsClock`.
+
+On the fake, a native run never gets a `stopped` report: it ends at its
+deadline (its duration plus 250 ms) and logs `ROKU_MOTION_LOST`. That is
+expected; do not wait for completion. The test builds on scheduling, not on
+the host's hooks, so it stays when the roku track replaces the host and the
+frame clock. Passing it on the fake makes an animation preview, not shipped
+(CLAUDE.md rule 6): record it on a device with the `device-lab` skill.
+
+## Read and burn down a list
+
+A burn-down list holds the failures a gate expects today, each with an owning
+track and a finding id or a note:
+`packages/platform/tests/verify/burndown/<kind>.json`, for the kinds
+`overflow`, `traces`, `idle`, `native-motion` and `fidelity`.
+
+```text
+{
+  "version": 1,
+  "kind": "idle",
+  "entries": [
+    {"key":"marquee@roku:idle:packages/renderer/roku/frame-clock.ts","owner":"motion","finding":"primitives-14"}
+  ]
+}
+```
+
+Keys are `<entry>@<scope>:<rule>:<path>` and never hold measured numbers. The
+check is strict both ways, within the scopes a run covered (a filtered run
+judges only its own keys):
+
+- a produced key that is not listed fails as **unexpected**: a new
+  regression. Fix it; or, after reading it, accept it under the track that
+  will fix it.
+- a listed key the run did not produce fails as **fixed**: prune it and commit
+  the shorter list.
+
+Each failure prints the command to run. Every `expectBurnDown` call records its
+run under `burndown/.runs/` (ignored by git), and the CLI reads those records,
+so run the tests first:
+
+```sh
+node packages/platform/tests/verify/burndown.mjs check     # shape, owners, finding ids, order
+node packages/platform/tests/verify/burndown.mjs owners    # entries per track
+node packages/platform/tests/verify/burndown.mjs prune idle --write
+node packages/platform/tests/verify/burndown.mjs accept idle --owner motion --finding primitives-14 --scope 'marquee@' --write
+```
+
+Without `--write`, `prune` and `accept` print what they would change. `accept`
+exits 2 without an owner that is a track, or without `--finding <id>` or
+`--note <text>`. A finding id matches `^[a-z-]+-v?\d+$` (`primitives-14`,
+`roku-renderer-v01`).
+
+Rules:
+
+- Inspect each failure before listing it, and never list one the test causes.
+- The owner is the track that will fix it; name each accepted key in the unit
+  report.
+- Prune the keys another track fixed; never add them back.
+- Lists are one entry per line, sorted by key, so two tracks pruning different
+  entries merge cleanly. `check` refuses any other format; `prune --write`
+  rewrites a list in it.
+
 ## What gates.sh runs
 
 ```sh
@@ -106,9 +286,11 @@ bash scripts/lab/gates.sh
 warns, a step over 120 s is stopped and fails. Add a step with
 `step <name> <command>`.
 
-| Step         | Proves                                                                                    | Time on the lab host |
-| ------------ | ----------------------------------------------------------------------------------------- | -------------------- |
-| `prod-strip` | the development overflow audit is not in a production app bundle built by Vite (rolldown) | about 0.4 s          |
+| Step             | Proves                                                                                                                        | Time on the lab host |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `prod-strip`     | the development overflow audit is not in a production app bundle built by Vite (rolldown)                                     | about 0.4 s          |
+| `burndown-check` | every burn-down list is valid: owners are tracks, findings are ids, keys are sorted, one entry per line                       | under 0.1 s          |
+| `burndown-test`  | `node --test packages/platform/tests/verify/burndown.test.mjs`: the lists are strict both ways and the CLI keeps their format | about 0.1 s          |
 
 `prod-strip` (`scripts/lab/checks/prod-strip.mjs`) builds
 `packages/platform/tests/verify/fixtures/prod-app`, an app that overflows on

@@ -29,6 +29,8 @@ const shared = [
   'tests/cli/**',
   'examples/**',
   'bench/**',
+  // node:test files: scripts/lab/gates.sh runs them with node --test.
+  'tests/verify/**/*.test.mjs',
   // .claude/** holds nested git worktrees with their own copies of tests.
   '.claude/**',
 ];
