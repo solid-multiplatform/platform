@@ -2,7 +2,8 @@
 // focuses, a click selects, a click on empty space presses Enter on the
 // focused node, and nothing is scheduled once the scene is settled.
 import { expect, test } from 'vitest';
-import { activeElement } from '@solid-multiplatform/platform';
+import { RendererMain } from '@solid-multiplatform/renderer';
+import { activeElement, getRenderer } from '@solid-multiplatform/platform';
 import { startApp } from '@solid-multiplatform/platform/host';
 import { webHost } from '@solid-multiplatform/platform/host/web';
 import { ps4Host } from '@solid-multiplatform/platform/browser-tv/input';
@@ -96,6 +97,15 @@ test('the PS4 host focuses on move and selects on click', async () => {
     // Two seconds with the pointer still schedules nothing (the wait itself
     // is the one timer). A short grace first lets a browser's last resize or
     // first-render frame land, which is not scene work.
+    //
+    // Nor is the renderer's idle warm-up: after it boots it compiles one
+    // shader program per timer tick until none is left. On a loaded machine
+    // that chain outlasted the grace and one of its ticks landed in the
+    // window (issue #83), so it is finished here first.
+    const renderer = getRenderer();
+    if (!(renderer instanceof RendererMain)) throw new Error('Expected WebGL');
+    let warming = true;
+    while (warming) warming = renderer.warmNext();
     await settle();
     await new Promise((resolve) => window.setTimeout(resolve, 500));
     const before = scheduled();
