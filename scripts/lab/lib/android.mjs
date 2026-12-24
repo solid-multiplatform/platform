@@ -18,6 +18,7 @@ import {
   rmSync,
   statSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -90,7 +91,8 @@ export function sdkTools(ctx = {}) {
 
 /**
  * Runs a command to its end: `{ code, stdout, stderr }`. `binary` keeps
- * stdout as a Buffer. A timeout kills the command and reports code 124.
+ * stdout as a Buffer; `logFile` gets both streams appended as they arrive. A
+ * timeout kills the command and reports code 124.
  */
 export function exec(command, args, options = {}) {
   const { env, cwd, input, binary = false, timeout = 120_000 } = options;
@@ -98,9 +100,14 @@ export function exec(command, args, options = {}) {
     const child = spawn(command, args, { env, cwd });
     const out = [];
     const err = [];
+    const log = options.logFile && openSync(options.logFile, 'a');
+    const keep = (list) => (chunk) => {
+      list.push(chunk);
+      if (log) writeSync(log, chunk);
+    };
     let timedOut = false;
-    child.stdout.on('data', (chunk) => out.push(chunk));
-    child.stderr.on('data', (chunk) => err.push(chunk));
+    child.stdout.on('data', keep(out));
+    child.stderr.on('data', keep(err));
     const timer =
       timeout > 0 &&
       setTimeout(() => {
@@ -109,10 +116,12 @@ export function exec(command, args, options = {}) {
       }, timeout);
     child.on('error', (error) => {
       clearTimeout(timer);
+      if (log) closeSync(log);
       reject(error);
     });
     child.on('close', (code) => {
       clearTimeout(timer);
+      if (log) closeSync(log);
       const stdout = Buffer.concat(out);
       resolve({
         code: timedOut ? 124 : (code ?? 1),
@@ -163,6 +172,8 @@ export const PROFILES = {
     port: 5600,
     hardware: 'pixel_7',
     image: 'system-images;android-36;google_apis;x86_64',
+    // The system image's own theme, which `up` restores (`cmd uimode night`).
+    night: 'no',
     config: {
       'hw.keyboard': 'no',
       'hw.ramSize': '3072',
@@ -180,6 +191,7 @@ export const PROFILES = {
     port: 5602,
     hardware: 'tv_1080p',
     image: 'system-images;android-36;android-tv;x86_64',
+    night: 'yes',
     config: {
       'hw.keyboard': 'no',
       'hw.dPad': 'yes',
@@ -408,7 +420,7 @@ export async function up(ctx, profile, { gpu, wipe = false } = {}) {
       // A host GPU the guest cannot use leaves SurfaceFlinger without GLES.
       const renderer = await glRenderer(started.dev);
       if (!renderer) throw fail('SurfaceFlinger reports no GLES renderer');
-      await settle(started.dev, profile);
+      const warnings = await settle(started.dev, profile);
       const state = {
         avd: profile.avd,
         gpu: mode,
@@ -430,6 +442,7 @@ export async function up(ctx, profile, { gpu, wipe = false } = {}) {
         bootMs: started.bootMs,
         createdAvd: avd.created,
         ...(attempts.length ? { attempts } : {}),
+        ...(warnings.length ? { warnings } : {}),
       };
     } catch (error) {
       attempts.push({ gpu: mode, error: error.message });
@@ -442,14 +455,46 @@ export async function up(ctx, profile, { gpu, wipe = false } = {}) {
   );
 }
 
-/** Screen kept on, keyguard gone, gesture navigation on the phone. */
+/**
+ * Screen kept on, keyguard gone, and the profile's display. What the settings
+ * verbs change persists in the AVD's data partition, so a fresh boot puts it
+ * back (font scale 1, the form's own theme; on the phone portrait, the
+ * Pixel's own cutout and gesture navigation): no agent inherits another's.
+ */
 async function settle(dev, profile) {
   await dev.tryShell('svc power stayon true');
   await dev.tryShell('input keyevent KEYCODE_WAKEUP');
   await dev.tryShell('wm dismiss-keyguard');
   await dev.tryShell('settings put secure show_ime_with_hard_keyboard 1');
-  // A Pixel's default; its punch-hole cutout comes with the device overlay.
-  if (profile.form === 'phone') await setNavigation(dev, 'gesture');
+  await dev.tryShell('settings put system font_scale 1.0');
+  await dev.tryShell(`cmd uimode night ${profile.night}`);
+  if (profile.form !== 'phone') return [];
+  const before = await insetsOf(dev);
+  const overlays = await dev.tryShell('cmd overlay list');
+  await dev.tryShell('settings put system accelerometer_rotation 0');
+  await dev.tryShell('settings put system user_rotation 0');
+  const nav = !enabled(overlays, NAVIGATION.gesture);
+  if (nav) await setNavigation(dev, 'gesture');
+  const cutout = cutoutOf(overlays, profile) !== 'device';
+  if (cutout) await setCutout(dev, profile, 'device');
+  // The overlays land seconds after the command: wait, so the first verb
+  // after `up` sees the profile's display.
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  try {
+    await waitFor(
+      () => insetsOf(dev),
+      (window) =>
+        window.rotation === 0 &&
+        (!cutout || window.cutoutSpec !== before.cutoutSpec) &&
+        (!nav ||
+          !same(window.insets.navigationBars, before.insets.navigationBars)),
+      20_000,
+      'the display reset (portrait, device cutout, gesture navigation)',
+    );
+    return [];
+  } catch (error) {
+    return [error.message];
+  }
 }
 
 /** Facts about the running emulator for `up` and `status`. */
@@ -578,8 +623,12 @@ export async function apkInfo(tools, apk) {
 
 /** Runs a build step with its output appended to a log; fails with its tail. */
 async function logged(command, args, { cwd, env, logFile, what }) {
-  const result = await exec(command, args, { cwd, env, timeout: 30 * 60_000 });
-  writeFileSync(logFile, result.stdout + result.stderr, { flag: 'a' });
+  const result = await exec(command, args, {
+    cwd,
+    env,
+    logFile,
+    timeout: 30 * 60_000,
+  });
   if (result.code !== 0)
     throw fail(
       `${what} failed (${result.code}); log ${logFile}\n` +
@@ -592,15 +641,35 @@ async function logged(command, args, { cwd, env, logFile, what }) {
   return result.stdout;
 }
 
+/** A NativeScript config with its application id replaced. */
+export function withPackageId(source, id) {
+  if (!/\bid:\s*['"][^'"]+['"]/.test(source))
+    throw fail('nativescript.config.ts names no id');
+  return source.replace(/\bid:\s*['"][^'"]+['"]/, `id: '${id}'`);
+}
+
+/**
+ * Whether an app's build.mjs follows apps/gallery's conventions: its scratch
+ * project in GALLERY_SCRATCH and, for the TV, `--tv`. A script that does not
+ * (archive/mobile-demo writes to a fixed shared directory and has no `--tv`)
+ * would build outside the agent's scratch, or the wrong form.
+ */
+export function ownBuildScript(source, form) {
+  return (
+    source.includes('GALLERY_SCRATCH') &&
+    (form !== 'tv' || source.includes("'--tv'"))
+  );
+}
+
 /**
  * Builds an app directory for the profile's target under ctx.scratch.
  *
- * An app with its own `build.mjs` (apps/gallery) is built by it: the scratch
- * project goes in GALLERY_SCRATCH, `--tv` selects Android TV, and the APK is
- * the path on its `APK:` line. Any other directory with a
- * solid-platform.config.json is scaffolded as that script does: a project from
- * `solid-platform init` in scratch, the app's `src/`, `assets/` and config
- * over it, then `solid-platform build` (a debug APK).
+ * An app whose `build.mjs` follows the gallery's conventions (ownBuildScript)
+ * is built by it: the scratch project goes in GALLERY_SCRATCH, `--tv` selects
+ * Android TV, and the APK is the path on its `APK:` line. Any other directory
+ * with a solid-platform.config.json is scaffolded as that script does: a
+ * project from `solid-platform init` in scratch, the app's `src/`, `assets/`
+ * and config over it, then `solid-platform build` (a debug APK).
  */
 export async function buildApp(ctx, profile, appDir) {
   if (!appDir) throw fail('build <appDir>', 2);
@@ -613,20 +682,29 @@ export async function buildApp(ctx, profile, appDir) {
   const logFile = `${work}.log`;
   mkdirSync(path.dirname(work), { recursive: true });
   writeFileSync(logFile, '');
-  const env = { ...tools.env, ORG_GRADLE_PROJECT_abis: 'x86_64' };
+  // No Gradle daemon: one would idle on for hours after the build (a 16 GiB
+  // heap with NativeScript's gradle.properties) on a machine agents share.
+  const env = {
+    ...tools.env,
+    ORG_GRADLE_PROJECT_abis: 'x86_64',
+    GRADLE_OPTS: [tools.env.GRADLE_OPTS, '-Dorg.gradle.daemon=false']
+      .filter(Boolean)
+      .join(' '),
+  };
   const cli = path.join(ctx.repoRoot, 'packages/platform/cli/main.mjs');
   const started = Date.now();
   const step = (args, cwd, what) =>
     logged(args[0], args.slice(1), { cwd, env, logFile, what });
   let built;
-  if (existsSync(path.join(source, 'build.mjs'))) {
+  const script = path.join(source, 'build.mjs');
+  if (
+    existsSync(script) &&
+    ownBuildScript(readFileSync(script, 'utf8'), profile.form)
+  ) {
     ctx.log?.(`building ${name} with its build.mjs (log ${logFile})`);
     const out = await logged(
       process.execPath,
-      [
-        path.join(source, 'build.mjs'),
-        ...(profile.form === 'tv' ? ['--tv'] : []),
-      ],
+      [script, ...(profile.form === 'tv' ? ['--tv'] : [])],
       {
         cwd: ctx.repoRoot,
         env: { ...env, GALLERY_SCRATCH: work },
@@ -660,6 +738,20 @@ export async function buildApp(ctx, profile, appDir) {
       path.join(work, 'solid-platform.config.json'),
       JSON.stringify(config, null, 2) + '\n',
     );
+    // init names the package after the scratch directory; the app's own id
+    // is what it is installed as (the CLI's applicationId wants them equal).
+    if (config.id !== undefined) {
+      const nsConfig = path.join(
+        work,
+        'targets',
+        profile.target,
+        'nativescript.config.ts',
+      );
+      writeFileSync(
+        nsConfig,
+        withPackageId(readFileSync(nsConfig, 'utf8'), checkPackage(config.id)),
+      );
+    }
     const install = ['corepack', 'pnpm', 'install', '--no-frozen-lockfile'];
     await step(install, work, 'pnpm install');
     await step(
@@ -790,38 +882,51 @@ const integer = (value, what) => {
   return Number(value);
 };
 
-/** One input command (`key`, `tap`, `swipe`, `text`, `sleep`) as words. */
-export async function runInput(dev, words) {
+/**
+ * One input command (`key`, `tap`, `swipe`, `text`, `sleep`) as words, checked
+ * before anything runs: `{ shell }` for the device, or `{ sleep }` in ms.
+ */
+export function inputStep(words) {
   const [verb, ...args] = words;
   if (verb === 'key') {
     if (!args.length) throw fail('key <name...>', 2);
-    await dev.shell(`input keyevent ${args.map(keycode).join(' ')}`);
-  } else if (verb === 'tap') {
+    return { shell: `input keyevent ${args.map(keycode).join(' ')}` };
+  }
+  if (verb === 'tap') {
     if (args.length !== 2) throw fail('tap <x> <y>', 2);
-    await dev.shell(
-      `input tap ${args.map((v) => integer(v, 'tap')).join(' ')}`,
-    );
-  } else if (verb === 'swipe') {
+    return {
+      shell: `input tap ${args.map((v) => integer(v, 'tap')).join(' ')}`,
+    };
+  }
+  if (verb === 'swipe') {
     if (args.length < 4 || args.length > 5)
       throw fail('swipe <x1> <y1> <x2> <y2> [ms]', 2);
-    await dev.shell(
-      `input swipe ${args.map((v) => integer(v, 'swipe')).join(' ')}`,
-    );
-  } else if (verb === 'text') {
-    if (!args.length) throw fail('text <string>', 2);
-    await dev.shell(`input text ${inputText(args.join(' '))}`);
-  } else if (verb === 'sleep') {
-    await sleep(integer(args[0], 'sleep'));
-  } else {
-    throw fail(`Unknown input "${verb}" (key tap swipe text sleep)`, 2);
+    return {
+      shell: `input swipe ${args.map((v) => integer(v, 'swipe')).join(' ')}`,
+    };
   }
+  if (verb === 'text') {
+    if (!args.length) throw fail('text <string>', 2);
+    return { shell: `input text ${inputText(args.join(' '))}` };
+  }
+  if (verb === 'sleep') return { sleep: integer(args[0], 'sleep') };
+  throw fail(`Unknown input "${verb}" (key tap swipe text sleep)`, 2);
 }
+
+export const runStep = (dev, step) =>
+  step.sleep === undefined ? dev.shell(step.shell) : sleep(step.sleep);
+
+export const runInput = (dev, words) => runStep(dev, inputStep(words));
 
 /** An input script: commands split by `;` or lines; `@file` reads a file. */
 export function parseScript(text) {
-  const source = text.startsWith('@')
-    ? readFileSync(text.slice(1), 'utf8')
-    : text;
+  let source = text;
+  if (text.startsWith('@'))
+    try {
+      source = readFileSync(text.slice(1), 'utf8');
+    } catch (error) {
+      throw fail(`--input ${text}: ${error.message}`, 2);
+    }
   return source
     .split(/[;\n]/)
     .map((line) => line.replace(/#.*/, '').trim())
@@ -1300,31 +1405,52 @@ export async function analyseTrace(ctx, trace, pkg, seconds) {
 export const layerName = (name) =>
   name.replace(/#\d+$/, '').replace(/^[0-9a-f]{4,8} (?=\S)/, '');
 
-/** Records a Perfetto trace while an optional input script runs. */
-async function perfettoCapture(ctx, dev, pkg, seconds, script) {
+/**
+ * Records a Perfetto trace while an optional input script (inputStep steps)
+ * runs. `--background-wait` returns once every data source has started, so
+ * the first input is in the trace; the device shell then waits for the
+ * tracing process to end.
+ */
+async function perfettoCapture(ctx, dev, pkg, seconds, steps) {
   const name = `${new Date().toISOString().replaceAll(':', '-')}-frames.pftrace`;
   const remote = `/data/misc/perfetto-traces/lab-${Date.now()}.pftrace`;
-  const tracing = dev.adb(['shell', `perfetto --txt -c - -o ${remote}`], {
-    input: perfettoConfig(pkg, seconds),
-    timeout: (seconds + 60) * 1000,
-  });
+  const started = await dev.adb(
+    ['shell', `perfetto --background-wait --txt -c - -o ${remote}`],
+    { input: perfettoConfig(pkg, seconds), timeout: 60_000 },
+  );
+  const pid = /^\s*(\d+)\s*$/.exec(started.stdout)?.[1];
+  if (started.code !== 0 || !pid)
+    throw fail(
+      `perfetto did not start: ${(started.stderr || started.stdout).trim().slice(-300)}`,
+    );
   let inputError;
-  if (script?.length) {
-    // traced needs a moment to start its data sources.
-    await sleep(1000);
-    for (const words of script)
-      await runInput(dev, words).catch((error) => (inputError ??= error));
+  try {
+    for (const step of steps ?? []) await runStep(dev, step);
+  } catch (error) {
+    inputError = error;
   }
-  const traced = await tracing;
-  if (traced.code !== 0 || !/Wrote \d+ bytes/.test(traced.stderr))
-    throw fail(`perfetto failed: ${traced.stderr.trim().slice(-300)}`);
-  if (inputError) throw inputError;
-  const local = path.join(ctx.scratch, 'perf', name);
-  mkdirSync(path.dirname(local), { recursive: true });
-  const pulled = await dev.adb(['pull', remote, local], { timeout: 120_000 });
-  await dev.tryShell(`rm -f ${remote}`);
-  if (pulled.code !== 0) throw fail(`adb pull failed: ${pulled.stderr.trim()}`);
-  return local;
+  const done = await dev.adb(
+    [
+      'shell',
+      `while [ -d /proc/${pid} ]; do sleep 0.1; done; stat -c %s ${remote}`,
+    ],
+    { timeout: (seconds + 60) * 1000 },
+  );
+  try {
+    if (done.code !== 0 || !(Number(done.stdout.trim()) > 0))
+      throw fail(
+        `perfetto wrote no trace: ${(done.stderr || done.stdout).trim().slice(-300)}`,
+      );
+    if (inputError) throw inputError;
+    const local = path.join(ctx.scratch, 'perf', name);
+    mkdirSync(path.dirname(local), { recursive: true });
+    const pulled = await dev.adb(['pull', remote, local], { timeout: 120_000 });
+    if (pulled.code !== 0)
+      throw fail(`adb pull failed: ${pulled.stderr.trim()}`);
+    return local;
+  } finally {
+    await dev.tryShell(`rm -f ${remote}`);
+  }
 }
 
 /** The app's buffer layers as SurfaceFlinger names them for --latency. */
@@ -1360,7 +1486,7 @@ export function latencyPresents(text) {
  * SurfaceFlinger keeps each layer's last 127 presents; sampled every second
  * they cover a capture of an app that draws under 127 fps.
  */
-async function latencyCapture(dev, pkg, seconds, script) {
+async function latencyCapture(dev, pkg, seconds, steps) {
   const layers = bufferLayers(
     await dev.shell('dumpsys SurfaceFlinger --list'),
     pkg,
@@ -1381,7 +1507,7 @@ async function latencyCapture(dev, pkg, seconds, script) {
   const start = await uptime();
   const end = Date.now() + seconds * 1000;
   const input = (async () => {
-    for (const words of script ?? []) await runInput(dev, words);
+    for (const step of steps ?? []) await runStep(dev, step);
   })();
   while (Date.now() < end) {
     await sleep(Math.min(1000, Math.max(0, end - Date.now())));
@@ -1402,16 +1528,17 @@ async function latencyCapture(dev, pkg, seconds, script) {
 }
 
 /**
- * The app's frames for `seconds`: Perfetto's buffer latches, or the
- * SurfaceFlinger latency history when Perfetto or trace_processor fails.
+ * The app's frames for `seconds` while `steps` (inputStep) run: Perfetto's
+ * buffer latches, or the SurfaceFlinger latency history when Perfetto or
+ * trace_processor fails.
  */
 export async function measureFrames(ctx, dev, pkg, seconds, options = {}) {
-  const { script, source } = options;
+  const { steps, source } = options;
   checkPackage(pkg);
   const warnings = [];
   if (source !== 'sf') {
     try {
-      const trace = await perfettoCapture(ctx, dev, pkg, seconds, script);
+      const trace = await perfettoCapture(ctx, dev, pkg, seconds, steps);
       const stats = await analyseTrace(ctx, trace, pkg, seconds);
       return { ...stats, source: 'perfetto', raw: trace };
     } catch (error) {
@@ -1419,7 +1546,7 @@ export async function measureFrames(ctx, dev, pkg, seconds, options = {}) {
       warnings.push(`perfetto: ${error.message}`);
     }
   }
-  const { times, layer } = await latencyCapture(dev, pkg, seconds, script);
+  const { times, layer } = await latencyCapture(dev, pkg, seconds, steps);
   return {
     ...frameStats(times, seconds),
     layer,
@@ -1480,7 +1607,12 @@ export function parseMeminfo(text) {
   // must not read the Rss column further right.
   const summary = (label) =>
     kb(new RegExp(`^\\s*${label}:[ \\t]{1,12}(\\d+)`, 'm'));
-  const table = (label) => kb(new RegExp(`^\\s*${label}\\s+(\\d+)`, 'm')) ?? 0;
+  const table = (label) => kb(new RegExp(`^\\s*${label}\\s+(\\d+)`, 'm'));
+  // GL memory has rows only when the guest allocates it (SwiftShader); with
+  // the host GPU there are none and the size is unknown, not 0.
+  const gl = ['GL mtrack', 'EGL mtrack', 'Gfx dev']
+    .map(table)
+    .filter((bytes) => bytes !== undefined);
   return {
     totalBytes,
     rssBytes: kb(/TOTAL RSS:\s+(\d+)/),
@@ -1489,7 +1621,9 @@ export function parseMeminfo(text) {
     graphicsBytes: summary('Graphics'),
     codeBytes: summary('Code'),
     unknownBytes: summary('Unknown') ?? table('Unknown'),
-    textureBytes: table('GL mtrack') + table('EGL mtrack') + table('Gfx dev'),
+    textureBytes: gl.length
+      ? gl.reduce((sum, bytes) => sum + bytes, 0)
+      : undefined,
   };
 }
 
@@ -1523,7 +1657,45 @@ const number = (value, what, min, max) => {
   return n;
 };
 
-/** The booted emulator, or exit 1 with how to start it. */
+const frameSource = (source) => {
+  if (source !== undefined && source !== 'perfetto' && source !== 'sf')
+    throw fail('--source perfetto|sf', 2);
+  return source;
+};
+
+const writeJson = (file, value) => {
+  mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+  writeFileSync(file, JSON.stringify(value, null, 2) + '\n');
+};
+
+/**
+ * What an idle scene may do, from an idle system app on these emulators
+ * (Settings: 0 frames, 0 frame callbacks, its main thread woken 0.2 times a
+ * second). A frame loop wakes the main thread about 60 times a second. The
+ * wakeup limit is what catches a loop when the frame callbacks are unknown
+ * (the SurfaceFlinger source).
+ */
+export const IDLE_BASELINE = {
+  framesDrawn: 0,
+  frameCallbacks: 0,
+  mainThreadWakeupsPerSecond: 1,
+  source: 'idle Settings app: 0 frames, 0 callbacks, 0.2 main-thread wakeups/s',
+};
+
+export const idlePass = ({
+  framesDrawn,
+  frameCallbacks,
+  mainThreadWakeupsPerSecond,
+}) =>
+  framesDrawn <= IDLE_BASELINE.framesDrawn &&
+  (frameCallbacks ?? 0) <= IDLE_BASELINE.frameCallbacks &&
+  mainThreadWakeupsPerSecond <= IDLE_BASELINE.mainThreadWakeupsPerSecond;
+
+/**
+ * The booted emulator, awake: a display that slept (KEYCODE_SLEEP, a power
+ * key) shows black, draws nothing and would pass `idle`. Exit 1 with how to
+ * start it when it is not up.
+ */
 async function ready(ctx, profile) {
   const tools = sdkTools(ctx);
   const dev = adbDevice(tools, serialOf(profile));
@@ -1531,6 +1703,12 @@ async function ready(ctx, profile) {
     throw fail(
       `${profile.form} (${dev.serial}) is not up: run "lab ${profile.form} up"`,
     );
+  const power = await dev.tryShell('dumpsys power | grep mWakefulness=');
+  if (!/mWakefulness=Awake/.test(power)) {
+    ctx.log?.(`waking ${dev.serial} (${power.trim() || 'state unknown'})`);
+    await dev.tryShell('input keyevent KEYCODE_WAKEUP');
+    await dev.tryShell('wm dismiss-keyguard');
+  }
   return { tools, dev };
 }
 
@@ -1541,13 +1719,18 @@ const packageOf = (ctx, values) => {
   return checkPackage(id);
 };
 
-/** A verb that needs the booted device. */
-const onDevice = (profile, spec, run) => ({
+/**
+ * A verb that needs the booted device. `check(values, positionals)` validates
+ * the arguments first, so a usage error is exit 2 whatever the device's state;
+ * what it returns is run's last argument.
+ */
+const onDevice = (profile, { check, ...spec }, run) => ({
   ...spec,
   run: async (ctx, argv) => {
-    const values = parse(argv, spec.options ?? {}, spec.usage);
+    const { values, positionals } = parse(argv, spec.options ?? {}, spec.usage);
+    const checked = check?.(values, positionals);
     const device = await ready(ctx, profile);
-    return run(ctx, device, values.values, values.positionals);
+    return run(ctx, device, values, positionals, checked);
   },
 });
 
@@ -1602,8 +1785,16 @@ export function sharedSettings(profile) {
       {
         usage: 'ime <show [x y]|hide|status>',
         summary: 'Whether the soft keyboard is up and how tall; show taps x y',
+        check: (values, [action = 'status', x, y]) => {
+          if (!['show', 'hide', 'status'].includes(action))
+            throw fail('ime <show [x y]|hide|status>', 2);
+          return {
+            action,
+            tap: x === undefined ? undefined : inputStep(['tap', x, y]),
+          };
+        },
       },
-      async (ctx, { dev }, values, [action = 'status', x, y]) => {
+      async (ctx, { dev }, values, positionals, { action, tap }) => {
         const state = async () => {
           const window = await insetsOf(dev);
           const shown = /mInputShown=true/.test(
@@ -1612,46 +1803,52 @@ export function sharedSettings(profile) {
           return { ...window.ime, inputShown: shown };
         };
         if (action === 'status') return state();
+        // The first keyboard after a boot can take several seconds.
         if (action === 'show') {
-          if (x !== undefined) await runInput(dev, ['tap', x, y]);
+          if (tap) await runStep(dev, tap);
           else if (!(await state()).visible)
             throw fail(
               'ime show needs the x y of a text field to tap: nothing opens the keyboard without one',
               2,
             );
-          return waitFor(state, (s) => s.visible, 5000, 'the keyboard');
+          return waitFor(state, (s) => s.visible, 15_000, 'the keyboard');
         }
-        if (action === 'hide') {
-          if ((await state()).visible)
-            await dev.shell('input keyevent KEYCODE_BACK');
-          return waitFor(
-            state,
-            (s) => !s.visible,
-            5000,
-            'the keyboard to close',
-          );
-        }
-        throw fail('ime <show [x y]|hide|status>', 2);
+        if ((await state()).visible)
+          await dev.shell('input keyevent KEYCODE_BACK');
+        return waitFor(
+          state,
+          (s) => !s.visible,
+          15_000,
+          'the keyboard to close',
+        );
       },
     ),
     fontscale: onDevice(
       profile,
-      { usage: 'fontscale <n>', summary: 'System font scale (1 is default)' },
-      async (ctx, { dev }, values, [scale]) => {
+      {
+        usage: 'fontscale [n]',
+        summary: 'System font scale (1 is default; up restores it)',
+        check: (values, [scale]) =>
+          scale === undefined ? undefined : number(scale, 'fontscale', 0.5, 3),
+      },
+      async (ctx, { dev }, values, positionals, scale) => {
         if (scale !== undefined)
-          await dev.shell(
-            `settings put system font_scale ${number(scale, 'fontscale', 0.5, 3)}`,
-          );
+          await dev.shell(`settings put system font_scale ${scale}`);
         const now = (await dev.shell('settings get system font_scale')).trim();
         return { fontScale: now === 'null' ? 1 : Number(now) };
       },
     ),
     dark: onDevice(
       profile,
-      { usage: 'dark <on|off>', summary: 'System dark theme (night mode)' },
+      {
+        usage: 'dark [on|off]',
+        summary: 'System dark theme (night mode; up restores the default)',
+        check: (values, [mode]) => {
+          if (mode !== undefined && !['on', 'off'].includes(mode))
+            throw fail('dark <on|off>', 2);
+        },
+      },
       async (ctx, { dev }, values, [mode]) => {
-        if (mode !== undefined && !['on', 'off'].includes(mode))
-          throw fail('dark <on|off>', 2);
         if (mode)
           await dev.shell(`cmd uimode night ${mode === 'on' ? 'yes' : 'no'}`);
         const now = await dev.shell('cmd uimode night');
@@ -1763,24 +1960,23 @@ export function androidTarget(form, extra = {}) {
             package: { type: 'string' },
             activity: { type: 'string' },
           },
+          check: (values) =>
+            (values.arg ?? []).flatMap((pair) => {
+              const at = pair.indexOf('=');
+              if (at < 1) throw fail(`--arg ${pair}: expected key=value`, 2);
+              return [
+                '--es',
+                quote(pair.slice(0, at)),
+                quote(pair.slice(at + 1)),
+              ];
+            }),
         },
-        async (ctx, { dev }, values) => {
+        async (ctx, { dev }, values, positionals, extras) => {
           const id = packageOf(ctx, values);
           const activity =
             values.activity ??
             appState(ctx).activity ??
             'com.tns.NativeScriptActivity';
-          const extras = (values.arg ?? []).flatMap((pair) => {
-            const at = pair.indexOf('=');
-            if (at < 1) throw fail(`--arg ${pair}: expected key=value`, 2);
-            return [
-              '--es',
-              quote(pair.slice(0, at)),
-              quote(pair.slice(at + 1)),
-            ];
-          });
-          await dev.tryShell('input keyevent KEYCODE_WAKEUP');
-          await dev.tryShell('wm dismiss-keyguard');
           const intent = values.deeplink
             ? `-a android.intent.action.VIEW -d ${quote(values.deeplink)} ${extras.join(' ')} ${id}`
             : `-n ${id}/${activity} ${extras.join(' ')}`;
@@ -1813,12 +2009,18 @@ export function androidTarget(form, extra = {}) {
           summary:
             'Key presses: Up Down Left Right Select Back Home Menu ... or KEYCODE_*',
           options: { gap: { type: 'string' } },
+          check: (values, names) => {
+            if (!names.length) throw fail('key <name...>', 2);
+            return {
+              codes: names.map(keycode),
+              gap:
+                values.gap === undefined
+                  ? 0
+                  : number(values.gap, 'gap', 0, 60_000),
+            };
+          },
         },
-        async (ctx, { dev }, values, names) => {
-          if (!names.length) throw fail('key <name...>', 2);
-          const codes = names.map(keycode);
-          const gap =
-            values.gap === undefined ? 0 : number(values.gap, 'gap', 0, 60_000);
+        async (ctx, { dev }, values, names, { codes, gap }) => {
           if (!gap) await runInput(dev, ['key', ...codes]);
           else
             for (const [i, code] of codes.entries()) {
@@ -1830,9 +2032,13 @@ export function androidTarget(form, extra = {}) {
       ),
       tap: onDevice(
         profile,
-        { usage: 'tap <x> <y>', summary: 'Tap at device pixels' },
-        async (ctx, { dev }, values, args) => {
-          await runInput(dev, ['tap', ...args]);
+        {
+          usage: 'tap <x> <y>',
+          summary: 'Tap at device pixels',
+          check: (values, args) => inputStep(['tap', ...args]),
+        },
+        async (ctx, { dev }, values, args, step) => {
+          await runStep(dev, step);
           return { tap: args.map(Number) };
         },
       ),
@@ -1841,17 +2047,22 @@ export function androidTarget(form, extra = {}) {
         {
           usage: 'swipe <x1> <y1> <x2> <y2> <ms>',
           summary: 'Swipe in device pixels',
+          check: (values, args) => inputStep(['swipe', ...args]),
         },
-        async (ctx, { dev }, values, args) => {
-          await runInput(dev, ['swipe', ...args]);
+        async (ctx, { dev }, values, args, step) => {
+          await runStep(dev, step);
           return { swipe: args.map(Number) };
         },
       ),
       text: onDevice(
         profile,
-        { usage: 'text <string>', summary: 'Type text into the focused field' },
-        async (ctx, { dev }, values, words) => {
-          await runInput(dev, ['text', ...words]);
+        {
+          usage: 'text <string>',
+          summary: 'Type text into the focused field',
+          check: (values, words) => inputStep(['text', ...words]),
+        },
+        async (ctx, { dev }, values, words, step) => {
+          await runStep(dev, step);
           return { text: words.join(' ') };
         },
       ),
@@ -1861,17 +2072,16 @@ export function androidTarget(form, extra = {}) {
           usage: 'shot [out.png] [--settle seconds]',
           summary: 'PNG screenshot at the display resolution',
           options: { settle: { type: 'string' } },
+          check: (values) =>
+            values.settle === undefined
+              ? 0
+              : number(values.settle, 'settle', 0, 120),
         },
-        (ctx, { dev }, values, [out]) =>
+        (ctx, { dev }, values, [out], settle) =>
           screenshot(
             dev,
             out ?? path.join(ctx.scratch, `shot-${Date.now()}.png`),
-            {
-              settle:
-                values.settle === undefined
-                  ? 0
-                  : number(values.settle, 'settle', 0, 120),
-            },
+            { settle },
           ),
       ),
       tree: onDevice(
@@ -1888,12 +2098,7 @@ export function androidTarget(form, extra = {}) {
         },
         async (ctx, { dev }, values) => {
           const tree = await uiTree(dev, values);
-          if (values.out) {
-            mkdirSync(path.dirname(path.resolve(values.out)), {
-              recursive: true,
-            });
-            writeFileSync(values.out, JSON.stringify(tree, null, 2) + '\n');
-          }
+          if (values.out) writeJson(values.out, tree);
           return tree;
         },
       ),
@@ -1911,20 +2116,20 @@ export function androidTarget(form, extra = {}) {
             source: { type: 'string' },
             package: { type: 'string' },
           },
+          check: (values) => ({
+            seconds: number(values.seconds, 'seconds', 1, 600),
+            source: frameSource(values.source),
+            // The whole script is checked before the trace starts.
+            steps: values.input
+              ? parseScript(values.input).map(inputStep)
+              : undefined,
+          }),
         },
-        async (ctx, { dev, tools }, values) => {
+        async (ctx, { dev, tools }, values, positionals, checked) => {
           const id = packageOf(ctx, values);
           if (!(await pidOf(dev, id))) throw fail(`${id} is not running`);
-          const result = await measureFrames(
-            ctx,
-            dev,
-            id,
-            number(values.seconds, 'seconds', 1, 600),
-            {
-              script: values.input ? parseScript(values.input) : undefined,
-              source: values.source,
-            },
-          );
+          const { seconds, ...options } = checked;
+          const result = await measureFrames(ctx, dev, id, seconds, options);
           const state = readState(tools, profile);
           const out = {
             package: id,
@@ -1937,15 +2142,15 @@ export function androidTarget(form, extra = {}) {
                   note: "The emulator renders on the CPU: frame times are not a GPU's",
                 }),
           };
-          if (values.out)
-            writeFileSync(values.out, JSON.stringify(out, null, 2) + '\n');
+          if (values.out) writeJson(values.out, out);
           return out;
         },
       ),
       idle: onDevice(
         profile,
         {
-          usage: 'idle --seconds N [--settle seconds] [--package id]',
+          usage:
+            'idle --seconds N [--settle seconds] [--source perfetto|sf] [--package id]',
           summary:
             'Frames and thread wakeups with no input after settling: an idle scene draws 0',
           options: {
@@ -1954,30 +2159,39 @@ export function androidTarget(form, extra = {}) {
             package: { type: 'string' },
             source: { type: 'string' },
           },
+          check: (values) => ({
+            seconds: number(values.seconds, 'seconds', 1, 600),
+            settleSeconds: number(values.settle, 'settle', 0, 120),
+            source: frameSource(values.source),
+          }),
         },
-        async (ctx, { dev }, values) => {
+        async (ctx, { dev }, values, positionals, checked) => {
+          const { seconds, settleSeconds, source } = checked;
           const id = packageOf(ctx, values);
           const pid = await pidOf(dev, id);
           if (!pid) throw fail(`${id} is not running`);
-          const seconds = number(values.seconds, 'seconds', 1, 600);
-          const settleSeconds = number(values.settle, 'settle', 0, 120);
           await sleep(settleSeconds * 1000);
           const before = await threadSwitches(dev, pid);
           const from = Date.now();
           const frames = await measureFrames(ctx, dev, id, seconds, {
-            source: values.source,
+            source,
           });
           const after = await threadSwitches(dev, pid);
           const elapsed = (Date.now() - from) / 1000;
           const threads = wakeups(before, after);
+          const perSecond = (count) => Math.round((count / elapsed) * 10) / 10;
           const total = threads.reduce(
             (sum, thread) => sum + thread.wakeups,
             0,
           );
-          // Idle means nothing drawn and nothing scheduled: no frame callback
-          // either (Perfetto only; an idle system app runs none).
-          const pass =
-            frames.frames === 0 && (frames.frameCallbacks ?? 0) === 0;
+          const main = perSecond(
+            threads.find((thread) => thread.tid === pid)?.wakeups ?? 0,
+          );
+          const pass = idlePass({
+            framesDrawn: frames.frames,
+            frameCallbacks: frames.frameCallbacks,
+            mainThreadWakeupsPerSecond: main,
+          });
           return {
             package: id,
             seconds,
@@ -1986,11 +2200,13 @@ export function androidTarget(form, extra = {}) {
             frameCallbacks: frames.frameCallbacks,
             layer: frames.layer,
             wakeups: total,
-            wakeupsPerSecond: Math.round((total / elapsed) * 10) / 10,
+            wakeupsPerSecond: perSecond(total),
+            mainThreadWakeupsPerSecond: main,
             busiestThreads: threads.slice(0, 5),
-            baseline: 0,
+            baseline: IDLE_BASELINE,
             pass,
             source: frames.source,
+            ...(frames.warnings ? { warnings: frames.warnings } : {}),
             ...(frames.raw ? { raw: frames.raw } : {}),
             exitCode: pass ? 0 : 1,
           };
@@ -2009,35 +2225,64 @@ export function androidTarget(form, extra = {}) {
           if (/No process found/.test(text)) throw fail(`${id} is not running`);
           const raw = path.join(ctx.scratch, `meminfo-${Date.now()}.txt`);
           writeFileSync(raw, text);
-          return { package: id, ...parseMeminfo(text), raw };
+          const memory = parseMeminfo(text);
+          return {
+            package: id,
+            ...memory,
+            raw,
+            ...(memory.textureBytes === undefined
+              ? {
+                  note: 'No GL rows in meminfo: with -gpu host GL memory is on the host GPU, so textureBytes is unknown',
+                }
+              : {}),
+          };
         },
       ),
       logs: onDevice(
         profile,
         {
           usage:
-            'logs [--follow] [--since 30s] [--tags] [--lines N] [--package id]',
+            'logs [--follow [--seconds N]] [--since 30s] [--tags] [--lines N] [--package id]',
           summary:
             'logcat of the app pid (or the SolidTV/SolidRefresh/SolidMultiplatform tags)',
           options: {
             follow: { type: 'boolean' },
+            seconds: { type: 'string' },
             since: { type: 'string' },
             tags: { type: 'boolean' },
             lines: { type: 'string', default: '40' },
             package: { type: 'string' },
           },
+          check: (values) => {
+            const match =
+              values.since === undefined
+                ? undefined
+                : /^(\d+)(s|m|h)$/.exec(values.since);
+            if (values.since !== undefined && !match)
+              throw fail('--since <n>s|m|h', 2);
+            if (values.seconds !== undefined && !values.follow)
+              throw fail('--seconds bounds --follow', 2);
+            return {
+              back:
+                match && Number(match[1]) * { s: 1, m: 60, h: 3600 }[match[2]],
+              count: number(values.lines, 'lines', 0, 100_000),
+              // A follow holds the device's lease: bound it for agents.
+              followMs:
+                values.seconds === undefined
+                  ? undefined
+                  : number(values.seconds, 'seconds', 1, 24 * 3600) * 1000,
+            };
+          },
         },
-        async (ctx, { dev, tools }, values) => {
+        async (ctx, { dev, tools }, values, positionals, checked) => {
+          const { back, count, followMs } = checked;
           const id = packageOf(ctx, values);
           const pid = await pidOf(dev, id);
           const filter =
             values.tags || !pid ? ['-s', ...LOG_TAGS] : [`--pid=${pid}`];
           const since = [];
-          if (values.since) {
-            const match = /^(\d+)(s|m|h)$/.exec(values.since);
-            if (!match) throw fail('--since <n>s|m|h', 2);
+          if (back) {
             const now = Number((await dev.shell('date +%s')).trim());
-            const back = Number(match[1]) * { s: 1, m: 60, h: 3600 }[match[2]];
             since.push('-T', `${now - back}.000`);
           }
           const args = ['logcat', '-v', 'threadtime', ...since, ...filter];
@@ -2052,9 +2297,11 @@ export function androidTarget(form, extra = {}) {
             );
             const stop = () => child.kill('SIGINT');
             process.once('SIGINT', stop);
+            const limit = followMs && setTimeout(stop, followMs);
             const code = await new Promise((resolve) =>
               child.on('close', resolve),
             );
+            clearTimeout(limit);
             process.off('SIGINT', stop);
             return { package: id, pid, followed: true, code };
           }
@@ -2067,7 +2314,6 @@ export function androidTarget(form, extra = {}) {
           const lines = result.stdout.split('\n').filter(Boolean);
           const file = path.join(ctx.scratch, `logcat-${Date.now()}.txt`);
           writeFileSync(file, result.stdout);
-          const count = number(values.lines, 'lines', 0, 100_000);
           return {
             package: id,
             pid,
@@ -2084,9 +2330,9 @@ export function androidTarget(form, extra = {}) {
           usage: 'record <out.mp4> --seconds N',
           summary: 'Screen recording (screenrecord, up to 180 s)',
           options: { seconds: { type: 'string', default: '10' } },
+          check: (values) => number(values.seconds, 'seconds', 1, 180),
         },
-        async (ctx, { dev }, values, [out]) => {
-          const seconds = number(values.seconds, 'seconds', 1, 180);
+        async (ctx, { dev }, values, [out], seconds) => {
           const file = path.resolve(
             out ?? path.join(ctx.scratch, `record-${Date.now()}.mp4`),
           );
@@ -2123,16 +2369,32 @@ export function phoneSettings(profile) {
       profile,
       {
         usage: 'rotate <portrait|landscape|reverse-landscape>',
-        summary: 'Lock the display rotation',
+        summary: 'Lock the display rotation (up restores portrait)',
+        check: (values, [name]) => {
+          if (!Object.hasOwn(ROTATIONS, name ?? ''))
+            throw fail(`rotate <${Object.keys(ROTATIONS).join('|')}>`, 2);
+        },
       },
       async (ctx, { dev }, values, [name]) => {
-        if (!(name in ROTATIONS))
-          throw fail(`rotate <${Object.keys(ROTATIONS).join('|')}>`, 2);
         let window = await insetsOf(dev);
         await dev.shell('settings put system accelerometer_rotation 0');
         await dev.shell(`settings put system user_rotation ${ROTATIONS[name]}`);
-        if (window.rotation !== ROTATIONS[name])
-          window = await settledInsets(dev, window, (w) => w.rotation);
+        if (window.rotation !== ROTATIONS[name]) {
+          const from = window.rotation;
+          window = await settledInsets(dev, window, (w) => w.rotation).catch(
+            async () => {
+              // The Pixel launcher, for one, is portrait only.
+              const front = focusedPackage(
+                await dev.tryShell('dumpsys window'),
+              );
+              throw fail(
+                `The display stayed at rotation ${from}: ${front ?? 'the app in front'} fixes its orientation. The rotation applies to the next app that allows it.`,
+                1,
+                { rotation: name, applied: false, front },
+              );
+            },
+          );
+        }
         return {
           rotation: name,
           viewport: window.viewport,
@@ -2146,6 +2408,15 @@ export function phoneSettings(profile) {
         usage: `cutout [none|device|${CUTOUTS.join('|')}]`,
         summary:
           'Display cutout: the Pixel 7 hole (device), an emulated shape or none',
+        check: (values, [name]) => {
+          if (
+            name !== undefined &&
+            name !== 'device' &&
+            name !== 'none' &&
+            !CUTOUTS.includes(name)
+          )
+            throw fail(`cutout <none|device|${CUTOUTS.join('|')}>`, 2);
+        },
       },
       async (ctx, { dev }, values, [name]) => {
         const list = () => dev.tryShell('cmd overlay list');
@@ -2174,14 +2445,19 @@ export function phoneSettings(profile) {
       profile,
       {
         usage: 'nav [gesture|3button]',
-        summary: 'Navigation mode (recreates the activity)',
+        summary:
+          'Navigation mode (recreates the activity; up restores gesture)',
+        check: (values, [name]) => {
+          if (name !== undefined && !Object.hasOwn(NAVIGATION, name))
+            throw fail(`nav <${Object.keys(NAVIGATION).join('|')}>`, 2);
+        },
       },
       async (ctx, { dev }, values, [name]) => {
+        // navigation_mode: 0 three buttons, 1 two buttons, 2 gestures.
         const mode = async () =>
-          (await dev.shell('settings get secure navigation_mode')).trim() ===
-          '2'
-            ? 'gesture'
-            : '3button';
+          ({ 0: '3button', 1: '2button', 2: 'gesture' })[
+            (await dev.shell('settings get secure navigation_mode')).trim()
+          ] ?? 'unknown';
         let window = await insetsOf(dev);
         if (name !== undefined && (await mode()) !== name) {
           await setNavigation(dev, name);

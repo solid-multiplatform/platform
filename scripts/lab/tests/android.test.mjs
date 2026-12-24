@@ -2,6 +2,7 @@
 // dumpsys output (fixtures trimmed from API 36 emulator dumps), frame
 // statistics, the overflow check and the target modules' shape.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   adbDevice,
@@ -10,12 +11,15 @@ import {
   findOverflow,
   focusedPackage,
   frameStats,
+  idlePass,
+  inputStep,
   inputText,
   isBlank,
   keycode,
   latencyPresents,
   layerName,
   nestVirtualNodes,
+  ownBuildScript,
   parseAmStart,
   parseBadging,
   parseHierarchy,
@@ -30,6 +34,7 @@ import {
   PROFILES,
   sdkTools,
   wakeups,
+  withPackageId,
 } from '../lib/android.mjs';
 import phone from '../targets/phone.mjs';
 import tv from '../targets/tv.mjs';
@@ -299,7 +304,8 @@ test('parseMeminfo reads the App Summary in bytes', () => {
     codeBytes: 41448 * 1024,
     // The summary's Unknown has no Pss: the table's Pss Total, not an Rss.
     unknownBytes: 33483 * 1024,
-    textureBytes: 0,
+    // No GL rows (host GPU): unknown, not 0.
+    textureBytes: undefined,
   });
   // GL memory lives on the host GPU; with SwiftShader it is in the table.
   assert.equal(
@@ -326,6 +332,29 @@ test('keycode maps friendly names, passes KEYCODE_* and rejects the rest', () =>
 test('inputText quotes for the device shell and encodes spaces', () => {
   assert.equal(inputText("it's a b"), `'it'\\''s%sa%sb'`);
   assert.equal(inputText('a;rm -rf'), `'a;rm%s-rf'`);
+});
+
+test('inputStep turns commands into device commands and rejects bad ones', () => {
+  assert.deepEqual(inputStep(['key', 'Down', 'select']), {
+    shell: 'input keyevent KEYCODE_DPAD_DOWN KEYCODE_DPAD_CENTER',
+  });
+  assert.deepEqual(inputStep(['swipe', '1', '2', '3', '4', '100']), {
+    shell: 'input swipe 1 2 3 4 100',
+  });
+  assert.deepEqual(inputStep(['sleep', '400']), { sleep: 400 });
+  for (const words of [
+    ['jump'],
+    ['key', 'Jump'],
+    ['tap', '1'],
+    ['tap', '1', 'x'],
+    ['sleep'],
+    ['text'],
+  ])
+    assert.throws(
+      () => inputStep(words),
+      (error) => error.exitCode === 2,
+      words.join(' '),
+    );
 });
 
 test('parseScript splits commands and drops comments', () => {
@@ -484,5 +513,100 @@ test('the phone and tv targets follow the lab target contract', async () => {
   await assert.rejects(
     phone.verbs.shot.run({ env: {} }, ['--bogus']),
     (error) => error.exitCode === 2,
+  );
+});
+
+test('argument errors are exit 2 before the device is asked anything', async () => {
+  // An SDK that does not exist: reaching adb would reject with ENOENT, which
+  // has no exit code.
+  const ctx = {
+    env: { ANDROID_HOME: '/nonexistent-sdk' },
+    scratch: '/nonexistent-scratch',
+  };
+  const cases = [
+    [phone, 'key', []],
+    [phone, 'key', ['Jump']],
+    [phone, 'key', ['Down', '--gap', 'x']],
+    [phone, 'tap', ['1']],
+    [phone, 'swipe', ['1', '2', '3']],
+    [phone, 'text', []],
+    [phone, 'shot', ['--settle', '-1']],
+    [phone, 'perf', ['--seconds', '0']],
+    [phone, 'perf', ['--input', 'key Down; jump']],
+    [phone, 'perf', ['--source', 'gfxinfo']],
+    [phone, 'perf', ['--input', '@/nonexistent-script']],
+    [phone, 'idle', ['--settle', 'x']],
+    [phone, 'logs', ['--since', '5x']],
+    [phone, 'logs', ['--seconds', '5']],
+    [phone, 'record', ['--seconds', '999']],
+    [phone, 'launch', ['--arg', 'novalue']],
+    [phone, 'ime', ['open']],
+    [phone, 'ime', ['show', '10']],
+    [phone, 'fontscale', ['9']],
+    [phone, 'dark', ['maybe']],
+    [phone, 'rotate', ['toString']],
+    [phone, 'cutout', ['notch']],
+    [phone, 'nav', ['2button']],
+    [tv, 'key', ['Jump']],
+  ];
+  for (const [target, verb, argv] of cases)
+    await assert.rejects(
+      target.verbs[verb].run(ctx, argv),
+      (error) => error.exitCode === 2,
+      `${target.name} ${verb} ${argv.join(' ')}`,
+    );
+});
+
+test('idlePass fails a frame loop even when frame callbacks are unknown', () => {
+  const quiet = {
+    framesDrawn: 0,
+    frameCallbacks: 0,
+    mainThreadWakeupsPerSecond: 0.2,
+  };
+  assert.equal(idlePass(quiet), true);
+  assert.equal(idlePass({ ...quiet, framesDrawn: 1 }), false);
+  assert.equal(idlePass({ ...quiet, frameCallbacks: 587 }), false);
+  // The SurfaceFlinger source: no callbacks, the gallery's 62 wakeups/s.
+  assert.equal(
+    idlePass({
+      framesDrawn: 0,
+      frameCallbacks: undefined,
+      mainThreadWakeupsPerSecond: 61.9,
+    }),
+    false,
+  );
+  assert.equal(
+    idlePass({ ...quiet, frameCallbacks: undefined }),
+    true,
+    'Settings through SurfaceFlinger',
+  );
+});
+
+test('withPackageId gives a scaffolded target the app id', () => {
+  const generated = `import { NativeScriptConfig } from '@nativescript/core';\nexport default {\n  id: 'dev.solidapp.afixtureappphone',\n  appPath: 'app',\n} as NativeScriptConfig;\n`;
+  assert.match(
+    withPackageId(generated, 'dev.solidapp.afixtureapp'),
+    /\n {2}id: 'dev\.solidapp\.afixtureapp',\n/,
+  );
+  assert.throws(() => withPackageId('export default {}', 'a.b'), /no id/);
+});
+
+test('ownBuildScript takes only a build.mjs that follows the gallery', () => {
+  const gallery = readFileSync(
+    new URL('../../../apps/gallery/build.mjs', import.meta.url),
+    'utf8',
+  );
+  const demo = readFileSync(
+    new URL('../../../archive/mobile-demo/build.mjs', import.meta.url),
+    'utf8',
+  );
+  assert.equal(ownBuildScript(gallery, 'phone'), true);
+  assert.equal(ownBuildScript(gallery, 'tv'), true);
+  assert.equal(ownBuildScript(demo, 'phone'), false);
+  assert.equal(ownBuildScript(demo, 'tv'), false);
+  assert.equal(
+    ownBuildScript('process.env.GALLERY_SCRATCH', 'tv'),
+    false,
+    'no --tv',
   );
 });
