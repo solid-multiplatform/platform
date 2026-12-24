@@ -428,12 +428,33 @@ export function mount(host = { target: '${target}' }) {
         `solid-platform.config.json: ${target} has no provider for ${manifest.unavailable.join(', ')}`,
       );
   }
+  // A package installed from a directory (an app that links a checkout) is a
+  // copy, which pnpm does not refresh in a hoisted node_modules (the
+  // NativeScript targets), and a frozen lockfile keeps the dependencies it
+  // had. Remove the copies and resolve again: every build installs the
+  // packages as they are now.
+  const directories = Object.entries(
+    json(path.join(dir, 'package.json')).dependencies ?? {},
+  )
+    .filter(
+      ([, spec]) =>
+        spec.startsWith('file:') &&
+        statSync(path.resolve(dir, spec.slice(5)), {
+          throwIfNoEntry: false,
+        })?.isDirectory(),
+    )
+    .map(([name]) => name);
+  for (const name of directories)
+    rmSync(path.join(dir, 'node_modules', name), {
+      recursive: true,
+      force: true,
+    });
   command(
     'corepack',
     [
       'pnpm',
       'install',
-      existsSync(path.join(dir, 'pnpm-lock.yaml'))
+      existsSync(path.join(dir, 'pnpm-lock.yaml')) && !directories.length
         ? '--frozen-lockfile'
         : '--no-frozen-lockfile',
     ],
@@ -592,9 +613,10 @@ export function build(root, target, dev = false, legacy = false, device) {
   // lock. A listener cannot run while spawnSync blocks, so SIGTERM keeps its
   // default: caught, a SIGTERM sent to this process alone would wait for the
   // whole build. It ends the process and leaves a lock the next build takes.
+  // Once: a second Ctrl+C, while a dev session shuts down, ends the process.
   let signal;
   const interrupt = (name) => (signal = name);
-  process.on('SIGINT', interrupt);
+  process.once('SIGINT', interrupt);
   const release = () => {
     process.off('SIGINT', interrupt);
     unlock();

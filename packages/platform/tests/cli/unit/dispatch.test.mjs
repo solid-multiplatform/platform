@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { commandNames, help, runCli } from '../../../cli/cli.mjs';
 import { targets, targetNames } from '../../../cli/targets/index.mjs';
 import { available } from '../../../cli/files.mjs';
@@ -251,6 +257,59 @@ test('a target the config lists without a project gets one on its first build', 
   const again = app.run('build', 'webos');
   assert.equal(again.status, 0, again.stderr);
   assert.equal(again.stdout, '');
+});
+
+test('a target that installs linked packages installs them afresh on every build', { skip: process.platform === 'win32' && 'needs a POSIX shell' }, (t) => {
+  const app = stubbedApp(t, {
+    'package.json': JSON.stringify({
+      dependencies: {
+        '@solid-multiplatform/platform': 'link:checkout/platform',
+        '@solid-multiplatform/renderer': 'link:checkout/renderer',
+        'solid-js': '1.9.17',
+      },
+    }),
+    'checkout/platform/package.json': '{}',
+    'checkout/renderer/package.json': '{}',
+  });
+  rmSync(path.join(app.root, 'targets/web'), { recursive: true });
+  const calls = path.join(app.root, 'calls');
+  writeFileSync(
+    path.join(path.dirname(app.env.STUB_DEV), 'corepack'),
+    `#!/bin/sh\necho "$*" >> '${calls}'\n`,
+  );
+  const installs = () =>
+    readFileSync(calls, 'utf8')
+      .split('\n')
+      .filter((line) => line.startsWith('pnpm install'));
+  const web = (file) => path.join(app.root, 'targets/web', file);
+  assert.equal(app.run('build', 'web').status, 0);
+  // What an install left: a lockfile and the copies, which pnpm does not
+  // refresh in a hoisted node_modules, and a registry package.
+  for (const file of [
+    'pnpm-lock.yaml',
+    'node_modules/@solid-multiplatform/platform/dist/index.js',
+    'node_modules/solid-js/package.json',
+  ]) {
+    mkdirSync(path.dirname(web(file)), { recursive: true });
+    writeFileSync(web(file), '');
+  }
+  const again = app.run('build', 'web');
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(installs(), [
+    'pnpm install --no-frozen-lockfile',
+    'pnpm install --no-frozen-lockfile',
+  ]);
+  assert.equal(existsSync(web('node_modules/@solid-multiplatform/platform')), false);
+  assert.ok(existsSync(web('node_modules/solid-js/package.json')));
+  // An app on archives keeps its lockfile frozen and its install as it is.
+  const vendor = stubbedApp(t);
+  writeFileSync(
+    path.join(path.dirname(vendor.env.STUB_DEV), 'corepack'),
+    `#!/bin/sh\necho "$*" >> '${calls}'\n`,
+  );
+  writeFileSync(path.join(vendor.root, 'targets/web/pnpm-lock.yaml'), '');
+  assert.equal(vendor.run('build', 'web').status, 0);
+  assert.equal(installs().at(-1), 'pnpm install --frozen-lockfile');
 });
 
 test('add target lists the target in a JSON config and creates its project', async (t) => {

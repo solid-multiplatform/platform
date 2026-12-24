@@ -162,7 +162,7 @@ An app does not have to come from `init`. One that depends on a checkout's packa
 }
 ```
 
-`link:` and `workspace:*` (an app inside the repository's pnpm workspace; install the workspace first) both work. The app needs `src/app.tsx`, `solid-platform.config.json` and, for text, the fonts in `assets/fonts`; the first build of each target creates its project. A target's project installs each of these packages from its directory as pnpm installs a `file:` directory: the packed files, refreshed by the install every build starts with, so a rebuilt package is picked up by the next build. The app's `@solid-multiplatform/video`, `solid-js` and `@solidjs/router` versions are the targets' too. `packages/platform/tests/cli/workspace-smoke.sh` builds such an app for web and Roku, and for Android TV where the SDK is installed.
+`link:` and `workspace:*` (an app inside the repository's pnpm workspace; install the workspace first) both work. The app needs `src/app.tsx`, `solid-platform.config.json` and, for text, the fonts in `assets/fonts`; the first build of each target creates its project. A target's project installs each of these packages from its directory as pnpm installs a `file:` directory: a copy of the packed files. Every build removes the copies and installs them again, with their dependencies resolved again, so the next build picks up a rebuilt package; a running `dev` session does not. The app's `@solid-multiplatform/video`, `solid-js` and `@solidjs/router` versions are the targets' too. `packages/platform/tests/cli/workspace-smoke.sh` builds such an app for web and Roku, and for Android TV where the SDK is installed.
 
 ## Run the web target
 

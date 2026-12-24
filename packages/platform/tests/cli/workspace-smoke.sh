@@ -51,6 +51,11 @@ JS
 node "$cli" build web | tee "$scratch/web.log"
 grep -Fx 'Created targets/web: solid-platform.config.json lists web and the app had no project for it.' "$scratch/web.log"
 node "$framework/tests/cli/browser-smoke.mjs" targets/web/dist
+# Again, with the lockfile and the installed copies the first build left: the
+# copies are removed and installed afresh, and the app still runs.
+test -f targets/web/pnpm-lock.yaml
+node "$cli" build web
+node "$framework/tests/cli/browser-smoke.mjs" targets/web/dist
 
 # roku: added after the fact.
 node "$cli" add target roku

@@ -92,3 +92,46 @@ test('Ctrl+C on dev web stops the server, releases the lock and exits 130', { sk
   assert.equal(stderr.trim(), 'Stopped (SIGINT).');
   assert.equal(existsSync(lockOf(app.root)), false);
 });
+
+test('a second Ctrl+C ends a dev session that does not stop', { skip: posix, timeout: 30_000 }, async (t) => {
+  const app = stubbedApp(t, {
+    'solid-platform.config.json': JSON.stringify({
+      id: 'com.example.demo',
+      name: 'demo-app',
+      targets: ['android'],
+    }),
+  });
+  assert.equal(app.run('add', 'target', 'android').status, 0);
+  // A NativeScript that ignores the stop the dev session sends it.
+  const started = path.join(app.root, 'ns-started');
+  const ns = path.join(app.root, 'targets/android/node_modules/nativescript');
+  mkdirSync(path.join(ns, 'bin'), { recursive: true });
+  writeFileSync(path.join(ns, 'package.json'), '{ "name": "nativescript" }');
+  writeFileSync(
+    path.join(ns, 'bin/tns'),
+    `for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => {});\nrequire('fs').writeFileSync(${JSON.stringify(started)}, '');\nsetTimeout(() => {}, 60_000);\n`,
+  );
+  const child = spawn(process.execPath, [cliMain, 'dev', 'android'], {
+    cwd: app.root,
+    env: app.env,
+    detached: true,
+    stdio: 'ignore',
+  });
+  t.after(() => {
+    try {
+      process.kill(-child.pid, 'SIGKILL');
+    } catch {
+      // The group has ended.
+    }
+  });
+  const exited = new Promise((resolve) =>
+    child.once('exit', (code, signal) => resolve({ code, signal })),
+  );
+  while (!existsSync(started))
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  process.kill(-child.pid, 'SIGINT');
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(child.exitCode, null);
+  process.kill(child.pid, 'SIGINT');
+  assert.deepEqual(await exited, { code: null, signal: 'SIGINT' });
+});
