@@ -6,8 +6,9 @@
 //
 // writes the files beside this script. The outputs are committed and the
 // Roku preset copies them to pkg:/assets/smp/. tests/roku-assets.test.mjs
-// holds this script to the committed bytes, so change both together and
-// keep the tables below in step with ../assets.ts.
+// holds this script to the committed images (their chunks and inflated
+// pixels; the compressed bytes vary with Node's zlib), so change both
+// together and keep the tables below in step with ../assets.ts.
 import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';

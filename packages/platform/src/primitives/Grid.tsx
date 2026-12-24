@@ -16,6 +16,7 @@ import {
   isElementNode,
 } from '@solid-multiplatform/platform';
 import { chainFunctions, chainRefs } from './utils/chainFunctions.js';
+import { applyNavigationTransition } from './utils/handleNavigation.js';
 import {
   keyIndex,
   registerFocusKey,
@@ -54,6 +55,9 @@ export interface GridProps<T> extends NewOmit<NodeProps, 'children'> {
     elm?: ElementNode,
   ) => void;
 }
+
+// A row step scrolls y: a held Up or Down tracks it (applyNavigationTransition).
+const rowStep = { y: true } as const;
 
 export function Grid<T>(props: GridProps<T>): JSX.Element {
   const [focusedIndex, setFocusedIndex] = createSignal(0);
@@ -196,8 +200,14 @@ export function Grid<T>(props: GridProps<T>): JSX.Element {
       transition={/* @once */ { y: true }}
       height={totalHeight() * rows()}
       scrollToIndex={/* @once */ scrollToIndex}
-      onUp={chainFunctions(props.onUp, () => moveFocus(-columns()))}
-      onDown={chainFunctions(props.onDown, () => moveFocus(columns()))}
+      onUp={chainFunctions(props.onUp, (e: KeyboardEvent) => {
+        applyNavigationTransition(gridRef, rowStep, e?.repeat === true);
+        return moveFocus(-columns());
+      })}
+      onDown={chainFunctions(props.onDown, (e: KeyboardEvent) => {
+        applyNavigationTransition(gridRef, rowStep, e?.repeat === true);
+        return moveFocus(columns());
+      })}
       onLeft={chainFunctions(props.onLeft, () => handleHorizontalFocus(-1))}
       onRight={chainFunctions(props.onRight, () => handleHorizontalFocus(1))}
       onFocus={chainFunctions(props.onFocus, () => handleHorizontalFocus(0))}

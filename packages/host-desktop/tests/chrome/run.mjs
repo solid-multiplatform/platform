@@ -131,6 +131,20 @@ async function place(window) {
   });
 }
 
+/**
+ * The window's geometry once `ok` holds for it, or as it is after `ms`: a
+ * slow runner applies a drag later than a fast one, and the check that
+ * follows reports the geometry it ended with.
+ */
+async function geometryWhen(window, ok, ms = 3000) {
+  let seen = geometry(window);
+  for (let waited = 0; !ok(seen) && waited < ms; waited += 50) {
+    await sleep(50);
+    seen = geometry(window);
+  }
+  return seen;
+}
+
 function drag(window, x, y, dx, dy) {
   xdo(
     'mousemove',
@@ -361,11 +375,11 @@ async function runCustom() {
 
   // Drag by the title bar.
   await place(window);
-  let before = geometry(window);
+  const before = geometry(window);
+  const moved = (g) => g.x === before.x + 80 && g.y === before.y + 40;
   drag(window, 300, 20, 80, 40);
-  await sleep(350);
-  let after = geometry(window);
-  check('dragging the bar moves the window', after.x === before.x + 80 && after.y === before.y + 40, `${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
+  const after = await geometryWhen(window, moved);
+  check('dragging the bar moves the window', moved(after), `${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
   notes.push('a press on the bar moved the window');
 
   // Each edge and each corner.
@@ -373,10 +387,8 @@ async function runCustom() {
     await place(window);
     const start = geometry(window);
     drag(window, x(start), y(start), dx, dy);
-    await sleep(350);
-    const end = geometry(window);
-    const actual = expected(start, end);
-    check(`resize ${name}`, actual, `${JSON.stringify(start)} -> ${JSON.stringify(end)}`);
+    const end = await geometryWhen(window, (g) => expected(start, g));
+    check(`resize ${name}`, expected(start, end), `${JSON.stringify(start)} -> ${JSON.stringify(end)}`);
   };
   await resize('right', (g) => g.width - 3, (g) => Math.round(g.height / 2), 40, 0,
     (s, e) => e.width >= s.width + 30 && e.height === s.height);

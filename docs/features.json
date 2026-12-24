@@ -465,6 +465,10 @@
               "status": "preview",
               "note": "Hardware Back goes through the dispatcher; no test asserts keyed restore on a device."
             },
+            "apple-tv": {
+              "status": "preview",
+              "note": "The Siri Remote's Menu goes through the dispatcher once per press; at the root the system returns to the Home screen. `packages/platform/tests/native-device/apple-probe/TVRemoteTests.swift` (test.yml: apple (apple-tv), Check tvOS remote) drives it with XCUIRemote in a simulator but has not run in CI yet, and no test asserts keyed restore."
+            },
             "desktop-linux,desktop-windows,desktop-macos": {
               "status": "unavailable",
               "note": "The desktop host does not yet supply a dispatcher or exit action; an app's screen history still traverses its history but root Back has no exit."
@@ -1503,11 +1507,11 @@
             },
             "ios": {
               "status": "unavailable",
-              "note": "Nothing feeds the host's key bridge on iOS (only the tvOS remote does), so `runIOS` installs no key events: hardware keyboard presses are the input track's."
+              "note": "iOS has no key input until a hardware-keyboard binding exists, so the host installs no `keyEvents` (the services probe requires it absent)."
             },
             "apple-tv": {
-              "status": "preview",
-              "note": "The host passes its key bridge, which the Siri Remote feeds. The apple job's probe now taps the bridge and fails unless a `bindMediaKeys` and a `createShortcuts` handler run (services-u01); the cell becomes `tested` after that check's first green run on macOS CI."
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the services probe requires the key target to be the host key bridge, then a MediaPlayPause tapped on the bridge reaches `bindMediaKeys` and an ArrowUp reaches `createShortcuts` in a simulator)"
             },
             "desktop-linux": {
               "status": "tested",

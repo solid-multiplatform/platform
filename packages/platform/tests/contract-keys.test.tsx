@@ -576,7 +576,7 @@ v.describe('contract: hold', () => {
   );
 
   v.it(
-    'on<Name>Hold is not dispatched: a key held past holdThreshold only repeats on<Name> (current behaviour since 1.5.1)',
+    'on<Name>Hold is not dispatched: a key held past holdThreshold acts once, its repeats consumed (one press is one action)',
     async () => {
       const r = recorder();
       const { down, up, dispose } = await mountLegacy({
@@ -593,12 +593,7 @@ v.describe('contract: hold', () => {
       v.vi.advanceTimersByTime(600);
       down('Enter', 13, true);
       up('Enter', 13);
-      v.expect(r.order()).toEqual([
-        'legacy.onEnter',
-        'legacy.onEnter',
-        'legacy.onEnter',
-        'legacy.onEnterRelease',
-      ]);
+      v.expect(r.order()).toEqual(['legacy.onEnter', 'legacy.onEnterRelease']);
       dispose();
     },
   );
@@ -668,11 +663,9 @@ v.describe('contract: hold', () => {
       target.up('Enter');
       v.expect(onRelease).toHaveBeenCalledTimes(1);
       v.expect(onTap).not.toHaveBeenCalled();
-      v.expect(r.order()).toEqual([
-        'holder.onEnter',
-        'holder.onEnter',
-        'holder.onEnterRelease',
-      ]);
+      // The repeat is consumed by the focus manager: Enter acts once per
+      // press, and the hold is told by the key still being down.
+      v.expect(r.order()).toEqual(['holder.onEnter', 'holder.onEnterRelease']);
       dispose();
     },
   );

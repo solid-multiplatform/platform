@@ -45,3 +45,11 @@ function RemoveDownload(props: { remove(): void }) {
 ```
 
 A menu's anchor and the pointer used to open a context menu must share the scene's coordinate space. A pixel offset measured on a high-density display first needs conversion into scene units. The host supplies the current display scale and safe area through the viewport. [System bars and insets](/essentials/system-bars.md)
+
+`sceneRect(node)` gives the box a node is drawn in, after every ancestor's position, scale and pivot. Use it for an anchor: `absX` and `absY` leave out scaling, so they are wrong inside a scaled screen or a card that grows on focus. Read it when the overlay opens, not on every frame.
+
+## Where overlays are placed
+
+`Alert`, `Popover`, `Menu`, `Select`, `ContextMenu` and `Tooltip` place themselves in window coordinates. Each stays inside the safe room, which is the viewport less the safe area and less the software keyboard. A panel never grows past the room. A popover or tooltip moves to the other side of its anchor when that side has more room. A menu shows as many rows as fit, and the rest scroll inside the panel. On a touch or pointer device the list can be dragged. On a TV, focus scrolls it.
+
+A `Modal` you write yourself still insets its content box by the safe area unless you set `useSafeArea={false}`. Pass `useSafeArea={false}` when you position the panel in window coordinates yourself, as the framework's overlays do. Otherwise the insets are applied twice.

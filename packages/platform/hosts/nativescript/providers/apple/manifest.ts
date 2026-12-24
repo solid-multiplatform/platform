@@ -1,7 +1,7 @@
 // Apple providers for: settings, secure storage, device info, locale, colour
 // scheme, lifecycle, connectivity, memory, keep-awake, external links, files,
-// the media session, (with the host's delegate hook) deep links and (with
-// the host's key bridge) key events; on iOS also clipboard, share sheet,
+// the media session, (with the host's key bridge) key events and (with the
+// host's delegate hook) deep links; on iOS also clipboard, share sheet,
 // haptics, battery, biometrics, local notifications, location, the store
 // review prompt and (with its delegate hook) orientation.
 //
@@ -44,8 +44,8 @@ export interface AppleServiceOptions {
    */
   orientation?: OrientationHook;
   /**
-   * Where the host's key bridge raises `keydown` and `keyup`. Only tvOS
-   * feeds one (the Siri Remote); without it there is no `keyEvents`.
+   * Where the host's key bridge raises `keydown` and `keyup`. Without it
+   * there is no `keyEvents`: iOS feeds no keys yet, so it passes none.
    */
   keyTarget?: EventTarget;
 }
@@ -88,8 +88,8 @@ export function appleServices({
     memory,
     mediaSession,
     fileSystem: () => fileSystem(form),
-    ...(links ? { links } : {}),
     ...(keyTarget ? { keyEvents: () => keyEvents(keyTarget) } : {}),
+    ...(links ? { links } : {}),
   };
   if (form === 'tv') return shared;
   return {

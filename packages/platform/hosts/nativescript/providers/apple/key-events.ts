@@ -1,8 +1,8 @@
 import type { KeyEventsPort } from '@solid-multiplatform/platform/shortcuts';
 
 /**
- * The host's key bridge, where its key source raises `keydown` and `keyup`
- * (the Siri Remote on tvOS). Command is `Mod`.
+ * Keys arrive where the host's key bridge raises them; Command is `Mod`.
+ * The host passes its bridge: there is no `document` to listen on.
  */
 export function keyEvents(target: EventTarget): KeyEventsPort {
   return {

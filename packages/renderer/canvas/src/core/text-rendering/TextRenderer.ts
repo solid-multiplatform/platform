@@ -464,7 +464,7 @@ export interface TextRenderInfo {
   height: number;
   hasRemainingText?: boolean;
   remainingLines?: number;
-  imageData?: ImageData | null; // Image data for Canvas Text Renderer
+  canvas?: HTMLCanvasElement; // The rasterized text, from the Canvas Text Renderer
   layout?: TextLayout; // Layout data for SDF renderer caching
 }
 
