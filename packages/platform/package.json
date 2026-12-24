@@ -421,6 +421,13 @@
         "default": "./dist/src/sdk/certification.js"
       }
     },
+    "./launch": {
+      "@solidtv/source": "./src/sdk/launch.ts",
+      "import": {
+        "types": "./dist/src/sdk/launch.d.ts",
+        "default": "./dist/src/sdk/launch.js"
+      }
+    },
     "./app": {
       "@solidtv/source": "./src/app/index.ts",
       "import": {

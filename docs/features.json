@@ -1550,6 +1550,23 @@
           }
         },
         {
+          "id": "service-launch",
+          "feature": "`launch` (`src/sdk/launch.ts`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "roku": {
+              "status": "preview",
+              "note": "The certification beacons: `AppLaunchComplete` on the scene's first frame, or with `rokuHost({ launch: 'manual' })` on the app's `launchReady()` (or on the video's first `playing` state with `after: 'playback'`), and `AppDialogInitiate`/`AppDialogComplete` for `launchDialog()`. Tested on fakes only (`tests/host-roku/launch.test.ts`, `tests/host/roku-launch-anchor.test.tsx`); no device run has read the beacons yet."
+            },
+            "android,android-tv": {
+              "status": "unavailable",
+              "note": "Not provided yet: `Activity.reportFullyDrawn()` would back `ready()`."
+            }
+          }
+        },
+        {
           "id": "service-audio",
           "feature": "`audio` (`src/sdk/audio.ts`)",
           "default": {

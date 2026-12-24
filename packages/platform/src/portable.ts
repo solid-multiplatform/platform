@@ -83,3 +83,4 @@ export * from './sdk/download.js';
 export * from './sdk/menus.js';
 export * from './sdk/window-state.js';
 export * from './sdk/certification.js';
+export * from './sdk/launch.js';

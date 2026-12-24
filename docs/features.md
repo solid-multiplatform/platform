@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1313 cells: 101 features on 13 targets.
+1326 cells: 102 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
 | tested      | 223   |
 | device      | 28    |
-| preview     | 560   |
+| preview     | 561   |
 | in progress | 12    |
-| no          | 490   |
+| no          | 502   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 42     | 0      | 35      | 0           | 24  |
-| `tizen`           | 5      | 0      | 61      | 0           | 35  |
-| `webos`           | 6      | 0      | 60      | 0           | 35  |
-| `vizio`           | 5      | 0      | 60      | 0           | 36  |
-| `ps4`             | 6      | 0      | 60      | 0           | 35  |
-| `roku`            | 7      | 17     | 20      | 0           | 57  |
-| `android`         | 43     | 6      | 31      | 0           | 21  |
-| `android-tv`      | 26     | 5      | 33      | 0           | 37  |
-| `ios`             | 30     | 0      | 40      | 0           | 31  |
-| `apple-tv`        | 19     | 0      | 33      | 0           | 49  |
-| `desktop-linux`   | 34     | 0      | 23      | 4           | 40  |
-| `desktop-windows` | 0      | 0      | 52      | 4           | 45  |
-| `desktop-macos`   | 0      | 0      | 52      | 4           | 45  |
+| `web`             | 42     | 0      | 35      | 0           | 25  |
+| `tizen`           | 5      | 0      | 61      | 0           | 36  |
+| `webos`           | 6      | 0      | 60      | 0           | 36  |
+| `vizio`           | 5      | 0      | 60      | 0           | 37  |
+| `ps4`             | 6      | 0      | 60      | 0           | 36  |
+| `roku`            | 7      | 17     | 21      | 0           | 57  |
+| `android`         | 43     | 6      | 31      | 0           | 22  |
+| `android-tv`      | 26     | 5      | 33      | 0           | 38  |
+| `ios`             | 30     | 0      | 40      | 0           | 32  |
+| `apple-tv`        | 19     | 0      | 33      | 0           | 50  |
+| `desktop-linux`   | 34     | 0      | 23      | 4           | 41  |
+| `desktop-windows` | 0      | 0      | 52      | 4           | 46  |
+| `desktop-macos`   | 0      | 0      | 52      | 4           | 46  |
 
 ## Rendering backends
 
@@ -186,6 +186,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlaye
 | `locale` (`src/sdk/i18n.ts`)                       | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `colorScheme` (`src/sdk/theme.tsx`)                | tested  | preview | preview | preview | preview | no      | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `keyEvents` (`src/sdk/shortcuts.ts`)               | tested  | preview | preview | preview | preview | device  | tested  | tested     | no      | tested   | tested        | preview         | preview       |
+| `launch` (`src/sdk/launch.ts`)                     | no      | no      | no      | no      | no      | preview | no      | no         | no      | no       | no            | no              | no            |
 | `audio` (`src/sdk/audio.ts`)                       | preview | preview | preview | preview | preview | no      | tested  | tested     | no      | no       | no            | no              | no            |
 | `mediaSession` (`src/sdk/media.ts`)                | preview | preview | preview | preview | preview | preview | tested  | tested     | tested  | tested   | no            | no              | no            |
 | `fullscreen` (`src/sdk/media.ts`)                  | preview | preview | preview | preview | preview | no      | tested  | no         | no      | no       | no            | no              | no            |
@@ -259,6 +260,8 @@ Notes:
 - `colorScheme` (`src/sdk/theme.tsx`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `keyEvents` (`src/sdk/shortcuts.ts`), ios: iOS has no key input until a hardware-keyboard binding exists, so the host installs no `keyEvents` (the services probe requires it absent).
 - `keyEvents` (`src/sdk/shortcuts.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
+- `launch` (`src/sdk/launch.ts`), roku: The certification beacons: `AppLaunchComplete` on the scene's first frame, or with `rokuHost({ launch: 'manual' })` on the app's `launchReady()` (or on the video's first `playing` state with `after: 'playback'`), and `AppDialogInitiate`/`AppDialogComplete` for `launchDialog()`. Tested on fakes only (`tests/host-roku/launch.test.ts`, `tests/host/roku-launch-anchor.test.tsx`); no device run has read the beacons yet.
+- `launch` (`src/sdk/launch.ts`), android, android-tv: Not provided yet: `Activity.reportFullyDrawn()` would back `ready()`.
 - `audio` (`src/sdk/audio.ts`), web: No automated test: it plays sound.
 - `mediaSession` (`src/sdk/media.ts`), web: No automated test: it changes the system media controls.
 - `mediaSession` (`src/sdk/media.ts`), roku: `rokuServices` installs it (`packages/platform/hosts/roku/services.ts`); no device run has checked it.
