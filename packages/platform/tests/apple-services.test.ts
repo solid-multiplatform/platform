@@ -13,6 +13,8 @@ import {
 import { haptics } from '../hosts/nativescript/providers/apple/haptics.js';
 import { confine } from '../hosts/nativescript/providers/apple/paths.js';
 import { appleInfoPlistRequirements } from '../hosts/nativescript/providers/apple/plist.js';
+import { bindMediaKeys } from '../src/sdk/media.js';
+import { createShortcuts } from '../src/sdk/shortcuts.js';
 
 const lazyModules = [
   'app-review',
@@ -71,7 +73,6 @@ describe('Apple service manifest', () => {
       'geolocation',
       'haptics',
       'keepAwake',
-      'keyEvents',
       'lifecycle',
       'locale',
       'mediaSession',
@@ -129,10 +130,33 @@ describe('Apple service manifest', () => {
     vi.stubGlobal('NSLocale', {
       preferredLanguages: { firstObject: 'fr-CA' },
     });
-    install(appleServices({ form: 'tv' }));
+    const keyTarget = new EventTarget();
+    install(appleServices({ form: 'tv', keyTarget }));
     expect(peekService('locale')?.current()).toBe('fr-CA');
+    expect(peekService('keyEvents')?.target()).toBe(keyTarget);
     expect(peekService('keyEvents')?.primaryModifier?.()).toBe('meta');
     expect(imported).toEqual([]);
+  });
+
+  it('installs keyEvents only on the key target the host feeds', () => {
+    // Nothing raises keys on `document` in a native host: a service there
+    // would hand shortcuts and media keys a target that stays silent.
+    expect('keyEvents' in appleServices({ form: 'phone' })).toBe(false);
+    expect('keyEvents' in appleServices({ form: 'tv' })).toBe(false);
+    const keyTarget = new EventTarget();
+    install(appleServices({ form: 'tv', keyTarget }));
+    const shortcut = vi.fn(() => true);
+    const layer = createShortcuts([{ combo: 'ArrowUp', handler: shortcut }]);
+    const played = vi.fn();
+    const stopMedia = bindMediaKeys({ playpause: played });
+    keyTarget.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
+    keyTarget.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'MediaPlayPause' }),
+    );
+    layer.dispose();
+    stopMedia();
+    expect(shortcut).toHaveBeenCalledOnce();
+    expect(played).toHaveBeenCalledOnce();
   });
 });
 

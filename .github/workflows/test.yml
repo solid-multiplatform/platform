@@ -234,7 +234,7 @@ jobs:
         if: matrix.target == 'ios'
         timeout-minutes: 12
         run: |
-          bash tests/cli/apple-ui-test.sh \
+          bash tests/cli/apple-ui-test.sh ios \
             "$RUNNER_TEMP/solid-swift-ios/swift-probe/targets/ios/platforms/ios" \
             tests/native-device/apple-probe/EdgeBackTests.swift "$RUNNER_TEMP/ios-edge-back"
       - uses: actions/upload-artifact@v4
@@ -242,6 +242,27 @@ jobs:
         with:
           name: ios-edge-back
           path: ${{ runner.temp }}/ios-edge-back
+          if-no-files-found: ignore
+      # The Siri Remote through XCUIRemote: focus, Select, Menu as Back through
+      # the dispatcher (one screen per press, Home at the root) and play/pause.
+      - name: Check tvOS remote
+        if: matrix.target == 'apple-tv'
+        timeout-minutes: 15
+        run: |
+          platforms="$RUNNER_TEMP/solid-swift-apple-tv/swift-probe/targets/apple-tv/platforms"
+          project=$(find "$platforms" -mindepth 2 -maxdepth 2 -name '*.xcodeproj' -type d | head -1)
+          if test -z "$project"; then
+            echo "No generated Xcode project under $platforms" >&2
+            find "$platforms" -maxdepth 3 -name '*.xcodeproj' >&2 || true
+            exit 1
+          fi
+          bash tests/cli/apple-ui-test.sh tvos "$(dirname "$project")" \
+            tests/native-device/apple-probe/TVRemoteTests.swift "$RUNNER_TEMP/tvos-remote"
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.target == 'apple-tv'
+        with:
+          name: tvos-remote
+          path: ${{ runner.temp }}/tvos-remote
           if-no-files-found: ignore
       - if: matrix.target == 'ios'
         name: Reload an edited phone app in the simulator
