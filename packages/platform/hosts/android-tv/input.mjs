@@ -200,14 +200,16 @@ export function createInputController(bridge) {
  */
 export function bindViewKeys(view, input, focusableInTouchMode) {
   const View = android.view.View;
-  view.setFocusable(true);
-  if (focusableInTouchMode) view.setFocusableInTouchMode(true);
   // From Android 8 a focused view with no focused look of its own is drawn
   // with the system's highlight over it: over the whole scene, which draws
-  // its own focus. The method is in the runtime's bindings on every version
-  // (they come from the compile SDK) and throws below API 26.
+  // its own focus. Turned off first: out of touch mode `setFocusable` gives
+  // the view focus at once, and the highlight is picked as it takes focus.
+  // The method is in the runtime's bindings on every version (they come from
+  // the compile SDK) and throws below API 26.
   if (android.os.Build.VERSION.SDK_INT >= 26)
     view.setDefaultFocusHighlightEnabled(false);
+  view.setFocusable(true);
+  if (focusableInTouchMode) view.setFocusableInTouchMode(true);
   const keyListener = new View.OnKeyListener({
     onKey: (_view, code, event) => input.key(code, event),
   });

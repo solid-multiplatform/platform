@@ -351,6 +351,9 @@ function fakeView({ sdk = 36 } = {}) {
     attach: [],
     setFocusable(on) {
       view.focusable = on;
+      // Out of touch mode Android focuses a view as it becomes focusable,
+      // and picks its highlight then (on by default from API 26).
+      view.focusedHighlight = view.highlight ?? sdk >= 26;
     },
     setFocusableInTouchMode(on) {
       view.inTouchMode = on;
@@ -393,6 +396,7 @@ test('the canvas view: keys through its listener, released when it or its window
   assert.equal(view.focusRequests, 1);
   // The system's highlight would cover the whole scene.
   assert.equal(view.highlight, false);
+  assert.equal(view.focusedHighlight, false);
 
   // An unhandled arrow is consumed while the canvas has focus.
   assert.equal(view.onKey.onKey(view, 20, key(DOWN)), true);
@@ -435,7 +439,9 @@ test('on a phone the canvas is not focusable in touch mode: it never takes the I
   const unbind = bindViewKeys(view, scene().input, false);
   assert.equal(view.focusable, true);
   assert.equal(view.inTouchMode, false);
-  assert.equal(view.highlight, false);
+  // An app started out of touch mode (after a keyboard or remote) is focused
+  // as the canvas becomes focusable: already without the highlight.
+  assert.equal(view.focusedHighlight, false);
   unbind();
   // Android 6 and 7 have no default highlight, and no method to turn it off.
   const old = fakeView({ sdk: 23 }).view;
