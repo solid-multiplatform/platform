@@ -9,9 +9,14 @@
 // `ReadableStream` and `FormData` bodies, `formData()`) throw by name, and
 // so does `integrity`, a check that must not be skipped silently.
 import { blobBytes } from '../globals.js';
-import { AbortController, type AbortSignal } from './abort.js';
-import { decodeUtf8, encodeUtf8, viewBytes } from './encoding.js';
-import { URL } from './url.js';
+import {
+  AbortController,
+  decodeUtf8,
+  encodeUtf8,
+  URL,
+  viewBytes,
+  type AbortSignal,
+} from '@solid-multiplatform/platform/web-standard';
 
 // --- The transport ------------------------------------------------------------
 

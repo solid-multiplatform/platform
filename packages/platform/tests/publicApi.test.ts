@@ -336,7 +336,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
   });
 
   v.test(
-    '@solid-multiplatform/platform/primitives (src/primitives/index.ts): 113 names',
+    '@solid-multiplatform/platform/primitives (src/primitives/index.ts): 115 names',
     () => {
       v.expect(names(primitives)).toEqual([
         'ALPHA_FULL',
@@ -399,6 +399,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
         'WindowNoDrag',
         'activeElement',
         'addCustomStateToElement',
+        'applyNavigationTransition',
         'borderBox',
         'chainFunctions',
         'chainRefs',
@@ -421,6 +422,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
         'handleNavigation',
         'hasCustomState',
         'isCursorVisible',
+        'isKeyHeld',
         'lazy',
         'moveSelection',
         'navigableForwardFocus',
@@ -550,7 +552,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
   );
 
   v.test(
-    '@solid-multiplatform/platform/focusManager (src/core/focusManager.ts): 16 names',
+    '@solid-multiplatform/platform/focusManager (src/core/focusManager.ts): 17 names',
     () => {
       v.expect(names(focusManager)).toEqual([
         'currentFocusTrap',
@@ -559,6 +561,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
         'focusVisible',
         'getFocusHistory',
         'hideFocusVisible',
+        'isKeyHeld',
         'pressKey',
         'printFocusHistory',
         'pushFocusTrap',
@@ -783,6 +786,7 @@ v.describe('package.json exports', () => {
       './roku/preset',
       './roku/storage',
       './roku/tasks',
+      './web-standard',
       './apple-tv',
       './android-tv',
       './nativescript',
