@@ -780,10 +780,22 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
 
     async keyEvents() {
       const name = await record('keys');
+      // In touch mode a phone's first navigation key only leaves it, giving
+      // the canvas view focus; the next one reaches the scene.
+      if (form === 'phone') shell('input keyevent KEYCODE_DPAD_DOWN');
       shell('input keyevent KEYCODE_DPAD_DOWN');
       await until('keydown ArrowDown on the key target', () =>
         events(name).some(
           (event) => event.type === 'keydown' && event.key === 'ArrowDown',
+        ),
+      );
+      // A digit and a colour key, by their DOM names.
+      shell('input keyevent KEYCODE_1 KEYCODE_PROG_RED');
+      await until('keydown 1 and ColorF0Red on the key target', () =>
+        ['1', 'ColorF0Red'].every((key) =>
+          events(name).some(
+            (event) => event.type === 'keydown' && event.key === key,
+          ),
         ),
       );
       await until(
@@ -796,7 +808,7 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       shell('input keyevent KEYCODE_DPAD_DOWN');
       await settled();
       expect(events(name).length === count, 'an event arrived after dispose');
-      return 'DPAD_DOWN: keydown ArrowDown and the shortcut; none after dispose';
+      return 'DPAD_DOWN: keydown ArrowDown and the shortcut; 1 and PROG_RED by name; none after dispose';
     },
     async download() {
       const stamp = Date.now();

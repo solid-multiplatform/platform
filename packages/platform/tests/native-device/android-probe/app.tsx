@@ -196,7 +196,7 @@ export function mount(
           delayMs: 3600000,
         },
       },
-      keyTarget: form === 'tv' ? host?.keys : undefined,
+      keyTarget: host?.keys,
       preview: true,
     }),
   );

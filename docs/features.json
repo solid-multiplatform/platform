@@ -260,7 +260,11 @@
               "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; focus moves, Select activates, Back is consumed, Play maps through `rokuKeyMap`; HOST RESULT passed=48 failed=0)",
               "note": "The host test also checks that a held key is one press and that the keyEvents service raises the key."
             },
-            "android,ios": {
+            "android": {
+              "status": "preview",
+              "note": "Hardware keys (keyboard, D-pad, gamepad) reach the scene through the canvas's key listener (`hosts/android-tv/input.mjs`, shared with Android TV), with Android's own repeats and modifiers; the canvas takes view focus with the first navigation key. `tests/native/input.test.mjs` checks it in Node with fakes; no device run yet."
+            },
+            "ios": {
               "status": "preview",
               "note": "Keys are injected from JavaScript (`host.keys.tap`); no hardware key path yet (input track)."
             },
@@ -1498,8 +1502,8 @@
               "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; the keyEvents service raises ArrowRight on keyup; HOST RESULT passed=48 failed=0)"
             },
             "android": {
-              "status": "unavailable",
-              "note": "Nothing feeds the host's key bridge on a phone, and `runAndroid` passes no key target: hardware keys on phones are the input track's."
+              "status": "preview",
+              "note": "Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES`). `runAndroid` passes its key bridge, which hardware keys feed (`tests/native/input.test.mjs`, Node with fakes). `android-probe.mjs verify --form phone --only keyEvents` has not run on an emulator yet."
             },
             "android-tv": {
               "status": "preview",

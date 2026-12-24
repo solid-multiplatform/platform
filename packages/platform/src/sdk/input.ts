@@ -77,6 +77,12 @@ export interface Rect {
 export interface Point {
   x: number;
   y: number;
+  /**
+   * When the platform sampled this point, in milliseconds on the
+   * `performance.now()` clock; absent when the host has no event time. A
+   * host passes it on `down`, `move` and `up` of a press.
+   */
+  time?: number;
 }
 
 /** What a host calls with pointer input. Points are in scene coordinates. */
