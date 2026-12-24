@@ -318,6 +318,11 @@ export function pushFocusTrap(root: ElementNode): () => void {
 
 /** The innermost active focus trap, if any. */
 export function currentFocusTrap(): ElementNode | undefined {
+  // A trap whose root was destroyed can no longer release itself: drop it
+  // rather than refuse every focus move for a dialog that is gone.
+  for (let i = focusTraps.length - 1; i >= 0; i--) {
+    if (focusTraps[i]!.destroyed === true) focusTraps.splice(i, 1);
+  }
   return focusTraps[focusTraps.length - 1];
 }
 

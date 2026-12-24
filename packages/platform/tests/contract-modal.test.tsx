@@ -12,7 +12,11 @@ import {
   Toast,
   Tooltip,
 } from '@solid-multiplatform/platform/primitives';
-import { useFocusManager } from '@solid-multiplatform/platform/focusManager';
+import {
+  currentFocusTrap,
+  pushFocusTrap,
+  useFocusManager,
+} from '@solid-multiplatform/platform/focusManager';
 import { createScenePointer } from '../src/sdk/input.js';
 import { renderer, waitForUpdate } from './setup.js';
 import { mount } from './contract-focus-helpers.js';
@@ -121,6 +125,83 @@ v.describe('Modal', () => {
     await flush();
     v.expect(lng.activeElement()).toBe(trigger);
     dispose();
+  });
+
+  // The trap is pushed from a microtask. A dialog closed or unmounted before
+  // that microtask runs must not leave a trap behind: a dead trap refuses
+  // every focus move outside it, app-wide.
+  for (const end of ['close', 'dispose'] as const) {
+    v.it(
+      `a dialog that ends (${end}) before its trap is pushed leaves no trap`,
+      async () => {
+        const [open, setOpen] = createSignal(false);
+        let outside!: lng.ElementNode;
+        let other!: lng.ElementNode;
+        const dispose = renderer.render(() => {
+          useFocusManager();
+          return (
+            <Modal visible={open} label="Gone">
+              <view width={320} height={200} />
+            </Modal>
+          );
+        });
+        const app = renderer.render(() => (
+          <>
+            <view ref={(node) => (outside = node)} width={100} height={40} />
+            <view
+              ref={(node) => (other = node)}
+              y={50}
+              width={100}
+              height={40}
+            />
+          </>
+        ));
+        try {
+          await waitForUpdate();
+          outside.setFocus();
+          await flush();
+          v.expect(lng.activeElement()).toBe(outside);
+
+          setOpen(true);
+          if (end === 'close') setOpen(false);
+          else dispose();
+          await flush();
+          await waitForUpdate();
+
+          v.expect(currentFocusTrap()).toBeUndefined();
+          other.setFocus();
+          await flush();
+          v.expect(lng.activeElement()).toBe(other);
+        } finally {
+          dispose();
+          app();
+        }
+      },
+    );
+  }
+
+  v.it('a destroyed trap root is dropped, not kept', async () => {
+    let root!: lng.ElementNode;
+    let other!: lng.ElementNode;
+    const dispose = renderer.render(() => (
+      <>
+        <view ref={(node) => (root = node)} width={100} height={40} />
+        <view ref={(node) => (other = node)} y={50} width={100} height={40} />
+      </>
+    ));
+    try {
+      await waitForUpdate();
+      pushFocusTrap(root);
+      v.expect(currentFocusTrap()).toBe(root);
+      root.parent!.removeChild(root);
+      root.destroy();
+      v.expect(currentFocusTrap()).toBeUndefined();
+      other.setFocus();
+      await flush();
+      v.expect(lng.activeElement()).toBe(other);
+    } finally {
+      dispose();
+    }
   });
 
   v.it(
@@ -410,7 +491,8 @@ v.describe('dialog surfaces', () => {
       const sheet = textNode('Sheet').parent!.parent!;
       v.expect(sheet.color).toBe(theme.colors.surfaceRaised);
       const popover = find(
-        (node) => node.color === theme.colors.surfaceRaised && node.width === 280,
+        (node) =>
+          node.color === theme.colors.surfaceRaised && node.width === 280,
       );
       const drawer = find((node) => node.width === 360 && node.height === 1080);
 
