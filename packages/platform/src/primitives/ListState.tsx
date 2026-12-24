@@ -1,5 +1,5 @@
 import type { JSX } from 'solid-js';
-import { useTheme } from '../sdk/theme.jsx';
+import { focusRing, useTheme } from '../sdk/theme.jsx';
 import { viewport } from '../sdk/viewport.js';
 
 export type ListStateStatus = 'loading' | 'empty' | 'error';
@@ -17,10 +17,7 @@ export interface ListStateProps {
   children?: JSX.Element;
 }
 
-const defaults: Record<
-  ListStateStatus,
-  { title: string; message: string }
-> = {
+const defaults: Record<ListStateStatus, { title: string; message: string }> = {
   loading: {
     title: 'Loading',
     message: 'Fetching the latest items.',
@@ -84,8 +81,12 @@ export function ListState(props: ListStateProps): JSX.Element {
           width={200}
           height={52}
           color={theme().colors.primary}
+          // The action is filled with the accent, which can be the focus
+          // colour: its ring takes the text colour, drawn against the screen.
+          style={/* @once */ focusRing(theme(), theme().colors.text)}
+          role="button"
+          ariaLabel={props.actionLabel}
           onEnter={() => props.onAction?.()}
-          onMouseClick={() => props.onAction?.()}
           cursorStyle="pointer"
         >
           <text

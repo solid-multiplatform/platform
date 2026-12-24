@@ -147,7 +147,6 @@ export function Menu(props: MenuProps): JSX.Element {
                   ariaLabel={item.label}
                   ariaDisabled={item.disabled}
                   onEnter={select}
-                  onMouseClick={select}
                 >
                   {/* Always present: a conditional child leaves an empty text
                       placeholder in the scene, and the bar costs nothing. */}
