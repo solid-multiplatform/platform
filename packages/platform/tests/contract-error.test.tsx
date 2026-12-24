@@ -72,13 +72,10 @@ v.describe('AppErrorBoundary', () => {
       setShouldThrow(false);
       const findAction = (node: unknown): lng.ElementNode | undefined => {
         const current = node as {
-          onMouseClick?: lng.ElementNode['onMouseClick'];
+          role?: string;
           children?: readonly unknown[];
         };
-        if (
-          typeof current.onMouseClick === 'function' &&
-          texts(node).includes('Try again')
-        ) {
+        if (current.role === 'button' && texts(node).includes('Try again')) {
           return node as lng.ElementNode;
         }
         for (const child of current.children ?? []) {
@@ -88,7 +85,8 @@ v.describe('AppErrorBoundary', () => {
         return undefined;
       };
       const action = findAction(renderer.rootNode)!;
-      action.onMouseClick?.(new MouseEvent('click'), action);
+      // Enter, or a tap (which focuses it and presses Enter), runs it.
+      action.onEnter?.call(action, new KeyboardEvent('keydown'), action);
       await waitForUpdate();
       v.expect(texts(renderer.rootNode).join('|')).toContain('Recovered');
       dispose();

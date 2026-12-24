@@ -258,7 +258,7 @@
             "roku": {
               "status": "device",
               "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; focus moves, Select activates, Back is consumed, Play maps through `rokuKeyMap`; HOST RESULT passed=48 failed=0)",
-              "note": "The host test also checks that a held key is one press and that the keyEvents service raises the key."
+              "note": "The host test also checks that the keyEvents service raises the key. Held arrows repeat from the host (`tests/host-roku/keys.test.ts`, fake timers); no TV run has checked that yet, as the recorded run predates it."
             },
             "android,ios": {
               "status": "preview",
@@ -2073,7 +2073,25 @@
             },
             "desktop-linux,desktop-windows,desktop-macos": {
               "status": "in-progress",
-              "note": "PR #154 embeds libmpv in the Rust desktop runtime and plays through `<Video>`. Until it lands, `packages/video/desktop.mjs` needs `node:net`, `node:child_process` and `host.window.nativeVideoId`, which the Rust + Hermes desktop runtime does not have."
+              "note": "PR #154 embeds libmpv in the Rust desktop runtime and plays through `<Video>`. Until it lands the desktop runtime has no playback engine; the old Node mpv adapter is removed."
+            }
+          }
+        },
+        {
+          "id": "video-hls",
+          "feature": "HLS streaming through the player (master playlists, alternate audio, subtitles, live)",
+          "default": {
+            "status": "preview"
+          },
+          "cells": {
+            "web": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/video-stream.test.tsx (test.yml: browser; in Chromium and Firefox hls.js plays the repository's HLS fixtures from a local server: the player conformance suite over two audio renditions, subtitles and the idle-timer case, a master whose playlists sit in sibling directories behind a redirect, an extensionless URL by its type, request headers, audio-only HLS and file, and a paused live stream that requests and schedules nothing)",
+              "note": "Through hls.js. Safari, iOS, Tizen and webOS use their own HLS, which no test runs here."
+            },
+            "desktop-linux,desktop-windows,desktop-macos": {
+              "status": "unavailable",
+              "note": "No playback engine in the desktop runtime until PR #154 lands; no HLS stream is tested on its libmpv engine."
             }
           }
         },

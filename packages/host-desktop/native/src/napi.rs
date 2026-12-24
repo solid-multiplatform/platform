@@ -168,6 +168,15 @@ extern "C" {
         count: usize,
         properties: *const napi_property_descriptor,
     ) -> napi_status;
+    pub fn napi_wrap(
+        env: napi_env,
+        object: napi_value,
+        native: *mut c_void,
+        finalize: Option<napi_finalize>,
+        hint: *mut c_void,
+        result: *mut napi_ref,
+    ) -> napi_status;
+    pub fn napi_remove_wrap(env: napi_env, object: napi_value, native: *mut *mut c_void) -> napi_status;
     pub fn napi_type_tag_object(env: napi_env, value: napi_value, tag: *const napi_type_tag) -> napi_status;
     pub fn napi_check_object_type_tag(
         env: napi_env,
@@ -365,28 +374,24 @@ pub unsafe fn dereference(env: napi_env, reference: napi_ref) -> napi_value {
     value
 }
 
-unsafe extern "C" fn release_bytes(_env: napi_env, data: *mut c_void, length: *mut c_void) {
-    drop(Box::from_raw(ptr::slice_from_raw_parts_mut(data.cast::<u8>(), length as usize)));
-}
-
-/// An `ArrayBuffer` over `bytes`, which it takes over without copying: they
-/// are freed when the buffer is collected or detached.
-pub unsafe fn adopt_bytes(env: napi_env, bytes: Vec<u8>) -> napi_value {
-    let mut buffer = ptr::null_mut();
-    if bytes.is_empty() {
-        napi_create_arraybuffer(env, 0, ptr::null_mut(), &mut buffer);
-        return buffer;
+/// A new `ArrayBuffer` holding a copy of `bytes`. The collector allocates
+/// it and counts it toward its next collection, which it does not do for
+/// memory handed over with `napi_create_external_arraybuffer`: Hermes never
+/// learns how large that is, so buffers of it pile up between collections
+/// that only the JavaScript heap's own growth starts. Copying a 300 KB file
+/// takes about 20 µs. `Err` when the collector refuses the size (more than
+/// its whole heap may hold).
+pub unsafe fn copy_bytes(env: napi_env, bytes: &[u8]) -> Result<napi_value, String> {
+    let (mut buffer, mut data) = (ptr::null_mut(), ptr::null_mut());
+    if napi_create_arraybuffer(env, bytes.len(), &mut data, &mut buffer) != NAPI_OK {
+        let mut ignored = ptr::null_mut();
+        napi_get_and_clear_last_exception(env, &mut ignored);
+        return Err(format!("Cannot hold {} bytes in an ArrayBuffer", bytes.len()));
     }
-    let bytes = Box::into_raw(bytes.into_boxed_slice());
-    napi_create_external_arraybuffer(
-        env,
-        bytes.cast(),
-        bytes.len(),
-        Some(release_bytes),
-        bytes.len() as *mut c_void,
-        &mut buffer,
-    );
-    buffer
+    if !bytes.is_empty() {
+        ptr::copy_nonoverlapping(bytes.as_ptr(), data.cast::<u8>(), bytes.len());
+    }
+    Ok(buffer)
 }
 
 /// A JavaScript `Error` with `message`.

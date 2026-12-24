@@ -11,7 +11,7 @@
 //! frame; present.
 
 use crate::napi::*;
-use crate::{gl, input, window, worker};
+use crate::{gl, input, stats, window, worker};
 use sdl3_sys::everything::*;
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -319,6 +319,9 @@ pub unsafe fn run(env: napi_env) -> i32 {
         };
         let mut pending = wait(!window.is_null(), deadline, &mut event);
         LOOP.with(|l| l.borrow_mut().wakeups += 1);
+        if stats::enabled() {
+            stats::wakeup();
+        }
 
         // Everything the system has for this turn, then one call into
         // JavaScript with all of it.
@@ -398,6 +401,14 @@ pub unsafe fn run(env: napi_env) -> i32 {
             l.presents += present as u64;
             if framed {
                 l.pacing.last_presented = present;
+            }
+            if stats::enabled() {
+                if framed {
+                    stats::frame(now, now_ns(), !l.frames.is_empty(), l.pacing.period);
+                }
+                if present {
+                    stats::present();
+                }
             }
         });
         if present && EXIT_AFTER_FIRST_FRAME.load(Ordering::Relaxed) {

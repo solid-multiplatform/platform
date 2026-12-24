@@ -2,20 +2,26 @@
 // developer installer and console (no `rk dev`/`rk sideload`): builds
 // tests/roku-device/pacing-app.tsx, installs it, relaunches it with launch
 // parameters for one fixed workload, records a Perfetto trace while it runs,
-// and analyses the render-thread slices.
+// and analyses the render-thread slices in the measured window.
 //
 //   node tests/performance/run-pacing.mjs --case steady --seconds 60 \
-//     --out /path/to/roku-pacing/steady
+//     --out /path/to/roku-pacing/steady [--max-dropped 0] [--min-fps 59]
+//   node tests/performance/run-pacing.mjs --case idle --out /path/to/idle
 //
-// The case is `steady`, `animation` or `block`; `--seconds` defaults to 60.
-// Results go to <out>-pacing.json (raw samples + both analyses) and
-// <out>-pacing.txt (the readable report). Without --out, only the report is
-// printed. The app that was on screen before is restored afterwards, also on
-// failure. Never prints the device address, serial or credentials.
+// The case is `steady`, `animation`, `block` or `idle`; `--seconds` defaults to
+// 60 (20 for `idle`). Results go to <out>-pacing.json (raw markers + the
+// analyses) and <out>-pacing.txt (the readable report). Without --out, only
+// the report is printed. The app that was on screen before is restored
+// afterwards, also on failure. Never prints the device address, serial or
+// credentials.
 //
 // THE REAL SOURCE IS PERFETTO (default). The firmware records `render` and
-// `swapBuffers` slices on `RenderThr:Main`; `render + swapBuffers` is the
-// frame budget (rsg-sdk perfetto-profiling.md). `--proxy` disables tracing and
+// `swapBuffers` slices on `RenderThr:Main`. The gate is presented frames: a
+// swap-to-swap interval over 1.5 refresh periods drops frames
+// (`--max-dropped N`), and the frame rate (`--min-fps F`); render+swap is
+// reported for information. The `idle` case always gates on the slices in its
+// window (about none) and on the renderer's `idle` events (none). While
+// tracing, the app runs no probe of its own. `--proxy` disables tracing and
 // measures only the JavaScript-thread proxy, for comparison. If the endpoint
 // refuses or no trace processor is found, the runner says so and falls back.
 import { execFileSync } from 'node:child_process';
@@ -45,8 +51,19 @@ import {
   analyzePerfetto,
   findTraceProcessor,
   formatPerfettoReport,
+  pacingGate,
 } from './analyze-roku-perfetto.mjs';
-import { CASES, DEFAULT_SECONDS } from '../roku-device/pacing-cases.mjs';
+import {
+  CASES,
+  DEFAULT_SECONDS,
+  IDLE_SECONDS,
+} from '../roku-device/pacing-cases.mjs';
+
+/**
+ * The measured window is the app's START wall time plus its seconds, less this
+ * at each end: the START and SUMMARY lines are the app's own work.
+ */
+const WINDOW_MARGIN_MS = 100;
 
 const project = fileURLToPath(new URL('../../examples/roku/', import.meta.url));
 const out = path.join(project, 'dist-pacing');
@@ -63,12 +80,24 @@ if (!CASES.includes(requested)) {
   console.error(`--case must be one of ${CASES.join(', ')}; got ${requested}`);
   process.exit(2);
 }
+const defaultSeconds = requested === 'idle' ? IDLE_SECONDS : DEFAULT_SECONDS;
 const seconds = Math.max(
   1,
-  Number(flag('--seconds') ?? DEFAULT_SECONDS) || DEFAULT_SECONDS,
+  Number(flag('--seconds') ?? defaultSeconds) || defaultSeconds,
 );
 const target = flag('--out');
-const maxOverBudget = flag('--max-over-budget');
+if (args.includes('--max-over-budget')) {
+  console.error(
+    '--max-over-budget is gone: render+swap is padded to the vsync. Gate on --max-dropped N and --min-fps F.',
+  );
+  process.exit(2);
+}
+const maxDropped =
+  flag('--max-dropped') === undefined
+    ? undefined
+    : Number(flag('--max-dropped'));
+const minFps =
+  flag('--min-fps') === undefined ? undefined : Number(flag('--min-fps'));
 const keep = args.includes('--keep');
 const channel = flag('--channel') ?? 'dev';
 const proxyOnly = args.includes('--proxy');
@@ -278,11 +307,13 @@ try {
   await keypress(device, 'Home').catch(() => {});
   await sleep(1000);
   if (!proxyOnly) await startPerfetto();
-  // Relaunch with the case; the trace is recording from here.
+  // Relaunch with the case; the trace is recording from here, and the app
+  // runs no probe of its own while it is.
   await launch(device, 'dev', {
     contentId: 'pacing',
     case: requested,
     seconds: String(seconds),
+    trace: capture ? '1' : '0',
   });
   await reading.done;
 } finally {
@@ -345,19 +376,25 @@ if (!start) {
   );
   process.exit(2);
 }
-if (samples.length === 0) {
+// The app runs its probe only without a trace, and never in the idle case.
+const probed = start.probe !== false;
+if (probed && samples.length === 0) {
   console.error('The app reported no SAMPLE markers.');
   process.exit(2);
 }
 
-const analysis = analyzePacing({
-  case: requested,
-  frames,
-  idle,
-  blocks,
-  durationMs: rawSummary?.durationMs,
-});
-const proxyReport = formatPacingReport(analysis);
+const analysis = probed
+  ? analyzePacing({
+      case: requested,
+      frames,
+      idle,
+      blocks,
+      durationMs: rawSummary?.durationMs,
+    })
+  : null;
+const proxyReport = analysis
+  ? formatPacingReport(analysis)
+  : 'Proxy: not measured (the app runs no probe while tracing or in the idle case).';
 
 // ---- analyse the real trace -------------------------------------------------
 
@@ -368,6 +405,13 @@ if (traceFile && processor) {
       processor: processor.path,
       trace: traceFile,
       caseName: requested,
+      window: Number.isFinite(start.wall)
+        ? {
+            fromWallMs: start.wall + WINDOW_MARGIN_MS,
+            toWallMs: start.wall + seconds * 1000 - WINDOW_MARGIN_MS,
+          }
+        : undefined,
+      idle: requested === 'idle',
     });
     perfetto.traceFile = traceFile;
     perfetto.traceBytes = traceBytes;
@@ -422,14 +466,28 @@ if (target) {
 console.log(report);
 console.log(JSON.stringify({ perfetto, proxy: analysis }));
 
-if (maxOverBudget !== undefined) {
-  const limit = Number(maxOverBudget);
-  const over = perfetto ? perfetto.over16_67 : analysis.overBudget;
-  const source = perfetto ? 'Perfetto render+swap' : 'JS-thread proxy';
-  if (!(over <= limit)) {
-    console.error(
-      `Gate failed (${source}): ${over} over budget, limit ${limit}.`,
+const failures = [];
+if (perfetto) {
+  const gate = pacingGate(perfetto.swaps, { maxDropped, minFps });
+  for (const failure of gate.failures) failures.push('Perfetto: ' + failure);
+  if (perfetto.idleWindow && !perfetto.idleWindow.pass)
+    failures.push(
+      'Perfetto idle window: ' +
+        (perfetto.idleWindow.skipped ??
+          `${perfetto.idleWindow.over.join(', ')} over ${perfetto.idleWindow.limitPerSlice}`),
     );
-    process.exit(1);
-  }
+} else if (analysis && maxDropped !== undefined) {
+  if (!(analysis.missedFramesEstimate <= maxDropped))
+    failures.push(
+      `JS-thread proxy: ${analysis.missedFramesEstimate} missed frames, limit ${maxDropped}`,
+    );
+}
+if (requested === 'idle' && !(rawSummary?.idle === 0))
+  failures.push(
+    `the renderer emitted ${rawSummary?.idle ?? 'an unknown number of'} idle events in a still window`,
+  );
+if (failures.length > 0) {
+  for (const failure of failures)
+    console.error('Gate failed (' + failure + ').');
+  process.exit(1);
 }

@@ -13,6 +13,7 @@ import {
   type GridItemProps,
   type KeyEventTarget,
 } from '@solid-multiplatform/platform/primitives';
+import { createScenePointer, type ScenePointer } from '../src/sdk/input.js';
 import { renderer } from './setup.js';
 
 // Real KeyboardEvents on the target the focus manager listens to. A private
@@ -303,7 +304,7 @@ v.describe('Grid', () => {
   );
 
   v.it(
-    'selected: initial and reactive values move focus and scroll; onSelectedChanged fires twice on mount with selected',
+    'selected: initial and reactive values move focus and scroll; onSelectedChanged fires once on mount with selected',
     async () => {
       let grid!: lng.ElementNode;
       const [sel, setSel] = s.createSignal(4);
@@ -326,12 +327,9 @@ v.describe('Grid', () => {
       ));
       // Row 1, 50 high, no itemOffset.
       v.expect([focusedId(), grid.y]).toEqual(['g4', -50]);
-      // Current behaviour: the selected effect and the Grid's onFocus each
-      // report the same cell.
-      v.expect(calls).toEqual([
-        [4, 'g4'],
-        [4, 'g4'],
-      ]);
+      // One move, one report: focus enters on the selected cell (the selected
+      // effect and the grid's onFocus each reported it, twice).
+      v.expect(calls).toEqual([[4, 'g4']]);
       calls.length = 0;
 
       setSel(8);
@@ -341,6 +339,400 @@ v.describe('Grid', () => {
 
       await press('ArrowLeft');
       v.expect(focusedId()).toBe('g7');
+    },
+  );
+
+  v.it(
+    'selected on an unfocused grid moves its cursor, not focus; scrollToIndex focuses',
+    async () => {
+      let grid!: lng.ElementNode;
+      const [sel, setSel] = s.createSignal(0);
+      dispose = await mount(() => (
+        <view width={1920} height={1080}>
+          <view id="outside" autofocus width={50} height={50} />
+          <Grid
+            ref={grid}
+            y={0}
+            selected={sel()}
+            items={tenItems}
+            columns={3}
+            itemWidth={100}
+            itemHeight={50}
+          >
+            {Cell}
+          </Grid>
+        </view>
+      ));
+      v.expect(focusedId()).toBe('outside');
+      setSel(5);
+      await flush();
+      v.expect(focusedId()).toBe('outside');
+      v.expect([grid.selected, grid.y]).toEqual([5, -50]);
+      grid.setFocus();
+      await flush();
+      v.expect(focusedId()).toBe('g5');
+      (grid as unknown as { scrollToIndex(index: number): void }).scrollToIndex(
+        9,
+      );
+      await flush();
+      v.expect([focusedId(), grid.y]).toEqual(['g9', -150]);
+    },
+  );
+});
+
+v.describe('Grid: a tap is activation', () => {
+  const entered: number[] = [];
+  const TapCell = (p: GridItemProps<number>) => (
+    <view
+      id={`g${p.index}`}
+      x={p.x}
+      y={p.y}
+      width={p.width}
+      height={p.height}
+      onEnter={() => {
+        entered.push(p.index);
+        return true;
+      }}
+    />
+  );
+  const tap = (pointer: ScenePointer, node: lng.ElementNode) => {
+    const point = {
+      x: (node.absX || 0) + node.width / 2,
+      y: (node.absY || 0) + node.height / 2,
+    };
+    pointer.down(1, point);
+    pointer.up(1, point);
+  };
+
+  v.beforeEach(() => {
+    entered.length = 0;
+  });
+
+  for (const focusedFirst of [true, false]) {
+    v.it(
+      `a tap on cell 7 of ${focusedFirst ? 'a focused' : 'an unfocused'} grid focuses and activates it once; Right goes to 8`,
+      async () => {
+        let app!: lng.ElementNode;
+        let grid!: lng.ElementNode;
+        let other!: lng.ElementNode;
+        const changes: number[] = [];
+        dispose = await mount(() => (
+          <view ref={app} width={1920} height={1080}>
+            <view
+              ref={other}
+              id="other"
+              x={1500}
+              width={100}
+              height={100}
+              autofocus={!focusedFirst}
+              onEnter={() => true}
+            />
+            <Grid
+              ref={grid}
+              autofocus={focusedFirst}
+              items={tenItems}
+              columns={3}
+              itemWidth={100}
+              itemHeight={50}
+              itemOffset={10}
+              onSelectedChanged={(index) => changes.push(index)}
+            >
+              {TapCell}
+            </Grid>
+          </view>
+        ));
+        const pointer = createScenePointer(app);
+        try {
+          v.expect(focusedId()).toBe(focusedFirst ? 'g0' : 'other');
+          changes.length = 0;
+          tap(pointer, grid.children[7] as lng.ElementNode);
+          await flush();
+          await flush();
+          v.expect(focusedId()).toBe('g7');
+          v.expect(grid.selected).toBe(7);
+          v.expect(entered).toEqual([7]);
+          // The tapped cell stays where the finger is: a tap does not scroll.
+          v.expect(grid.y).toBe(0);
+          await press('ArrowRight');
+          v.expect(focusedId()).toBe('g8');
+          v.expect(changes).toEqual([8]);
+          await press('ArrowUp');
+          v.expect(focusedId()).toBe('g5');
+          v.expect(entered).toEqual([7]);
+          // Leaving and coming back enters on the cell focus left.
+          other.setFocus();
+          await flush();
+          grid.setFocus();
+          await flush();
+          v.expect(focusedId()).toBe('g5');
+        } finally {
+          pointer.dispose();
+        }
+      },
+    );
+  }
+
+  // The grid reports a move once even though autofocus forwards twice; the
+  // de-duplication must not swallow a later move to the same cell.
+  v.it(
+    'onSelectedChanged reports every entry and every move after a tap, as a Row does',
+    async () => {
+      let app!: lng.ElementNode;
+      let grid!: lng.ElementNode;
+      let other!: lng.ElementNode;
+      const changes: number[] = [];
+      dispose = await mount(() => (
+        <view ref={app} width={1920} height={1080}>
+          <view
+            ref={other}
+            id="other"
+            x={1500}
+            width={100}
+            height={100}
+            onEnter={() => true}
+          />
+          <Grid
+            ref={grid}
+            autofocus
+            selected={3}
+            items={tenItems}
+            columns={3}
+            itemWidth={100}
+            itemHeight={50}
+            onSelectedChanged={(index) => changes.push(index)}
+          >
+            {TapCell}
+          </Grid>
+        </view>
+      ));
+      const pointer = createScenePointer(app);
+      try {
+        v.expect([focusedId(), changes]).toEqual(['g3', [3]]);
+        // Out and back in on the same cell, twice: each entry is reported.
+        for (let i = 0; i < 2; i++) {
+          other.setFocus();
+          await flush();
+          grid.setFocus();
+          await flush();
+        }
+        v.expect([focusedId(), changes]).toEqual(['g3', [3, 3, 3]]);
+        // Right, a tap back on the cell it came from, Right again.
+        await press('ArrowRight');
+        tap(pointer, grid.children[3] as lng.ElementNode);
+        await flush();
+        await flush();
+        v.expect(focusedId()).toBe('g3');
+        changes.length = 0;
+        await press('ArrowRight');
+        v.expect([focusedId(), changes]).toEqual(['g4', [4]]);
+      } finally {
+        pointer.dispose();
+      }
+    },
+  );
+});
+
+v.describe('Grid: selected before its items', () => {
+  v.it(
+    'a selected set while the grid is empty waits, and focus enters on it when the items arrive',
+    async () => {
+      let grid!: lng.ElementNode;
+      const [items, setItems] = s.createSignal<number[]>([]);
+      const [sel, setSel] = s.createSignal(0);
+      dispose = await mount(() => (
+        <view width={1920} height={1080}>
+          <view id="outside" autofocus width={10} height={10} />
+          <Grid
+            ref={grid}
+            selected={sel()}
+            items={items()}
+            columns={3}
+            itemWidth={100}
+            itemHeight={50}
+          >
+            {Cell}
+          </Grid>
+        </view>
+      ));
+      setSel(5);
+      await flush();
+      setItems(tenItems);
+      await flush();
+      v.expect(focusedId()).toBe('outside');
+      grid.setFocus();
+      await flush();
+      v.expect([focusedId(), grid.y]).toEqual(['g5', -50]);
+    },
+  );
+});
+
+v.describe('Grid: columns fit its width', () => {
+  const Plain = (p: GridItemProps<number>) => (
+    <view x={p.x} y={p.y} width={p.width} height={p.height} />
+  );
+  const twelve = Array.from({ length: 12 }, (_, i) => i);
+  const columnsOf = (grid: lng.ElementNode) =>
+    new Set(grid.children.map((c) => c.x)).size;
+  const rightEdge = (grid: lng.ElementNode) =>
+    Math.max(...grid.children.map((c) => (c.x || 0) + (c.width || 0)));
+
+  for (const [width, columns, itemWidth] of [
+    [390, 2, 187],
+    [1280, 7, 169],
+    [1920, 11, 160],
+  ] as const) {
+    v.it(
+      `minItemWidth 160, gap 16 at width ${width}: ${columns} columns of ${itemWidth}`,
+      async () => {
+        let grid!: lng.ElementNode;
+        dispose = await mount(() => (
+          <view width={width} height={1080}>
+            <Grid ref={grid} items={twelve} minItemWidth={160} itemOffset={16}>
+              {Plain}
+            </Grid>
+          </view>
+        ));
+        v.expect(columnsOf(grid)).toBe(columns);
+        v.expect(grid.children[0]!.width).toBe(itemWidth);
+        // Square cells unless a height or a ratio is given.
+        v.expect(grid.children[0]!.height).toBe(itemWidth);
+        v.expect(rightEdge(grid)).toBeLessThanOrEqual(width);
+        v.expect(grid.children[columns]!.y).toBe(itemWidth + 16);
+      },
+    );
+  }
+
+  v.it(
+    'an explicit width wins over the parent, and follows changes',
+    async () => {
+      let grid!: lng.ElementNode;
+      const [width, setWidth] = s.createSignal(390);
+      dispose = await mount(() => (
+        <view width={1920} height={1080}>
+          <Grid
+            ref={grid}
+            width={width()}
+            items={twelve}
+            minItemWidth={160}
+            itemOffset={16}
+            itemAspectRatio={16 / 9}
+          >
+            {Plain}
+          </Grid>
+        </view>
+      ));
+      v.expect(columnsOf(grid)).toBe(2);
+      v.expect(grid.children[0]!.width).toBe(187);
+      v.expect(grid.children[0]!.height).toBe(Math.round((187 * 9) / 16));
+      setWidth(1280);
+      await flush();
+      v.expect(columnsOf(grid)).toBe(7);
+      v.expect(rightEdge(grid)).toBeLessThanOrEqual(1280);
+    },
+  );
+
+  v.it(
+    'with no columns and no minItemWidth, cells are at least 300 wide',
+    async () => {
+      let grid!: lng.ElementNode;
+      dispose = await mount(() => (
+        <view width={390} height={844}>
+          <Grid ref={grid} items={twelve}>
+            {Plain}
+          </Grid>
+        </view>
+      ));
+      // Was 4 columns of 300: 1200 wide on a 390 phone.
+      v.expect(columnsOf(grid)).toBe(1);
+      v.expect(grid.children[0]!.width).toBe(390);
+      v.expect(rightEdge(grid)).toBeLessThanOrEqual(390);
+    },
+  );
+
+  v.it(
+    'an itemWidth without columns fits as many as the width holds',
+    async () => {
+      let grid!: lng.ElementNode;
+      dispose = await mount(() => (
+        <view width={1280} height={720}>
+          <Grid
+            ref={grid}
+            items={twelve}
+            itemWidth={300}
+            itemHeight={200}
+            itemOffset={20}
+          >
+            {Plain}
+          </Grid>
+        </view>
+      ));
+      v.expect(columnsOf(grid)).toBe(4);
+      v.expect(grid.children[0]!.width).toBe(300);
+      v.expect(rightEdge(grid)).toBeLessThanOrEqual(1280);
+    },
+  );
+
+  v.it('a grid placed at x 40 fits what is left of its parent', async () => {
+    let grid!: lng.ElementNode;
+    dispose = await mount(() => (
+      <view width={390} height={844}>
+        <Grid
+          ref={grid}
+          x={40}
+          items={twelve}
+          minItemWidth={100}
+          itemOffset={10}
+        >
+          {Plain}
+        </Grid>
+      </view>
+    ));
+    v.expect(columnsOf(grid)).toBe(3);
+    v.expect(40 + rightEdge(grid)).toBeLessThanOrEqual(390);
+  });
+
+  v.it('a width of 0 and a huge width give whole, finite cells', async () => {
+    let grid!: lng.ElementNode;
+    const [width, setWidth] = s.createSignal(0);
+    dispose = await mount(() => (
+      <view width={1920} height={1080}>
+        <Grid
+          ref={grid}
+          width={width()}
+          items={twelve}
+          minItemWidth={160}
+          itemOffset={16}
+        >
+          {Plain}
+        </Grid>
+      </view>
+    ));
+    v.expect(columnsOf(grid)).toBe(1);
+    v.expect([grid.children[0]!.width, grid.children[0]!.height]).toEqual([
+      0, 0,
+    ]);
+    setWidth(100_000);
+    await flush();
+    // Every cell in one row: 12 columns, none narrower than 160.
+    v.expect(columnsOf(grid)).toBe(12);
+    v.expect(grid.children[0]!.width).toBeGreaterThanOrEqual(160);
+    v.expect(Number.isFinite(grid.height)).toBe(true);
+  });
+
+  v.it(
+    'explicit columns divide the width when no itemWidth is given',
+    async () => {
+      let grid!: lng.ElementNode;
+      dispose = await mount(() => (
+        <view width={390} height={844}>
+          <Grid ref={grid} items={twelve} columns={3} itemOffset={15}>
+            {Plain}
+          </Grid>
+        </view>
+      ));
+      v.expect(columnsOf(grid)).toBe(3);
+      v.expect(grid.children[0]!.width).toBe(120);
+      v.expect(rightEdge(grid)).toBe(390);
     },
   );
 });
