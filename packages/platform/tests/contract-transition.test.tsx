@@ -39,6 +39,10 @@ function mountTransition(
 
 afterEach(() => vi.restoreAllMocks());
 
+/** Where the backend has the node now; the element reads its targets. */
+const live = (node: ElementNode) =>
+  node.lng as unknown as { alpha: number; y: number };
+
 describe('useTransition', () => {
   test('starts hidden and makes one renderer call on enter', async () => {
     const animate = vi.spyOn(ElementNode.prototype, 'animate');
@@ -50,12 +54,16 @@ describe('useTransition', () => {
       expect(view.transition.mounted()).toBe(true);
       expect(animate).toHaveBeenCalledTimes(1);
       expect(animate.mock.calls[0]?.[0]).toEqual({ alpha: 0.8, y: 40 });
-      expect(view.element().alpha).toBe(0);
-      expect(view.element().y).toBe(60);
-      const run = animate.mock.results[0]?.value;
-      await run.waitUntilStopped();
+      // The backend starts from the hidden pose; the element reads the run's
+      // end values, its targets (core-engine-04).
+      expect(live(view.element()).alpha).toBe(0);
+      expect(live(view.element()).y).toBe(60);
       expect(view.element().alpha).toBeCloseTo(0.8);
       expect(view.element().y).toBe(40);
+      const run = animate.mock.results[0]?.value;
+      await run.waitUntilStopped();
+      expect(live(view.element()).alpha).toBeCloseTo(0.8);
+      expect(live(view.element()).y).toBe(40);
     } finally {
       view.dispose();
     }
@@ -91,10 +99,10 @@ describe('useTransition', () => {
       expect(animate.mock.calls[0]?.[0]).toEqual({ alpha: 0, y: 16 });
       const exit = animate.mock.results[0]?.value;
       await vi.waitFor(() => {
-        expect(original.alpha).toBeLessThan(0.8);
-        expect(original.alpha).toBeGreaterThan(0);
+        expect(live(original).alpha).toBeLessThan(0.8);
+        expect(live(original).alpha).toBeGreaterThan(0);
       });
-      const current = { alpha: original.alpha, y: original.y };
+      const current = { alpha: live(original).alpha, y: live(original).y };
       view.setWhen(true);
       expect(animate).toHaveBeenCalledTimes(2);
       expect(animate.mock.results[1]?.value).not.toBe(exit);
@@ -102,7 +110,9 @@ describe('useTransition', () => {
       expect(exit.state).toBe('stopped');
       expect(view.transition.mounted()).toBe(true);
       expect(view.element()).toBe(original);
-      expect({ alpha: original.alpha, y: original.y }).toEqual(current);
+      expect({ alpha: live(original).alpha, y: live(original).y }).toEqual(
+        current,
+      );
       expect(onExited).not.toHaveBeenCalled();
     } finally {
       view.dispose();

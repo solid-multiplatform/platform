@@ -166,9 +166,13 @@ v.describe('without the preference, the same calls animate', () => {
     ));
     countAnimate(el);
     const controller = el.animate({ x: 100 }, { duration: 500 }).start();
-    v.expect(el.x).toBe(10);
+    // The element reads the run's end value at once; the backend animates.
+    v.expect(el.x).toBe(100);
+    v.expect((el.lng as unknown as { x: number }).x).toBe(10);
     v.expect(animated).toBe(1);
+    // Stopped, the prop stays where the run left it, and so does the read.
     controller.stop();
+    v.expect(el.x).toBe((el.lng as unknown as { x: number }).x);
     const stop = transition(el, { alpha: 0.25 }, { duration: 300 });
     v.expect(animated).toBe(2);
     stop();

@@ -14,6 +14,12 @@ import * as s from 'solid-js';
 import * as lng from '@solid-multiplatform/platform';
 import { renderer, waitForUpdate } from './setup.js';
 
+// A 'loaded' event marks its container, which is laid out in the next
+// microtask with every other text measured in the same turn
+// (core-engine-06). The DOM backend measures in a promise callback, so a
+// re-measure is laid out two microtasks after the write: wait for a task.
+const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 const CHAR_W = 10;
 const LINE_H = 20;
 
@@ -463,7 +469,7 @@ describe('contract: font defaults from Config.fontSettings', () => {
 });
 
 describe('contract: autosize', () => {
-  it('autosize reaches the renderer node; a loaded event on an autosize flex child relays out its parent synchronously', async () => {
+  it('autosize reaches the renderer node; a loaded event on an autosize flex child relays out its parent in the same microtask', async () => {
     let count = 0;
     let row!: lng.ElementNode;
     let auto!: lng.ElementNode;
@@ -487,6 +493,9 @@ describe('contract: autosize', () => {
       type: 'texture',
       dimensions: { w: 120, h: 50 },
     });
+    // core-engine-06: the event marks the parent; the layout is batched.
+    expect(count).toBe(1);
+    await Promise.resolve();
     expect(count).toBe(2);
     expect(last.x).toBe(140);
     expect(row.width).toBe(190);
@@ -693,7 +702,7 @@ describe('contract: text in a flex container (DOM renderer)', () => {
       spy.mockRestore();
       mockTextMeasure();
       fontsReady();
-      await waitForUpdate();
+      await nextTask();
       expect(raw(t).loaded).toBe(true);
       expect(t.width).toBe(50);
       expect(last.x).toBe(60);
@@ -728,7 +737,7 @@ describe('contract: text in a flex container (DOM renderer)', () => {
     setLabel('Hello world');
     expect(t.text).toBe('Hello world');
     expect(last.x).toBe(60); // stale until the renderer re-measures
-    await waitForUpdate();
+    await nextTask();
     expect(t.width).toBe(110);
     expect(last.x).toBe(120);
     expect(row.width).toBe(170);
@@ -803,7 +812,10 @@ describe('contract: text in a flex container (DOM renderer)', () => {
     dispose();
   });
 
-  it('an explicit width on a text without contain is replaced by the measured width', async () => {
+  // core-engine-04 (flipped in layout-u01): the width the app wrote is what
+  // the text reads and what flex reserves; the measured size no longer
+  // replaces it.
+  it('an explicit width on a text without contain is kept, not replaced by the measured width', async () => {
     mockTextMeasure();
     let t!: lng.ElementNode;
     let last!: lng.ElementNode;
@@ -816,8 +828,8 @@ describe('contract: text in a flex container (DOM renderer)', () => {
       </view>
     ));
     await waitForUpdate();
-    expect(t.width).toBe(50);
-    expect(last.x).toBe(60);
+    expect(t.width).toBe(300);
+    expect(last.x).toBe(310);
     dispose();
   });
 
@@ -842,14 +854,14 @@ describe('contract: text in a flex container (DOM renderer)', () => {
 
     // The grow item gives space back: 600 - 180 - 20 = 400.
     setLabel('Flex Grow Longer!!');
-    await waitForUpdate();
+    await nextTask();
     expect(t.width).toBe(180);
     expect(grow.x).toBe(200);
     expect(grow.width).toBe(400);
 
     // A shorter text lets it grow again.
     setLabel('Flex');
-    await waitForUpdate();
+    await nextTask();
     expect(grow.x).toBe(60);
     expect(grow.width).toBe(540);
     expect(warn).not.toHaveBeenCalled();

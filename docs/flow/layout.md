@@ -145,15 +145,34 @@ Several items can grow. The free space is divided in proportion to each
 ## When layout runs
 
 Layout runs when a flex container is rendered, when a child is added or
-removed, and when a text child loads. It runs in a microtask after the change,
-not on a timer. Nothing is scheduled while the scene is idle.
+removed, when a text child loads, and when you write a layout prop. It runs in
+a microtask after the change, not on a timer. Nothing is scheduled while the
+scene is idle.
 
-- `onLayout`: called on a node after its layout ran. Use it to position
-  something from the computed sizes.
-- `updateLayout()`: call it on the container after you change a child's size
-  yourself.
-- `updateLayoutOn`: a prop. Layout runs again whenever its value changes, so
-  pass it a signal's value.
+A layout prop is one that changes where flex puts things: a size (`width`,
+`height`, `minWidth`, `minHeight`, `maxWidth`, `maxHeight`, `aspectRatio`), an
+item prop (`margin*`, `flexGrow`, `flexShrink`, `flexBasis`, `flexOrder`,
+`flexItem`, `alignSelf`), or a container prop (`display`, `flexDirection`,
+`flexWrap`, `justifyContent`, `alignItems`, `gap`, `rowGap`, `columnGap`,
+`padding*`, `direction`, `flexBoundary`). Writing one, from JSX, a signal or a
+state style such as `$focus`, lays the container out again; several writes in
+one update give one layout. Writing the value a prop already has does nothing.
+Paint props (`color`, `alpha`, `scale`, `rotation`, `zIndex`) and `x`/`y`
+never run layout. To make a focused item look bigger without moving its
+siblings, use `scale`, not `width`.
+
+A prop in a transition or an `animate()` run reads the value it is heading to,
+not the value on screen this frame. Layout and focus navigation use that value.
+
+- `onLayout`: called on a node after its layout ran, with the node as `this`
+  and as the argument. Use it to position something from the computed sizes.
+  Its return value is ignored. An `onLayout` that writes a layout prop lays the
+  node out again; if it never settles, layout stops after 8 rounds and warns in
+  development.
+- `updateLayout()`: lays the node out at once. You rarely need it: write the
+  prop and layout follows.
+- `updateLayoutOn`: a prop, now optional. Layout runs again whenever its value
+  changes. Keep it only for a change layout cannot see.
 
 ```tsx
 <view display="flex" gap={20} updateLayoutOn={items().length}>
