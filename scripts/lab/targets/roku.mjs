@@ -8,6 +8,7 @@ import {
   appendFileSync,
   closeSync,
   existsSync,
+  mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
@@ -17,6 +18,7 @@ import {
 import net from 'node:net';
 import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
+import { configFiles } from '../../../packages/platform/cli/config.mjs';
 import * as rokuDevice from '../../../packages/platform/cli/roku-device.mjs';
 import {
   findTraceProcessor,
@@ -228,22 +230,36 @@ async function status(ctx) {
   };
 }
 
-async function up(ctx) {
-  const roku = await connect(ctx);
-  const was = tag(roku.info, 'power-mode');
+/**
+ * Powers the TV on when it is in standby and records that it was, so `down`
+ * returns it there. Every verb that would wake the TV (launch, install, keys)
+ * calls this first: ECP launch and sideload power the panel on by themselves,
+ * and the lab must not leave the owner's TV on without knowing it did.
+ */
+export async function ensureOn(ctx, roku) {
+  const was = await powerMode(roku);
   if (was === 'PowerOn') return { powerMode: was, poweredOn: false };
+  ctx.log(
+    `the TV is in standby (${was}); powering it on (roku down puts it back)`,
+  );
   const started = Date.now();
+  // Remember first, so `down` can return the TV to standby even if the wait fails.
+  const state = ctx.state.read();
+  if (!state.standbyBeforeUp)
+    ctx.state.write({ ...state, standbyBeforeUp: was });
   await roku.call('key', 'PowerOn', (device) =>
     rokuDevice.keypress(device, 'PowerOn', 0),
   );
-  // Remember first, so `down` can return the TV to standby even if the wait fails.
-  ctx.state.write({ ...ctx.state.read(), standbyBeforeUp: was });
   const now = await waitFor(
     async () => ((await powerMode(roku)) === 'PowerOn' ? 'PowerOn' : ''),
     20_000,
   );
   if (!now) throw fail(`The TV did not power on (was ${was}).`);
   return { powerMode: now, was, poweredOn: true, ms: Date.now() - started };
+}
+
+async function up(ctx) {
+  return ensureOn(ctx, await connect(ctx));
 }
 
 async function down(ctx) {
@@ -260,7 +276,12 @@ async function down(ctx) {
     await roku.call('key', 'PowerOff', (device) =>
       rokuDevice.keypress(device, 'PowerOff', 0),
     );
-    await waitFor(async () => (await powerMode(roku)) !== 'PowerOn', 20_000);
+    const off = await waitFor(
+      async () => (await powerMode(roku)) !== 'PowerOn',
+      20_000,
+    );
+    // Keep the record, so another `down` tries again.
+    if (!off) throw fail('The TV is still on after PowerOff.');
     delete state.standbyBeforeUp;
     ctx.state.write(state);
     actions.push('standby');
@@ -341,11 +362,8 @@ function walk(dir, base = dir) {
   });
 }
 
-const CONFIGS = [
-  'solid-platform.config.mjs',
-  'solid-platform.config.js',
-  'solid-platform.config.json',
-];
+// What the CLI reads, plus the file apps made before the config file have.
+const CONFIGS = [...configFiles, 'solid-platform.json'];
 
 async function build(ctx, argv) {
   const { rest } = options(argv, {});
@@ -365,7 +383,8 @@ async function build(ctx, argv) {
   }
   const started = Date.now();
   const cli = path.join(ctx.repoRoot, 'packages/platform/cli/main.mjs');
-  const built = ctx.sh(process.execPath, [cli, 'build', 'roku'], {
+  // `node` from ctx.env's PATH: Node 24 even when the lab runs on another.
+  const built = ctx.sh('node', [cli, 'build', 'roku'], {
     cwd: app,
     stream: true,
   });
@@ -413,6 +432,8 @@ async function install(ctx, argv) {
   const head = readFileSync(file).subarray(0, 2).toString('latin1');
   if (head !== 'PK') throw fail(`${file} is not a ZIP.`, EXIT.usage);
   const roku = await connect(ctx);
+  // The device launches what it installed, which wakes a TV in standby.
+  await ensureOn(ctx, roku);
   const before = devApp(await roku.ecp('query/apps'));
   const state = ctx.state.read();
   if (state.devSlotLease !== ctx.lease?.token) {
@@ -450,15 +471,22 @@ async function appUi(roku) {
   return xml;
 }
 
-async function launch(ctx, argv) {
-  const { opts } = options(argv, { arg: 'list', timeout: 'duration' });
+/** `--arg key=value` options as launch parameters. */
+export function launchParams(pairs = []) {
   const params = {};
-  for (const pair of opts.arg ?? []) {
+  for (const pair of pairs) {
     const at = pair.indexOf('=');
     if (at < 1) throw fail(`--arg expects key=value, got ${pair}`, EXIT.usage);
     params[pair.slice(0, at)] = pair.slice(at + 1);
   }
+  return params;
+}
+
+async function launch(ctx, argv) {
+  const { opts } = options(argv, { arg: 'list', timeout: 'duration' });
+  const params = launchParams(opts.arg);
   const roku = await connect(ctx);
+  await ensureOn(ctx, roku);
   const started = Date.now();
   await roku.call('ecp', 'Launch', (device) =>
     rokuDevice.launch(device, 'dev', params),
@@ -474,6 +502,9 @@ async function launch(ctx, argv) {
 
 async function stop(ctx) {
   const roku = await connect(ctx);
+  const before = await activeApp(roku);
+  // Home on a TV in standby would wake it; with no dev app there is nothing to stop.
+  if (before.id !== 'dev') return { activeApp: before, stopped: false };
   await roku.call('key', 'Home', (device) =>
     rokuDevice.keypress(device, 'Home'),
   );
@@ -482,7 +513,7 @@ async function stop(ctx) {
     return now.id !== 'dev' ? now : null;
   }, 10_000);
   if (!app) throw fail('The developer app is still in front after Home.');
-  return { activeApp: app };
+  return { activeApp: app, stopped: true };
 }
 
 // ---- input -----------------------------------------------------------------------
@@ -570,6 +601,7 @@ async function key(ctx, argv) {
   const steps = parseKeys(rest);
   if (!steps.length) throw fail('Usage: roku key <name...>', EXIT.usage);
   const roku = await connect(ctx);
+  await ensureOn(ctx, roku);
   const started = Date.now();
   const keys = await sendKeys(roku, steps, opts.gap ?? 150, opts.hold);
   return { keys, ms: Date.now() - started };
@@ -580,6 +612,7 @@ async function text(ctx, argv) {
   const value = rest.join(' ');
   if (!value) throw fail('Usage: roku text <string>', EXIT.usage);
   const roku = await connect(ctx);
+  await ensureOn(ctx, roku);
   for (const char of value)
     await roku.call('key', 'Text', (device) =>
       rokuDevice.keypress(device, 'Lit_' + char, opts.gap ?? 150),
@@ -594,6 +627,7 @@ async function shot(ctx, argv) {
   const out = path.resolve(
     rest[0] ?? path.join(ctx.scratch, `shot-${stamp()}.png`),
   );
+  mkdirSync(path.dirname(out), { recursive: true });
   const roku = await connect(ctx);
   const app = await activeApp(roku);
   if (app.id !== 'dev')
@@ -867,6 +901,29 @@ async function sampleFrameRate(roku, ms, during) {
   };
 }
 
+/**
+ * Waits until the screen draws nothing for a whole second, or `maxMs`. app-ui
+ * answers as soon as the scene exists, seconds before an app like the
+ * gallery has drawn its first screen; a key script sent then measures the
+ * startup instead. An app that animates forever never settles: it gets `maxMs`.
+ */
+async function settleFrames(roku, maxMs) {
+  const started = Date.now();
+  let last = await frameRate(roku);
+  let quietSince = null;
+  while (Date.now() - started < maxMs) {
+    await sleep(250);
+    const now = await frameRate(roku);
+    const drawn = (now.fps * (now.at - last.at)) / 1000;
+    last = now;
+    if (drawn >= 0.5) quietSince = null;
+    else if (quietSince === null) quietSince = Date.now();
+    else if (Date.now() - quietSince >= 1000)
+      return { settled: true, ms: Date.now() - started };
+  }
+  return { settled: false, ms: Date.now() - started };
+}
+
 async function rendezvousCount(roku) {
   const xml = await roku.ecp('query/sgrendezvous');
   return {
@@ -902,7 +959,12 @@ async function withCounters(roku, measure) {
   }
 }
 
-/** Records the device's Perfetto WebSocket into `file` until stop(). */
+// The device flushes its trace buffers once a second (the trace's
+// all_data_source_flushed_ns), so events of the last second arrive only with
+// the next flush: the session stays open this long after the window.
+const FLUSH_MS = 1200;
+
+/** Records the device's Perfetto WebSocket into `file`; stop() resolves with the bytes. */
 async function captureTrace(ip, file) {
   const fd = openSync(file, 'w');
   let bytes = 0;
@@ -934,7 +996,7 @@ async function captureTrace(ip, file) {
     closeSync(fd);
     throw error;
   }
-  return async () => {
+  const stop = async () => {
     await new Promise((resolve) => {
       const timer = setTimeout(resolve, 2000);
       socket.onclose = () => {
@@ -946,6 +1008,7 @@ async function captureTrace(ip, file) {
     closeSync(fd);
     return bytes;
   };
+  return { stop };
 }
 
 const FRAME_SQL = `
@@ -972,14 +1035,16 @@ const spread = (values) => {
 };
 
 /**
- * Frame numbers from render/swapBuffers rows (trace ns) inside the last
- * `windowMs` of the trace. A frame's time is render + swapBuffers, the
+ * Frame numbers from render/swapBuffers rows (trace ns) in the window of
+ * `windowMs` from `fromNs`. A frame's time is render + swapBuffers, the
  * SDK's frame budget rule (swapBuffers waits for vsync); every vsync past
  * the first is a missed frame.
  */
-export function frameStats(rows, endNs, windowMs) {
-  const from = endNs - windowMs * 1e6;
-  const inWindow = rows.filter((row) => Number(row.ts) >= from);
+export function frameStats(rows, fromNs, windowMs) {
+  const to = fromNs + windowMs * 1e6;
+  const inWindow = rows.filter(
+    (row) => Number(row.ts) >= fromNs && Number(row.ts) < to,
+  );
   const times = pairFrames(inWindow);
   const ends = inWindow
     .filter((row) => row.name === 'swapBuffers')
@@ -1004,11 +1069,16 @@ async function perfettoPerf(ctx, roku, opts, steps, params) {
   const processor = findTraceProcessor();
   if (!processor) return { skipped: 'no trace_processor_shell found' };
   // Tracing is read when the channel starts: leave it, enable, relaunch.
+  await ensureOn(ctx, roku);
   if ((await activeApp(roku)).id === 'dev') {
     await roku.call('key', 'Home', (device) =>
       rokuDevice.keypress(device, 'Home'),
     );
-    await sleep(1000);
+    const left = await waitFor(
+      async () => (await activeApp(roku)).id !== 'dev',
+      10_000,
+    );
+    if (!left) throw fail('The developer app is still in front after Home.');
   }
   try {
     await roku.ecp('perfetto/enable/dev', { method: 'POST' });
@@ -1016,49 +1086,67 @@ async function perfettoPerf(ctx, roku, opts, steps, params) {
     return { skipped: `Perfetto enable refused (${error.message})` };
   }
   const trace = path.join(ctx.scratch, `perf-${stamp()}.perfetto-trace`);
-  let stop;
+  let capture;
   try {
-    stop = await captureTrace(roku.device.ip, trace);
+    capture = await captureTrace(roku.device.ip, trace);
   } catch (error) {
     return { skipped: `Perfetto session failed (${error.message})` };
   }
+  let started;
+  let tvStart;
   let windowMs;
   let bytes;
   let counters;
+  let settle;
   try {
     await roku.call('ecp', 'Launch', (device) =>
       rokuDevice.launch(device, 'dev', params),
     );
     const ready = await waitFor(async () => Boolean(await appUi(roku)), 30_000);
     if (!ready) throw fail('The dev app did not answer app-ui after launch.');
-    await sleep(opts.settle ?? 1000);
-    let started;
+    settle = await settleFrames(roku, (opts.settle ?? 10) * 1000);
     counters = await withCounters(roku, async () => {
+      // The TV's own clock at the window's start: ECP stamps its answers.
+      tvStart = (await frameRate(roku)).at;
       started = Date.now();
       await Promise.all([
         sleep((opts.seconds ?? 10) * 1000),
         sendKeys(roku, steps, opts.gap ?? 150),
       ]);
     });
-    // The trace ends right after this, so the window is its last windowMs.
     windowMs = Date.now() - started;
+    await sleep(FLUSH_MS);
   } finally {
-    bytes = await stop();
+    bytes = await capture.stop();
   }
   const rows = queryTrace(processor.path, trace, FRAME_SQL);
   const [bounds] = queryTrace(
     processor.path,
     trace,
-    'SELECT start_ts, end_ts FROM trace_bounds',
+    `SELECT start_ts, end_ts,
+       (SELECT ts - clock_value FROM clock_snapshot WHERE clock_name = 'REALTIME'
+        ORDER BY ts LIMIT 1) AS boot_minus_real FROM trace_bounds`,
   );
+  // Trace time is the TV's boot clock; its clock snapshot maps the TV's wall
+  // clock, which stamps ECP answers, onto it. Neither end of the trace is an
+  // anchor: tracing starts with the channel, and the end is the last flush.
+  const fromNs = Number(bounds.boot_minus_real) + tvStart * 1e6;
+  if (!Number.isFinite(fromNs))
+    throw fail('The trace has no REALTIME clock snapshot to place the window.');
   return {
     seconds: round(windowMs / 1000),
-    ...frameStats(rows, Number(bounds?.end_ts ?? 0), windowMs),
+    ...frameStats(rows, fromNs, windowMs),
     cpuMs: counters.cpuMs,
     rendezvous: counters.rendezvous,
+    settledMs: settle.ms,
+    ...(settle.settled ? {} : { note: 'still drawing when the window began' }),
     source: `perfetto render+swapBuffers on RenderThr:Main (${processor.version})`,
     traceSeconds: round(
       (Number(bounds?.end_ts) - Number(bounds?.start_ts)) / 1e9,
+    ),
+    // Where the window lies in the trace, in seconds from its start.
+    traceWindow: [0, windowMs * 1e6].map((offset) =>
+      round((fromNs + offset - Number(bounds?.start_ts)) / 1e9),
     ),
     trace,
     traceBytes: bytes,
@@ -1068,6 +1156,7 @@ async function perfettoPerf(ctx, roku, opts, steps, params) {
 async function perf(ctx, argv) {
   const { opts } = options(argv, {
     seconds: 'number',
+    settle: 'number',
     keys: 'string',
     source: 'string',
     arg: 'list',
@@ -1078,12 +1167,11 @@ async function perf(ctx, argv) {
   if (!['auto', 'perfetto', 'ecp'].includes(source))
     throw fail('--source is auto, perfetto or ecp', EXIT.usage);
   const steps = parseKeys(opts.keys ? [opts.keys] : []);
-  const params = Object.fromEntries(
-    (opts.arg ?? []).map((pair) => [
-      pair.slice(0, pair.indexOf('=')),
-      pair.slice(pair.indexOf('=') + 1),
-    ]),
+  const params = launchParams(opts.arg);
+  const out = path.resolve(
+    opts.out ?? path.join(ctx.scratch, `perf-${stamp()}.json`),
   );
+  mkdirSync(path.dirname(out), { recursive: true });
   const roku = await connect(ctx);
   let result;
   let note;
@@ -1117,9 +1205,6 @@ async function perf(ctx, argv) {
     };
   }
   if (note) result.note = note;
-  const out = path.resolve(
-    opts.out ?? path.join(ctx.scratch, `perf-${stamp()}.json`),
-  );
   writeFileSync(out, JSON.stringify(result, null, 2) + '\n');
   delete result.samples;
   return { ...result, out };
@@ -1138,6 +1223,8 @@ async function idle(ctx, argv) {
   const state = ctx.state.read();
   if (opts.baseline) {
     // The Home screen's own frame rate: what "nothing scheduled" looks like.
+    // In standby the panel draws nothing, which would be no baseline at all.
+    await ensureOn(ctx, roku);
     if ((await activeApp(roku)).id === 'dev')
       await roku.call('key', 'Home', (device) =>
         rokuDevice.keypress(device, 'Home'),
@@ -1456,7 +1543,7 @@ export default {
     perf: {
       summary: 'frame times (Perfetto, relaunches dev) or ECP frame rate',
       usage:
-        'perf [--seconds 10] [--keys "Right Right wait:500"] [--source auto|perfetto|ecp] [--arg k=v] [--out file]',
+        'perf [--seconds 10] [--keys "Right Right wait:500"] [--source auto|perfetto|ecp] [--settle 10] [--arg k=v] [--out file]',
       run: perf,
     },
     idle: {

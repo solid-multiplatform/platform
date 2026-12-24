@@ -10,8 +10,10 @@ import {
   bitmapKind,
   debugShell,
   devApp,
+  ensureOn,
   frameStats,
   isLabTitle,
+  launchParams,
   normaliseTree,
   parseBitmaps,
   parseChanperf,
@@ -134,11 +136,11 @@ test('a 720p UI scales the FHD canvas to its pixels', () => {
 test('ECP answers parse', () => {
   const apps = `<apps>
 	<app id="31012" type="appl" version="1.2.3">Some Channel</app>
-	<app id="dev" type="appl" version="1.0.20059">Owner&apos;s App</app>
+	<app id="dev" type="appl" version="2.4.1001">Owner&apos;s App</app>
 </apps>`;
   assert.deepEqual(devApp(apps), {
     title: "Owner's App",
-    version: '1.0.20059',
+    version: '2.4.1001',
     lab: false,
   });
   assert.equal(devApp('<apps></apps>'), null);
@@ -345,16 +347,81 @@ test('frame statistics from render and swapBuffers slices', () => {
       name: 'swapBuffers',
     });
   }
-  // A startup frame before the window, which must not count.
+  // A startup frame before the window and one after it, which must not count.
   rows.unshift(
     { ts: 0, dur: 90 * ms, name: 'render' },
     { ts: 90 * ms, dur: 5 * ms, name: 'swapBuffers' },
   );
-  const end = 1000 * ms + 10 * (1000 / 60) * ms;
-  const stats = frameStats(rows, end, 500);
+  rows.push(
+    { ts: 1600 * ms, dur: 90 * ms, name: 'render' },
+    { ts: 1690 * ms, dur: 5 * ms, name: 'swapBuffers' },
+  );
+  const stats = frameStats(rows, 900 * ms, 500);
   assert.equal(stats.frames, 10);
   assert.equal(stats.missedFrames, 2, 'the 41.7 ms frame missed two vsyncs');
   assert.equal(stats.frameTimeMs.p50, 16.67);
   assert.equal(stats.frameTimeMs.max, 41.67);
   assert.equal(stats.fps, 20);
+});
+
+/** A Roku whose ECP answers only device-info, and a ctx with in-memory state. */
+function fakeTv(mode) {
+  const pressed = [];
+  const logged = [];
+  let saved = {};
+  const roku = {
+    ecp: async (route) => {
+      assert.equal(route, 'query/device-info');
+      return `<device-info><power-mode>${mode}</power-mode></device-info>`;
+    },
+    call: async (_category, what) => {
+      pressed.push(what);
+      if (what === 'PowerOn') mode = 'PowerOn';
+    },
+  };
+  const ctx = {
+    log: (message) => logged.push(message),
+    state: { read: () => ({ ...saved }), write: (value) => (saved = value) },
+  };
+  return { roku, ctx, pressed, logged, state: () => saved };
+}
+
+test('waking verbs power a TV in standby on and record it for down', async () => {
+  const tv = fakeTv('Ready');
+  const woke = await ensureOn(tv.ctx, tv.roku);
+  assert.deepEqual(tv.pressed, ['PowerOn']);
+  assert.equal(woke.poweredOn, true);
+  assert.equal(woke.was, 'Ready');
+  assert.equal(tv.state().standbyBeforeUp, 'Ready');
+  assert.match(tv.logged[0], /standby \(Ready\)/);
+  const again = await ensureOn(tv.ctx, tv.roku);
+  assert.equal(again.poweredOn, false);
+  assert.deepEqual(tv.pressed, ['PowerOn'], 'no second PowerOn');
+
+  // A TV the lab already woke keeps the first record.
+  const later = fakeTv('DisplayOff');
+  later.ctx.state.write({ standbyBeforeUp: 'Ready', ownerApp: { title: 'x' } });
+  await ensureOn(later.ctx, later.roku);
+  assert.deepEqual(later.state(), {
+    standbyBeforeUp: 'Ready',
+    ownerApp: { title: 'x' },
+  });
+
+  const on = fakeTv('PowerOn');
+  assert.equal((await ensureOn(on.ctx, on.roku)).poweredOn, false);
+  assert.deepEqual(on.pressed, []);
+  assert.deepEqual(on.state(), {}, 'nothing recorded for a TV that was on');
+});
+
+test('launch parameters', () => {
+  assert.deepEqual(launchParams(['contentId=a=b', 'mediaType=movie']), {
+    contentId: 'a=b',
+    mediaType: 'movie',
+  });
+  assert.deepEqual(launchParams(), {});
+  for (const bad of ['bad', '=x'])
+    assert.throws(
+      () => launchParams([bad]),
+      (e) => e.exitCode === 2,
+    );
 });

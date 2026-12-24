@@ -11,6 +11,20 @@ lab roku build <appDir>         # solid-platform build + a lab-stamped ZIP
 lab roku install <zip>          # then launch, key, shot, tree, perf, idle, mem, logs
 ```
 
+From nothing to an app on the Roku and back (about a minute; the build
+installs the app's dependencies the first time):
+
+```sh
+export LAB_AGENT=<your-name>    # once per agent: leases and scratch are keyed by it
+node packages/platform/cli/main.mjs init /var/tmp/smp-lab/$LAB_AGENT/starter --targets roku
+lab lease acquire roku --ttl 30m
+lab roku build /var/tmp/smp-lab/$LAB_AGENT/starter     # prints artifact: <zip>
+lab roku install /var/tmp/smp-lab/$LAB_AGENT/roku/starter-lab.zip
+lab roku launch && lab roku key Select && lab roku shot
+lab roku down                   # leave the app; standby again if the lab woke the TV
+lab lease release roku
+```
+
 Every result is printed as `key: value` lines, or as one JSON object with
 `--json`. Files a verb writes (screenshots, traces, raw dumps, logs) go to the
 agent's scratch directory, `/var/tmp/smp-lab/<agent>/<target>/`, and their paths
@@ -201,14 +215,19 @@ ownerApp: {"title":"<owner app>","version":"<version>","lab":false,"at":"2026-12
 
 `up` sends PowerOn when the TV is in standby (`Ready` on this TV) and records
 that in the state file; `down` presses Home if the dev app is in front and puts
-the TV back in standby only if `up` woke it.
+the TV back in standby only if the lab woke it (it fails, and keeps the record
+for another try, if the TV stays on). `install`, `launch`, `key`, `text`,
+`perf` (Perfetto) and `idle --baseline` do the same as `up` first: an ECP launch
+or a sideload powers a TV in standby on by itself, so the lab wakes it on
+purpose and remembers it. End a session with `down`.
 
 ```text
 $ lab roku up                  # from standby
+[lab roku] the TV is in standby (Ready); powering it on (roku down puts it back)
 powerMode: PowerOn
 was: Ready
 poweredOn: true
-ms: 74
+ms: 56
 
 $ lab roku up                  # already on
 powerMode: PowerOn
@@ -223,21 +242,26 @@ ownerApp: {"title":"<owner app>","version":"<version>","lab":false,"at":"2026-12
 
 **build** (no lease; it does not touch the device)
 
-Runs `solid-platform build roku` in an app made by `solid-platform init`, then
-writes a ZIP whose manifest title is `[lab] <title>` and which carries
+Runs `solid-platform build roku` (this checkout's CLI, on Node 24) in an app
+made by `solid-platform init` (any directory with a solid-platform config),
+installing its dependencies first if it has none, then writes a ZIP whose
+manifest title is `[lab] <title>` and which carries
 `smp_lab_build=<agent> <time> <commit>`, so a lab build in the dev slot is
 recognisable. The build's own output goes to stderr.
 
 ```text
-$ lab roku build /var/tmp/smp-lab/lab-core/gallery-roku
+$ lab roku build /var/tmp/smp-lab/review-lab-core/starter    # fresh from init
 ... (pnpm install, rk build output)
-artifact: /var/tmp/smp-lab/lab-core/roku/gallery-roku-lab.zip
-title: [lab] gallery-roku
+artifact: /var/tmp/smp-lab/review-lab-core/roku/starter-lab.zip
+title: [lab] starter
 version: 1.0.1
-bytes: 460111
+bytes: 281146
 files: 52
-ms: 58894
+ms: 11437
 ```
+
+The gallery used for the outputs below was built the same way from the
+scaffold `apps/gallery/build.mjs --roku` leaves (see Gotchas).
 
 **install**
 
@@ -258,16 +282,24 @@ It only sideloads: it never runs genkey, packages or deletes anything else.
 **launch / stop**
 
 `launch` waits until the dev app is in front and answers app-ui (`--timeout`,
-default 30s). `--arg` passes launch parameters.
+default 30s). `--arg` passes launch parameters. app-ui answers as soon as the
+scene exists, which can be seconds before the app has drawn its first screen
+(the gallery keeps drawing for about 4 s more). `stop` presses Home only when
+the dev app is in front.
 
 ```text
 $ lab roku launch --arg contentId=demo
 app: {"id":"dev","title":"[lab] gallery-roku"}
 params: {"contentId":"demo"}
-readyMs: 8086
+readyMs: 7809
 
 $ lab roku stop
 activeApp: {"id":null,"title":"Roku"}
+stopped: true
+
+$ lab roku stop                # nothing to stop (TV in standby here)
+activeApp: {"id":"562859","title":"Roku Dynamic Menu"}
+stopped: false
 ```
 
 **key / text**
@@ -378,50 +410,56 @@ ancestor and `outside` says by how many pixels the node crosses it.
 **perf**
 
 By default perf records a Perfetto trace: it leaves the dev app, enables tracing,
-relaunches the app, waits for app-ui, settles, then sends `--keys` and records
-`--seconds`. Frame times are the device's `render` + `swapBuffers` slices on
-`RenderThr:Main`; `missedFrames` counts the vsyncs (16.67 ms) each frame
-overran. `intervalMs` is the time between frames, leaving out idle gaps over 250
-ms. Without `trace_processor_shell` (or with `--source ecp`) it samples ECP
-`graphics-frame-rate` instead and has no frame times. Both report the channel's
-CPU time (`chanperf`) and SceneGraph rendezvous count (`sgrendezvous`) over the
-window. `seconds` is the window measured, which includes reading those counters
-at its end (about a second on this TV).
+relaunches the app, waits for app-ui, waits until the screen has drawn nothing
+for a second (`--settle`, at most 10 s; `settledMs` says how long that took),
+then sends `--keys` and records `--seconds`. Frame times are the device's
+`render` + `swapBuffers` slices on `RenderThr:Main`; `missedFrames` counts the
+vsyncs (16.67 ms) each frame overran. `intervalMs` is the time between frames,
+leaving out idle gaps over 250 ms. `traceWindow` is where the window lies in the
+trace (seconds from its start), for the Perfetto UI. Without
+`trace_processor_shell` (or with `--source ecp`) it samples ECP
+`graphics-frame-rate` on the running app instead and has no frame times. Both
+report the channel's CPU time (`chanperf`) and SceneGraph rendezvous count
+(`sgrendezvous`) over the window. `seconds` is the window measured, which
+includes reading those counters at its end (about a second on this TV).
 
 ```text
 $ lab roku perf --seconds 6 --keys Down,Down,Up,Up
 seconds: 7.09
-frames: 41
-fps: 5.79
-frameTimeMs: {"p50":19.1,"p90":21.3,"p99":22.63,"max":22.63}
-intervalMs: {"p50":20.1,"p90":22.87,"p99":25.64,"max":25.64}
-missedFrames: 33
-cpuMs: 580
+frames: 42
+fps: 5.92
+frameTimeMs: {"p50":19.03,"p90":21.28,"p99":25.79,"max":25.79}
+intervalMs: {"p50":20.01,"p90":22.48,"p99":30.56,"max":30.56}
+missedFrames: 34
+cpuMs: 590
 rendezvous: 0
+settledMs: 4576
 source: perfetto render+swapBuffers on RenderThr:Main (Perfetto v59.1-1e9c61e98 (1e9c61e9844affd7dccd3d42d9ea9f3a3d10cf6d))
-traceSeconds: 16.29
-trace: /var/tmp/smp-lab/lab-core/roku/perf-2026-12-24T20-37-22-336Z.perfetto-trace
-traceBytes: 50433
-out: /var/tmp/smp-lab/lab-core/roku/perf-2026-12-24T20-37-40-578Z.json
+traceSeconds: 13.54
+traceWindow: [5.94,13.03]
+trace: /var/tmp/smp-lab/review-lab-core/roku/perf-2026-12-24T20-57-59-824Z.perfetto-trace
+traceBytes: 47590
+out: /var/tmp/smp-lab/review-lab-core/roku/perf-2026-12-24T20-57-59-499Z.json
 
 $ lab roku perf --source ecp --seconds 5 --keys Down,Down,Up,Up
 seconds: 5.05
-frames: 25
-fps: 4.95
+frames: 43
+fps: 8.51
 frameTimeMs: null
 missedFrames: null
-maxFps: 23.74
-cpuMs: 390
+maxFps: 40.87
+cpuMs: 490
 rendezvous: 0
 source: ecp graphics-frame-rate, 1 s samples
-out: /var/tmp/smp-lab/lab-core/roku/perf-2026-12-24T20-32-59-604Z.json
+out: /var/tmp/smp-lab/review-lab-core/roku/perf-2026-12-24T20-51-50-363Z.json
 ```
 
 The gallery draws only while keys move focus, so `fps` (frames over the window)
 is low. On the pacing fixture's animation case (`--arg contentId=pacing --arg
-case=animation --arg seconds=30 --seconds 10`) the same verb gave 481 frames,
-p50 18.94 ms, p99 21.2 ms; `tests/performance/analyze-roku-perfetto.mjs` on a
-gallery trace gave the same percentiles as the lab.
+case=animation --arg seconds=40 --seconds 10`) the same verb gave 530 frames in
+11.09 s (47.77 fps), p50 18.89 ms, p99 22.18 ms. An endless animation never
+settles: it waits the full `--settle` first and the result says
+`note: still drawing when the window began`.
 
 **idle**
 
@@ -524,6 +562,20 @@ Not supported on Roku (exit 3): `tap`, `swipe`, `record`.
   unless `--replay`; it conflicts with any other tool reading the console.
 - **Perfetto is read at channel start.** `perf` therefore relaunches the dev app
   (its state is gone). ECP has an enable endpoint and no disable one.
+- **Neither end of a Perfetto trace marks the window.** Tracing starts with the
+  channel, not with the session, and the device flushes once a second, so the
+  trace's end is the last flush (up to a second before the session closed). The
+  lab places the window with the trace's REALTIME clock snapshot and the TV's
+  own clock read over ECP at the window's start (the first `keyEvent` lands
+  about 50 ms after it), and keeps the session open 1.2 s after the window so
+  its last events arrive. Placing it at the trace's end pulled a second of
+  startup frames into the window.
+- **ECP launch and sideload wake a TV in standby** by themselves. The lab wakes
+  it first and records it, so `down` restores standby.
+- **app-ui answers before the app has drawn.** On a warm relaunch the gallery
+  answered after about 1 s and drew its first screen for 3 more seconds; a key
+  script sent then measured startup (6 frames, p90 191 ms). `perf` waits for
+  the screen to go quiet instead of a fixed pause.
 - **The Home screen is not idle**: it rotates promotions (0.25 to 0.93 fps on
   average across runs). The baseline is the median of per-second samples.
 - **`chanperf` answers FAILED when no channel runs**, and `idle` refuses unless

@@ -133,7 +133,11 @@ test('--wait 0 fails at once and names the holder', async (t) => {
   const started = Date.now();
   await assert.rejects(
     acquire(dir, 'dev', { agent: 'me', oneShot: true, waitMs: 0 }),
-    (error) => error.exitCode === 4 && /holder-a/.test(error.message),
+    (error) =>
+      error.exitCode === 4 &&
+      /holder-a/.test(error.message) &&
+      error.result.holder.agent === 'holder-a' &&
+      !('token' in error.result.holder),
   );
   assert.ok(Date.now() - started < 2000);
   assert.equal(inspect(dir, 'dev').dev.queue.length, 0, 'ticket withdrawn');
@@ -160,6 +164,18 @@ test("a verb inside the agent's own lease does not wait", async (t) => {
   assert.ok(renewed.expires <= Date.now() + 5000);
   assert.equal(await release(dir, 'dev', { agent: 'y' }), false);
   assert.equal(await release(dir, 'dev', { agent: 'x' }), true);
+  assert.equal(inspect(dir, 'dev').dev.holder, null);
+});
+
+test("releasing by agent leaves a running verb's lease alone", async (t) => {
+  const dir = home(t);
+  const verb = client(t, dir, 'x', 'stdin');
+  await verb.next('granted');
+  assert.equal(await release(dir, 'dev', { agent: 'x' }), false);
+  assert.equal(await renew(dir, 'dev', { agent: 'x', ttlMs: 1000 }), null);
+  assert.equal(inspect(dir, 'dev').dev.holder.agent, 'x');
+  verb.proc.stdin.end();
+  await verb.next('released');
   assert.equal(inspect(dir, 'dev').dev.holder, null);
 });
 

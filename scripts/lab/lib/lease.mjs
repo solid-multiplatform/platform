@@ -219,11 +219,19 @@ export async function acquire(home, device, request) {
         state.queue = state.queue.filter((t) => t.id !== ticket.id);
         writeJson(file, state);
       });
+      const holder = outcome.holder && {
+        // Not the token: it is the holder's to release with.
+        agent: outcome.holder.agent,
+        command: outcome.holder.command,
+        oneShot: outcome.holder.oneShot,
+        since: outcome.holder.since,
+        expires: outcome.holder.expires,
+      };
       throw fail(
         `${device} is busy` +
           (outcome.holder ? `: held by ${describe(outcome.holder)}` : ''),
         EXIT.busy,
-        { device, busy: true, holder: outcome.holder },
+        { device, busy: true, holder },
       );
     }
     if (!announced) {
@@ -239,14 +247,20 @@ export async function acquire(home, device, request) {
   }
 }
 
-/** Ends the agent's lease (or the one with `token`). Resolves true if it did. */
+/**
+ * Ends the agent's lease (or the one with `token`). Resolves true if it did.
+ * By agent it ends only a lease from `lease acquire`: a one-shot lease
+ * belongs to the verb running under it, which ends it itself.
+ */
 export function release(home, device, { agent, token }) {
   return locked(home, device, () => {
     const file = stateFile(home, device);
     const state = readJson(file, empty());
     clean(state);
     const held = state.holder;
-    const match = held && (token ? held.token === token : held.agent === agent);
+    const match =
+      held &&
+      (token ? held.token === token : held.agent === agent && !held.oneShot);
     if (match) state.holder = null;
     writeJson(file, state);
     return Boolean(match);
@@ -263,7 +277,10 @@ export function renew(home, device, { agent, token, ttlMs, atLeastMs }) {
     const state = readJson(file, empty());
     clean(state);
     const held = state.holder;
-    if (!held || (token ? held.token !== token : held.agent !== agent))
+    if (
+      !held ||
+      (token ? held.token !== token : held.agent !== agent || held.oneShot)
+    )
       return null;
     const now = Date.now();
     if (ttlMs !== undefined) held.expires = now + ttlMs;
