@@ -80,9 +80,9 @@ v.describe('Roku certification gate', () => {
   });
 
   v.it(
-    'counts a string, NaN, null or Infinity as missing, not as a pass',
+    'counts a string, NaN, null, Infinity or a negative number as missing, not as a pass',
     () => {
-      for (const value of ['1200', 'fast', NaN, null, Infinity]) {
+      for (const value of ['1200', 'fast', NaN, null, Infinity, -1, -0.5]) {
         const result = checkRokuCertification({ ...passing, launchMs: value });
         v.expect(result.pass).toBe(false);
         v.expect(result.failures).toEqual([

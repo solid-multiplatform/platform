@@ -71,16 +71,23 @@ function appSettings(root) {
 
 /**
  * The files of the app config's `icons` or `splash` setting that Roku can
- * show, by size: `roku-fhd`, `roku-hd` and `roku-sd` name a file for one
- * size, and so does its dimension (`540x405`); those are checked as named.
- * A generic file (the setting itself when it is one path, or its `roku` or
- * `default` entry) is used for every size its PNG header matches. A generic
- * file Roku cannot use, such as a phone icon, is left out with one warning:
- * an app that brands its phones keeps building for Roku.
+ * show, for the sizes roku-config.ts does not give (`given`): `roku-fhd`,
+ * `roku-hd` and `roku-sd` name a file for one size, and so does its
+ * dimension (`540x405`); those are checked as named. A generic file (the
+ * setting itself when it is one path, or its `roku` or `default` entry) is
+ * used for every size its PNG header matches. A generic file Roku cannot use,
+ * such as a phone icon, is left out: an app that brands its phones keeps
+ * building for Roku, with one warning when the channel then gets no image of
+ * this kind at all.
  */
-function appImages({ root, config }, option) {
+function appImages({ root, config }, option, given) {
   const setting = config[option];
-  if (!setting) return {};
+  const levels = Object.entries(IMAGE_KEYS[option]).map(([level, key]) => ({
+    level,
+    size: IMAGE_SIZES[key].join('x'),
+  }));
+  const open = levels.filter(({ level }) => !given[level]);
+  if (!setting || !open.length) return {};
   const files = typeof setting === 'string' ? { default: setting } : setting;
   const generic = [...new Set([files.roku, files.default].filter(Boolean))];
   const sizes = new Map();
@@ -93,12 +100,8 @@ function appImages({ root, config }, option) {
     }
     sizes.set(file, pngSize(data)?.join('x'));
   }
-  const levels = Object.entries(IMAGE_KEYS[option]).map(([level, key]) => ({
-    level,
-    size: IMAGE_SIZES[key].join('x'),
-  }));
   const chosen = {};
-  for (const { level, size } of levels) {
+  for (const { level, size } of open) {
     const fit =
       files['roku-' + level] ??
       files[size] ??
@@ -108,7 +111,11 @@ function appImages({ root, config }, option) {
   const unfit = generic.filter(
     (file) => !levels.some(({ size }) => sizes.get(file) === size),
   );
-  if (unfit.length)
+  if (
+    unfit.length &&
+    open.length === levels.length &&
+    !Object.keys(chosen).length
+  )
     console.warn(
       `${config.source}: ${option}: left out of the Roku channel: ${unfit
         .map((file) => `${file} (${sizes.get(file) ?? 'not a PNG'})`)
@@ -138,8 +145,8 @@ export function rokuConfig({
   const root = process.cwd();
   const settings = appSettings(root);
   if (settings) {
-    icons = { ...appImages(settings, 'icons'), ...icons };
-    splash = { ...appImages(settings, 'splash'), ...splash };
+    icons = { ...appImages(settings, 'icons', icons), ...icons };
+    splash = { ...appImages(settings, 'splash', splash), ...splash };
   }
   // A prerelease suffix (`-beta.1`) has no place in the manifest's three
   // numbers and is dropped, as the Tizen and webOS packages drop it.

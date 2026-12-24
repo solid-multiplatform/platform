@@ -120,6 +120,48 @@ test('a generic phone icon of another size is left out with one warning', (t) =>
   );
 });
 
+test('a phone icon beside Roku icons is left out without a warning', (t) => {
+  // The documented config: a phone `default` and both Roku sizes named.
+  const roku = app(
+    t,
+    {
+      icons: {
+        default: 'art/icon.png',
+        'roku-fhd': 'art/fhd.png',
+        'roku-hd': 'art/hd.png',
+      },
+    },
+    {
+      'art/icon.png': png(1024, 1024),
+      'art/fhd.png': png(540, 405),
+      'art/hd.png': png(290, 218),
+    },
+  );
+  const { entries, warnings } = configure(t, roku);
+  assert.equal(entries.mm_icon_focus_fhd, 'pkg:/images/mm_icon_focus_fhd.png');
+  assert.equal(entries.mm_icon_focus_hd, 'pkg:/images/mm_icon_focus_hd.png');
+  assert.deepEqual(warnings, []);
+});
+
+test('the app config is not read for sizes roku-config.ts gives', (t) => {
+  // The phone icon is missing: roku-config.ts names both icon sizes, so it
+  // is neither read nor warned about.
+  const roku = app(
+    t,
+    { icons: 'art/missing.png' },
+    {
+      'targets/roku/own-fhd.png': png(540, 405),
+      'targets/roku/own-hd.png': png(290, 218),
+    },
+  );
+  const { entries, warnings } = configure(t, roku, {
+    icons: { fhd: 'own-fhd.png', hd: 'own-hd.png' },
+  });
+  assert.equal(entries.mm_icon_focus_fhd, 'pkg:/images/mm_icon_focus_fhd.png');
+  assert.equal(entries.mm_icon_focus_hd, 'pkg:/images/mm_icon_focus_hd.png');
+  assert.deepEqual(warnings, []);
+});
+
 test('a generic file of a Roku size is used for that size', (t) => {
   const roku = app(
     t,

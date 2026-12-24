@@ -106,6 +106,17 @@ test('package roku without the signing password stops before building', async ()
   assert.deepEqual(m.calls, []);
   assert.deepEqual(m.device, []);
 
+  // An empty `passwordEnv` is unset: the default variable is named.
+  const empty = rokuMachine({
+    config: config({ signing: { roku: { passwordEnv: '' } } }),
+    env: {
+      ROKU_DEV_IP: '192.0.2.44',
+      ROKU_DEV_PASSWORD: 'sentinel-dev-password',
+    },
+  });
+  assert.equal(await empty.cli('package', 'roku'), 1);
+  assert.deepEqual(empty.err, m.err);
+
   const noDevice = rokuMachine({
     env: { ROKU_SIGNING_PASSWORD: 'sentinel-signing' },
   });

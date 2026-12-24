@@ -183,21 +183,26 @@ export async function signPackage(device, { appName, password }) {
     throw new Error('The Roku did not accept the signing password.');
   if (
     /no signing key|no private key/.test(lower) ||
-    (lower.includes('signing') && lower.includes('key') && lower.includes('missing'))
+    (lower.includes('signing') &&
+      lower.includes('key') &&
+      lower.includes('missing'))
   )
     throw new Error(
       'The Roku has no signing key. Key it first (genkey, or rekey with your key package).',
     );
   if (response.status === 401)
     throw new Error('The Roku rejected the developer user name or password.');
-  if (!response.ok) throw new Error(`The Roku answered HTTP ${response.status}.`);
+  if (!response.ok)
+    throw new Error(`The Roku answered HTTP ${response.status}.`);
   const failed = /<font[^>]*>\s*Fail(?:ed|ure):\s*([^<]+)<\/font>/i.exec(page);
   if (failed) throw new Error('The Roku reported: ' + hide(failed[1].trim()));
   const named =
     /"pkgPath"\s*:\s*"([^"]+)"/i.exec(page)?.[1] ??
     /<a href="([^"]+\.pkg)">/i.exec(page)?.[1];
+  // `pkgs/P<hash>.pkg`, or with two slashes (roku-deploy's pattern takes
+  // `pkgs//` too); fetched as the device gave it.
   const file = named?.replaceAll('\\/', '/').replace(/^\/+/, '');
-  if (!file || !/^pkgs\/[\w.-]+\.pkg$/.test(file))
+  if (!file || !/^pkgs\/+[\w.-]+\.pkg$/.test(file))
     throw new Error('The Roku did not name a signed package.');
   const download = await digestFetch(device, `http://${device.ip}/${file}`);
   if (!download.ok)
@@ -205,7 +210,8 @@ export async function signPackage(device, { appName, password }) {
       `Downloading the signed package failed: HTTP ${download.status}.`,
     );
   const bytes = Buffer.from(await download.arrayBuffer());
-  if (!bytes.length) throw new Error('The signed package the Roku sent is empty.');
+  if (!bytes.length)
+    throw new Error('The signed package the Roku sent is empty.');
   return bytes;
 }
 

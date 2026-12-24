@@ -43,7 +43,10 @@ export interface CertificationFailure {
   /** The measured value; NaN when the metric is missing. */
   actual: number;
   limit: number;
-  /** `missing`: the metrics have no finite number for it. `over`: it exceeds the limit. */
+  /**
+   * `missing`: the metrics have no measurement for it (no finite number, or a
+   * negative one). `over`: it exceeds the limit.
+   */
   reason: 'missing' | 'over';
 }
 
@@ -56,7 +59,8 @@ export interface CertificationResult {
 /**
  * Evaluate measured Roku startup/scene/input/package metrics against the gate.
  * Every metric is required: one that is absent, or is not a finite number
- * (a string, NaN, null), fails as `missing`.
+ * of zero or more (a string, NaN, null, a negative time or size), fails as
+ * `missing`.
  */
 export function checkRokuCertification(
   metrics: Partial<Record<keyof CertificationBudgets, unknown>>,
@@ -66,7 +70,7 @@ export function checkRokuCertification(
   for (const metric of Object.keys(budgets) as (keyof CertificationBudgets)[]) {
     const value = metrics[metric];
     const limit = budgets[metric];
-    if (typeof value !== 'number' || !Number.isFinite(value))
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0)
       failures.push({ metric, actual: NaN, limit, reason: 'missing' });
     else if (value > limit)
       failures.push({ metric, actual: value, limit, reason: 'over' });

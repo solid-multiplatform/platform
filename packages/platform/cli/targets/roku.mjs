@@ -83,9 +83,12 @@ async function sizeCheck(ctx, file) {
   };
 }
 
-/** The variable that holds the signing password. @param {TargetContext} ctx */
+/**
+ * The variable that holds the signing password; an empty setting is unset.
+ * @param {TargetContext} ctx
+ */
 const signingVariable = (ctx) =>
-  ctx.config.signing.roku?.passwordEnv ?? 'ROKU_SIGNING_PASSWORD';
+  ctx.config.signing.roku?.passwordEnv || 'ROKU_SIGNING_PASSWORD';
 
 /** `major.minor.build` from the built channel's manifest. @param {TargetContext} ctx */
 function builtVersion(ctx) {

@@ -36,6 +36,7 @@ function authorized(request) {
  */
 async function roku(t, page) {
   const forms = [];
+  const downloads = [];
   const server = createServer(async (request, response) => {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
@@ -53,7 +54,11 @@ async function roku(t, page) {
       response.writeHead(page.status ?? 200, { 'content-type': 'text/html' });
       return response.end(page.body);
     }
-    if (request.method === 'GET' && request.url === '/pkgs/P0123abcd.pkg') {
+    if (
+      request.method === 'GET' &&
+      request.url === (page.served ?? '/pkgs/P0123abcd.pkg')
+    ) {
+      downloads.push(request.url);
       response.writeHead(200, { 'content-type': 'application/octet-stream' });
       return response.end(pkg);
     }
@@ -67,7 +72,7 @@ async function roku(t, page) {
     user,
     password: devPassword,
   };
-  return { device, forms };
+  return { device, forms, downloads };
 }
 
 const sign = (device) =>
@@ -94,6 +99,23 @@ test('takes the package path from a JSON answer', async (t) => {
     body: '{"packages":[{"pkgPath":"\\/pkgs\\/P0123abcd.pkg"}]}',
   });
   assert.deepEqual(await sign(device), pkg);
+});
+
+test('fetches a package path with two slashes as the device names it', async (t) => {
+  // A packager page that links `pkgs//P<hash>.pkg`. roku-deploy's pattern
+  // (`pkgs\/[^\.]+\.pkg`) takes such a link and fetches it as given; so does
+  // signPackage.
+  for (const body of [
+    '<label>Currently Packaged Application:</label><div><font face="Courier"><a href="pkgs//P0123abcd.pkg">P0123abcd.pkg</a> <br> package file (7360 bytes)</font></div>',
+    '{"pkgPath":"pkgs\\/\\/P0123abcd.pkg"}',
+  ]) {
+    const { device, downloads } = await roku(t, {
+      body,
+      served: '/pkgs//P0123abcd.pkg',
+    });
+    assert.deepEqual(await sign(device), pkg);
+    assert.deepEqual(downloads, ['/pkgs//P0123abcd.pkg']);
+  }
 });
 
 test('says what the device reported, without the signing password', async (t) => {
