@@ -1,5 +1,9 @@
 import { isBase64Image } from '../../common/utils.js';
-import { REQUEST_TIMEOUT, type Platform } from '../../platform/Platform.js';
+import {
+  REQUEST_TIMEOUT,
+  imageError,
+  type Platform,
+} from '../../platform/Platform.js';
 import { decodeImageBlob } from './ImageWorker.js';
 import type { LoadedImage, SourceContext } from './sources.js';
 
@@ -18,8 +22,8 @@ export interface ImageTimeout {
 }
 
 /**
- * Fail `img`'s load with `message` once REQUEST_TIMEOUT has passed, and
- * stop it: an `<img>` has no timeout of its own, and one that stalls would
+ * Fail `img`'s load with `message` (reason 'timeout') once REQUEST_TIMEOUT
+ * has passed, and stop it: an `<img>` has no timeout of its own, and one that stalls would
  * hold its loader slot, and its connection, for good. Here and in
  * sources.ts's `<img>` path; the load's onload and onerror call `settled`.
  * The timer fires either way (Platform has no clearTimeout) and reads the
@@ -60,7 +64,7 @@ function timedOut(timeout: ImageTimeout, message: string): void {
   img.onload = null;
   img.onerror = null;
   img.src = '';
-  reject(new Error(message));
+  reject(imageError('timeout', message));
 }
 
 /** The first of the sizes above 0, else `last` (1.10 chained them with ||). */

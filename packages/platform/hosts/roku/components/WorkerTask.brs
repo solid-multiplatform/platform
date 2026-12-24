@@ -1,8 +1,9 @@
 ' Generic Task-thread worker.
 '
 ' TypeScript cannot execute inside a SceneGraph Task (the Task thread runs
-' BrightScript). The TS side posts { op, ... } and receives { ok, result }.
-' Add operations here when an app needs genuinely parallel background work.
+' BrightScript). The TS side (worker-task.ts) posts { op, ... } and receives
+' { ok, result }. Add operations here when the host needs a BrightScript API
+' the JavaScript runtime does not expose.
 
 sub init()
     m.top.functionName = "runWorker"
@@ -19,114 +20,60 @@ sub runWorker()
 
     op = request.op
 
-    if op = "echo" then
-        response = { ok: true, error: "", result: request.value }
-    else if op = "caption-mode" then
+    if op = "caption-mode" then
         info = CreateObject("roDeviceInfo")
         response = { ok: true, error: "", result: info.GetCaptionsMode() }
-    else if op = "sleep" then
-        ms = 0
-        if request.ms <> invalid then ms = Int(request.ms)
-        if ms > 0 then sleep(ms)
-        response = { ok: true, error: "", result: ms }
-    else if op = "json" then
-        parsed = ParseJson(request.text)
-        if parsed = invalid then
-            response = { ok: false, error: "invalid json", result: invalid }
-        else
-            response = { ok: true, error: "", result: FormatJson(parsed) }
-        end if
-    else if op = "fetch" then
-        transfer = CreateObject("roUrlTransfer")
-        transfer.SetUrl(request.url)
-        if request.headers <> invalid then
-            for each key in request.headers
-                transfer.AddHeader(key, request.headers[key])
-            end for
-        end if
-        body = transfer.GetToString()
-        response = { ok: true, error: "", result: body }
-    else if op = "storage" then
-        response = storageOperation(request)
-    else if op = "http" then
-        transfer = CreateObject("roUrlTransfer")
-        transfer.SetCertificatesFile("common:/certs/ca-bundle.crt")
-        transfer.InitClientCertificates()
-        transfer.EnablePeerVerification(true)
-        transfer.EnableHostVerification(true)
-        transfer.RetainBodyOnError(true)
-        transfer.SetUrl(request.url)
-        if request.DoesExist("headers") and request["headers"] <> invalid then
-            headersIn = request["headers"]
-            for each key in headersIn
-                transfer.AddHeader(key, headersIn[key])
-            end for
-        end if
-        method = "GET"
-        if request.DoesExist("method") and request["method"] <> invalid then method = UCase(request["method"])
-        body = ""
-        if request.DoesExist("payload") and request["payload"] <> invalid then
-            payloadType = type(request["payload"])
-            if payloadType = "roAssociativeArray" or payloadType = "roArray" then
-                body = FormatJson(request["payload"])
-            else
-                body = request["payload"]
-            end if
-        end if
-        transfer.SetRequest(method)
-        port = CreateObject("roMessagePort")
-        transfer.SetMessagePort(port)
-        if method = "GET" then
-            started = transfer.AsyncGetToString()
-        else
-            started = transfer.AsyncPostFromString(body)
-        end if
-        if not started then
-            response = { ok: false, error: "Could not start the HTTP request.", result: invalid }
-        else
-            event = wait(60000, port)
-            if type(event) = "roUrlEvent" then
-                status = event.GetResponseCode()
-                text = event.GetString()
-                response = { ok: true, error: "", result: { status: status, body: text, headers: {} } }
-            else
-                response = { ok: false, error: "The HTTP request timed out.", result: invalid }
-            end if
-        end if
+    else if op = "media-capabilities" then
+        try
+            response = { ok: true, error: "", result: mediaCapabilities() }
+        catch failure
+            response = { ok: false, error: "media capabilities: " + failure.message, result: invalid }
+        end try
     else
-        response = { ok: false, error: "unknown op: " + ToStr(op), result: invalid }
+        response = { ok: false, error: "unknown op: " + FormatJson(op), result: invalid }
     end if
 
     m.top.response = response
 end sub
 
-' Keep every mutation and its durability acknowledgement in the same Task.
-' Never put registry values in errors or logs.
-function storageOperation(request as Object) as Object
-    section = CreateObject("roRegistrySection", request.section)
-    key = request.key
-    action = request.action
-    if action = "load" then
-        value = invalid
-        if section.Exists(key) then value = section.Read(key)
-        if value <> invalid then
-            if value = "null" then value = invalid
-        end if
-        return { ok: true, result: value }
-    else if action = "save" then
-        if not section.Write(key, request.value) then
-            return { ok: false, error: "Device settings could not be saved." }
-        end if
-    else
-        return { ok: false, error: "Invalid device storage operation." }
+' What the device decodes, the DRM systems it has and the HDR formats its
+' display takes, one Boolean per key (hosts/roku/media-capabilities.ts reads
+' them). A key the firmware gives no Boolean for is left out.
+function mediaCapabilities() as Object
+    answers = {}
+    info = CreateObject("roDeviceInfo")
+    for each codec in ["hevc", "vp9", "av1"]
+        putAnswer(answers, codec, resultOf(info.CanDecodeVideo({ codec: codec })))
+    end for
+    for each codec in ["aac", "ac3", "eac3"]
+        putAnswer(answers, codec, resultOf(info.CanDecodeAudio({ codec: codec })))
+    end for
+    drm = info.GetDrmInfoEx()
+    if type(drm) = "roAssociativeArray" then
+        answers.playready = drm.DoesExist("playready")
+        answers.widevine = drm.DoesExist("widevine")
     end if
-
-    ' A successful response verifies this Task's write and explicit section flush.
-    if not section.Flush() then
-        return { ok: false, error: "Device settings could not be saved." }
+    display = info.GetDisplayProperties()
+    if type(display) = "roAssociativeArray" then
+        putAnswer(answers, "hdr10", display.hdr10)
+        putAnswer(answers, "dolbyvision", display.dolbyvision)
+        putAnswer(answers, "hlg", display.hlg)
     end if
-    if not section.Exists(key) or section.Read(key) <> request.value then
-        return { ok: false, error: "Device settings could not be verified." }
-    end if
-    return { ok: true, result: invalid }
+    return answers
 end function
+
+' The Result of a CanDecodeVideo or CanDecodeAudio answer, or invalid.
+function resultOf(decode as Dynamic) as Dynamic
+    if type(decode) = "roAssociativeArray" then return decode.result
+    return invalid
+end function
+
+' Some firmware gives the display's flags as 0 and 1 instead of Booleans.
+sub putAnswer(answers as Object, key as String, value as Dynamic)
+    kind = type(value)
+    if kind = "Boolean" or kind = "roBoolean" then
+        answers[key] = value
+    else if kind = "Integer" or kind = "roInt" or kind = "roInteger" then
+        answers[key] = (value <> 0)
+    end if
+end sub

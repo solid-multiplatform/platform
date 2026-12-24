@@ -3,8 +3,8 @@
  *
  * The Task node runs BrightScript on a separate thread. TypeScript cannot
  * execute in that thread, so this API posts a command and observes the
- * response. Add commands in `src/compiled-components/WorkerTask.brs` when an
- * app needs parallel work; use `tasks.ts` for time-sliced TypeScript work.
+ * response. The commands are in `components/WorkerTask.brs`; an app's own
+ * Task component takes its requests through `postComponentTask`.
  */
 import {
   createElement,
@@ -14,26 +14,10 @@ import {
 } from '@roku-sdk/solid';
 
 export type WorkerRequest =
-  | { op: 'echo'; value: any }
+  /** The user's closed-caption setting (`roDeviceInfo.GetCaptionsMode`). */
   | { op: 'caption-mode' }
-  | { op: 'sleep'; ms: number }
-  | { op: 'json'; text: string }
-  | { op: 'fetch'; url: string; headers?: Record<string, string> }
-  | { op: 'storage'; action: 'load'; section: string; key: string }
-  | {
-      op: 'storage';
-      action: 'save';
-      section: string;
-      key: string;
-      value: string;
-    }
-  | {
-      op: 'http';
-      url: string;
-      method: string;
-      headers?: Record<string, string>;
-      payload?: any;
-    };
+  /** What the device decodes, its DRM systems and its display's HDR formats. */
+  | { op: 'media-capabilities' };
 
 /** A response acknowledges that the worker has finished its requested effects. */
 export class RokuTaskResponseError extends Error {}
@@ -47,8 +31,6 @@ interface WorkerResponse<T = any> {
 export interface RokuTaskOptions {
   timeoutMs?: number;
   parent?: any;
-  /** Storage acknowledgement waits for the Task's observed natural completion. */
-  waitForCompletion?: boolean;
 }
 
 export interface RokuTaskHandle<T> {
@@ -78,12 +60,6 @@ export function postComponentTask<T>(
   let settled = false;
   let task: any = null;
   let timer: any = null;
-  const natural =
-    request.op === 'storage' && options.waitForCompletion === true;
-  let runObserved = false,
-    terminalAfterRun = false;
-  let responseReceived = false,
-    pendingResponse: WorkerResponse<T> | undefined;
 
   let resolveResult!: (value: T) => void;
   let rejectResult!: (reason?: any) => void;
@@ -92,14 +68,14 @@ export function postComponentTask<T>(
     rejectResult = reject;
   });
 
-  const cleanup = (stop = true) => {
+  const cleanup = () => {
     if (timer !== null) {
       clearTimeout(timer);
       timer = null;
     }
     if (task && parent) {
       try {
-        if (stop) setProp(task, 'control', 'STOP');
+        setProp(task, 'control', 'STOP');
         tmTransaction.removeNode(parent, task);
       } catch {
         // The task may already have been removed by a route teardown.
@@ -108,10 +84,10 @@ export function postComponentTask<T>(
     task = null;
   };
 
-  const finish = (fn: () => void, stop = true) => {
+  const finish = (fn: () => void) => {
     if (settled) return;
     settled = true;
-    cleanup(stop);
+    cleanup();
     fn();
   };
 
@@ -122,40 +98,19 @@ export function postComponentTask<T>(
 
   try {
     task = createElement(component);
-    const completeResponse = () => {
-      if (!responseReceived || (natural && !terminalAfterRun)) return;
-      const response = pendingResponse;
-      if (response?.ok === false) {
-        finish(
-          () =>
-            rejectResult(
-              new RokuTaskResponseError(response.error || 'WorkerTask failed'),
-            ),
-          !natural,
-        );
-      } else {
-        finish(() => resolveResult(response?.result as T), !natural);
-      }
-    };
     setProp(task, 'request', request);
-    if (natural)
-      setProp(task, 'onState', (value: string) => {
-        const state = String(value).toLowerCase();
-        if (state === 'run') {
-          runObserved = true;
-          terminalAfterRun = false;
-        } else if (runObserved && (state === 'stop' || state === 'done'))
-          terminalAfterRun = true;
-        completeResponse();
-      });
     setProp(task, 'onResponse', (response: WorkerResponse<T>) => {
       if (!response || (response.ok !== true && response.ok !== false)) {
         finish(() => rejectResult(new Error('WorkerTask failed')));
         return;
       }
-      responseReceived = true;
-      pendingResponse = response;
-      completeResponse();
+      if (response.ok === false)
+        finish(() =>
+          rejectResult(
+            new RokuTaskResponseError(response.error || 'WorkerTask failed'),
+          ),
+        );
+      else finish(() => resolveResult(response.result as T));
     });
     insertNode(parent, task);
     setProp(task, 'control', 'RUN');

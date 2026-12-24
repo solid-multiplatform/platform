@@ -91,13 +91,16 @@ The cases check that:
 - every easing name follows its CSS curve at each sampled frame, and an easing function is applied to progress;
 - a colour animates channel by channel;
 - `animateProp` on a moving prop goes on from where the prop is, and the animation it replaces is stopped;
+- a prop has one run: a leg that takes a prop from another run stops that run's track of it, the other run goes on with its other props, and a run left with none stops;
 - `pause` holds the value and `start` resumes from it; `stop` leaves the props where they are; `restore` puts them back;
 - `waitUntilStopped` resolves once per run, also for a prop animated a second time with the same settings object;
 - `loop` runs until stopped, `repeat` is the number of plays, `stopMethod: 'reverse'` plays back to the start, and `delay` and `repeatDelay` hold the animation back; `delay` comes before every lap of a loop and before the way back, and during `repeatDelay` the prop rests at the end value;
 - `start()` on a run that is over plays it again from where it began;
 - a spring follows the spring equation on each sampled frame, in position and in `velocity`, with and without a starting velocity, ignores `duration` and `easing`, and lands on its target;
 - `progress` and `velocity` follow a run and are 0 when it is stopped;
-- a spring that replaces a moving animation of its prop starts at that animation's speed, and at its own `velocity` when the prop is at rest;
+- a spring that replaces a moving animation of its prop starts at that animation's speed, and at its own `velocity` when the prop is at rest; the SwiftUI forms (`duration` and `bounce`, `response` and `dampingFraction`) follow the same equation;
+- an eased run that takes a moving prop over starts at its speed, per prop, and never passes its target however fast the prop was going;
+- a 24-unit default spring rests before 500 ms;
 - a text node reads back its text props;
 - `capabilities.effects` holds exactly the effect kinds `createShader` makes, and `capabilities.compositorProps` only props that animate;
 - a `rounded` shader, when declared, is created and attaches to a node;
@@ -108,7 +111,9 @@ The easing, colour and delay cases read no wall clock: a linear animation starte
 
 `packages/renderer/common/easing.ts` has the contract's easing names and a `cubic-bezier` solver (`easingFunction`). Use it unless your platform runs the curve itself.
 
-`packages/renderer/common/spring.ts` is the spring. Make one `Spring` per animation, take its `duration` as the play's length, and on each frame call `sample(ms)` once and write `target + (start - target) * a + velocity * b` to every prop. Sampling allocates nothing.
+`packages/renderer/common/spring.ts` is the spring. Make one `Spring.from(settings.spring)` per animation, take the longest `restTime(start - target, velocity, restDelta(prop))` of its props as the play's length, and on each frame call `sample(ms)` once and write `target + (start - target) * a + velocity * b` to every prop. Sampling allocates nothing.
+
+`packages/renderer/common/carry.ts` is the eased leg that takes a moving prop over. Read the speed of the run that drives the prop (from its curve, not from frame differences), cap it with `carriedSpeed`, and write `target + (start - target) * (1 - E(p) + c * hermite(p)) + speed * (duration / 1000) * hermite(p)`, with `c` from `carryCurve(easing)`. A loop, a repeat, `stopMethod: 'reverse'`, a delay, a step easing and a colour carry nothing.
 
 Give the harness a `scheduled()` counter. Without it the idle rule is not checked for your backend.
 

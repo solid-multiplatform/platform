@@ -10,7 +10,9 @@ import { defineConfig } from 'vitest/config';
 import { playwright } from '@vitest/browser-playwright';
 import solid from 'vite-plugin-solid';
 import { firefoxLaunch } from './tests/webgl/firefox-launch.mjs';
+import { serviceCommands } from './tests/webgl/service-commands.ts';
 import { rendererSources } from './vitest.config.ts';
+import { videoFixtures } from '../video/tests/media/server.mjs';
 
 // Every engine runs the same suite. Chromium's headless build has no GPU, so
 // it alone is launched on SwiftShader; Firefox and WebKit provide software
@@ -46,6 +48,9 @@ function engine(name: 'chromium' | 'firefox' | 'webkit') {
           contextOptions: { hasTouch: false },
         }),
         instances: [{ browser: name }],
+        // Offline, colour scheme, permissions and routed requests, for the
+        // web services' behaviour tests.
+        commands: serviceCommands,
       },
     },
   };
@@ -71,6 +76,8 @@ export default defineConfig({
         builtIns: [],
       },
     }),
+    // The streaming fixtures under /__video/ (packages/video/tests/media).
+    videoFixtures(),
   ],
   test: {
     include: ['tests/webgl/**/*.test.tsx'],

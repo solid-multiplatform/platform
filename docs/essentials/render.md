@@ -110,6 +110,12 @@ Set these before you start the app.
 - `fontWeightAlias`: maps weight names to numbers.
 - `lockStyles`: default `true`.
 - `debug`, `focusDebug`, `keyDebug`: logging switches. Default `false`.
+- `overflowAudit`: after each layout, a development build logs text and
+  pointer targets that the layout left cut off by a clip or outside their
+  panel, each new finding once. `'warn'` (the default in development),
+  `'error'` or `false`. Production builds do not contain it. Set
+  `data.overflowAuditIgnore` on a node that overflows on purpose. Tests call
+  `auditOverflow(rootNode, { viewport })` for the same check.
 - `domRendererEnabled`: use the DOM backend. It only has an effect in a build
   with the `SOLIDTV_DOM_RENDERING` define set to `true`. Unit tests use it.
 - `convertToShader`: how effect props become a backend shader.

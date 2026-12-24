@@ -28,7 +28,7 @@ import * as appEntryModule from '@solid-multiplatform/platform/app/entry';
 const names = (mod: object) => Object.keys(mod).sort();
 
 v.describe('Exports: runtime export names of every entry point', () => {
-  v.test('@solid-multiplatform/platform (src/index.ts): 305 names', () => {
+  v.test('@solid-multiplatform/platform (src/index.ts): 308 names', () => {
     v.expect(names(main)).toEqual([
       'Config',
       'DOMNode',
@@ -57,6 +57,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'activeElement',
       'applySystemBarStyle',
       'assertTruthy',
+      'auditOverflow',
       'auditSemantics',
       'authenticate',
       'batteryState',
@@ -154,6 +155,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'formatDisplayName',
       'formatList',
       'formatNumber',
+      'formatOverflowFinding',
       'formatRelativeTime',
       'gamepadEdges',
       'getCalendarEvents',
@@ -332,6 +334,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'watchSensor',
       'windowSize',
       'withSpan',
+      'withoutTransitions',
       'writeClipboard',
       'writeFileBytes',
       'writeFileText',
@@ -553,13 +556,15 @@ v.describe('Exports: runtime export names of every entry point', () => {
   );
 
   v.test(
-    '@solid-multiplatform/platform/focusManager (src/core/focusManager.ts): 17 names',
+    '@solid-multiplatform/platform/focusManager (src/core/focusManager.ts): 18 names',
     () => {
       v.expect(names(focusManager)).toEqual([
         'currentFocusTrap',
         'focusNearestLiveAncestor',
         'focusPath',
         'focusVisible',
+        'followFocus',
+        'followingFocus',
         'getFocusHistory',
         'hideFocusVisible',
         'isKeyHeld',
@@ -571,7 +576,6 @@ v.describe('Exports: runtime export names of every entry point', () => {
         'setActiveElementCore',
         'setFocusPath',
         'suppressKeyUntilRelease',
-        'syncSelectedAncestors',
         'useFocusManager',
       ]);
     },
@@ -786,7 +790,6 @@ v.describe('package.json exports', () => {
       './package.json',
       './roku',
       './roku/preset',
-      './roku/storage',
       './roku/tasks',
       './web-standard',
       './apple-tv',

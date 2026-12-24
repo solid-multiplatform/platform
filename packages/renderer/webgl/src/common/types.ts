@@ -1,5 +1,8 @@
-import type { TextureError } from '../core/textures/TextureError.js';
-import type { SpringSettings } from '../../../common/spring.js';
+import type {
+  SceneImageError,
+  SceneTextureOptions,
+} from '../../../contracts.js';
+import type { SpringSpec } from '../../../common/spring.js';
 import type { TimingFunction } from './easing.js';
 
 export interface Dimensions {
@@ -36,7 +39,8 @@ export type NodeLoadedPayload =
 export type NodeTextFailedPayload = { type: 'text'; error: Error };
 export type NodeTextureFailedPayload = {
   type: 'texture';
-  error: TextureError | Error;
+  /** Why: `reason` and, for 'http', `status` (the scene contract's). */
+  error: SceneImageError;
 };
 export type NodeFailedPayload =
   | NodeTextFailedPayload
@@ -95,11 +99,11 @@ export interface TextureResizeMode {
   y?: number;
 }
 
-export interface TextureOptions {
-  preload?: boolean;
-  preventCleanup?: boolean;
-  flipX?: boolean;
-  flipY?: boolean;
+/**
+ * The scene contract's texture options. Of the image members WebGL
+ * honours `keepPrevious` (`capabilities.images` says which others).
+ */
+export interface TextureOptions extends SceneTextureOptions {
   resizeMode?: TextureResizeMode;
 }
 
@@ -139,12 +143,11 @@ export interface AnimationSettings {
   repeat: number;
   repeatDelay: number;
   stopMethod: 'reverse' | false;
-  adaptiveDuration: boolean;
   /**
    * Move as a spring does (common/spring.ts): the spring gives the duration
    * and the easing, and `duration` and `easing` are not used.
    */
-  spring: Partial<SpringSettings>;
+  spring: SpringSpec;
 }
 
 /**
@@ -523,6 +526,8 @@ export interface MemoryInfo {
   renderableTexturesLoaded: number;
   loadedTextures: number;
   baselineMemoryAllocation: number;
+  /** Images queued, loading, decoded or waiting for a retry (SceneMemoryInfo). */
+  pending: number;
 }
 
 export interface RendererCapabilities {

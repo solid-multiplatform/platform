@@ -255,9 +255,6 @@ export class Renderer extends RendererCore {
       memory,
       atlas,
     );
-    // adaptiveDuration measures real time: the frame clock stands still
-    // while the loop sleeps.
-    this.animationManager.clock = () => platform.now();
     // An event queued outside a frame (a retry timer, idle maintenance) is
     // delivered by a timer of its own, not by a walk and a draw.
     this.events.schedule = (callback) => {

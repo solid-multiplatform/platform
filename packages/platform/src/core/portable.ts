@@ -23,6 +23,15 @@ export {
 } from './config.js';
 export type * from '@solid-multiplatform/renderer';
 export { type AnimationSettings } from './intrinsicTypes.js';
+export {
+  auditOverflow,
+  formatOverflowFinding,
+  type Edges,
+  type OverflowAuditOptions,
+  type OverflowFinding,
+  type OverflowReport,
+  type OverflowRule,
+} from './overflowAudit.js';
 // Solid's own versions of names the renderer also exports
 export { TextNode } from './nodeTypes.js';
 export type { FontLoadOptions, TextProps } from './intrinsicTypes.js';

@@ -158,12 +158,9 @@ v.describe('accessibility scale and contrast', () => {
     v.expect(useTextScale()).toBe(0.5);
   });
 
-  v.it('switches to the high-contrast palette and host hooks', () => {
+  v.it('switches to the high-contrast palette', () => {
     setHighContrast(true);
     v.expect(useHighContrast()).toBe(true);
-    v.expect(document.documentElement.classList.contains('high-contrast')).toBe(
-      true,
-    );
     const theme = themeFor('dark', true);
     v.expect(theme).toBe(highContrastDarkTheme);
     v.expect(theme.colors.text).toBe(0xffffffff);
@@ -189,21 +186,18 @@ v.describe('locale service', () => {
           current: () => 'ar-EG',
           apply: (locale, direction) =>
             calls.push(['locale', locale, direction]),
-          applyTextScale: (scale) => calls.push(['scale', scale]),
-          applyHighContrast: (enabled) => calls.push(['contrast', enabled]),
         },
       });
       const i18n = createI18n();
       v.expect(i18n.locale()).toBe('ar-EG');
       v.expect(i18n.dir()).toBe('rtl');
       i18n.setLocale('fr');
+      // Text scale and contrast are the scene's: the host is not told.
       setTextScale(1.5);
       setHighContrast(true);
       v.expect(calls).toEqual([
         ['locale', 'ar-EG', 'rtl'],
         ['locale', 'fr', 'ltr'],
-        ['scale', 1.5],
-        ['contrast', true],
       ]);
       // An explicit locale wins over the host's.
       v.expect(createI18n({ locale: 'de' }).locale()).toBe('de');
@@ -222,7 +216,7 @@ v.describe('locale service', () => {
   });
 
   v.it(
-    'the web provider reads navigator.language and mirrors the choices on the page root',
+    'the web provider reads navigator.language and mirrors the locale on the page root',
     () => {
       const original = Object.getOwnPropertyDescriptor(navigator, 'language');
       const root = document.documentElement;
@@ -236,12 +230,13 @@ v.describe('locale service', () => {
         v.expect([root.lang, root.dir]).toEqual(['he-IL', 'rtl']);
         i18n.setLocale('en-GB');
         v.expect([root.lang, root.dir]).toEqual(['en-GB', 'ltr']);
+        // Nothing on the page reads a text scale or a contrast class: the
+        // provider writes neither.
         setTextScale(1.25);
-        v.expect(root.style.getPropertyValue('--text-scale')).toBe('1.25');
         setHighContrast(true);
-        v.expect(root.classList.contains('high-contrast')).toBe(true);
-        setHighContrast(false);
+        v.expect(root.style.getPropertyValue('--text-scale')).toBe('');
         v.expect(root.classList.contains('high-contrast')).toBe(false);
+        setHighContrast(false);
         // A browser that reports no language: English.
         Object.defineProperty(navigator, 'language', {
           configurable: true,

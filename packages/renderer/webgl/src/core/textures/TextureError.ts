@@ -1,3 +1,9 @@
+import type {
+  SceneImageError,
+  SceneImageFailure,
+} from '../../../../contracts.js';
+import { imageError } from '../../platform/Platform.js';
+
 export enum TextureErrorCode {
   MEMORY_THRESHOLD_EXCEEDED = 'MEMORY_THRESHOLD_EXCEEDED',
   TEXTURE_DATA_NULL = 'TEXTURE_DATA_NULL',
@@ -55,4 +61,35 @@ export function isTextureError(err: unknown): err is TextureError {
       (err as { name?: unknown }).name === 'TextureError' &&
       typeof (err as { code?: unknown }).code === 'string')
   );
+}
+
+/** The contract's failure reasons, as an own-property table. */
+const REASONS: Record<SceneImageFailure, true> = {
+  http: true,
+  network: true,
+  timeout: true,
+  decode: true,
+  unsupported: true,
+};
+
+/**
+ * `error` as the scene contract's image error: one that already says why
+ * (a platform's fetch, the image worker) is kept; any other is given
+ * `reason` (an Error keeps its message, name and stack).
+ */
+export function asImageError(
+  error: unknown,
+  reason: SceneImageFailure,
+): SceneImageError {
+  if (error instanceof Error) {
+    const known = (error as Partial<SceneImageError>).reason;
+    if (
+      typeof known !== 'string' ||
+      Object.prototype.hasOwnProperty.call(REASONS, known) === false
+    ) {
+      (error as SceneImageError).reason = reason;
+    }
+    return error as SceneImageError;
+  }
+  return imageError(reason, String(error));
 }
