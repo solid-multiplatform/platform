@@ -65,9 +65,6 @@ export interface RokuNodeProps extends Partial<SceneTextProps<RokuNode>> {
   marginTop?: number;
   marginRight?: number;
   marginBottom?: number;
-  compositorHolder?: boolean;
-  nativeMotionRoot?: boolean;
-  nativeCompositorPrepared?: boolean;
 }
 
 export class RokuNode extends Events {
@@ -77,8 +74,6 @@ export class RokuNode extends Events {
   readonly renderer: SceneGraphRenderer;
   dom: any;
   visual: any = null;
-  private _claimedVisual: any = null;
-  get nativeVisual() { return this.visual || this._claimedVisual; }
 
   private _parent: RokuNode | null = null;
   private _children: RokuNode[] = [];
@@ -152,11 +147,10 @@ export class RokuNode extends Events {
   private _imageLoadedEmitted = false;
   private _imageRequest: PosterImage | null = null;
   private _imageUri = '';
-  private _imageOnLoaded?: (poster: any) => void;
-  private _externalVisual = false;
-  detachedVisualHolder = false;
-  nativeMotionRoot = false;
-  nativeCompositorPrepared = false;
+  /** True while writePoster has the PosterImage load: a load it finds done is drawn by that same write. */
+  private _posterWrite = false;
+  /** The node is a SolidMotionGroup, fixed when it is made: the host runs its x, y and alpha natively. */
+  readonly nativeMotionRoot: boolean;
   nativeMotionOwned?: Set<string>;
 
   private _src = '';
@@ -204,8 +198,7 @@ export class RokuNode extends Events {
     // SceneGraph Animation per axis and copies the animated float into
     // `translation`/`opacity` on the render thread. Nodes are motion roots
     // only when the host can run native animations.
-    const nativeMotion = !!this.renderer.host?.createNativeAnimation;
-    this.nativeMotionRoot = !existingRoot && (nativeMotion || !!props.compositorHolder || !!props.nativeMotionRoot);
+    this.nativeMotionRoot = !existingRoot && !!this.renderer.host?.createNativeAnimation;
     this.dom = existingRoot || createElement(this.nativeMotionRoot ? 'SolidMotionGroup' : 'group');
     // The component's interpolators address the group by id.
     if (this.nativeMotionRoot) setProp(this.dom, 'id', 's' + this.uid);
@@ -289,8 +282,6 @@ export class RokuNode extends Events {
         case 'pivotY': this._pivotY = num(value, 0.5); break;
         case 'rotation': this._rotation = num(value, 0); break;
         case 'zIndex': this._zIndex = num(value, 0); this.markOrder(); break;
-        case 'nativeMotionRoot': this.nativeMotionRoot = !!value; break;
-        case 'nativeCompositorPrepared': this.nativeCompositorPrepared = !!value; break;
         case 'rtl': this._rtl = value === undefined ? null : !!value; break;
         case 'clipping':
           this._clipping = value === true || Array.isArray(value) ? value : false;
@@ -678,11 +669,9 @@ export class RokuNode extends Events {
     this._transformDirty = true;
     if (kind !== "alpha") {
       this._worldEpoch = -1;
-      // Overlay holders have no logical descendants; their writes stay local.
-      if (!this.detachedVisualHolder || this._parent || this._children.length) geometryEpoch++;
+      geometryEpoch++;
     }
-    this.renderer.host?.markNativeSync?.(this, kind);
-    if (!this.detachedVisualHolder) this.renderer.markDirty(this);
+    this.renderer.markDirty(this);
   }
   markVisual() { this._visualDirty = true; this.renderer.markDirty(this); }
   markClip() { this._clipDirty = true; this.renderer.markDirty(this); }
@@ -818,7 +807,6 @@ export class RokuNode extends Events {
   // ---- visuals ----------------------------------------------------------
 
   private ensureVisual() {
-    if (this._externalVisual) return;
     const emptyColor = ((this._colorTL | this._colorTR | this._colorBL | this._colorBR) & 255) === 0;
     const src = this.imageSrc;
     if (!this._isText && !src && !this._shader && (!this._hasColor || emptyColor)) {
@@ -845,25 +833,13 @@ export class RokuNode extends Events {
     this._effectDirty = true;
   }
 
-  claimVisual(type: 'poster' | 'rectangle' | 'group' | 'label') {
-    this.ensureVisual();
-    const visual = this.visual;
-    this._externalVisual = true;
-    this.visual = null;
-    if (visual) tmTransaction.removeNode(this.dom, visual);
-    // The Effect goes back to the cache, where another node may change it.
-    if (visual && this._effect) setProp(visual, 'effect', null);
-    this.clearDecor();
-    const kind = type === 'rectangle' ? 'rect' : type;
-    if (visual && visual.__type === kind) { this._claimedVisual = visual; return visual; }
-    this._imageRequest?.invalidate();
-    const claimed = createElement(type);
-    (claimed as any).__type = kind;
-    this._claimedVisual = claimed;
-    return claimed;
-  }
-
-  loadImage(poster: any, uri: string, width: number, height: number, onLoaded?: (poster: any) => void) {
+  /**
+   * Loads `uri` into `poster` (a no-op when it is the one there). Returns
+   * whether the bitmap is ready. A crop is redrawn when a load completes, or
+   * when the bitmap's size changes after it, never because a ready bitmap was
+   * asked for again: the write that asks draws it.
+   */
+  private loadImage(poster: any, uri: string, width: number, height: number): boolean {
     if (!this._imageRequest || this._imageRequest.poster !== poster) {
       this._imageRequest?.invalidate();
       this._imageRequest = new PosterImage(poster, (name, value) => setProp(poster, name, value), (status) => {
@@ -876,24 +852,24 @@ export class RokuNode extends Events {
             this.emit('loaded', { type: 'image', dimensions });
             this._texture?.emit('loaded', { dimensions });
           }
-          this._imageOnLoaded?.(poster);
+          if (this._sub && !this._posterWrite) this.markVisual();
           return;
         }
         if (this._texture) { this._texture.state = 'failed'; this._texture.emit('failed'); }
         this.emit('failed', { type: 'image' });
         const next = normalizeUri(this._fallback);
-        if (this._fallback && next !== this._src) {
-          this.src = next;
-          if (this._externalVisual) this.loadImage(poster, next, width, height, this._imageOnLoaded);
-        }
+        if (this._fallback && next !== this._src) this.src = next;
       });
     }
-    const cached = this._imageUri === uri && this._imageRequest.ready;
     if (this._imageUri !== uri) this._imageLoadedEmitted = false;
     this._imageUri = uri;
-    this._imageOnLoaded = onLoaded;
-    this._imageRequest.load(uri, width, height);
-    if (cached) onLoaded?.(poster);
+    this._posterWrite = true;
+    try {
+      this._imageRequest.load(uri, width, height);
+    } finally {
+      this._posterWrite = false;
+    }
+    return this._imageRequest.ready;
   }
 
   private writeIf(name: string, value: any) {
@@ -1010,24 +986,8 @@ export class RokuNode extends Events {
 
   private writePoster(x: number, y: number, w: number, h: number, blend: string) {
     const visual = this.visual;
-    const src = this.imageSrc;
-    if (this._sub) {
-      // Crop a region of the image. A Poster has no source rectangle: the
-      // whole bitmap is drawn inside the clipped Group, scaled so that the
-      // region fills the node, and moved so that the region starts at 0,0.
-      // That needs the bitmap's size, which is known once it has loaded.
-      const [sx, sy, sw, sh] = this._sub;
-      const bitmapW = Number(visual.bitmapWidth) || 0;
-      const bitmapH = Number(visual.bitmapHeight) || 0;
-      const sized = this._imageUri === src && !!this._imageRequest?.ready && bitmapW > 0 && bitmapH > 0;
-      const kx = sized && sw > 0 ? w / sw : 1;
-      const ky = sized && sh > 0 ? h / sh : 1;
-      this.writeIf('width', sized ? bitmapW * kx : w);
-      this.writeIf('height', sized ? bitmapH * ky : h);
-      this.writeIf('translation', sized ? [-sx * kx, -sy * ky] : [0, 0]);
-      this.writeIf('opacity', sized ? 1 : 0);
-      this.writeIf('loadDisplayMode', 'scaleToFill');
-    } else {
+    const sub = this._sub;
+    if (sub === null) {
       this.writeIf('width', w);
       this.writeIf('height', h);
       // A crop that was removed leaves its offset and opacity on the Poster.
@@ -1043,6 +1003,8 @@ export class RokuNode extends Events {
         resizeMode && (resizeMode.type === 'cover' || resizeMode.type === 'zoom' ||
           (resizeMode.x === 'cover' && resizeMode.y === 'cover'));
       this.writeIf('loadDisplayMode', contained ? 'scaleToFit' : zoomed ? 'scaleToZoom' : 'scaleToFill');
+    } else {
+      this.writeIf('loadDisplayMode', 'scaleToFill');
     }
     this.writeIf('blendColor', blend);
     // Roku asks for shaderCompatible on a Poster that takes an Effect, and for
@@ -1051,8 +1013,24 @@ export class RokuNode extends Events {
     this.writeEffectField();
     if (this._placeholder) this.writeIf('loadingBitmapUri', normalizeUri(this._placeholder));
     if (this._fallback) this.writeIf('failedBitmapUri', normalizeUri(this._fallback));
-    if (this._sub) this.loadImage(visual, src, 0, 0, () => { if (this._sub) this.markVisual(); });
-    else this.loadImage(visual, src, w, h);
+    // A crop loads the whole bitmap (no decode size): it is drawn scaled.
+    const ready = this.loadImage(visual, this.imageSrc, sub ? 0 : w, sub ? 0 : h);
+    if (sub === null) return;
+    // Crop a region of the image. A Poster has no source rectangle: the
+    // whole bitmap is drawn inside the clipped Group, scaled so that the
+    // region fills the node, and moved so that the region starts at 0,0.
+    // That needs the bitmap's size, which is known once it has loaded; until
+    // then the Poster is hidden, so the whole sheet never flashes.
+    const [sx, sy, sw, sh] = sub;
+    const bitmapW = Number(visual.bitmapWidth) || 0;
+    const bitmapH = Number(visual.bitmapHeight) || 0;
+    const sized = ready && bitmapW > 0 && bitmapH > 0;
+    const kx = sized && sw > 0 ? w / sw : 1;
+    const ky = sized && sh > 0 ? h / sh : 1;
+    this.writeIf('width', sized ? bitmapW * kx : w);
+    this.writeIf('height', sized ? bitmapH * ky : h);
+    this.writeIf('translation', sized ? [-sx * kx, -sy * ky] : [0, 0]);
+    this.writeIf('opacity', sized ? 1 : 0);
   }
 
   /**
@@ -1275,7 +1253,6 @@ export class RokuNode extends Events {
   // ---- animation --------------------------------------------------------
 
   animate(props: SceneAnimatableProps, settings: AnimationSettings = {}): AnimationController {
-    if (this._children.length && Object.keys(props || {}).some(key => key === "x" || key === "y" || key === "alpha")) this.nativeMotionRoot = true;
     const animator = this.renderer.animator;
     const controller = animator.create(this, props || {}, settings, () => this.renderer.ensureTicker());
     if (!this._anims) this._anims = new Map();
@@ -1284,7 +1261,6 @@ export class RokuNode extends Events {
   }
 
   animateProp(name: string, value: number, settings: AnimationSettings = {}): AnimationController {
-    if (this._children.length && (name === "x" || name === "y" || name === "alpha")) this.nativeMotionRoot = true;
     const animator = this.renderer.animator;
     if (!this._anims) this._anims = new Map();
     const color = isColorKey(name);
@@ -1292,8 +1268,7 @@ export class RokuNode extends Events {
     // Colour animations restart from the current colour. Retargeting the
     // progress-based colour animation would replace its 0..1 progress target
     // with a colour value.
-    if (!color && existing && existing.settings === settings &&
-      (existing.controller.nativeClock || !this.renderer.host?.canNativeAnimate?.(this, name, settings))) {
+    if (!color && existing && existing.settings === settings) {
       existing.controller.retarget(value);
       return existing.controller;
     }
@@ -1341,7 +1316,6 @@ export class RokuNode extends Events {
     this._destroyed = true;
     // Raw removals alone do not open the SDK transaction that commits them.
     setProp(this.dom, "visible", false);
-    this._claimedVisual = null;
     if (this.renderer.animator) this.renderer.animator.removeFor(this);
     const kids = this._children.slice();
     for (let i = 0; i < kids.length; i++) kids[i].destroy();

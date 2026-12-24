@@ -1,4 +1,9 @@
-import { REQUEST_TIMEOUT, type Platform } from '../../platform/Platform.js';
+import type { SceneImageFailure } from '../../../../contracts.js';
+import {
+  REQUEST_TIMEOUT,
+  imageError,
+  type Platform,
+} from '../../platform/Platform.js';
 import type { CreateImageBitmapSupport } from './probes.js';
 
 /** What a decode produced: the bitmap, and whether WebGL must premultiply it. */
@@ -118,6 +123,12 @@ export function decodeImageBlob(
  * an init message, as data: a minifier renames locals, so nothing may be
  * patched into this source. ES5 only, like decodeImageBlob.
  *
+ * A failure is posted as `{ id, reason, status, message, name }`, the
+ * reason the scene contract's (SceneImageFailure): a status other than 2xx
+ * (or 0, a `file://` load) is 'http' with the status, an XHR error
+ * 'network', its timeout 'timeout', a decode rejection 'decode', a URL the
+ * XHR refuses 'unsupported'.
+ *
  * No function inside this one or decodeImageBlob has a name, nor is one
  * assigned to a plain variable (a property is fine): a bundler that keeps
  * function names (esbuild `keepNames`, which an app may turn on) wraps each
@@ -156,14 +167,13 @@ function createImageWorker(decode: typeof decodeImageBlob): void {
       xhr.timeout = timeout;
       xhr.onload = function () {
         // WebOS and Tizen report 0 for a file:// load.
-        if (xhr.status !== 200 && xhr.status !== 0) {
+        var status = xhr.status;
+        if ((status < 200 || status >= 300) && status !== 0) {
           scope.postMessage({
             id: id,
-            error:
-              'Image loading failed. HTTP status code: ' +
-              xhr.status +
-              '. URL: ' +
-              src,
+            reason: 'http',
+            status: status,
+            message: 'HTTP ' + status + ' loading ' + src,
           });
           return;
         }
@@ -186,8 +196,9 @@ function createImageWorker(decode: typeof decodeImageBlob): void {
           function (error: Error) {
             scope.postMessage({
               id: id,
-              error: error.message,
-              errorName: error.name,
+              reason: 'decode',
+              message: error.message,
+              name: error.name,
             });
           },
         );
@@ -195,21 +206,23 @@ function createImageWorker(decode: typeof decodeImageBlob): void {
       xhr.onerror = function () {
         scope.postMessage({
           id: id,
-          error: 'Network error occurred while trying to fetch the image.',
+          reason: 'network',
+          message: 'Network error loading ' + src,
         });
       };
       xhr.ontimeout = function () {
         scope.postMessage({
           id: id,
-          error:
-            'Image loading timed out after ' + timeout + ' ms. URL: ' + src,
+          reason: 'timeout',
+          message: 'No response in ' + timeout + ' ms loading ' + src,
         });
       };
       xhr.send();
     } catch (e) {
       scope.postMessage({
         id: id,
-        error: String(e instanceof Error ? e.message : e),
+        reason: 'unsupported',
+        message: String(e instanceof Error ? e.message : e),
       });
     }
   };
@@ -319,11 +332,14 @@ export class ImageWorkerManager {
       return;
     }
     this.pending.delete(id);
-    const error = message.error as string | undefined;
-    if (error !== undefined) {
-      const failure = new Error(error);
-      if (typeof message.errorName === 'string')
-        failure.name = message.errorName;
+    const reason = message.reason as SceneImageFailure | undefined;
+    if (reason !== undefined) {
+      const failure = imageError(
+        reason,
+        message.message as string,
+        message.status as number | undefined,
+      );
+      if (typeof message.name === 'string') failure.name = message.name;
       settle[1](failure);
     } else {
       settle[0](message.data as DecodedImage);

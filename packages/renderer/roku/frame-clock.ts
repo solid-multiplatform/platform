@@ -9,6 +9,11 @@ export class FrameClock {
     private interval = 1000 / 60,
   ) {}
 
+  /** A frame is scheduled. */
+  get active(): boolean {
+    return this.timer !== null;
+  }
+
   start() {
     if (this.timer !== null) return;
     const now = this.now();
