@@ -13,13 +13,11 @@ import { mapTextLayout, selectionGeometry } from './TextLayoutEngine.js';
 const type = 'canvas' as const;
 const font: FontHandler = CanvasFontHandler;
 
-let canvas: HTMLCanvasElement | OffscreenCanvas | null = null;
-let context:
-  | CanvasRenderingContext2D
-  | OffscreenCanvasRenderingContext2D
-  | null = null;
+// The stage whose pixel ratio text is rasterized at, and whose platform
+// creates each text's canvas.
+let stage: Stage | null = null;
 
-// Separate canvas and context for text measurements
+// Canvas and context for text measurements
 let measureCanvas: HTMLCanvasElement | OffscreenCanvas | null = null;
 let measureContext:
   | CanvasRenderingContext2D
@@ -27,18 +25,11 @@ let measureContext:
   | null = null;
 
 // Initialize the Text Renderer
-// Both canvases work in logical pixels: `renderText` sizes the drawing canvas
-// to the layout's logical width/height. Context state (transform, text
-// styles) is not set here because every canvas resize resets it.
-const init = (stage: Stage): void => {
-  // Drawing canvas and context
-  canvas = stage.platform.createCanvas() as HTMLCanvasElement | OffscreenCanvas;
-  context = canvas.getContext('2d', { willReadFrequently: true }) as
-    | CanvasRenderingContext2D
-    | OffscreenCanvasRenderingContext2D;
-
-  // Separate measuring canvas and context
-  measureCanvas = stage.platform.createCanvas() as
+// Layout is measured in logical pixels; `renderText` rasterizes each text
+// into a canvas of its own at device pixels.
+const init = (s: Stage): void => {
+  stage = s;
+  measureCanvas = s.platform.createCanvas() as
     | HTMLCanvasElement
     | OffscreenCanvas;
   measureContext = measureCanvas.getContext('2d') as
@@ -49,7 +40,7 @@ const init = (stage: Stage): void => {
   measureCanvas.width = 1;
   measureCanvas.height = 1;
 
-  CanvasFontHandler.init(context, measureContext);
+  CanvasFontHandler.init(measureContext);
 };
 
 const textFont = (props: CoreTextNodeProps) =>
@@ -91,20 +82,32 @@ const getTextGeometry = (props: CoreTextNodeProps, x: number, y: number) => {
   }, true);
 };
 
-/** Rasterize the measured lines into the canvas texture. */
+/**
+ * Rasterize the measured lines into a canvas of their own, at device pixels:
+ * the stage draws the canvas at the text's logical size, which then maps it
+ * 1:1 onto the screen instead of resampling a logical-pixel bitmap. The
+ * canvas becomes the text's texture image as it is (no pixel read-back).
+ */
 const renderText = (props: CoreTextNodeProps): TextRenderInfo => {
-  assertTruthy(canvas, 'Canvas is not initialized');
-  assertTruthy(context, 'Canvas context is not available');
+  assertTruthy(stage, 'Canvas text renderer is not initialized');
   if (!props.text) return { width: 0, height: 0 };
   const { fontFamily, fontSize, letterSpacing } = props;
   const font = textFont(props);
   const [lines, remainingLines, hasRemainingText, , , effectiveWidth, effectiveHeight] = layoutText(props, font);
   const lineAmount = lines.length;
-  const canvasW = Math.ceil(effectiveWidth);
-  const canvasH = Math.ceil(effectiveHeight);
+  const pixelRatio = stage.pixelRatio;
+  const canvasW = Math.ceil(effectiveWidth * pixelRatio);
+  const canvasH = Math.ceil(effectiveHeight * pixelRatio);
+  if (canvasW <= 0 || canvasH <= 0) {
+    return { width: effectiveWidth, height: effectiveHeight, remainingLines, hasRemainingText };
+  }
 
+  const canvas = stage.platform.createCanvas();
   canvas.width = canvasW;
   canvas.height = canvasH;
+  const context = canvas.getContext('2d');
+  assertTruthy(context, 'Canvas context is not available');
+  context.scale(pixelRatio, pixelRatio);
   const color = props.color ?? 0xffffffff;
   const r = (color >>> 24) & 0xff;
   const g = (color >>> 16) & 0xff;
@@ -145,13 +148,8 @@ const renderText = (props: CoreTextNodeProps): TextRenderInfo => {
     }
   }
 
-  // Extract image data
-  let imageData: ImageData | null = null;
-  if (canvas.width > 0 && canvas.height > 0) {
-    imageData = context.getImageData(0, 0, canvasW, canvasH);
-  }
   return {
-    imageData,
+    canvas,
     width: effectiveWidth,
     height: effectiveHeight,
     remainingLines,

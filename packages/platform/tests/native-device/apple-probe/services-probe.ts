@@ -13,9 +13,9 @@ import type {} from '@solid-multiplatform/platform/biometrics';
 import { applySystemBarStyle } from '@solid-multiplatform/platform/device';
 import type {} from '@solid-multiplatform/platform/files';
 import type {} from '@solid-multiplatform/platform/geolocation';
-import type {} from '@solid-multiplatform/platform/media';
+import { bindMediaKeys } from '@solid-multiplatform/platform/media';
 import type {} from '@solid-multiplatform/platform/i18n';
-import type {} from '@solid-multiplatform/platform/shortcuts';
+import { createShortcuts } from '@solid-multiplatform/platform/shortcuts';
 import type {} from '@solid-multiplatform/platform/theme';
 import { viewport } from '@solid-multiplatform/platform/viewport';
 
@@ -29,9 +29,14 @@ function expect(condition: boolean, message: string): void {
 const wait = (milliseconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
+/** The part of the native host the probe drives: its key bridge. */
+export type ServicesProbeHost = {
+  keys: { tap(key: string): boolean };
+};
+
 export async function runServicesProbe(
   form: 'phone' | 'tv',
-  host: object,
+  host: ServicesProbeHost,
 ): Promise<void> {
   const results: Record<string, unknown> = {};
   const file =
@@ -110,11 +115,38 @@ export async function runServicesProbe(
     expect((info?.deviceMemoryGb ?? 0) > 0, 'deviceMemoryGb');
     return String(info?.deviceMemoryGb);
   });
-  await check('keyEvents', () => {
-    const port = peekService('keyEvents');
-    expect(typeof port?.target().addEventListener === 'function', 'target');
-    expect(port?.primaryModifier?.() === 'meta', 'primaryModifier');
-  });
+  // The service listens where the host raises keys: the key bridge the
+  // remote feeds on tvOS. iOS feeds no keys yet and installs none.
+  if (form === 'tv')
+    await check('keyEvents', () => {
+      const port = peekService('keyEvents');
+      expect(port !== undefined, 'not installed');
+      expect(
+        port!.target() === (host.keys as unknown),
+        'the target is not the host key bridge',
+      );
+      expect(port!.primaryModifier?.() === 'meta', 'primaryModifier');
+      let played = 0;
+      const stopMedia = bindMediaKeys({ playpause: () => played++ });
+      const consumed = host.keys.tap('MediaPlayPause') === false;
+      stopMedia();
+      expect(played === 1, 'bindMediaKeys ran ' + played + ' times');
+      expect(consumed, 'bindMediaKeys left MediaPlayPause unhandled');
+      let fired = 0;
+      const shortcuts = createShortcuts([
+        {
+          combo: 'ArrowUp',
+          handler: () => {
+            fired++;
+            return true;
+          },
+        },
+      ]);
+      host.keys.tap('ArrowUp');
+      shortcuts.dispose();
+      expect(fired === 1, 'an ArrowUp shortcut fired ' + fired + ' times');
+      return 'MediaPlayPause reached bindMediaKeys, ArrowUp reached createShortcuts';
+    });
   await check('lifecycle', async () => {
     const port = await loadService('lifecycle');
     for (let n = 0; n < 50 && !port.active(); n++) await wait(200);

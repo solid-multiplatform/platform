@@ -7,6 +7,8 @@
  */
 import * as v from 'vitest';
 import { isElementNode, rootNode } from '@solid-multiplatform/platform';
+import { setActiveElement } from '../src/core/activeElement.ts';
+import { setFocusPath } from '../src/core/focusManager.ts';
 import { webServices } from '../src/hosts/web-services/index.ts';
 import { setCapabilities } from '../src/sdk/capabilities.ts';
 import { installServices, resetServices } from '../src/sdk/registry.ts';
@@ -23,6 +25,10 @@ v.afterAll(() => {
     rootNode.removeChild(child);
     if (isElementNode(child)) child.destroy();
   }
+  // Removing the nodes leaves them in the focus signals: a focused node's
+  // onBack would still answer the next file's back dispatcher.
+  setFocusPath([]);
+  setActiveElement(undefined);
   v.vi.useRealTimers();
   v.vi.restoreAllMocks();
   setCapabilities('web');

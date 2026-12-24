@@ -18,6 +18,7 @@
   },
   "include": [
     "providers/apple/**/*.ts",
-    "../../tests/native-device/apple-probe/**/*.ts"
+    "../../tests/native-device/apple-probe/**/*.ts",
+    "../../tests/native-device/apple-probe/**/*.tsx"
   ]
 }
