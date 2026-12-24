@@ -332,6 +332,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'useTransition',
       'useUiFamily',
       'vibrate',
+      'visibleSceneRect',
       'visibleSectionRows',
       'watchPosition',
       'watchSensor',
