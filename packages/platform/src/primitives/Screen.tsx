@@ -1,7 +1,8 @@
 import { createMemo, splitProps, useContext, type JSX } from 'solid-js';
 import { AppScope, type DesignSize } from '../app/context.js';
+import { InsetScope, allEdges, type Edge } from '../sdk/insets.js';
 import { useTheme } from '../sdk/theme.jsx';
-import { viewport } from '../sdk/viewport.js';
+import { insets, keyboard, windowSize } from '../sdk/viewport.js';
 import { Column } from './Column.jsx';
 import {
   ScreenTransition,
@@ -25,6 +26,13 @@ export interface ScreenProps extends Omit<ColumnProps, 'padding' | 'scale'> {
   fit?: 'extend' | 'contain';
   /** Space between the safe area and the content, in design units. */
   padding?: number;
+  /**
+   * The safe-area edges the screen keeps its content clear of. Default: all
+   * four. The others are left to the children, which read them with
+   * `useInsets()` (a tab bar that draws under the home indicator and pads
+   * only its labels).
+   */
+  safeAreaEdges?: readonly Edge[];
   /** Animate this screen when the route mounts or leaves. */
   motion?: ScreenTransitionProps['motion'];
 }
@@ -34,7 +42,9 @@ export interface ScreenProps extends Omit<ColumnProps, 'padding' | 'scale'> {
  * its children inside the safe area and above the software keyboard, lays
  * them out as a column and moves focus between them. The column is inset
  * rather than padded, so a `Spacer` shares exactly the space inside the safe
- * area. The geometry is computed when the viewport changes, never per frame.
+ * area. The geometry is computed when the window or its insets change, never
+ * per frame. The children see the edges it applies as consumed
+ * (`useInsets()`), so a `SafeArea` inside does not apply them again.
  */
 export function Screen(props: ScreenProps): JSX.Element {
   const scope = useContext(AppScope);
@@ -45,10 +55,14 @@ export function Screen(props: ScreenProps): JSX.Element {
     'fit',
     'padding',
     'gap',
+    'safeAreaEdges',
     'children',
   ]);
+  const edges = () => local.safeAreaEdges ?? allEdges;
   const frame = createMemo(() => {
-    const v = viewport();
+    const v = windowSize();
+    const area = insets('safeArea');
+    const safe = (edge: Edge) => (edges().includes(edge) ? area[edge] : 0);
     const design = local.designSize ?? scope?.designSize;
     const scale = design
       ? Math.min(v.width / design.width, v.height / design.height)
@@ -64,10 +78,10 @@ export function Screen(props: ScreenProps): JSX.Element {
       Math.max(0, edge - bar) / scale + pad;
     // The keyboard covers the bottom of the screen whether or not the safe
     // area already reserves it: take the larger of the two, once, here.
-    const bottom = Math.max(v.safeArea.bottom, v.keyboardInset);
-    const left = inset(v.safeArea.left, barX);
-    const top = inset(v.safeArea.top, barY);
-    const w = width - left - inset(v.safeArea.right, barX);
+    const bottom = Math.max(safe('bottom'), keyboard().height);
+    const left = inset(safe('left'), barX);
+    const top = inset(safe('top'), barY);
+    const w = width - left - inset(safe('right'), barX);
     const h = height - top - inset(bottom, barY);
     return {
       scale,
@@ -82,8 +96,8 @@ export function Screen(props: ScreenProps): JSX.Element {
   return (
     <ScreenTransition
       motion={local.motion ?? false}
-      width={viewport().width}
-      height={viewport().height}
+      width={windowSize().width}
+      height={windowSize().height}
       color={theme().colors.background}
     >
       <Column
@@ -99,7 +113,9 @@ export function Screen(props: ScreenProps): JSX.Element {
         gap={(local.gap as number | undefined) ?? theme().spacing(6)}
         flexBoundary="fixed"
       >
-        {local.children as JSX.Element}
+        <InsetScope consume={edges()} scale={frame().scale}>
+          {local.children as JSX.Element}
+        </InsetScope>
       </Column>
     </ScreenTransition>
   );

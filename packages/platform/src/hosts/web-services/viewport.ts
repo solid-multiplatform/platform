@@ -1,6 +1,25 @@
-import { updateViewport, zeroInsets } from '../../sdk/viewport.js';
+import { updateViewport, type KeyboardAnimation } from '../../sdk/viewport.js';
 import { bindColorScheme } from '../../sdk/theme.jsx';
 import { setCapabilities } from '../../sdk/capabilities.js';
+
+/**
+ * How the keyboard moves on Android, where Chromium has the VirtualKeyboard
+ * API: the synced IME animation (`WindowInsetsAnimation`). `geometrychange`
+ * gives only the keyboard's end rectangle; that it fires as the keyboard
+ * starts to move is assumed, not measured on a device.
+ */
+const KEYBOARD_DURATION = 285;
+const KEYBOARD_EASING = 'cubic-bezier(0.2, 0, 0, 1)';
+const keyboardAnimation: KeyboardAnimation = {
+  duration: KEYBOARD_DURATION,
+  easing: KEYBOARD_EASING,
+};
+
+/** The VirtualKeyboard API (Chromium); not yet in TypeScript's DOM types. */
+interface VirtualKeyboard extends EventTarget {
+  overlaysContent: boolean;
+  readonly boundingRect: DOMRectReadOnly;
+}
 
 export function bindBrowserViewport(root: HTMLElement) {
   setCapabilities('web');
@@ -10,26 +29,38 @@ export function bindBrowserViewport(root: HTMLElement) {
   probe.style.cssText =
     'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
   root.appendChild(probe);
-  const visual = window.visualViewport;
+  // With the VirtualKeyboard API the page keeps its size and the scene
+  // avoids the keyboard itself; the visual viewport is then not needed.
+  const virtual = (navigator as { virtualKeyboard?: VirtualKeyboard })
+    .virtualKeyboard;
+  const overlaid = virtual?.overlaysContent;
+  if (virtual) virtual.overlaysContent = true;
+  const visual = virtual ? null : window.visualViewport;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let density: MediaQueryList | undefined;
-  const update = () => {
-    const { width, height, bottom } = root.getBoundingClientRect();
+  /** The part of the root the keyboard covers, in CSS pixels. */
+  const covered = (box: DOMRect): number => {
+    if (virtual) {
+      const keys = virtual.boundingRect;
+      return Math.max(
+        0,
+        Math.min(box.bottom, keys.bottom) - Math.max(box.top, keys.top),
+      );
+    }
+    // The visual viewport is the page less the keyboard, divided by the
+    // zoom: measured in page pixels, so a zoomed page still reports it.
+    return visual ? Math.max(0, box.height - visual.height * visual.scale) : 0;
+  };
+  const publish = (animation?: KeyboardAnimation) => {
+    const box = root.getBoundingClientRect();
     const style = getComputedStyle(probe);
     updateViewport({
-      width,
-      height,
+      width: box.width,
+      height: box.height,
       scale: window.devicePixelRatio || 1,
-      keyboardInset:
-        visual && visual.scale === 1
-          ? Math.max(0, bottom - visual.height - visual.offsetTop)
-          : 0,
-      ime: {
-        ...zeroInsets,
-        bottom:
-          visual && visual.scale === 1
-            ? Math.max(0, bottom - visual.height - visual.offsetTop)
-            : 0,
+      keyboard: {
+        height: covered(box),
+        ...(animation && { animation }),
       },
       safeArea: {
         top: parseFloat(style.paddingTop) || 0,
@@ -40,6 +71,8 @@ export function bindBrowserViewport(root: HTMLElement) {
       reducedMotion: motion.matches,
     });
   };
+  const update = () => publish();
+  const keyboardMoved = () => publish(keyboardAnimation);
   const trackDensity = () => {
     density?.removeEventListener('change', trackDensity);
     density = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
@@ -48,15 +81,16 @@ export function bindBrowserViewport(root: HTMLElement) {
   };
   const observer = new ResizeObserver(update);
   observer.observe(root);
+  virtual?.addEventListener('geometrychange', keyboardMoved);
   visual?.addEventListener('resize', update);
-  visual?.addEventListener('scroll', update);
   motion.addEventListener('change', update);
   trackDensity();
   return () => {
     observer.disconnect();
     density?.removeEventListener('change', trackDensity);
+    virtual?.removeEventListener('geometrychange', keyboardMoved);
+    if (virtual) virtual.overlaysContent = overlaid === true;
     visual?.removeEventListener('resize', update);
-    visual?.removeEventListener('scroll', update);
     motion.removeEventListener('change', update);
     stopScheme();
     probe.remove();

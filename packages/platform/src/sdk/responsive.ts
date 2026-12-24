@@ -1,5 +1,5 @@
-import type { Accessor } from 'solid-js';
-import { viewport } from './viewport.js';
+import { createMemo, createRoot, type Accessor } from 'solid-js';
+import { windowSize } from './viewport.js';
 
 export type Breakpoint = 'compact' | 'medium' | 'expanded';
 
@@ -26,12 +26,17 @@ export function breakpointFor(
   return 'compact';
 }
 
+// One memo for the app: a reader runs again when the class changes, not on
+// every resize, and never for insets or the keyboard.
+const windowClass = createRoot(() =>
+  createMemo(() => breakpointFor(windowSize().width)),
+);
+
 /**
- * Reactive window class from the viewport signal. This is the Flutter
+ * Reactive window class from the window's width. This is the Flutter
  * `LayoutBuilder` / CSS media-query contract without a platform-specific hook.
  */
-export const breakpoint: Accessor<Breakpoint> = () =>
-  breakpointFor(viewport().width);
+export const breakpoint: Accessor<Breakpoint> = () => windowClass();
 
 /** Alias for `breakpoint`, mirroring the other `use…` accessors. */
 export const useBreakpoint: Accessor<Breakpoint> = breakpoint;
