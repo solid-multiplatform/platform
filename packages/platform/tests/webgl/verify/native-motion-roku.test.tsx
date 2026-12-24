@@ -105,7 +105,7 @@ async function measure(id: string, run: () => void): Promise<Measured> {
   const result: JsClockResult = await measureJsClock(() =>
     probe!.sleep(RUN_MS - GRACE_MS),
   );
-  // A run in flight ends at its deadline on the fake (no end report).
+  // A native run ends with the fake's 'stopped' report at its duration.
   await settleScene({ maxMs: 1500 });
   const idle = idleAt.find((t) => t > movedAt);
   const row: Measured = {

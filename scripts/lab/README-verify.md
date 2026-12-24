@@ -147,7 +147,7 @@ fling. It is held idle on four backends:
 | `verify/scene-idle-dom.test.tsx`          | the DOM test backend in jsdom (the form a unit test copies) | 3       | about 1 s                                 |
 | `webgl/verify/scene-idle-webgl.test.tsx`  | WebGL in Chromium                                           | 24      | about 10 s (13 to 15 s)                   |
 | `webgl/verify/scene-idle-canvas.test.tsx` | Canvas 2D in Chromium                                       | 24      | about 10 s (13 to 15 s)                   |
-| `webgl/verify/scene-idle-roku.test.tsx`   | `rokuLikeProduction()` on the in-browser SceneGraph fake    | 24      | about 12 s (14 to 15 s)                   |
+| `webgl/verify/scene-idle-roku.test.tsx`   | `rokuLikeProduction()` on the in-browser SceneGraph fake    | 24      | about 10 s (12 to 15 s)                   |
 
 ```sh
 cd packages/platform
@@ -221,9 +221,10 @@ pass. Keys are `<scenario>.<move>@roku:js-clock:<site>`.
 - The control: a test-only scenario that writes `x` from a
   `requestAnimationFrame` loop must fail `expectNoJsClock`.
 
-On the fake, a native run never gets a `stopped` report: it ends at its
-deadline (its duration plus 250 ms) and logs `ROKU_MOTION_LOST`. That is
-expected; do not wait for completion. The test builds on scheduling, not on
+The fake models SceneGraph's `Animation` nodes and reports each native run's
+`stopped` at the end of its duration, so the time until `idle` is the run's
+own (about 190 ms for a Row step, 300 ms for a Column step), and the run's end
+costs a flush or two inside the measured window. The test builds on scheduling, not on
 the host's hooks, so it stays when the roku track replaces the host and the
 frame clock. Passing it on the fake makes an animation preview, not shipped
 (CLAUDE.md rule 6): record it on a device with the `device-lab` skill.
