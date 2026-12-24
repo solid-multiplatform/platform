@@ -70,6 +70,21 @@ JS
 # An icon of the app's own is staged with the framework's set, on every target.
 mkdir -p assets/icons/png
 cp "$scratch/package/assets/icons/png/check.png" assets/icons/png/app-own.png
+# Package metadata from the config: a display name that needs escaping, a
+# vendor, a privilege, and a webOS launcher icon of the app's own.
+cp "$scratch/package/assets/icons/png/close.png" assets/tv-icon.png
+node --input-type=module -e '
+  import {readFileSync, writeFileSync} from "node:fs";
+  const config = JSON.parse(readFileSync("solid-platform.config.json"));
+  Object.assign(config, {
+    displayName: "Smoke & \"Co\" <TV>",
+    icons: { webos: "assets/tv-icon.png" },
+    tizen: { privileges: ["http://developer.samsung.com/privilege/productinfo"] },
+    webos: { vendor: "Smoke & Co" },
+  });
+  writeFileSync("solid-platform.config.json", JSON.stringify(config, null, 2));
+'
+tv_check=$framework/tests/cli/tv-manifest-check.mjs
 corepack pnpm build web
 node "$framework/tests/cli/browser-smoke.mjs" targets/web/dist
 # The framework's icons travel in the packed package and are served beside
@@ -80,9 +95,17 @@ done
 grep -Fq 'icons: "./icons"' targets/web/work/main.ts
 cp plugins/greeting/web/index.mjs plugins/greeting/tizen/index.mjs
 corepack pnpm build tizen
+# `build` makes the app directory; `package` writes the manifest and packs it.
+test ! -e targets/tizen/dist/config.xml
 node "$framework/tests/cli/browser-smoke.mjs" targets/tizen/dist --tv
 test -f targets/tizen/dist/icons/close.png
 test -f targets/tizen/dist/icons/app-own.png
+# No signing profile in CI: the unsigned app directory, with its config.xml.
+corepack pnpm platform package tizen
+node "$tv_check" targets/tizen/dist
+grep -Fq 'required_version="6.5"' targets/tizen/dist/config.xml
+grep -Fq '<name>Smoke &amp; &quot;Co&quot; &lt;TV&gt;</name>' targets/tizen/dist/config.xml
+grep -Fq '<tizen:privilege name="http://developer.samsung.com/privilege/productinfo"/>' targets/tizen/dist/config.xml
 corepack pnpm build tizen --legacy
 node "$framework/tests/cli/browser-smoke.mjs" targets/tizen/dist-legacy --tv --video
 if [[ "$(uname -s)/$(uname -m)" == Linux/x86_64 ]]; then
@@ -97,22 +120,50 @@ for tv in webos vizio; do
     node "$framework/tests/cli/browser-smoke.mjs" "targets/$tv/dist" --tv
   fi
 done
+test ! -e targets/webos/dist/appinfo.json
+test ! -e targets/webos/dist-package
+# The configured launcher icon replaces the template's.
+cmp assets/tv-icon.png targets/webos/dist/icon.png
+# The webOS package is an .ipk named by the id and version in the config.
+corepack pnpm platform package webos
+ipk=targets/webos/dist-package/dev.solidapp.asmokeapp_0.1.0_all.ipk
+test -f "$ipk"
+# What a TV installs: the modern .ipk's app directory, checked and driven.
+if command -v ar >/dev/null; then
+  package_root="$scratch/webos-package"
+  mkdir -p "$package_root"
+  ar p "$ipk" data.tar.gz | tar xz -C "$package_root"
+  manifest=$(find "$package_root" -name appinfo.json -print -quit)
+  test -n "$manifest"
+  node "$tv_check" "$(dirname "$manifest")"
+  node --input-type=module -e '
+    import assert from "node:assert/strict";
+    import {readFileSync} from "node:fs";
+    const app = JSON.parse(readFileSync(process.argv[1]));
+    assert.equal(app.title, "Smoke & \"Co\" <TV>");
+    assert.equal(app.vendor, "Smoke & Co");
+  ' "$manifest"
+  cmp assets/tv-icon.png "$(dirname "$manifest")/icon.png"
+  node "$framework/tests/cli/browser-smoke.mjs" "$(dirname "$manifest")" --tv --video
+  echo "webOS .ipk extracted, checked and driven: $ipk"
+else
+  echo 'webOS .ipk not extracted: no ar on this machine'
+fi
 if [[ "$(uname -s)/$(uname -m)" == Linux/x86_64 ]]; then
-  corepack pnpm build webos --legacy
+  corepack pnpm platform package webos --legacy
   ipk=(targets/webos/dist-legacy-package/*.ipk)
   package_root="$scratch/webos-legacy-package"
   mkdir -p "$package_root"
   ar p "${ipk[0]}" data.tar.gz | tar xz -C "$package_root"
   manifest=$(find "$package_root" -name appinfo.json -print -quit)
   test -n "$manifest"
+  node "$tv_check" "$(dirname "$manifest")"
   bash "$framework/tests/cli/chromium38.sh" "$(dirname "$manifest")"
 fi
 # The PS4's empty-space click is Select, not a no-op.
 cp plugins/greeting/web/index.mjs plugins/greeting/ps4/index.mjs
 corepack pnpm build ps4
 node "$framework/tests/cli/browser-smoke.mjs" targets/ps4/dist --tv --empty-selects
-# The webOS build ends in an .ipk named by the id and version in the config.
-test -f targets/webos/dist-package/dev.solidapp.asmokeapp_0.1.0_all.ipk
 corepack pnpm build roku
 python3 - <<'PY'
 from zipfile import ZipFile
@@ -145,5 +196,6 @@ node --input-type=module -e '
 '
 corepack pnpm build web
 node "$framework/tests/cli/browser-smoke.mjs" targets/web/dist
-corepack pnpm build tizen
+corepack pnpm platform package tizen
 grep -Fq 'version="0.2.0"' targets/tizen/dist/config.xml
+node "$tv_check" targets/tizen/dist

@@ -2119,7 +2119,7 @@
             },
             "webos,vizio": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; each build is driven in Chromium; the webOS `.ipk` is asserted)"
+              "evidence": "packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; each build is driven in Chromium, and `build` writes no package)"
             },
             "ps4": {
               "status": "tested",
@@ -2344,11 +2344,12 @@
           "cells": {
             "tizen": {
               "status": "preview",
-              "note": "The `.wgt` is made only when `TIZEN_SECURITY_PROFILE` is set; CI does not set it."
+              "note": "`package tizen` writes `config.xml`, which `tests/cli/tv-manifest-check.mjs` checks in projects-smoke (ids, internet privilege, access, required_version). The signed `.wgt` is made only with a signing profile, which CI does not have; no Tizen TV or emulator has run a package."
             },
             "webos": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; the .ipk is asserted at targets/webos/dist-package, and its legacy counterpart is extracted and run in Chromium 38 to verify Canvas 2D drawing and activation)"
+              "evidence": "packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; `package webos` makes the .ipk; it is extracted, its appinfo.json checked by tests/cli/tv-manifest-check.mjs and its app driven in Chromium, and the legacy .ipk is extracted and run in Chromium 38 to verify Canvas 2D drawing and activation)",
+              "note": "Back with `disableBackHistoryAPI` is not verified on a webOS TV or simulator."
             },
             "vizio": {
               "status": "unavailable",

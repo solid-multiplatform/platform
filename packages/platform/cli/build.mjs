@@ -1,6 +1,5 @@
 import { nativeDev } from './native-dev.mjs';
-import { packageTV } from './tv-package.mjs';
-import { stageSources, browserTVs, tvBrowsers } from './variants.mjs';
+import { stageSources, tvBrowsers } from './variants.mjs';
 import { CliError } from './context.mjs';
 import { requireHostDesktopCli } from './host-desktop.mjs';
 import {
@@ -14,7 +13,7 @@ import {
   rokuComponentEntry,
 } from './app-entry.mjs';
 import { iconPlace, stageIcons } from './icons.mjs';
-import { buildWithPhoneBranding } from './phone-branding.mjs';
+import { buildWithPhoneBranding, pick } from './phone-branding.mjs';
 import { applyAndroidConfig } from './android-manifest.mjs';
 import { syncNativeAppLinks } from './native-links.mjs';
 import { applyAppleVideoConfig } from './apple-video.mjs';
@@ -277,7 +276,7 @@ function buildTarget(root, target, dev, legacy, device) {
   }
   if (target === 'web') {
     const publicDir = path.join(dir, 'public');
-    const appName = project(root).name;
+    const { name: appName, displayName } = project(root);
     if (!existsSync(path.join(publicDir, 'sw.js')))
       copy(
         path.join(framework, 'cli/templates/web/sw.js'),
@@ -286,7 +285,10 @@ function buildTarget(root, target, dev, legacy, device) {
     if (!existsSync(path.join(publicDir, 'manifest.webmanifest')))
       write(
         path.join(publicDir, 'manifest.webmanifest'),
-        template('web/manifest.webmanifest', { APP_NAME: appName }),
+        template('web/manifest.webmanifest', {
+          // The value goes inside JSON strings.
+          APP_NAME: JSON.stringify(displayName ?? appName).slice(1, -1),
+        }),
       );
     if (!existsSync(path.join(publicDir, 'icon.png')))
       copy(
@@ -493,8 +495,21 @@ export function mount(host = { target: '${target}' }) {
       target,
       ['pnpm', dev ? 'dev' : 'build', ...(legacy ? ['--mode', 'legacy'] : [])],
     );
-    if (!dev && browserTVs.includes(target))
-      packageTV(dir, target, project(root).name, legacy, project(root));
+    // The launcher icon the Tizen and webOS manifests name: the app's own,
+    // else the template's that Vite copied from public/.
+    const icon =
+      (target === 'tizen' || target === 'webos') &&
+      pick(project(root).icons, target);
+    if (icon) {
+      if (!/\.png$/i.test(icon))
+        throw new Error(
+          `${project(root).source}: icons: the ${target} launcher icon must be a PNG file: ${icon}`,
+        );
+      copy(
+        path.resolve(root, icon),
+        path.join(dir, legacy ? 'dist-legacy' : 'dist', 'icon.png'),
+      );
+    }
   }
 }
 

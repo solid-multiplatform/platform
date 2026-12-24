@@ -1,15 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import path from 'node:path';
-import { readFileSync } from 'node:fs';
 import { loadConfig, validateConfig } from '../../../cli/config.mjs';
 import { project } from '../../../cli/files.mjs';
-import { packageTV } from '../../../cli/tv-package.mjs';
 import { scratch } from './helpers.mjs';
 
 const good = {
   id: 'com.example.app',
   name: 'my-app',
+  displayName: 'My App & Co.',
   version: '1.4.0',
   targets: ['web', 'roku', 'android-tv'],
   app: {
@@ -30,6 +28,12 @@ const good = {
     },
     tizen: { profile: 'release' },
   },
+  tizen: {
+    packageId: 'Ab3dE5gH9k',
+    access: ['*', 'https://*.example.com', 'http://192.0.2.1:8080'],
+    privileges: ['http://developer.samsung.com/privilege/productinfo'],
+  },
+  webos: { vendor: 'Example Inc.' },
 };
 
 // assert.throws matches a pattern against "Error: message"; these patterns
@@ -118,6 +122,45 @@ test('optional sections get empty defaults', () => {
   });
   assert.equal(config.id, undefined);
   assert.equal(config.version, undefined);
+  // The TV packages' defaults live in tv-package.mjs: the name, every origin,
+  // the vendor the webOS packages have always named.
+  assert.equal(config.displayName, undefined);
+  assert.deepEqual(config.tizen, {
+    packageId: undefined,
+    access: undefined,
+    privileges: [],
+  });
+  assert.deepEqual(config.webos, { vendor: undefined });
+});
+
+test('with webOS among the targets, the id follows LG rules', () => {
+  const webos = { name: 'my-app', targets: ['web', 'webos'] };
+  for (const id of [
+    'com.Example.app',
+    'com.example.my_app',
+    'com.palm.thing',
+  ]) {
+    throwsMessage(
+      () => validateConfig({ ...webos, id }, 'solid-platform.config.json'),
+      /^solid-platform\.config\.json: id: (a webOS app id has only lowercase|webOS reserves)/,
+    );
+    // The shared reverse-DNS rule alone, for the other targets.
+    assert.equal(
+      validateConfig({ ...webos, targets: ['web', 'tizen'], id }).id,
+      id,
+    );
+  }
+  for (const id of ['com.lge', 'com.webos.app', 'com.palmdts.x'])
+    throwsMessage(
+      () => validateConfig({ ...webos, id }, 'app.json'),
+      /^app\.json: id: webOS reserves ids under com\.palm/,
+    );
+  for (const id of [
+    'com.example.my-app',
+    'dev.solidapp.amyapp',
+    'com.lgeapps.x',
+  ])
+    assert.equal(validateConfig({ ...webos, id }).id, id);
 });
 
 test('each mistake is reported with the file and the key path', () => {
@@ -214,6 +257,59 @@ test('each mistake is reported with the file and the key path', () => {
       { ...good, app: { theme: 'blue' } },
       /^app\.json: app\.theme: expected one of system, light, dark$/,
     ],
+    [
+      { ...good, displayName: ' ' },
+      /^app\.json: displayName: expected a non-empty string$/,
+    ],
+    [
+      { ...good, displayName: 4 },
+      /^app\.json: displayName: expected a non-empty string$/,
+    ],
+    [
+      { ...good, tizen: [] },
+      /^app\.json: tizen: expected \{ packageId, access, privileges \}$/,
+    ],
+    [
+      { ...good, tizen: { packageId: 'abc' } },
+      /^app\.json: tizen\.packageId: expected 10 letters and digits$/,
+    ],
+    [
+      { ...good, tizen: { packageId: 'Ab3dE5gH9-' } },
+      /^app\.json: tizen\.packageId: /,
+    ],
+    [
+      { ...good, tizen: { profile: 'release' } },
+      /^app\.json: tizen\.profile: unknown key \(known: packageId, access, privileges\)$/,
+    ],
+    [
+      { ...good, tizen: { access: '*' } },
+      /^app\.json: tizen\.access: expected an array of strings$/,
+    ],
+    [
+      { ...good, tizen: { access: [] } },
+      /^app\.json: tizen\.access: expected at least one origin$/,
+    ],
+    [
+      { ...good, tizen: { access: ['*', 'example.com'] } },
+      /^app\.json: tizen\.access\[1\]: expected "\*" or an origin/,
+    ],
+    [
+      { ...good, tizen: { access: ['https://example.com/path'] } },
+      /^app\.json: tizen\.access\[0\]: /,
+    ],
+    [
+      { ...good, tizen: { privileges: ['internet'] } },
+      /^app\.json: tizen\.privileges\[0\]: expected a privilege URI/,
+    ],
+    [{ ...good, webos: 'LG' }, /^app\.json: webos: expected \{ vendor \}$/],
+    [
+      { ...good, webos: { vendor: '' } },
+      /^app\.json: webos\.vendor: expected a non-empty string$/,
+    ],
+    [
+      { ...good, webos: { title: 'x' } },
+      /^app\.json: webos\.title: unknown key \(known: vendor\)$/,
+    ],
   ];
   for (const [raw, expected] of cases)
     throwsMessage(() => validateConfig(raw, 'app.json'), expected);
@@ -290,19 +386,4 @@ test('loading reports a missing, unreadable or invalid file by name', (t) => {
       ),
     /^solid-platform\.config\.mjs: /,
   );
-});
-
-test('the Tizen package takes its version from the config, else the old constant', (t) => {
-  const saved = process.env.TIZEN_SECURITY_PROFILE;
-  delete process.env.TIZEN_SECURITY_PROFILE;
-  t.after(() => {
-    if (saved !== undefined) process.env.TIZEN_SECURITY_PROFILE = saved;
-  });
-  const root = scratch(t);
-  const xml = () => readFileSync(path.join(root, 'dist/config.xml'), 'utf8');
-  packageTV(root, 'tizen', 'my-app', false);
-  assert.match(xml(), / version="0\.2\.0" /);
-  packageTV(root, 'tizen', 'my-app', false, { version: '3.1.4-beta.2' });
-  assert.match(xml(), / version="3\.1\.4" /);
-  assert.match(xml(), /id="https:\/\/solid\.app\/my-app"/);
 });

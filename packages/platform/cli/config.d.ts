@@ -80,6 +80,41 @@ export interface DesktopConfig {
   titleBar?: 'native' | 'custom' | 'hidden';
 }
 
+/** What the Tizen package declares besides the app. */
+export interface TizenConfig {
+  /**
+   * The package id: ten letters and digits. By default it is derived from
+   * `id`, so renaming the app keeps it. Set it to keep the id of an app that
+   * already shipped with one from Tizen Studio or Samsung Seller Office.
+   */
+  packageId?: string;
+  /**
+   * The network origins the app may reach (`<access>` in `config.xml`): `*`,
+   * the default, for any; or origins such as `https://api.example.com`, where
+   * `https://*.example.com` also allows the subdomains. Without an origin a
+   * Tizen app loads nothing from the network.
+   */
+  access?: string[];
+  /**
+   * More privileges, as URIs such as
+   * `http://developer.samsung.com/privilege/productinfo`. The internet and
+   * remote-key privileges are always declared.
+   */
+  privileges?: string[];
+}
+
+/** What the webOS package declares besides the app. */
+export interface WebosConfig {
+  /** The app's owner, shown in the launcher and the app info dialog. */
+  vendor?: string;
+}
+
+/** What the video package may do beyond playing. */
+export interface VideoConfig {
+  pictureInPicture?: boolean;
+  backgroundPlayback?: boolean;
+}
+
 export interface SolidPlatformConfig {
   /** Fonts, design size and theme of the app. */
   app?: AppConfig;
@@ -87,17 +122,30 @@ export interface SolidPlatformConfig {
   desktop?: DesktopConfig;
   /**
    * Reverse-DNS application id, such as `com.example.app`. Used for the webOS
-   * app id and to start the app on Android. Native projects keep the id that
-   * `init` wrote into `targets/<target>/nativescript.config.ts`.
+   * app id, the Tizen ids and to start the app on Android. Native projects
+   * keep the id that `init` wrote into
+   * `targets/<target>/nativescript.config.ts`. When `webos` is a target the
+   * id has only lowercase letters, digits, `-` and `.`, and is not under
+   * LG's com.palm, com.palmdts, com.webos or com.lge.
    */
   id?: string;
   /** Lowercase letters, digits and hyphens; up to 50 characters. */
   name: string;
+  /**
+   * The name people see: the Tizen and webOS launchers and the web app
+   * manifest. Defaults to `name`.
+   */
+  displayName?: string;
   /** `major.minor.patch`, written into Tizen and webOS package manifests. */
   version?: string;
   /** The targets this app builds. Each has a directory under `targets/`. */
   targets: TargetName[];
-  /** One icon file, or files by size or purpose. Paths are relative to the app root. */
+  /**
+   * One icon file, or files by size or purpose. Paths are relative to the
+   * app root. The phones and the Tizen and webOS launchers take the entry
+   * named after the target, else `default`, else the largest `NxN` entry;
+   * the TV launcher icon is a PNG.
+   */
   icons?: string | Record<string, string>;
   /** One splash image, or files by purpose. Paths are relative to the app root. */
   splash?: string | Record<string, string>;
@@ -111,6 +159,12 @@ export interface SolidPlatformConfig {
   services?: string[];
   /** Signing settings by target. Passwords are named by environment variable, never stored. */
   signing?: Partial<Record<TargetName, SigningSettings>>;
+  /** What the video package may do beyond playing; the build writes each into the app's manifest. */
+  video?: VideoConfig;
+  /** The Tizen package's ids, network origins and privileges. */
+  tizen?: TizenConfig;
+  /** The webOS package's vendor. */
+  webos?: WebosConfig;
 }
 
 /** What targets receive as `ctx.config`: validated, with the optional lists filled in. */
@@ -120,6 +174,9 @@ export interface ResolvedConfig extends SolidPlatformConfig {
   deepLinks: { schemes: string[]; hosts: string[] };
   services: string[];
   signing: Partial<Record<TargetName, SigningSettings>>;
+  video: Required<VideoConfig>;
+  tizen: TizenConfig & { privileges: string[] };
+  webos: WebosConfig;
   /** The file the settings came from. */
   source: string;
 }

@@ -334,7 +334,8 @@ Notes:
 Notes:
 
 - Web app with service worker and manifest, web: CI builds it; no test checks the service worker or the manifest.
-- Browser TV package (Tizen `.wgt`, webOS `.ipk`), tizen: The `.wgt` is made only when `TIZEN_SECURITY_PROFILE` is set; CI does not set it.
+- Browser TV package (Tizen `.wgt`, webOS `.ipk`), tizen: `package tizen` writes `config.xml`, which `tests/cli/tv-manifest-check.mjs` checks in projects-smoke (ids, internet privilege, access, required_version). The signed `.wgt` is made only with a signing profile, which CI does not have; no Tizen TV or emulator has run a package.
+- Browser TV package (Tizen `.wgt`, webOS `.ipk`), webos: Back with `disableBackHistoryAPI` is not verified on a webOS TV or simulator.
 - Browser TV package (Tizen `.wgt`, webOS `.ipk`), vizio: The build output is a hosted web app; there is no package step.
 - Desktop archive (`.tar.gz` with runtime), desktop-windows, desktop-macos: Windows and macOS app packaging is not implemented; the runtime itself is released for all three (`solid-desktop-linux-x64`, `solid-desktop-darwin-arm64`, `solid-desktop-win32-x64`).
 
@@ -532,7 +533,7 @@ Notes:
 - `solid-platform init`, ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple)
 - `solid-platform build <target>`, web: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; the build is then loaded in Chromium)
 - `solid-platform build <target>`, tizen: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; build and build --legacy, each then loaded in Chromium)
-- `solid-platform build <target>`, webos, vizio: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; each build is driven in Chromium; the webOS `.ipk` is asserted)
+- `solid-platform build <target>`, webos, vizio: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; each build is driven in Chromium, and `build` writes no package)
 - `solid-platform build <target>`, ps4: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; the ES2017 build is driven in Chromium with the TV stage and pointer checks)
 - `solid-platform build <target>`, roku: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; the channel zip's contents are asserted)
 - `solid-platform build <target>`, android, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; the debug APK's contents are asserted for the TV and the phone matrix entries)
@@ -550,7 +551,7 @@ Notes:
 - `solid-platform add video <release.tgz>`, android, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; the Media3 player is asserted inside the APK, for the TV and the phone)
 - `solid-platform add video <release.tgz>`, ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; the added adapter plays a clip in a simulator)
 - `solid-platform add desktop [<tarball> | <url> | none]`, desktop-linux: packages/platform/tests/cli/desktop-smoke.sh (desktop-runtime.yml: linux; `add desktop <tgz>` installs the packed host into a generated app, which then builds and runs)
-- Browser TV package (Tizen `.wgt`, webOS `.ipk`), webos: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; the .ipk is asserted at targets/webos/dist-package, and its legacy counterpart is extracted and run in Chromium 38 to verify Canvas 2D drawing and activation)
+- Browser TV package (Tizen `.wgt`, webOS `.ipk`), webos: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; `package webos` makes the .ipk; it is extracted, its appinfo.json checked by tests/cli/tv-manifest-check.mjs and its app driven in Chromium, and the legacy .ipk is extracted and run in Chromium 38 to verify Canvas 2D drawing and activation)
 - Roku channel zip, roku: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; opens the zip and asserts its components)
 - Android debug APK, android, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; asserts the APK and its three ABI slices for the TV and the phone; not installed on a device in CI)
 - Apple simulator app, ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; installed and launched in a simulator)

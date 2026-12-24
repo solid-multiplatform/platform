@@ -16,6 +16,7 @@ const legacyFile = 'solid-platform.json';
 const known = new Set([
   'id',
   'name',
+  'displayName',
   'version',
   'targets',
   'desktop',
@@ -26,8 +27,19 @@ const known = new Set([
   'video',
   'signing',
   'app',
+  'tizen',
+  'webos',
 ]);
 const appKeys = ['fonts', 'designSize', 'theme'];
+const tizenKeys = ['packageId', 'access', 'privileges'];
+// A Tizen access origin: scheme://host[:port], where `*.` before the host
+// adds its subdomains. The host is a DNS name, an IPv4 address or a single
+// label such as localhost.
+const label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
+const origin = new RegExp(
+  `^[a-z][a-z0-9+.-]*://(?:\\*\\.)?${label}(?:\\.${label})*(?::\\d{1,5})?$`,
+  'i',
+);
 const themes = ['system', 'light', 'dark'];
 // A value under one of these keys would be a credential written into the
 // project. Signing settings name environment variables instead.
@@ -86,7 +98,25 @@ export function validateConfig(raw, source = 'config', allowed = available) {
         'id',
         'expected a reverse-DNS application id such as com.example.app',
       );
+    // LG's rules for a webOS app id.
+    if (config.targets.includes('webos')) {
+      if (!/^[a-z0-9.-]+$/.test(config.id))
+        fail(
+          'id',
+          'a webOS app id has only lowercase letters, digits, "-" and "."',
+        );
+      if (/^com\.(?:palm|palmdts|webos|lge)(?:\.|$)/.test(config.id))
+        fail(
+          'id',
+          'webOS reserves ids under com.palm, com.palmdts, com.webos and com.lge',
+        );
+    }
   }
+  if (
+    config.displayName !== undefined &&
+    (typeof config.displayName !== 'string' || !config.displayName.trim())
+  )
+    fail('displayName', 'expected a non-empty string');
   if (config.version !== undefined) {
     if (
       typeof config.version !== 'string' ||
@@ -185,6 +215,49 @@ export function validateConfig(raw, source = 'config', allowed = available) {
     }
   }
 
+  const tizen = config.tizen ?? {};
+  if (!isObject(tizen))
+    fail('tizen', 'expected { ' + tizenKeys.join(', ') + ' }');
+  for (const key of Object.keys(tizen))
+    if (!tizenKeys.includes(key))
+      fail(
+        'tizen.' + key,
+        'unknown key (known: ' + tizenKeys.join(', ') + ')',
+      );
+  if (
+    tizen.packageId !== undefined &&
+    (typeof tizen.packageId !== 'string' ||
+      !/^[0-9a-zA-Z]{10}$/.test(tizen.packageId))
+  )
+    fail('tizen.packageId', 'expected 10 letters and digits');
+  const access = strings('tizen.access', tizen.access);
+  if (tizen.access !== undefined && !access.length)
+    fail('tizen.access', 'expected at least one origin');
+  access.forEach((value, i) => {
+    if (value !== '*' && !origin.test(value))
+      fail(
+        `tizen.access[${i}]`,
+        'expected "*" or an origin such as https://api.example.com, https://*.example.com or http://192.0.2.1:8080',
+      );
+  });
+  const privileges = strings('tizen.privileges', tizen.privileges);
+  privileges.forEach((value, i) => {
+    if (!/^https?:\/\/[a-z0-9.-]+\/privilege\/[\w.-]+$/i.test(value))
+      fail(
+        `tizen.privileges[${i}]`,
+        'expected a privilege URI such as http://developer.samsung.com/privilege/productinfo',
+      );
+  });
+  const webos = config.webos ?? {};
+  if (!isObject(webos)) fail('webos', 'expected { vendor }');
+  for (const key of Object.keys(webos))
+    if (key !== 'vendor') fail('webos.' + key, 'unknown key (known: vendor)');
+  if (
+    webos.vendor !== undefined &&
+    (typeof webos.vendor !== 'string' || !webos.vendor.trim())
+  )
+    fail('webos.vendor', 'expected a non-empty string');
+
   const app = config.app ?? {};
   if (!isObject(app)) fail('app', 'expected { fonts, designSize, theme }');
   for (const key of Object.keys(app))
@@ -235,6 +308,7 @@ export function validateConfig(raw, source = 'config', allowed = available) {
     app: { fonts: app.fonts, designSize: app.designSize, theme: app.theme },
     id: config.id,
     name: config.name,
+    displayName: config.displayName,
     version: config.version,
     targets: [...config.targets],
     desktop: { titleBar: desktop.titleBar },
@@ -247,6 +321,12 @@ export function validateConfig(raw, source = 'config', allowed = available) {
       backgroundPlayback: video.backgroundPlayback === true,
     },
     signing: config.signing ?? {},
+    tizen: {
+      packageId: tizen.packageId,
+      access: tizen.access === undefined ? undefined : access,
+      privileges,
+    },
+    webos: { vendor: webos.vendor },
     source,
   };
 }
