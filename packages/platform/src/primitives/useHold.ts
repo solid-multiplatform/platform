@@ -1,5 +1,5 @@
 import { createMemo } from 'solid-js';
-import { suppressKeyUntilRelease } from '../core/focusManager.js';
+import { isKeyHeld, suppressKeyUntilRelease } from '../core/focusManager.js';
 import type { ElementNode } from '../core/elementNode.js';
 
 /**
@@ -27,17 +27,23 @@ export type UseHoldProps = {
   holdThreshold?: number;
   performOnEnterImmediately?: boolean;
   /**
-   * Whether a hold must be confirmed by an auto-repeat key-down.
+   * What tells a press that is still down at the threshold from a tap whose
+   * key-up went missing.
    *
-   * `true` (default): a press with neither key-up nor auto-repeat by the
-   * threshold resolves as a tap. `false`: it resolves as a hold, matching the
-   * behavior of the removed `keyHoldOptions`.
+   * Unset (default): the focus manager's {@link isKeyHeld}. The key is held
+   * while no key-up has arrived and either an auto-repeat has arrived or the
+   * host's key-ups are reliable (`Config.keyUpReliable`, false on webOS). So
+   * a held OK is a hold on Roku, which sends no auto-repeat, and a tap on
+   * webOS when OK sends neither key-up nor auto-repeat.
    *
-   * Set this to `false` for a key that emits no auto-repeat but does emit
-   * key-up on real release: the timer alone can then resolve the hold. It does
-   * *not* rescue a key that emits key-up immediately at press time (LG's Back
-   * button does this) — that key-up cancels the timer before it fires, and no
-   * setting can distinguish such a tap from a hold.
+   * `true`: only an auto-repeat confirms a hold; a press with neither key-up
+   * nor auto-repeat by the threshold resolves as a tap. `false`: such a press
+   * resolves as a hold, matching the behavior of the removed
+   * `keyHoldOptions`.
+   *
+   * No setting rescues a key that emits key-up immediately at press time
+   * (LG's Back button does this): that key-up cancels the timer before it
+   * fires, and nothing can distinguish such a tap from a hold.
    */
   holdRequiresRepeat?: boolean;
 };
@@ -50,15 +56,17 @@ export type UseHoldProps = {
  *
  * How a press resolves:
  * - key-down starts the hold timer.
- * - an auto-repeat key-down before the timer fires marks the key as still held;
- *   when the timer fires it resolves to a hold → `onHold`.
  * - if key-up arrives before the timer, it's a tap → `onEnter` (fires
  *   immediately, no latency, on platforms that deliver key-up).
- * - if neither key-up nor auto-repeat arrives, the timer resolves to a tap →
- *   `onEnter` after `holdThreshold` ms. This is the key-up-independent path that
- *   keeps taps working on webOS, at the cost of ~`holdThreshold` ms latency.
- *   Set `holdRequiresRepeat: false` to resolve this ambiguous case as a hold
- *   instead, on platforms that deliver no auto-repeat at all.
+ * - when the timer fires with the key still held (`isKeyHeld`: no key-up, and
+ *   an auto-repeat arrived or the host's key-ups are reliable), it's a hold →
+ *   `onHold`. The focus manager consumes the repeats of keys that act once
+ *   per press (Enter, Back), so this does not depend on the handler seeing
+ *   them; it works on Roku, which sends none.
+ * - otherwise the timer resolves to a tap → `onEnter` after `holdThreshold`
+ *   ms. This is the key-up-independent path that keeps taps working on webOS
+ *   (`Config.keyUpReliable` false), at the cost of ~`holdThreshold` ms
+ *   latency. `holdRequiresRepeat` overrides the choice.
  *
  * Once `onHold` fires the key is still physically down, so the focus manager
  * drops its remaining auto-repeats until it is released. Without that, a hold
@@ -87,9 +95,9 @@ export type UseHoldProps = {
  *   onRightRelease={releaseRight}
  * />
  *
- * `startHold` reads `e.repeat` to detect a hold. Used directly as a `KeyHandler`
- * (above) it gets the event; if you wrap it, forward all of the arguments, or
- * hold detection silently never triggers.
+ * `startHold` reads the press's event to detect a hold. Used directly as a
+ * `KeyHandler` (above) it gets the event; if you wrap it, forward all of the
+ * arguments, or hold detection silently never triggers.
  *
  * @param {UseHoldProps} props - The properties for configuring the hold behavior.
  * @returns {[HoldHandler, HoldHandler]} A tuple of `startHold` and `releaseHold`.
@@ -100,7 +108,7 @@ export function useHold(props: UseHoldProps): [HoldHandler, HoldHandler] {
   const performOnEnterImmediately = createMemo(
     () => props.performOnEnterImmediately ?? false,
   );
-  const holdRequiresRepeat = createMemo(() => props.holdRequiresRepeat ?? true);
+  const holdRequiresRepeat = createMemo(() => props.holdRequiresRepeat);
 
   let holdTimeout = -1;
   let enterFired = false; // onEnter already fired for this press
@@ -150,7 +158,12 @@ export function useHold(props: UseHoldProps): [HoldHandler, HoldHandler] {
 
     holdTimeout = setTimeout(() => {
       holdTimeout = -1;
-      if (repeated || !holdRequiresRepeat()) {
+      const requireRepeat = holdRequiresRepeat();
+      if (
+        repeated ||
+        requireRepeat === false ||
+        (e !== undefined && isKeyHeld(e, requireRepeat === true))
+      ) {
         // Held past the threshold → hold gesture.
         holdFired = true;
         // The key is still down and will keep repeating. Drop those repeats so
@@ -159,8 +172,8 @@ export function useHold(props: UseHoldProps): [HoldHandler, HoldHandler] {
         if (e) suppressKeyUntilRelease(e, fireRelease);
         props.onHold(...press);
       } else if (!enterFired) {
-        // No key-up and no auto-repeat arrived: resolve as a tap so the
-        // primary action still fires on remotes that swallow key-up.
+        // The key is not known to be held: resolve as a tap so the primary
+        // action still fires on remotes that swallow key-up.
         enterFired = true;
         props.onEnter(...press);
       }

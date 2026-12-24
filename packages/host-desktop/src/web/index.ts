@@ -1,11 +1,21 @@
-// The web-standard globals Hermes does not have, written here: events,
-// abort signals, URLs, text encoding, fetch's classes and structured clone.
-// Each module says what of its standard it leaves out; those parts throw.
-import { AbortController, AbortSignal } from './abort.js';
+// The web-standard globals Hermes does not have. Events, abort signals,
+// `DOMException`, URLs and text encoding are the platform's, shared with the
+// other Hermes hosts (@solid-multiplatform/platform/web-standard); fetch's
+// classes, structured clone and `Intl` are written here. Each module says
+// what of its standard it leaves out; those parts throw.
+import {
+  AbortController,
+  AbortSignal,
+  DOMException,
+  Event,
+  EventTarget,
+  installWebStandard,
+  TextDecoder,
+  TextEncoder,
+  URL,
+  URLSearchParams,
+} from '@solid-multiplatform/platform/web-standard';
 import { structuredClone } from './clone.js';
-import { DOMException } from './dom-exception.js';
-import { TextDecoder, TextEncoder } from './encoding.js';
-import { Event, EventTarget } from './events.js';
 import {
   createFetch,
   Headers,
@@ -14,7 +24,6 @@ import {
   type HttpTransport,
 } from './fetch.js';
 import { installIntl } from './intl.js';
-import { URL, URLSearchParams } from './url.js';
 
 export {
   AbortController,
@@ -33,8 +42,14 @@ export {
   URLSearchParams,
 };
 export { installIntl } from './intl.js';
-export { decodeUtf8, encodeUtf8 } from './encoding.js';
-export type { EventInit, EventListener } from './events.js';
+export {
+  decodeUtf8,
+  encodeUtf8,
+} from '@solid-multiplatform/platform/web-standard';
+export type {
+  EventInit,
+  EventListener,
+} from '@solid-multiplatform/platform/web-standard';
 export type {
   BodyInit,
   HeadersInit,
@@ -52,25 +67,17 @@ export type {
  * no timer, no listener.
  */
 export function installWebGlobals(transport?: HttpTransport): void {
+  // `Intl` is a whole namespace, so it is installed by its own module; this
+  // defines the classes only, and builds no formatter.
+  installIntl();
+  installWebStandard();
   const globals: Record<string, unknown> = {
-    AbortController,
-    AbortSignal,
-    DOMException,
-    Event,
-    EventTarget,
     Headers,
     Request,
     Response,
     structuredClone,
-    TextDecoder,
-    TextEncoder,
-    URL,
-    URLSearchParams,
   };
   if (transport !== undefined) globals.fetch = createFetch(transport);
-  // `Intl` is a whole namespace, so it is installed by its own module; this
-  // defines the classes only, and builds no formatter.
-  installIntl();
   const scope = globalThis as Record<string, unknown>;
   for (const name of Object.keys(globals))
     if (typeof scope[name] === 'undefined')

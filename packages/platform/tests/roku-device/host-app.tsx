@@ -66,11 +66,33 @@ const NAMESPACE = 'smp-host-test';
 /** What the services answer, without printing anything that names the device. */
 async function report(): Promise<void> {
   const scope = globalThis as Record<string, unknown>;
+  // The web-standard globals the build installs (hosts/web-standard), and
+  // whether an abort signal can be made and listened to.
+  let abort = 'ok';
+  try {
+    new AbortController().signal.addEventListener('abort', () => {});
+  } catch (error) {
+    abort = String(error);
+  }
   log(
     'GLOBALS ' +
-      ['document', 'window', 'navigator', 'localStorage', 'history', 'location']
+      [
+        'document',
+        'window',
+        'navigator',
+        'localStorage',
+        'history',
+        'location',
+        'URL',
+        'URLSearchParams',
+        'AbortController',
+        'Event',
+        'TextDecoder',
+      ]
         .map((name) => name + '=' + typeof scope[name])
-        .join(' '),
+        .join(' ') +
+      ' abort=' +
+      abort,
   );
   log('SERVICES ' + installedServices().join(','));
   const info = (await deviceInfo()) as Awaited<
