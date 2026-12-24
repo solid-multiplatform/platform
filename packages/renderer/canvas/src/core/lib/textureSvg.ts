@@ -3,15 +3,13 @@ import { type TextureData } from '../textures/Texture.js';
 import { isBase64Image } from './utils.js';
 
 /**
- * Tests if the given location is a SVG
- * @param url
- * @remarks
- * This function is used to determine if the given image url is a SVG
- * image
- * @returns
+ * Tests if the given location is a SVG: a URL ending in .svg (with or
+ * without a query string), or an SVG `data:` URL, percent-encoded or
+ * base64 (the platform's Svg and Icon), which `atob` cannot decode and
+ * createImageBitmap does not take.
  */
 export function isSvgImage(url: string): boolean {
-  return /\.(svg)(\?.*)?$/.test(url);
+  return url.startsWith('data:image/svg+xml') || /\.(svg)(\?.*)?$/.test(url);
 }
 
 /**

@@ -11,7 +11,14 @@ import {
 import { EventHandlers, DefaultKeyMap, FocusNode } from './focusKeyTypes.js';
 import type { JSXElement } from 'solid-js';
 
-export type AnimationSettings = Partial<lngr.AnimationSettings>;
+export type AnimationSettings = Partial<lngr.AnimationSettings> & {
+  /**
+   * What the run is for. `'gesture'` continues the user's own gesture (a
+   * fling, a rubber-band return) and keeps its motion under Reduced Motion;
+   * other runs land at once there. Backends ignore it.
+   */
+  role?: 'ui' | 'scroll' | 'gesture';
+};
 
 export type AddColorString<T> = {
   [K in keyof T]: K extends `color${string}` ? string | number : T[K];
