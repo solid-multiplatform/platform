@@ -137,6 +137,10 @@ describe.runIf(plays)('HLS through hls.js', () => {
     source: { src: VOD },
     missing: { src: at('/__video/stream/missing.m3u8') },
     missingCode: 'not-found' as const,
+    // A live window of 4 s that moves from the first request of the run.
+    live: {
+      src: at('/__video/live/master.m3u8?session=conformance-' + Date.now()),
+    },
     elapse: (seconds: number) => sleep(seconds * 1000),
     scheduled: () => pending.size,
     // Picture-in-picture only from a user's gesture: a real click.
