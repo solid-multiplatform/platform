@@ -33,7 +33,7 @@ export function roundRect(
   ctx.moveTo(x + tl, y);
   ctx.lineTo(x + width - tr, y);
   ctx.ellipse(x + width - tr, y + tr, tr, tr, 0, 1.5 * Math.PI, 2 * Math.PI);
-  ctx.lineTo(x + width, y - height - br);
+  ctx.lineTo(x + width, y + height - br);
   ctx.ellipse(x + width - br, y + height - br, br, br, 0, 0, 0.5 * Math.PI);
   ctx.lineTo(x + bl, y + height);
   ctx.ellipse(x + bl, y + height - bl, bl, bl, 0, 0.5 * Math.PI, Math.PI);

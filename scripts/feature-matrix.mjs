@@ -15,6 +15,13 @@
 //   count).
 // - A `device` cell names a committed run record under `docs/evidence/` whose
 //   targets include the cell's target (see docs/evidence/README.md).
+// - In the SDK services group, a `tested` cell's file must also say that its
+//   check for that service can fail: a line
+//   `feature-matrix verifies: settings, links` lists the services whose check
+//   fails the job when the service is absent or misbehaves (a check that only
+//   warns never qualifies), and `feature-matrix verifies on ios, apple-tv:
+//   ...` does so for those targets only. The line may stand in any comment
+//   and attest to checks in modules the file runs.
 //
 // Everything else is `preview` (implemented, no test on that target),
 // `in-progress` (in an open pull request) or `unavailable`.
@@ -23,7 +30,10 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { pullRequestRuns } from './ci-runs.mjs';
 
-export const root = fileURLToPath(new URL('../', import.meta.url));
+// From the path, not `new URL('../', ...)`: under jsdom, where a test
+// imports this, that URL is not one Node's fileURLToPath takes.
+export const root =
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..') + path.sep;
 export const dataFile = path.join(root, 'docs/features.json');
 export const outputFile = path.join(root, 'docs/features.md');
 export const evidenceDirectory = 'docs/evidence/';
@@ -125,16 +135,39 @@ const readRecord = (file) =>
     ? readFileSync(path.join(root, file), 'utf8')
     : undefined;
 
+/** The group whose rows are the services of `ServiceProviders`. */
+export const servicesGroup = 'SDK services';
+/** A services row's id is `service-` and the port's name. */
+export const serviceOf = (id) => id.replace(/^service-/, '');
+
+/**
+ * The services a file's `feature-matrix verifies` lines list, by target:
+ * `all` for a line without `on <targets>`.
+ */
+export function verifiedServices(text) {
+  const found = new Map();
+  const line =
+    /feature-matrix verifies(?: on ([\w-]+(?:[ \t]*,[ \t]*[\w-]+)*))?:([ \t\w,]*)/g;
+  for (const [, on, list] of text.matchAll(line))
+    for (const target of on ? on.split(/\s*,\s*/) : ['all'])
+      for (const name of list.split(','))
+        if (name.trim())
+          found.set(target, [...(found.get(target) ?? []), name.trim()]);
+  return found;
+}
+
 /**
  * The checks `expand` applies. Tests replace them: `exists(path)` says
  * whether a repository path exists, `runs(path)` lists the pull-request jobs
  * that run it as `{ workflow, job, when }` (`when` set when that run does not
- * prove it on every pull request), `record(path)` returns a run record's text.
+ * prove it on every pull request), `record(path)` returns a run record's text,
+ * `read(path)` an evidence file's.
  */
 export const repositoryChecks = {
   exists: inRepository,
   runs: runInCi,
   record: readRecord,
+  read: readRecord,
 };
 
 /**
@@ -142,11 +175,12 @@ export const repositoryChecks = {
  * the data.
  */
 export function expand(data, checks = repositoryChecks) {
-  const { exists, runs, record } = { ...repositoryChecks, ...checks };
+  const { exists, runs, record, read } = { ...repositoryChecks, ...checks };
   const errors = [];
   const targets = Array.isArray(data.targets) ? data.targets : [];
   if (!targets.length) errors.push('No targets');
   const records = new Map();
+  const markers = new Map();
   const ids = new Set();
   const groups = [];
   for (const group of data.groups ?? []) {
@@ -221,6 +255,21 @@ export function expand(data, checks = repositoryChecks) {
             errors.push(
               `${at}: ${named.workflow}: ${named.job} does not run ${file}; it runs in ${jobs.map((j) => `${j.workflow}: ${j.job}`).join(', ')}`,
             );
+          if (group.title === servicesGroup) {
+            if (!markers.has(file))
+              markers.set(file, verifiedServices(read(file) ?? ''));
+            const listed = markers.get(file);
+            const service = serviceOf(row.id);
+            if (
+              ![
+                ...(listed.get('all') ?? []),
+                ...(listed.get(target) ?? []),
+              ].includes(service)
+            )
+              errors.push(
+                `${at}: ${file} has no "feature-matrix verifies: ${service}" line for ${target}; list the service there only if its check fails the job when ${service} is absent or misbehaves, else mark the cell preview`,
+              );
+          }
         }
         if (cell.status === 'device') {
           if (!file.startsWith(evidenceDirectory) || !safePath(file)) {
@@ -345,7 +394,7 @@ export function render(data, checks = repositoryChecks) {
   }
   out.push(
     '## Evidence',
-    "`node scripts/feature-matrix.mjs --check` (`pnpm docs:check`, in the `lint` job) enforces this list. A `tested` cell names the test file that covers it, then the workflow and job that run it, and what it checks; the check fails unless that job runs the file on every pull request, without `continue-on-error`, through commands whose failure fails the job (`scripts/ci-runs.mjs`). A run that happens on some pull requests only is no evidence: a workflow with a `paths` filter, or a job gated on which files changed (the `macos` and `windows` jobs of `desktop-runtime.yml`). A `device` cell names a run record under `docs/evidence/`: the date, the target, the OS version, whether a physical device, an emulator or a simulator ran it, the script and the result. The check fails if the record is missing a field, names a script that is not in the repository, or does not list the cell's target. The raw output of device runs is not in the repository.",
+    "`node scripts/feature-matrix.mjs --check` (`pnpm docs:check`, in the `lint` job) enforces this list. A `tested` cell names the test file that covers it, then the workflow and job that run it, and what it checks; the check fails unless that job runs the file on every pull request, without `continue-on-error`, through commands whose failure fails the job (`scripts/ci-runs.mjs`). A run that happens on some pull requests only is no evidence: a workflow with a `paths` filter, or a job gated on which files changed (the `macos` and `windows` jobs of `desktop-runtime.yml`). In the SDK services group the cited file must also carry a line `feature-matrix verifies: <service>, ...` (or `feature-matrix verifies on <target>, ...: <service>, ...`) that lists the cell's service: it lists only the services whose check fails the job when the service is absent or misbehaves, never one that only warns. A `device` cell names a run record under `docs/evidence/`: the date, the target, the OS version, whether a physical device, an emulator or a simulator ran it, the script and the result. The check fails if the record is missing a field, names a script that is not in the repository, or does not list the cell's target. The raw output of device runs is not in the repository.",
   );
   if (evidence.length) out.push('### Tested', evidence.join('\n'));
   if (device.length) out.push('### Device runs', device.join('\n'));

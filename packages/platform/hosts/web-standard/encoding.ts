@@ -266,7 +266,7 @@ export class TextDecoder {
       .toLowerCase();
     if (!UTF8_LABELS.includes(name))
       throw new RangeError(
-        `TextDecoder: the encoding "${label}" is not implemented by the desktop host (UTF-8 only)`,
+        `TextDecoder: the encoding "${label}" is not implemented here (UTF-8 only)`,
       );
     this.#fatal = !!options?.fatal;
     this.#ignoreBOM = !!options?.ignoreBOM;

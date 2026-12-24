@@ -46,8 +46,8 @@ test('Canvas retains displayed text while replacing and retiring pending texture
     cancelPendingCanvas: CoreTextNode.prototype.cancelPendingCanvas,
   };
   const render = value => CoreTextNode.prototype.handleRenderResult.call(label, value);
-  render({ imageData: {} });
-  render({ imageData: {} });
+  render({ canvas: {} });
+  render({ canvas: {} });
   assert.equal(label.texture, initial);
   assert.equal(pending[0].owned, false);
   assert.equal(pending[0].listenerCount('loaded'), 0);
@@ -59,19 +59,23 @@ test('Canvas retains displayed text while replacing and retiring pending texture
   assert.equal(label.texture, null);
 });
 
-test('decoded Canvas pixels upload synchronously before decoder initialization', async t => {
-  class Pixels {}
-  const original = Object.getOwnPropertyDescriptor(globalThis, 'ImageData');
-  Object.defineProperty(globalThis, 'ImageData', { value: Pixels, configurable: true });
-  t.after(() => original ? Object.defineProperty(globalThis, 'ImageData', original) : delete globalThis.ImageData);
-  const pixels = new Pixels();
-  let uploaded;
-  const manager = { pendingLoads: 0, initialized: false, renderer: { mode: 'canvas' },
-    uploadTexture(texture) { uploaded = texture.textureData; } };
-  const image = { props: { src: pixels, premultiplyAlpha: false }, type: TextureType.image,
-    setState(state) { this.state = state; } };
-  const done = CoreTextureManager.prototype.loadTexture.call(manager, image);
-  assert.deepEqual(uploaded, { data: pixels, premultiplyAlpha: false });
-  await done;
-  assert.equal(manager.pendingLoads, 0);
-});
+for (const global of ['ImageData', 'HTMLCanvasElement']) {
+  // A canvas is what Canvas text rasterizes into: a changed label (a focus
+  // colour) must show in the frame that changed it.
+  test(`local Canvas pixels (${global}) upload synchronously before decoder initialization`, async t => {
+    class Pixels {}
+    const original = Object.getOwnPropertyDescriptor(globalThis, global);
+    Object.defineProperty(globalThis, global, { value: Pixels, configurable: true });
+    t.after(() => original ? Object.defineProperty(globalThis, global, original) : delete globalThis[global]);
+    const pixels = new Pixels();
+    let uploaded;
+    const manager = { pendingLoads: 0, initialized: false, renderer: { mode: 'canvas' },
+      uploadTexture(texture) { uploaded = texture.textureData; } };
+    const image = { props: { src: pixels, premultiplyAlpha: false }, type: TextureType.image,
+      setState(state) { this.state = state; } };
+    const done = CoreTextureManager.prototype.loadTexture.call(manager, image);
+    assert.deepEqual(uploaded, { data: pixels, premultiplyAlpha: false });
+    await done;
+    assert.equal(manager.pendingLoads, 0);
+  });
+}

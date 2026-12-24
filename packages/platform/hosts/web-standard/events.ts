@@ -69,10 +69,6 @@ export class Event {
   static readonly CAPTURING_PHASE = 1;
   static readonly AT_TARGET = 2;
   static readonly BUBBLING_PHASE = 3;
-  declare readonly NONE: 0;
-  declare readonly CAPTURING_PHASE: 1;
-  declare readonly AT_TARGET: 2;
-  declare readonly BUBBLING_PHASE: 3;
 
   readonly #type: string;
   readonly #time = performance.now();
@@ -141,6 +137,9 @@ export class Event {
   }
 
   static {
+    // The phase constants, on instances too, as the standard has them. (Not
+    // declared on the instance type: the Roku build's Babel takes no
+    // `declare` fields.)
     for (const [name, value] of Object.entries(Event))
       Object.defineProperty(Event.prototype, name, { value, enumerable: true });
 

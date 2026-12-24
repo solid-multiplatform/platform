@@ -16,6 +16,21 @@ import type { Platform } from '../platforms/Platform.js';
 import { ENABLE_COMPRESSED_TEXTURES } from '../../utils.js';
 
 /**
+ * Pixels already in memory (decoded `ImageData`, or a canvas drawn into):
+ * nothing to fetch or decode. Both globals are checked first, as neither
+ * exists in a worker or in Node.
+ */
+export function isLocalPixels(
+  src: unknown,
+): src is ImageData | HTMLCanvasElement {
+  return (
+    (typeof ImageData !== 'undefined' && src instanceof ImageData) ||
+    (typeof HTMLCanvasElement !== 'undefined' &&
+      src instanceof HTMLCanvasElement)
+  );
+}
+
+/**
  * Properties of the {@link ImageTexture}
  */
 export interface ImageTextureProps {
@@ -23,12 +38,18 @@ export interface ImageTextureProps {
    * Source URL or ImageData for the image to be used as a texture.
    *
    * @remarks
-   * The ImageData type is currently only supported internally. End users should
+   * The ImageData and canvas types are currently only supported internally
+   * (Canvas text hands over the canvas it rasterized into). End users should
    * only set this property to a URL string.
    *
    * @default ''
    */
-  src?: string | Blob | ImageData | (() => ImageData | null);
+  src?:
+    | string
+    | Blob
+    | ImageData
+    | HTMLCanvasElement
+    | (() => ImageData | null);
   /**
    * Whether to premultiply the alpha channel into the color channels of the
    * image.
@@ -317,7 +338,7 @@ export class ImageTexture extends Texture {
           return this.loadImageFallback(src, premultiplyAlpha ?? true);
         }
       }
-      if (src instanceof ImageData) {
+      if (isLocalPixels(src)) {
         return {
           data: src,
           premultiplyAlpha,

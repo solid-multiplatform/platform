@@ -10,6 +10,14 @@
 // typing, the mouse, hiding the window); without it only by
 // events put on SDL's queue, and this says so.
 //
+// The services whose check here fails the run (test.tsx's failures; the
+// lifecycle check needs xdotool, which CI installs). scripts/feature-matrix.mjs
+// reads these lines.
+// feature-matrix verifies on desktop-linux: settings, lifecycle, links, request
+// feature-matrix verifies on desktop-linux: clipboard, deviceInfo, battery, memory
+// feature-matrix verifies on desktop-linux: keepAwake, openExternal, locale, colorScheme
+// feature-matrix verifies on desktop-linux: keyEvents, download, filePicker, fileSystem
+//
 // Nothing here reaches the user's own session: the session D-Bus address is
 // replaced (no portal dialog, no input method, no screen saver inhibit on
 // the real desktop), `xdg-open` and `zenity` are scripts of this test, and

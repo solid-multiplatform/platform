@@ -1,10 +1,24 @@
 #!/usr/bin/env bash
 # Exercise the generated Swift command through NativeScript on a real simulator runtime.
+# The services whose check fails this job: ../native-device/apple-probe/check.mjs
+# and check_ios_links below. Not listed: what the probe only warns about
+# (secureStorage refused by an unsigned build, links and orientation without a
+# live delegate hook, openExternal on tvOS without links) or only finds
+# installed (share). scripts/feature-matrix.mjs reads these lines.
+# feature-matrix verifies on ios, apple-tv: colorScheme, connectivity, deviceInfo
+# feature-matrix verifies on ios, apple-tv: fileSystem, keepAwake, lifecycle, locale
+# feature-matrix verifies on ios, apple-tv: mediaSession, memory, settings
+# feature-matrix verifies on ios: openExternal, links, appReview, battery, biometrics
+# feature-matrix verifies on ios: clipboard, geolocation, haptics, notifications, systemBars
+# feature-matrix verifies on apple-tv: keyEvents
 set -euo pipefail
 target="${1:?expected ios or apple-tv}"
+# A fixed model, so the safe areas tested do not depend on the runner image:
+# the iPhone with the Dynamic Island, the current Apple TV. SOLID_SIM_MODEL
+# picks another.
 case "$target" in
-  ios) runtime=iOS; device=iPhone ;;
-  apple-tv) runtime=tvOS; device='Apple TV' ;;
+  ios) runtime=iOS; device=iPhone; model="${SOLID_SIM_MODEL:-iPhone 16 Pro}" ;;
+  apple-tv) runtime=tvOS; device='Apple TV'; model="${SOLID_SIM_MODEL:-Apple TV 4K (3rd generation)}" ;;
   *) exit 2 ;;
 esac
 phase="${2:-all}"
@@ -24,6 +38,7 @@ cp "$framework/tests/cli/apple-media-fixture.tsx" src/media-fixture.tsx
 cp "$probe/app.ts" src/app.tsx
 cp "$probe/services-probe.ts" src/services-probe.ts
 cp "$probe/edge-back-probe.ts" src/edge-back-probe.ts
+cp "$probe/remote-probe.tsx" src/remote-probe.tsx
 cp "$probe/incoming-links.ts" src/incoming-links.ts
 cp "$probe/../mobile-scene/app.tsx" src/mobile-scene.tsx
 cp "$probe/semantics.mjs" src/semantics.mjs
@@ -57,17 +72,24 @@ cd "$scratch/swift-probe"
 app=$(find "targets/$target/platforms" -path '*/Debug-*simulator/*.app' -type d | head -1)
 test -d "$app"
 bundle=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
+# The newest runtime's simulator of that model; if the image has none, its
+# first simulator of the family, with a warning.
 udid=$(xcrun simctl list devices available -j | python3 -c '
 import json,sys
 data=json.load(sys.stdin)["devices"]
 for runtime in reversed(sorted(data)):
     if ("."+sys.argv[1]+"-") not in runtime: continue
-    for device in data[runtime]:
-        if device["name"].startswith(sys.argv[2]):
+    family=[device for device in data[runtime] if device["name"].startswith(sys.argv[2])]
+    if not family: continue
+    for device in family:
+        if device["name"] == sys.argv[3]:
             print(device["udid"])
             sys.exit(0)
+    print("::warning::No "+sys.argv[3]+" simulator in "+runtime+"; using "+family[0]["name"], file=sys.stderr)
+    print(family[0]["udid"])
+    sys.exit(0)
 raise SystemExit("Simulator unavailable")
-' "$runtime" "$device")
+' "$runtime" "$device" "$model")
 xcrun simctl boot "$udid" || xcrun simctl bootstatus "$udid" -b
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" "$app"

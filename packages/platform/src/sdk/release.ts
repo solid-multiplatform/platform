@@ -85,8 +85,12 @@ export function requireSigningIdentity(envKey: string): ReleaseHook {
     run(context) {
       let fromProcess: string | undefined;
       try {
-        fromProcess =
-          typeof process === 'undefined' ? undefined : process.env?.[envKey];
+        // Read through globalThis: this module is in every target's graph,
+        // and a device build is type-checked without Node's typings.
+        const host = globalThis as {
+          process?: { env?: Record<string, string | undefined> };
+        };
+        fromProcess = host.process?.env?.[envKey];
       } catch {
         fromProcess = undefined;
       }
