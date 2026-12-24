@@ -25,14 +25,15 @@ unsafe extern "C" fn read_file(env: napi_env, info: napi_callback_info) -> napi_
         return throw(env, "readFile: the path must be a string");
     };
     let done = Callback(reference(env, done));
-    worker::submit(move || {
+    worker::submit_waiting(move || {
         let result = std::fs::read(readable(&path))
             .map_err(|reason| format!("Cannot read {path}: {reason}"));
         Box::new(move |env| {
             let done = done;
             let function = dereference(env, done.0);
-            match result {
-                Ok(bytes) => invoke(env, function, &[null(env), adopt_bytes(env, bytes)]),
+            // The read's own buffer is freed as soon as it is copied.
+            match result.and_then(|bytes| copy_bytes(env, &bytes)) {
+                Ok(buffer) => invoke(env, function, &[null(env), buffer]),
                 Err(message) => invoke(env, function, &[error(env, &message)]),
             }
             napi_delete_reference(env, done.0);
@@ -50,7 +51,7 @@ unsafe extern "C" fn read_text(env: napi_env, info: napi_callback_info) -> napi_
         return throw(env, "readText: the path must be a string");
     };
     let done = Callback(reference(env, done));
-    worker::submit(move || {
+    worker::submit_waiting(move || {
         let result = std::fs::read(readable(&path))
             .map_err(|reason| format!("Cannot read {path}: {reason}"))
             .and_then(|bytes| String::from_utf8(bytes).map_err(|_| format!("{path} is not UTF-8 text")));
