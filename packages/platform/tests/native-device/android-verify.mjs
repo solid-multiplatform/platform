@@ -961,10 +961,39 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       // A server on this machine over adb reverse: one path never answers,
       // the others answer once with a response the HTTP cache may keep.
       const seen = { cached: 0, poster: 0 };
+      // Bodies the provider must give back as they were sent: UTF-8 text
+      // beyond ASCII, as text and as JSON, and every byte value.
+      const TEXT = 'héllo wörld ✓ 日本 🎬';
+      const BYTES = Buffer.from(
+        Array.from({ length: 70_000 }, (_, i) => (i * 31 + (i >> 8)) & 255),
+      );
+      let sum = 0;
+      for (const [i, byte] of BYTES.entries())
+        sum = (sum + byte * (i + 1)) % 65521;
+      const fixed = {
+        text: ['text/plain; charset=utf-8', TEXT],
+        json: ['application/json', JSON.stringify({ title: TEXT })],
+        bytes: ['application/octet-stream', BYTES],
+      };
       const sockets = new Set();
       const server = createServer((request, response) => {
         const name = request.url.slice(1).split('?')[0];
         if (name === 'stall') return;
+        if (name === 'hop') {
+          // A relative Location, resolved against the request's URL.
+          response.writeHead(302, { location: '/text?from=hop' });
+          response.end();
+          return;
+        }
+        if (name in fixed) {
+          const [type, body] = fixed[name];
+          response.writeHead(200, {
+            'content-type': type,
+            'cache-control': 'no-store',
+          });
+          response.end(body);
+          return;
+        }
         if (!(name in seen)) {
           response.writeHead(404);
           response.end();
@@ -1003,6 +1032,43 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
           aborted.name === 'AbortError' && aborted.sinceAbort < 100,
           `an abort did not reject at once: ${JSON.stringify(aborted)}`,
         );
+        const text = await app.step('request', { url: at('text') });
+        expect(
+          text.status === 200 && text.body === TEXT,
+          `UTF-8 text read back as ${JSON.stringify(text)}, not ${JSON.stringify(TEXT)}`,
+        );
+        const json = await app.step('request', {
+          url: at('json'),
+          read: 'json',
+        });
+        expect(
+          json.body?.title === TEXT,
+          `UTF-8 JSON read back as ${JSON.stringify(json.body)}`,
+        );
+        const bytes = await app.step('request', {
+          url: at('bytes'),
+          read: 'bytes',
+        });
+        expect(
+          bytes.body?.length === BYTES.length && bytes.body?.sum === sum,
+          `${BYTES.length} bytes (checksum ${sum}) read back as ${JSON.stringify(bytes.body)}`,
+        );
+        const hop = await app.step('request', { url: at('hop') });
+        expect(
+          hop.status === 200 &&
+            hop.body === TEXT &&
+            hop.redirected === true &&
+            /\/text\?from=hop$/.test(hop.url),
+          `a relative redirect was not followed: ${JSON.stringify(hop)}`,
+        );
+        const manual = await app.step('request', {
+          url: at('hop'),
+          redirect: 'manual',
+        });
+        expect(
+          manual.status === 302 && manual.location === '/text?from=hop',
+          `redirect 'manual' did not give the redirect: ${JSON.stringify(manual)}`,
+        );
         const url = at('cached');
         const first = await app.step('request', { url });
         const second = await app.step('request', { url });
@@ -1026,6 +1092,7 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
         );
         return (
           `TimeoutError after ${timeout.ms} ms (timeoutMs 2000); AbortError ${aborted.sinceAbort} ms after the abort; ` +
+          `UTF-8 text and JSON and ${BYTES.length} bytes read back unchanged; a relative redirect followed, and given with 'manual'; ` +
           `a response kept 600 s reached the server once for two requests (${second.source}), ` +
           'and a poster once for two renderer loads across a restart and a request'
         );

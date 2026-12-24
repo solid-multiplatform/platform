@@ -1026,13 +1026,13 @@
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: TimeoutError at its deadline, AbortError at once, a response kept 600 s reaches the server once for two requests, and a poster once for two renderer loads across a restart)",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: TimeoutError at its deadline, AbortError at once, UTF-8 text and JSON and a binary body read back unchanged, a relative redirect followed and given as is with `redirect: 'manual'`, a response kept 600 s reaches the server once for two requests, and a poster once for two renderer loads across a restart)",
               "note": "HttpURLConnection on NativeScript's pool with the shared HTTP cache (`HttpResponseCache`, 64 MiB). First run on 2026-12-24, on an API 36 phone emulator: TimeoutError after 2008 ms for timeoutMs 2000, AbortError at once after the abort. Also tested with the Java classes faked: packages/platform/tests/request-conformance.test.ts."
             },
             "android-tv": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks request on an API 36 TV emulator: TimeoutError at its deadline, AbortError at once, a response kept 600 s reaches the server once for two requests, and a poster once for two renderer loads across a restart)",
-              "note": "HttpURLConnection on NativeScript's pool with the shared HTTP cache (`HttpResponseCache`, 64 MiB). First run on 2026-12-24: TimeoutError after 2004 ms for timeoutMs 2000, AbortError 1 ms after the abort. Also tested with the Java classes faked: packages/platform/tests/request-conformance.test.ts."
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks request on an API 36 TV emulator: TimeoutError at its deadline, AbortError at once, UTF-8 text and JSON and a binary body read back unchanged, a relative redirect followed and given as is with `redirect: 'manual'`, a response kept 600 s reaches the server once for two requests, and a poster once for two renderer loads across a restart)",
+              "note": "HttpURLConnection on NativeScript's pool with the shared HTTP cache (`HttpResponseCache`, 64 MiB). First run on 2026-12-24: TimeoutError after 2004 ms for timeoutMs 2000, AbortError 1 ms after the abort. Run again in review with the body and redirect cases: TimeoutError after 2003 ms, AbortError 0 ms after the abort, 70 000 bytes and non-ASCII text unchanged (before the review's fix the text came back as Latin-1). Also tested with the Java classes faked: packages/platform/tests/request-conformance.test.ts."
             },
             "roku": {
               "status": "device",

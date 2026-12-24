@@ -162,7 +162,7 @@ What carries the request, and which HTTP cache backs `cache`, per host:
 
 Limits of each transport:
 
-- Android: a body is a string, `URLSearchParams`, an `ArrayBuffer` or a view of one; a `Request`'s own body is not read (pass it in `init`). `PATCH` is refused by `HttpURLConnection`. Only `http:` and `https:` URLs.
+- Android: a body is a string, `URLSearchParams`, an `ArrayBuffer` or a view of one; a `Request` that carries a body of its own is refused with a `TypeError` (pass the body in `init`). `PATCH` is refused by `HttpURLConnection`. Only `http:` and `https:` URLs. The response is NativeScript's `Response`; its `text()` and `json()` decode UTF-8 as `fetch` does (the provider replaces the runtime's, which reads one character per byte).
 - Roku: a body is a string. The response has `text()`, `json()` and `arrayBuffer()` (the UTF-8 bytes of the text, so a binary body does not survive), no `clone()`, `blob()` or `formData()`, and an empty `statusText`. After a redirect the firmware followed, `url` is the URL requested, `redirected` is false, and the headers include those of the redirect responses, `Location` among them (seen on a TV, [record](evidence/2026-12-24-roku-request.md)).
 - Desktop: only `http:` and `https:` URLs.
 

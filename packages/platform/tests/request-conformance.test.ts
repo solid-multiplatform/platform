@@ -704,6 +704,111 @@ describe('the Android request', () => {
     ).rejects.toBeInstanceOf(TypeError);
     expect(host.sent).toHaveLength(0);
   });
+
+  test("a body inside NativeScript's Request is refused, not dropped", async () => {
+    // core's fetch polyfill keeps a Request's body in `_bodyInit`; it has no
+    // `body`.
+    const made = {
+      url: URL_,
+      method: 'POST',
+      headers: new Headers(),
+      _bodyInit: 'form',
+    };
+    const outcome = port
+      .fetch(made as unknown as Request, { timeoutMs: 1000 })
+      .catch((error: unknown) => error);
+    await settle();
+    expect(host.sent).toHaveLength(0);
+    expect(await outcome).toBeInstanceOf(TypeError);
+  });
+
+  test("text and JSON are UTF-8 with NativeScript's Response", async () => {
+    // core's fetch polyfill (whatwg-fetch) as NativeScript installs it: an
+    // ArrayBuffer body's text() is Latin-1, a character per byte; json()
+    // reads this.text(); clone() makes a Response from the same body.
+    class PolyfillResponse {
+      bodyUsed = false;
+      ok: boolean;
+      status: number;
+      statusText: string;
+      headers: Headers;
+      url: string;
+      #bytes: ArrayBuffer | null;
+      constructor(
+        body: ArrayBuffer | null,
+        options: {
+          status: number;
+          statusText?: string;
+          headers?: HeadersInit;
+          url?: string;
+        },
+      ) {
+        // bufferClone; into this realm's ArrayBuffer, as on the device.
+        this.#bytes = body === null ? null : new ArrayBuffer(body.byteLength);
+        if (body !== null)
+          new Uint8Array(this.#bytes!).set(new Uint8Array(body));
+        this.status = options.status;
+        this.ok = this.status >= 200 && this.status < 300;
+        this.statusText = options.statusText ?? '';
+        this.headers = new Headers(options.headers);
+        this.url = options.url ?? '';
+      }
+      #consumed(): Promise<never> | undefined {
+        if (this.bodyUsed) return Promise.reject(new TypeError('Already read'));
+        this.bodyUsed = true;
+        return undefined;
+      }
+      text(): Promise<string> {
+        const bytes = new Uint8Array(this.#bytes ?? new ArrayBuffer(0));
+        return (
+          this.#consumed() ??
+          Promise.resolve(
+            Array.from(bytes, (b) => String.fromCharCode(b)).join(''),
+          )
+        );
+      }
+      json(): Promise<unknown> {
+        return this.text().then(JSON.parse);
+      }
+      arrayBuffer(): Promise<ArrayBuffer> {
+        return this.#consumed() ?? Promise.resolve(this.#bytes!);
+      }
+      clone(): PolyfillResponse {
+        return new PolyfillResponse(this.#bytes, {
+          status: this.status,
+          statusText: this.statusText,
+          headers: new Headers(this.headers),
+          url: this.url,
+        });
+      }
+    }
+    vi.stubGlobal('Response', PolyfillResponse);
+    // The canvas plugin's global TextDecoder reads Latin-1 as well.
+    vi.stubGlobal(
+      'TextDecoder',
+      class {
+        decode(bytes: ArrayBuffer) {
+          return Array.from(new Uint8Array(bytes), (b) =>
+            String.fromCharCode(b),
+          ).join('');
+        }
+      },
+    );
+    const title = 'héllo wörld ✓ 日本 🎬';
+    const pending = port.fetch(URL_);
+    await answerNext({ status: 303, headers: { Location: '/text' } });
+    await answerNext({ status: 200, body: JSON.stringify({ title }) });
+    const response = await pending;
+    const copy = response.clone();
+    expect(await response.json()).toEqual({ title });
+    await expect(response.text()).rejects.toBeInstanceOf(TypeError);
+    expect([copy.url, copy.redirected]).toEqual([
+      'https://api.example/text',
+      true,
+    ]);
+    expect(await copy.clone().text()).toBe(JSON.stringify({ title }));
+    expect(await copy.text()).toBe(JSON.stringify({ title }));
+  });
 });
 
 describe('the Android HTTP cache', () => {

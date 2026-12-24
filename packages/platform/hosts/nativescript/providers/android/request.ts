@@ -26,6 +26,7 @@ import {
   type RequestTransport,
 } from '../../../../src/sdk/network.js';
 import type { RequestPort } from '../../../../src/sdk/services.js';
+import { TextDecoder as Utf8Decoder } from '../../../web-standard/encoding.js';
 import { ensureHttpCache } from './http-cache.js';
 import type { AndroidApp } from './runtime.js';
 
@@ -164,9 +165,46 @@ function redirected(hop: Hop, status: number, url: URL): Hop {
   return { url: url.href, method, headers, body };
 }
 
+/**
+ * The response, its text read as `fetch` reads it. NativeScript's `Response`
+ * (core's fetch polyfill, whatwg-fetch) reads an ArrayBuffer body as Latin-1,
+ * one character per byte, which mangles every character beyond ASCII:
+ * `text()`, and `json()` which reads it, decode UTF-8 here, and so does a
+ * clone. Not with the global `TextDecoder`: in an app with the canvas
+ * plugin that is the plugin's, which reads Latin-1 too (seen on the
+ * emulator), so with the shared one of hosts/web-standard.
+ */
+function utf8Response(response: Response): Response {
+  const clone = response.clone.bind(response);
+  const { url, redirected } = response;
+  return Object.defineProperties(response, {
+    text: {
+      value: () =>
+        response.arrayBuffer().then((bytes) => new Utf8Decoder().decode(bytes)),
+      configurable: true,
+      writable: true,
+    },
+    clone: {
+      value: () =>
+        utf8Response(
+          Object.defineProperties(clone(), {
+            url: { value: url },
+            redirected: { value: redirected },
+          }),
+        ),
+      configurable: true,
+      writable: true,
+    },
+  });
+}
+
 const transport: RequestTransport = async (input, init) => {
   const given = typeof input === 'object' && 'url' in input ? input : undefined;
-  if (given?.body != null && init.body === undefined)
+  // NativeScript's Request (core's fetch polyfill) has no `body`: it keeps
+  // the body it was made with in `_bodyInit`.
+  const carried =
+    given?.body ?? (given as { _bodyInit?: unknown } | undefined)?._bodyInit;
+  if (carried != null && init.body === undefined)
     throw new TypeError(
       "The Android request does not read a Request's body: pass it in init",
     );
@@ -204,13 +242,17 @@ const transport: RequestTransport = async (input, init) => {
           : ArrayBuffer.from(
               java.nio.ByteBuffer.wrap(result.raw.toByteArray()),
             );
-      return wholeResponse(bytes, {
+      const response = wholeResponse(bytes, {
         status,
         statusText: result.statusText ?? '',
         headers: received,
         url: hop.url,
         redirected: hops > 0,
       });
+      // An empty body reads as '' already.
+      return bytes === null || bytes.byteLength === 0
+        ? response
+        : utf8Response(response);
     }
     if (hops === MAX_REDIRECTS)
       throw new TypeError(

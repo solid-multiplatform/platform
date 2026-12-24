@@ -507,6 +507,8 @@ export function mount(
     },
     // A request through the service: its answer or its failure, how long it
     // took (after the abort, with `abortMs`), and the HTTP cache's hits.
+    // `read` reads the body as `text` (the default), `json` or `bytes` (its
+    // length and a checksum); `redirect` is the request's redirect mode.
     request: async (args) => {
       const controller = new AbortController();
       const started = Date.now();
@@ -524,10 +526,25 @@ export function mount(
           ...(args.timeoutMs === undefined
             ? {}
             : { timeoutMs: Number(args.timeoutMs) }),
+          ...(args.redirect === undefined
+            ? {}
+            : { redirect: args.redirect as RequestRedirect }),
         });
+        let body: unknown;
+        if (args.read === 'json') body = await response.json();
+        else if (args.read === 'bytes') {
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          let sum = 0;
+          for (const [i, byte] of bytes.entries())
+            sum = (sum + byte * (i + 1)) % 65521;
+          body = { length: bytes.length, sum };
+        } else body = await response.text();
         return {
           status: response.status,
-          body: await response.text(),
+          body,
+          url: response.url,
+          redirected: response.redirected,
+          location: response.headers.get('location'),
           source: response.headers.get('x-android-response-source'),
           ms: Date.now() - started,
           hits: android.net.http.HttpResponseCache.getInstalled()?.getHitCount(),
