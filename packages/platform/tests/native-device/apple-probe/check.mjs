@@ -92,6 +92,19 @@ for (const name of probed) {
 if (tv && [...phoneOnly, 'orientation'].some((name) => name in results))
   failures.push('a phone-only service was probed on tvOS');
 
+// The scene life cycle (the build writes UIApplicationSceneManifest): an app
+// built with the iOS 27 or tvOS 27 SDK does not launch without it.
+const scene = results.scene;
+if (
+  scene?.manifest !== true ||
+  scene.connectedScenes !== 1 ||
+  scene.windowHasScene !== true
+)
+  failures.push(
+    'the app does not run under the scene life cycle: ' + JSON.stringify(scene),
+  );
+else console.log('Scene life cycle: ' + JSON.stringify(scene));
+
 // tvOS keeps content out of the TV's overscan: the host reports that safe
 // area, in the units of the 1920x1080 scene, on every edge.
 if (tv) {

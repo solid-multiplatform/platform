@@ -292,6 +292,7 @@ Notes:
 - `geolocation` (`src/sdk/geolocation.ts`), web: The showcase probe reports unverified: it asks for the location permission.
 - `geolocation` (`src/sdk/geolocation.ts`), android: Only when the app lists it in `services` (solid-platform.config.json), which declares a location permission in its manifest; the probe lists every service.
 - `geolocation` (`src/sdk/geolocation.ts`), android-tv: Offered on a TV only with `preview: true` (`ANDROID_TV_PREVIEW_SERVICES`); the TV probe needs a location fix that was not sent to the shared device.
+- `geolocation` (`src/sdk/geolocation.ts`), ios: Only when the app's Info.plist has `NSLocationWhenInUseUsageDescription`; the build fails when `services` lists geolocation without it.
 - `sensors` (`src/sdk/sensors.ts`), web: Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02.
 - `sensors` (`src/sdk/sensors.ts`), android-tv: Offered on a TV only with `preview: true` (`ANDROID_TV_PREVIEW_SERVICES` in `providers/android/manifest.ts`); the TV emulator could not check it.
 - `maps` (`src/sdk/maps.ts`), web, tizen, webos, vizio, ps4: No browser provider: `openMap` and `openDirections` open a map link through `openExternal` instead (`src/sdk/maps.ts`).
@@ -301,7 +302,7 @@ Notes:
 - `calendar` (`src/sdk/calendar.ts`), web, tizen, webos, vizio, ps4: No browser provider.
 - `calendar` (`src/sdk/calendar.ts`), android: Only when the app lists it in `services` (solid-platform.config.json), which declares `READ_CALENDAR` in its manifest; the probe lists every service.
 - `biometrics` (`src/sdk/biometrics.ts`), android: Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES` in `providers/android/manifest.ts`): written but not verified on a device.
-- `biometrics` (`src/sdk/biometrics.ts`), ios: The probe verifies the refusal; a successful authentication needs a person and is not verified.
+- `biometrics` (`src/sdk/biometrics.ts`), ios: Only when the app's Info.plist has `NSFaceIDUsageDescription`; the build fails when `services` lists biometrics without it. The probe verifies the refusal; a successful authentication needs a person and is not verified.
 - `menus` (`src/sdk/menus.ts`), desktop-linux, desktop-windows, desktop-macos: The Rust + Hermes desktop host does not provide it (`packages/host-desktop/src/services/manifest.ts`).
 - `updateDelivery` (`src/sdk/update.ts`), desktop-linux, desktop-windows, desktop-macos: The Rust + Hermes desktop host does not provide it (`packages/host-desktop/src/services/manifest.ts`).
 - `updateSource` (`src/sdk/update.ts`), desktop-linux, desktop-windows, desktop-macos: The Rust + Hermes desktop host does not provide it (`packages/host-desktop/src/services/manifest.ts`).

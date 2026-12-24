@@ -29,6 +29,9 @@ export function runIOS(loadApp, options = {}) {
       const removeServices = installServices({
         ...appleServices({
           form: 'phone',
+          // Biometrics and location only with their usage descriptions.
+          declares: (key) =>
+            !!NSBundle.mainBundle.objectForInfoDictionaryKey(key),
           links: liveDelegateHook(links, 'application:openURL:options:'),
           orientation: liveDelegateHook(
             orientation,

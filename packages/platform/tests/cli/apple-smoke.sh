@@ -50,10 +50,18 @@ import fs from 'node:fs';
 const file = 'solid-platform.config.json';
 const config = JSON.parse(fs.readFileSync(file, 'utf8'));
 config.deepLinks = { schemes: ['solidprobe'], hosts: ['links.example.test'] };
+// What the build writes or checks in Info.plist for these: the iOS build
+// fails unless the plist has the usage descriptions added below (the host
+// offers biometrics and location only with them; tvOS has neither), and the
+// media session adds no background mode.
+config.services = [
+  ...new Set([...(config.services ?? []), 'geolocation', 'biometrics', 'mediaSession']),
+];
 fs.writeFileSync(file, JSON.stringify(config, null, 2) + '\n');
 JS
 for plist in "targets/$target"/App_Resources/*/Info.plist; do
   /usr/libexec/PlistBuddy -c 'Add :NSLocationWhenInUseUsageDescription string Services probe' "$plist"
+  /usr/libexec/PlistBuddy -c 'Add :NSFaceIDUsageDescription string Services probe' "$plist"
 done
 cp "$framework/tests/cli/media/clip.mp4" "targets/$target/clip.mp4"
 cp "$framework/bench/public/images/poster-0.png" "targets/$target/idle-poster.png"
@@ -108,6 +116,8 @@ raise SystemExit("Simulator unavailable")
 xcrun simctl boot "$udid" || xcrun simctl bootstatus "$udid" -b
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" "$app"
+# The launch phase's own log starts here (check_scene_log).
+launched_at=$(date '+%Y-%m-%d %H:%M:%S')
 stdout="$scratch/app-stdout.log"
 stderr="$scratch/app-stderr.log"
 trap 'code=$?; if ((code)); then tail -100 "$stdout" "$stderr" 2>/dev/null || true; fi' EXIT
@@ -222,6 +232,31 @@ if [[ "$target" == ios ]]; then
 fi
 xcrun simctl launch --stdout="$stdout" --stderr="$stderr" "$udid" "$bundle"
 container=$(xcrun simctl get_app_container "$udid" "$bundle" data)
+# iOS 26 and tvOS 26 log this in an app that does not use the scene life
+# cycle; built with the iOS 27 or tvOS 27 SDK such an app does not launch.
+# The build writes UIApplicationSceneManifest, so no launch of this phase
+# may log it. The app's own lines must be in the log, or this proves nothing.
+check_scene_log() {
+  local process log="$scratch/launch.log"
+  process=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")
+  if ! xcrun simctl spawn "$udid" log show --start "$launched_at" --style compact \
+      --predicate "process == \"$process\"" > "$log" 2>&1; then
+    echo "::error::Could not read the simulator log for the scene life-cycle check"
+    tail -20 "$log"
+    return 1
+  fi
+  if ! grep -q "$process\[" "$log"; then
+    echo "::error::No line of $process in the simulator log since $launched_at: the scene life-cycle check cannot run"
+    tail -20 "$log"
+    return 1
+  fi
+  if grep -q 'UIScene lifecycle will soon be required' "$log"; then
+    echo "::error::UIKit says the app does not use the scene life cycle:"
+    grep 'UIScene lifecycle' "$log" | head -5
+    return 1
+  fi
+  echo "No 'UIScene lifecycle will soon be required' in $(grep -c "$process\[" "$log") log lines of $process since $launched_at"
+}
 check_ios_links() {
   local link_report="$container/Documents/incoming-links.json"
   local entitlements
@@ -288,6 +323,7 @@ for attempt in {1..90}; do
       if grep -q '"done":true' "$report" 2>/dev/null; then
         node "$probe/check.mjs" "$target" "$report"
         if [[ "$target" == ios ]]; then check_ios_links; fi
+        check_scene_log
         exit
       fi
       sleep 1
