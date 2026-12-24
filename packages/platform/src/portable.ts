@@ -72,6 +72,7 @@ export * from './sdk/audio.js';
 export * from './sdk/drm.js';
 export * from './sdk/richText.js';
 export * from './sdk/svg.js';
+export * from './sdk/images.js';
 export * from './sdk/gestures.js';
 export * from './sdk/contacts.js';
 export * from './sdk/calendar.js';

@@ -138,6 +138,12 @@ export function applyNodeProps(node: Node, props: Partial<INodeProps>): void {
       case 'imageType':
         node.imageType = value as ImageType;
         break;
+      case 'placeholderSrc':
+        node.placeholderSrc = value as string | null;
+        break;
+      case 'fallbackSrc':
+        node.fallbackSrc = value as string | null;
+        break;
       case 'textureOptions':
         node.textureOptions = value as TextureOptions | null;
         break;

@@ -176,6 +176,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'highContrastLightTheme',
       'iconDataUrl',
       'iconSvg',
+      'imageStats',
       'impact',
       'insert',
       'insertNode',
