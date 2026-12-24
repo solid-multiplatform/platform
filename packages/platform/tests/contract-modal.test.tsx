@@ -18,8 +18,9 @@ import {
   useFocusManager,
 } from '@solid-multiplatform/platform/focusManager';
 import { createScenePointer } from '../src/sdk/input.js';
+import { useI18n } from '../src/sdk/i18n.js';
 import { renderer, waitForUpdate } from './setup.js';
-import { mount } from './contract-focus-helpers.js';
+import { KeyTarget, mount } from './contract-focus-helpers.js';
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -316,6 +317,259 @@ v.describe('Toast', () => {
     v.expect(open()).toBe(false);
     dispose();
   });
+
+  const actionOf = (label: string) =>
+    findAll(
+      renderer.rootNode,
+      (node) => node.role === 'button' && node.ariaLabel === label,
+    ).at(-1)!;
+  const tapOn = (
+    pointer: ReturnType<typeof createScenePointer>,
+    x: number,
+    y: number,
+  ) => {
+    pointer.down(1, { x, y });
+    pointer.up(1, { x, y });
+  };
+
+  v.it(
+    'the action is its own focusable button; the banner is not a focus stop',
+    async () => {
+      let actions = 0;
+      let behind = 0;
+      const id = `Undo-${Math.random()}`;
+      const { target, dispose } = await mount(() => (
+        <>
+          <view
+            width={1920}
+            height={1080}
+            onEnter={() => {
+              behind++;
+              return true;
+            }}
+          />
+          <Toast
+            visible
+            message="Archived"
+            actionLabel={id}
+            duration={0}
+            onAction={() => actions++}
+          />
+        </>
+      ));
+      const pointer = createScenePointer(lng.rootNode);
+      try {
+        const banner = textNode('Archived').parent!;
+        const action = actionOf(id);
+        v.expect(action.parent).toBe(banner);
+        v.expect(banner.onEnter).toBeUndefined();
+        v.expect(banner.onFocus).toBeUndefined();
+        v.expect(banner.role).toBe('status');
+        // The action lies inside the banner.
+        v.expect(action.x + action.width).toBeLessThanOrEqual(banner.width);
+        v.expect(action.y + action.height).toBeLessThanOrEqual(banner.height);
+        // A tap on the message does nothing, and does not reach what is
+        // under the banner.
+        tapOn(pointer, (banner.absX || 0) + 24, (banner.absY || 0) + 30);
+        await flush();
+        v.expect([actions, behind]).toEqual([0, 0]);
+        v.expect(lng.activeElement()).not.toBe(banner);
+        // A tap on the action focuses it and runs it once.
+        tapOn(
+          pointer,
+          (action.absX || 0) + action.width / 2,
+          (action.absY || 0) + action.height / 2,
+        );
+        await flush();
+        v.expect(lng.activeElement()).toBe(action);
+        v.expect(actions).toBe(1);
+        // Enter on the focused action runs it again.
+        target.down('Enter');
+        target.up('Enter');
+        await flush();
+        v.expect([actions, behind]).toEqual([2, 0]);
+      } finally {
+        pointer.dispose();
+        dispose();
+      }
+    },
+  );
+
+  v.it(
+    'the dismiss timer pauses while the action is focused or hovered, then runs out the time left',
+    async () => {
+      v.vi.useFakeTimers();
+      // Post-mutation work (focus) runs in microtasks; fake timers leave
+      // those alone.
+      const ticks = async () => {
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+      };
+      const id = `Retry-${Math.random()}`;
+      const [open, setOpen] = createSignal(true);
+      let dismissed = 0;
+      let outside!: lng.ElementNode;
+      const dispose = renderer.render(() => {
+        useFocusManager(undefined, new KeyTarget());
+        return (
+          <>
+            <view ref={outside} width={100} height={100} onEnter={() => true} />
+            <Toast
+              visible={open}
+              message="Offline"
+              actionLabel={id}
+              duration={1000}
+              onDismiss={() => {
+                dismissed++;
+                setOpen(false);
+              }}
+            />
+          </>
+        );
+      });
+      const pointer = createScenePointer(lng.rootNode);
+      try {
+        await ticks();
+        outside.setFocus();
+        await ticks();
+        v.vi.advanceTimersByTime(600);
+        v.expect(dismissed).toBe(0);
+        const action = actionOf(id);
+        action.setFocus();
+        await ticks();
+        v.expect(lng.activeElement()).toBe(action);
+        v.vi.advanceTimersByTime(10_000);
+        v.expect(dismissed).toBe(0);
+        outside.setFocus();
+        await ticks();
+        // 400 of the 1000 were left when focus arrived.
+        v.vi.advanceTimersByTime(399);
+        v.expect(dismissed).toBe(0);
+        v.vi.advanceTimersByTime(1);
+        v.expect(dismissed).toBe(1);
+
+        // Hover holds it the same way.
+        setOpen(true);
+        await ticks();
+        const again = actionOf(id);
+        v.vi.advanceTimersByTime(500);
+        const x = (again.absX || 0) + again.width / 2;
+        const y = (again.absY || 0) + again.height / 2;
+        pointer.move(1, { x, y });
+        v.vi.advanceTimersByTime(10_000);
+        v.expect(dismissed).toBe(1);
+        pointer.move(1, { x: 50, y: 50 });
+        v.vi.advanceTimersByTime(499);
+        v.expect(dismissed).toBe(1);
+        v.vi.advanceTimersByTime(1);
+        v.expect(dismissed).toBe(2);
+        // Hidden, it keeps no timer.
+        v.expect(v.vi.getTimerCount()).toBe(0);
+      } finally {
+        pointer.dispose();
+        dispose();
+        v.vi.useRealTimers();
+      }
+    },
+  );
+
+  // A tap focuses the action before it runs, and focus holds the countdown:
+  // unless the action ends the toast, a phone keeps it up for good.
+  v.it(
+    'running the action ends the toast (onAction, then onDismiss), as a SnackBar action does',
+    async () => {
+      v.vi.useFakeTimers();
+      const ticks = async () => {
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+      };
+      const id = `Undo-${Math.random()}`;
+      const [open, setOpen] = createSignal(true);
+      const calls: string[] = [];
+      const dispose = renderer.render(() => {
+        useFocusManager(undefined, new KeyTarget());
+        return (
+          <Toast
+            visible={open}
+            message="Archived"
+            actionLabel={id}
+            duration={1000}
+            onAction={() => calls.push('action')}
+            onDismiss={() => {
+              calls.push('dismiss');
+              setOpen(false);
+            }}
+          />
+        );
+      });
+      const pointer = createScenePointer(lng.rootNode);
+      try {
+        await ticks();
+        const action = actionOf(id);
+        tapOn(
+          pointer,
+          (action.absX || 0) + action.width / 2,
+          (action.absY || 0) + action.height / 2,
+        );
+        await ticks();
+        v.expect(calls).toEqual(['action', 'dismiss']);
+        v.expect(open()).toBe(false);
+        v.vi.advanceTimersByTime(5000);
+        v.expect(calls).toEqual(['action', 'dismiss']);
+        v.expect(v.vi.getTimerCount()).toBe(0);
+      } finally {
+        pointer.dispose();
+        dispose();
+        v.vi.useRealTimers();
+      }
+    },
+  );
+
+  v.it(
+    'a hold that begins after the time is up (a busy frame) still ends the toast when it ends',
+    async () => {
+      v.vi.useFakeTimers();
+      const ticks = async () => {
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+      };
+      const id = `Retry-${Math.random()}`;
+      const [open, setOpen] = createSignal(true);
+      let dismissed = 0;
+      let outside!: lng.ElementNode;
+      const dispose = renderer.render(() => {
+        useFocusManager(undefined, new KeyTarget());
+        return (
+          <>
+            <view ref={outside} width={100} height={100} onEnter={() => true} />
+            <Toast
+              visible={open}
+              message="Offline"
+              actionLabel={id}
+              duration={1000}
+              onDismiss={() => {
+                dismissed++;
+                setOpen(false);
+              }}
+            />
+          </>
+        );
+      });
+      try {
+        await ticks();
+        outside.setFocus();
+        await ticks();
+        // The clock passes the end before the timer gets to run.
+        v.vi.setSystemTime(Date.now() + 1500);
+        actionOf(id).setFocus();
+        await ticks();
+        outside.setFocus();
+        await ticks();
+        v.vi.advanceTimersByTime(10);
+        v.expect(dismissed).toBe(1);
+      } finally {
+        dispose();
+        v.vi.useRealTimers();
+      }
+    },
+  );
 });
 
 v.describe('overlay primitives', () => {
@@ -442,6 +696,49 @@ v.describe('Drawer', () => {
       await flush();
       v.expect(lng.activeElement()?.ariaLabel).not.toBe('Close');
       dispose();
+    },
+  );
+
+  v.it(
+    'opens on the leading edge (left in English, right in Arabic) with a drawn close icon',
+    async () => {
+      const i18n = useI18n();
+      const before = i18n.locale();
+      const [side, setSide] = createSignal<'start' | 'end'>('start');
+      i18n.setLocale('en');
+      const dispose = renderer.render(() => (
+        <Drawer visible label="Sections" side={side()} width={300}>
+          <view width={200} height={40} onEnter={() => {}} />
+        </Drawer>
+      ));
+      try {
+        await waitForUpdate();
+        const panel = textNode('Sections').parent!;
+        const r = lng.useTheme().radius.medium;
+        const right = viewport().width - 300;
+        v.expect([panel.x, panel.borderRadius]).toEqual([0, [0, r, r, 0]]);
+        i18n.setLocale('ar');
+        await waitForUpdate();
+        v.expect([panel.x, panel.borderRadius]).toEqual([right, [r, 0, 0, r]]);
+        setSide('end');
+        await waitForUpdate();
+        v.expect(panel.x).toBe(0);
+        i18n.setLocale('en');
+        await waitForUpdate();
+        v.expect(panel.x).toBe(right);
+
+        // The close button draws the framework's close icon, not a letter.
+        const close = findAll(
+          panel,
+          (node) => node.role === 'button' && node.ariaLabel === 'Close',
+        )[0]!;
+        v.expect(texts(close)).toEqual([]);
+        const icon = close.children[0] as lng.ElementNode;
+        v.expect(String(icon.src)).toMatch(/\/close\.png$/);
+      } finally {
+        i18n.setLocale(before);
+        dispose();
+      }
     },
   );
 

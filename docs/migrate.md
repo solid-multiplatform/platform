@@ -60,6 +60,29 @@ These still carry the old project's name on `main`. Use them as they are. They w
 - Picture-in-picture moved from `FullscreenPort.pictureInPicture` and `enterPictureInPicture` to the video player. Call `player.enterPip()` when `player.capabilities.pip` is true. On Android, set `video.pictureInPicture: true` in the app config so the CLI declares support in the manifest. See [Video](/video.md#picture-in-picture).
 - `PlatformCapabilities` (`useCapabilities()` and a host's `capabilities`) no longer has `insets` or `haptics`. They were fixed per target and disagreed with the hosts. `insets` was `true` on Android TV and tvOS, whose hosts report no insets. `haptics` said nothing about whether a haptics service was installed, and nothing read either flag. Use `serviceAvailable('haptics') === 'available'` (`@solid-multiplatform/platform/services`) instead of `haptics`. Read `viewport().insets` (`@solid-multiplatform/platform/viewport`) instead of `insets`; the insets are zero where the host reports none. A host that set either flag in its `capabilities` should remove it.
 
+## Controls: a tap is Enter, focus is a `$focus` style
+
+A breaking change to the `borderBox` directive, `Grid` and the framework's controls.
+
+- **`borderBox` and `BorderBoxStyle` are removed.** The directive created a node on every focus change and destroyed it on blur, drew in `0xffffff` (cyan, as colours are `0xRRGGBBAA`), and kept the size it read when focus first arrived. Draw focus with a `$focus` style instead, which needs no extra node and follows the host's focus policy (no ring after a tap on a phone). `focusRing(theme)` from `@solid-multiplatform/platform` gives the framework's ring, hover and pressed looks to spread into a `style`:
+
+  ```tsx
+  // before
+  <view use:borderBox={{ borderSpace: 10 }} width={300} height={170} />
+
+  // after
+  <view
+    width={300}
+    height={170}
+    style={{ ...focusRing(useTheme()), color: 0x264653ff }}
+  />
+  ```
+
+- **A tap on `Checkbox`, `Radio`, `Select`, `Menu` rows, `Alert` and `Drawer` buttons, `ListState`'s action and `GestureAlternatives` focuses the control and presses Enter on it.** They had an `onMouseClick` that ran the action without focusing, so the row or column they sat in kept its old `selected` and the next arrow started from there. The control's `onEnter` is the one action; a tap runs it once. These controls and `Button` now take the Enter they handle: it no longer goes on to an `onEnter` of the row, column or screen around them.
+- **`Toast`'s action is a button of its own.** The whole banner used to be the action and a focus stop. Now the message is neither, a tap on it reaches nothing under it, and the dismiss countdown stops while the action is focused or under the pointer. Running the action ends the toast: `onAction` runs, then `onDismiss`, as with Android's `Snackbar` and Flutter's `SnackBar`.
+- **`Drawer`'s `side` follows the writing direction.** `start` is the right edge in a right-to-left locale.
+- **`Grid` fits its width.** With no `columns` it fits as many columns as its width holds at `minItemWidth` (300 by default), where it always had 4 columns of 300. Give `columns` to keep a fixed count; with `columns` and no `itemWidth` the cells share the width. A cell with no `itemHeight` is as high as it is wide (or its width over `itemAspectRatio`), where it was 300. The focused cell is the grid node's `selected`; setting the `selected` prop on a grid that does not have focus moves its cursor but no longer pulls focus into it.
+
 ## Flex: padding offsets children on the cross axis
 
 A breaking change to flex layout. A flex container that is padded on the side its children start from (`paddingTop` in a row, `paddingLeft` in a column) and has no `alignItems` now places its children at that padded edge. Before, only a row that takes its height from its children did so; a row with a height of its own, and every column, left the cross-axis position of each child alone, so padded text touched the container's edge unless the app moved it.

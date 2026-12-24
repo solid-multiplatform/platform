@@ -6,6 +6,7 @@
 
 import { Events } from './events.js';
 import type { CompositorAnimation } from './compositor-animation.js';
+import type { Flight } from './motion/flight.js';
 import { resolveEasing } from './animation-easing.js';
 import { Spring } from '../common/spring.js';
 import { isColorKey, lerpColor } from './animation-color.js';
@@ -232,9 +233,14 @@ export class Animation extends Events {
     return this.map ? this.map(p) : this.startValue + (this.target - this.startValue) * p;
   }
 
+  /** Ends the run for good (its node went): a run that had not finished stops, once. */
   remove() {
+    if (this.removed) return;
     this.removed = true;
     this.active = false;
+    if (this.finished) return;
+    this.finished = true;
+    this.emit('stop');
   }
   /** Needs the ticker: started, not paused, not over. */
   get running() { return this.active && !this.paused && !this.finished; }
@@ -354,6 +360,8 @@ export class Animator {
   private tracks = new Map<any, Map<string, Track>>();
   private _paused = false;
   private pausedNative = new Set<CompositorAnimation>();
+  /** `flight` holds the native runs the host makes while the render thread plays them. */
+  constructor(private flight: Flight) {}
   get paused() { return this._paused; }
   set paused(value: boolean) {
     if (value === this._paused) return;
@@ -376,6 +384,10 @@ export class Animator {
 
   /** `carried` is the speed of the animation this one replaces, for a spring to go on at. */
   create(node: any, props: any, settings: AnimationSettings, wake: () => void, carried = 0): AnimationController {
+    // A node that is gone draws nothing, and its runs were stopped with it: a
+    // run started on it now (the next step of a chain) ends at once, as
+    // WebGL's does at its next frame, instead of holding idle.
+    if (node.destroyed) return new AnimationController([]);
     const map = this.tracks.get(node) || new Map<string, Track>();
     this.tracks.set(node, map);
     const entries: AnimationEntry[] = [];
@@ -389,7 +401,8 @@ export class Animator {
       }
       const current = typeof node[key] === 'number' ? node[key] : 0;
       const isColor = isColorKey(key);
-      const animation = node.renderer?.host?.createNativeAnimation?.(node, key, target, settings) as CompositorAnimation | undefined ?? new Animation({
+      const native = node.renderer?.host?.createNativeAnimation?.(node, key, target, settings) as CompositorAnimation | undefined;
+      const animation = native?.fly(this.flight, key) ?? new Animation({
         // Colours are interpolated channel-by-channel. Treating a packed
         // 0xRRGGBBAA value as one number produced random low bytes on the Roku
         // JS engine (large-number arithmetic), so the intermediate fills
@@ -479,10 +492,10 @@ export class Animator {
 
   removeFor(node: any) {
     const map = this.tracks.get(node);
-    if (map) {
-      map.forEach((track) => { this.pausedNative.delete(track.animation as CompositorAnimation);track.animation.remove(); });
-      this.tracks.delete(node);
-    }
+    if (!map) return;
+    // Out of the table first: a removed run stops, and a listener of that may animate again.
+    this.tracks.delete(node);
+    map.forEach((track) => { this.pausedNative.delete(track.animation as CompositorAnimation);track.animation.remove(); });
   }
 
   get running(): boolean {
@@ -495,7 +508,8 @@ export class Animator {
   }
 
   clear() {
-    this.tracks.forEach(map => map.forEach(track => track.animation.remove()));
-    this.tracks.clear();this.pausedNative.clear();
+    const tracks = this.tracks;
+    this.tracks = new Map();this.pausedNative.clear();
+    tracks.forEach(map => map.forEach(track => track.animation.remove()));
   }
 }

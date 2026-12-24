@@ -1,5 +1,6 @@
-import { For, createSignal, type JSX } from 'solid-js';
-import { useTheme } from '../sdk/theme.jsx';
+import { For, type JSX } from 'solid-js';
+import type { NodeStyles } from '../core/intrinsicTypes.js';
+import { focusRing, useTheme, type Theme } from '../sdk/theme.jsx';
 import {
   handleNavigation,
   navigableForwardFocus,
@@ -10,6 +11,13 @@ const onDown = handleNavigation('down');
 
 const valueOf = <T,>(value: T | (() => T)): T =>
   typeof value === 'function' ? (value as () => T)() : value;
+
+// A row is clear at rest; focus rings it (only while focus is visible), and
+// hover and press dim it. Read once, when the row is created.
+const rowStyle = (theme: Theme): NodeStyles => ({
+  ...focusRing(theme),
+  color: 0x00000000,
+});
 
 export interface CheckboxProps {
   x?: number;
@@ -26,18 +34,19 @@ export interface CheckboxProps {
 
 /**
  * Scene-drawn checkbox. The whole row is one focus target, matching a native
- * checkbox label: Enter/Space (through `onEnter`) or a pointer click toggles it.
+ * checkbox label: Enter (through `onEnter`) or a tap focuses and toggles it.
  */
 export function Checkbox(props: CheckboxProps): JSX.Element {
   const theme = () => useTheme();
-  const [focused, setFocused] = createSignal(false);
   const checked = () => valueOf(props.checked);
   const width = () => props.width ?? 240;
   const height = () => props.height ?? 48;
   const box = 26;
+  // Enter is the row's, handled or not: a tap presses it, and it must not
+  // reach a container's own Enter.
   const activate = () => {
-    if (props.disabled) return;
-    props.onChange?.(!checked());
+    if (!props.disabled) props.onChange?.(!checked());
+    return true;
   };
 
   return (
@@ -46,16 +55,13 @@ export function Checkbox(props: CheckboxProps): JSX.Element {
       y={props.y ?? 0}
       width={width()}
       height={height()}
-      color={focused() ? theme().colors.focus : 0x00000000}
+      style={/* @once */ rowStyle(theme())}
       borderRadius={theme().radius.small}
       role="checkbox"
       ariaLabel={props.label}
       ariaChecked={checked()}
       ariaDisabled={props.disabled}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
       onEnter={activate}
-      onMouseClick={activate}
       cursorStyle={props.disabled ? 'not-allowed' : 'pointer'}
     >
       <view
@@ -121,13 +127,13 @@ export interface RadioProps {
 /** Scene-drawn radio row, sized and activated like `Checkbox`. */
 export function Radio(props: RadioProps): JSX.Element {
   const theme = () => useTheme();
-  const [focused, setFocused] = createSignal(false);
   const selected = () => valueOf(props.selected);
   const width = () => props.width ?? 240;
   const height = () => props.height ?? 48;
   const size = 26;
   const activate = () => {
     if (!props.disabled) props.onSelect?.();
+    return true;
   };
 
   return (
@@ -136,16 +142,13 @@ export function Radio(props: RadioProps): JSX.Element {
       y={props.y ?? 0}
       width={width()}
       height={height()}
-      color={focused() ? theme().colors.focus : 0x00000000}
+      style={/* @once */ rowStyle(theme())}
       borderRadius={size / 2}
       role="radio"
       ariaLabel={props.label}
       ariaChecked={selected()}
       ariaDisabled={props.disabled}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
       onEnter={activate}
-      onMouseClick={activate}
       cursorStyle={props.disabled ? 'not-allowed' : 'pointer'}
     >
       <view

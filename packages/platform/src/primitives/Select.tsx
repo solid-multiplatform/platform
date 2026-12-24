@@ -1,7 +1,7 @@
 import { createMemo, createSignal, type JSX } from 'solid-js';
 import type { ElementNode } from '../core/elementNode.js';
 import { sceneRect } from '../core/utils.js';
-import { useTheme } from '../sdk/theme.jsx';
+import { focusRing, useTheme } from '../sdk/theme.jsx';
 import { Menu } from './Menu.jsx';
 
 const valueOf = <T,>(value: T | (() => T)): T =>
@@ -28,13 +28,13 @@ export interface SelectProps<T> {
 
 /**
  * Dropdown select built from `Menu`/`Popover`: the trigger shows the current
- * label, Enter/click opens the anchored list, and choosing an option closes it.
+ * label, Enter or a tap opens the anchored list, and choosing an option
+ * closes it and returns focus to the trigger.
  * This is the Flutter `DropdownButton` / HTML `<select>` shape.
  */
 export function Select<T>(props: SelectProps<T>): JSX.Element {
   const theme = () => useTheme();
   const [open, setOpen] = createSignal(false);
-  const [focused, setFocused] = createSignal(false);
   const width = () => props.width ?? 280;
   const height = () => props.height ?? 48;
   const selected = () =>
@@ -70,14 +70,12 @@ export function Select<T>(props: SelectProps<T>): JSX.Element {
         height={height()}
         color={theme().colors.surfaceRaised}
         borderRadius={theme().radius.small}
-        border={{ width: focused() ? 3 : 0, color: theme().colors.focus }}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        // Read once, when the trigger is created.
+        style={/* @once */ focusRing(theme())}
         ariaLabel={props.label}
         ariaValueText={props.label ? selected()?.label : undefined}
         ariaExpanded={open()}
         onEnter={() => setOpen((value) => !value)}
-        onMouseClick={() => setOpen((value) => !value)}
         cursorStyle="pointer"
       >
         <text

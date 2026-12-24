@@ -35,8 +35,12 @@ export const BLOCK_MS = 1000;
 /** One deliberate JS block, after the workload has warmed up. */
 export const BLOCK_AT_MS = 10_000;
 export const DEFAULT_SECONDS = 60;
+/** The `idle` case: the scene, still, for this long after it has settled. */
+export const IDLE_SECONDS = 20;
+/** How long the `idle` case lets the first screen settle before its window opens. */
+export const IDLE_SETTLE_MS = 3000;
 
-export const CASES = ['steady', 'animation', 'block'];
+export const CASES = ['steady', 'animation', 'block', 'idle'];
 
 /** The rail travel that brings the last card into view. */
 export const RAIL_TRAVEL =

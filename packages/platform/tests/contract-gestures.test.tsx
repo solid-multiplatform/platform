@@ -7,7 +7,8 @@ import {
   type PinchState,
 } from '../src/sdk/gestures.js';
 import { auditSemantics } from '../src/sdk/a11y.js';
-import { renderer, waitForUpdate } from './setup.js';
+import { createScenePointer } from '../src/sdk/input.js';
+import { flush, mount } from './contract-focus-helpers.js';
 
 const close = (value: number, expected: number, precision = 5) =>
   v.expect(value).toBeCloseTo(expected, precision);
@@ -157,8 +158,9 @@ v.describe('createGestureAlternatives', () => {
 v.describe('GestureAlternatives', () => {
   v.it('renders focusable buttons and skips disabled actions', async () => {
     const calls: string[] = [];
-    const dispose = renderer.render(() => (
-      <view width={400} height={300}>
+    let app!: lng.ElementNode;
+    const { target, dispose } = await mount(() => (
+      <view ref={app} width={400} height={300}>
         <GestureAlternatives
           x={20}
           y={20}
@@ -170,16 +172,11 @@ v.describe('GestureAlternatives', () => {
               run: () => calls.push('out'),
               disabled: true,
             },
+            { id: 'reset', label: 'Reset', run: () => calls.push('reset') },
           ]}
         />
       </view>
     ));
-    await waitForUpdate();
-    const texts = (node: unknown): string[] => {
-      const current = node as { text?: string; children?: readonly unknown[] };
-      if (typeof current.text === 'string') return [current.text];
-      return (current.children ?? []).flatMap((child) => texts(child));
-    };
     const find = (
       node: unknown,
       label: string,
@@ -187,8 +184,8 @@ v.describe('GestureAlternatives', () => {
       if (!lng.isINode(node)) return undefined;
       if (
         lng.isElementNode(node) &&
-        typeof node.onMouseClick === 'function' &&
-        texts(node).includes(label)
+        node.role === 'button' &&
+        node.ariaLabel === label
       ) {
         return node;
       }
@@ -198,12 +195,44 @@ v.describe('GestureAlternatives', () => {
       }
       return undefined;
     };
-
-    const zoomIn = find(renderer.rootNode, 'Zoom in')!;
-    const zoomOut = find(renderer.rootNode, 'Zoom out')!;
-    zoomIn.onMouseClick?.(new MouseEvent('click'), zoomIn);
-    zoomOut.onMouseClick?.(new MouseEvent('click'), zoomOut);
-    v.expect(calls).toEqual(['in']);
-    dispose();
+    const pointer = createScenePointer(app);
+    const tap = (node: lng.ElementNode) => {
+      const point = {
+        x: (node.absX || 0) + node.width / 2,
+        y: (node.absY || 0) + node.height / 2,
+      };
+      pointer.down(1, point);
+      pointer.up(1, point);
+    };
+    try {
+      const zoomIn = find(app, 'Zoom in')!;
+      const zoomOut = find(app, 'Zoom out')!;
+      const reset = find(app, 'Reset')!;
+      // A tap focuses a button and runs it once; a disabled one does nothing.
+      tap(zoomIn);
+      await flush();
+      v.expect(lng.activeElement()).toBe(zoomIn);
+      tap(zoomOut);
+      await flush();
+      v.expect(calls).toEqual(['in']);
+      // The buttons are a column: Down moves between them, Enter runs one.
+      target.down('ArrowDown');
+      target.up('ArrowDown');
+      target.down('ArrowDown');
+      target.up('ArrowDown');
+      await flush();
+      v.expect(lng.activeElement()).toBe(reset);
+      target.down('Enter');
+      target.up('Enter');
+      await flush();
+      v.expect(calls).toEqual(['in', 'reset']);
+      // Focus is drawn as a $focus ring, nothing else.
+      v.expect(reset[lng.Config.focusStateKey]).toMatchObject({
+        border: { width: 2 },
+      });
+    } finally {
+      pointer.dispose();
+      dispose();
+    }
   });
 });
