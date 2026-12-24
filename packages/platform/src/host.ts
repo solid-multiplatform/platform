@@ -92,10 +92,11 @@ export interface HostContext<Surface = unknown> {
    */
   readonly chrome?: WindowChrome;
   /**
-   * The host's one Back dispatcher. Roku Back, Android hardware Back, a
-   * browser TV's Back key and the PS4 cancel button all deliver through it;
-   * a screen history registers its navigation with it, and the focus path
-   * gets one synthetic mapped Back. Omitted on a host with no Back.
+   * The host's one Back dispatcher. Roku Back, Android hardware Back, the
+   * Siri Remote's Menu, the iOS edge swipe, a browser TV's Back key and the
+   * PS4 cancel button all deliver through it; a screen history registers its
+   * navigation with it, and the focus path gets one synthetic mapped Back.
+   * Omitted on a host with no Back.
    */
   readonly back?: BackDispatcher;
   /**

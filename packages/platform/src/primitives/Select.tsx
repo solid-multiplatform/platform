@@ -1,5 +1,6 @@
-import { createSignal, type JSX } from 'solid-js';
+import { createMemo, createSignal, type JSX } from 'solid-js';
 import type { ElementNode } from '../core/elementNode.js';
+import { sceneRect } from '../core/utils.js';
 import { useTheme } from '../sdk/theme.jsx';
 import { Menu } from './Menu.jsx';
 
@@ -41,18 +42,14 @@ export function Select<T>(props: SelectProps<T>): JSX.Element {
       Object.is(option.value, valueOf(props.value)),
     );
   let trigger: ElementNode | undefined;
-  // Where the trigger is in the scene, whatever it is nested in: the bounds
-  // a pointer is tested against, read when the menu opens. `Popover` keeps
-  // the menu inside the viewport.
-  const anchor = () =>
+  // Where the trigger is drawn, whatever it is nested in and however its
+  // ancestors are scaled: read once, when the menu opens. `Popover` keeps
+  // the menu inside the safe room.
+  const anchor = createMemo(() =>
     open() && trigger !== undefined
-      ? {
-          x: trigger.absX || 0,
-          y: trigger.absY || 0,
-          width: width(),
-          height: height(),
-        }
-      : { x: props.x ?? 0, y: props.y ?? 0, width: width(), height: height() };
+      ? sceneRect(trigger)
+      : { x: props.x ?? 0, y: props.y ?? 0, width: width(), height: height() },
+  );
   const selectedIndex = () => {
     const value = valueOf(props.value);
     return Math.max(

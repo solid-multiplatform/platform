@@ -35,9 +35,15 @@ globalThis.setTimeout = (callback, ms) => {
 globalThis.clearTimeout = (id) => drop(timers, id);
 
 // What the engine reads of a browser. A canvas counts the frames drawn into
-// it: the Canvas renderer clears it once at the start of each.
+// it: the Canvas renderer clears it once at the start of each. A text is
+// drawn into a canvas of its own, which becomes its texture.
 const canvas = () => {
-  const surface = { width: 0, height: 0, draws: 0, getContext: () => context };
+  const surface = Object.assign(Object.create(HTMLCanvasElement.prototype), {
+    width: 0,
+    height: 0,
+    draws: 0,
+    getContext: () => context,
+  });
   const context = new Proxy(
     {},
     {
@@ -45,7 +51,6 @@ const canvas = () => {
         if (key === 'clearRect') return () => surface.draws++;
         if (key === 'measureText')
           return (text) => ({ width: text.length * 10 });
-        if (key === 'getImageData') return (x, y, w, h) => new ImageData(w, h);
         return key in state ? state[key] : () => {};
       },
     },
@@ -67,6 +72,7 @@ globalThis.ImageBitmap = class extends Pixels {
   close() {}
 };
 globalThis.HTMLImageElement = class {};
+globalThis.HTMLCanvasElement = class {};
 globalThis.FontFace = class {
   load() {
     return new Promise((resolve) => fontLoads.push(() => resolve(this)));

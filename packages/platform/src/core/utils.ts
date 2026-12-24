@@ -192,6 +192,54 @@ export function getElementScreenRect(
 }
 
 /**
+ * Where `node` is drawn, in scene units: its box after every ancestor's
+ * translation, mount, scale and pivot (and, where the backend reports it,
+ * rotation). This is what an overlay anchors to; `absX`/`absY` are
+ * translation only.
+ *
+ * A backend that composes world bounds reports them (as of its last frame);
+ * otherwise each node's box is composed from the root down, scaling about
+ * the node's pivot (the centre by default). Read it when it is needed (when
+ * a menu opens), never per frame.
+ */
+export function sceneRect(node: ElementNode): Rect {
+  const lng = node.lng as Partial<SceneNode> | undefined;
+  if (node.rendered && typeof lng?.getWorldBounds === 'function')
+    return lng.getWorldBounds();
+  let x0 = 0;
+  let y0 = 0;
+  let x1 = node.width || 0;
+  let y1 = node.height || 0;
+  for (
+    let current: ElementNode | undefined = node;
+    current != null;
+    current = current.parent
+  ) {
+    const scene = current.lng as Partial<SceneNode> | undefined;
+    const w = current.width || 0;
+    const h = current.height || 0;
+    const scale = scene?.scale ?? 1;
+    const sx = scene?.scaleX ?? scale;
+    const sy = scene?.scaleY ?? scale;
+    // The node's top-left in its parent, then a scale about its pivot.
+    const left = (current.x || 0) - w * (scene?.mountX ?? 0);
+    const top = (current.y || 0) - h * (scene?.mountY ?? 0);
+    const px = w * (scene?.pivotX ?? scene?.pivot ?? 0.5);
+    const py = h * (scene?.pivotY ?? scene?.pivot ?? 0.5);
+    x0 = left + px + (x0 - px) * sx;
+    x1 = left + px + (x1 - px) * sx;
+    y0 = top + py + (y0 - py) * sy;
+    y1 = top + py + (y1 - py) * sy;
+  }
+  return {
+    x: Math.min(x0, x1),
+    y: Math.min(y0, y1),
+    width: Math.abs(x1 - x0),
+    height: Math.abs(y1 - y0),
+  };
+}
+
+/**
  * Checks if the element has focus.\
  * ({@link ElementNode.states} contains the {@link Config.focusStateKey} focus state)
  */

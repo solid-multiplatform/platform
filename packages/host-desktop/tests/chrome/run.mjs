@@ -1,15 +1,14 @@
 // The window chrome test's driver: the scene's own title bar, driven by real
-// X events under Xvfb. It starts a window manager when one is available
-// (`openbox` on the PATH, or the executable in SOLID_DESKTOP_WM), runs the
-// app in each title bar mode, and judges the window's geometry, its frame
-// extents, the pixels of a screenshot of the X root, and what the app
-// reports from the runtime.
+// X events under Xvfb. It starts a window manager (`openbox` on the PATH,
+// or the executable in SOLID_DESKTOP_WM), runs the app in each title bar
+// mode, and judges the window's geometry, its frame extents, the pixels of
+// a screenshot of the X root, and what the app reports from the runtime.
 //
 //   xvfb-run -a node tests/chrome/run.mjs [out-dir]
 //
-// Without a window manager the scene, the hit-test classifications, the
-// insets, the buttons and closing are still checked; the assertions that a
-// press moves or resizes a window are skipped and reported as not proven.
+// A window manager is required, and xprop to see that it runs: maximize,
+// restore and fullscreen are requests to it, and without one they never
+// come back as state events.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
@@ -115,6 +114,35 @@ async function windowFor(name) {
     }
   });
   return window;
+}
+
+// The window manager places a new window where it likes (Openbox on Arch:
+// x 0, y 152), and each drag below moves or grows it. On a 1280 x 720 screen
+// that walked the bottom edge off the screen, where the pointer cannot reach
+// it. Every drag starts from this origin instead: the largest window the
+// sequence makes, plus its drag, ends above y 700 and left of x 1000.
+const ORIGIN = { x: 100, y: 100 };
+
+async function place(window) {
+  xdo('windowmove', window, String(ORIGIN.x), String(ORIGIN.y));
+  await until('the window at its origin', () => {
+    const { x, y } = geometry(window);
+    return x === ORIGIN.x && y === ORIGIN.y;
+  });
+}
+
+/**
+ * The window's geometry once `ok` holds for it, or as it is after `ms`: a
+ * slow runner applies a drag later than a fast one, and the check that
+ * follows reports the geometry it ended with.
+ */
+async function geometryWhen(window, ok, ms = 3000) {
+  let seen = geometry(window);
+  for (let waited = 0; !ok(seen) && waited < ms; waited += 50) {
+    await sleep(50);
+    seen = geometry(window);
+  }
+  return seen;
 }
 
 function drag(window, x, y, dx, dy) {
@@ -232,29 +260,24 @@ async function nextLine(lines, from, kind, predicate = () => true, ms = 30000) {
 
 let startWm;
 async function startWindowManager() {
-  if (wmExecutable === undefined) return false;
-  const child = spawn(wmExecutable, ['--replace'], {
+  if (wmExecutable === undefined)
+    throw new Error('no window manager: install openbox or set SOLID_DESKTOP_WM');
+  // Without xprop a running window manager cannot be seen (x11-utils).
+  if (!has('xprop')) throw new Error('xprop is missing (x11-utils)');
+  startWm = spawn(wmExecutable, ['--replace'], {
     env: environment,
     stdio: 'ignore',
   });
-  startWm = child;
   // The root's own check is what says a WM is running.
-  try {
-    await until(
-      'a window manager',
-      () =>
-        execFileSync('xprop', ['-root', '_NET_SUPPORTING_WM_CHECK'], {
-          encoding: 'utf8',
-          env: environment,
-        }).includes('window id'),
-      5000,
-    );
-    return true;
-  } catch {
-    child.kill('SIGTERM');
-    startWm = undefined;
-    return false;
-  }
+  await until(
+    'a window manager',
+    () =>
+      execFileSync('xprop', ['-root', '_NET_SUPPORTING_WM_CHECK'], {
+        encoding: 'utf8',
+        env: environment,
+      }).includes('window id'),
+    5000,
+  );
 }
 
 const scripts = {};
@@ -265,17 +288,13 @@ scripts.app = await bundle({
 
 const notes = [];
 try {
-  const windowManager = await startWindowManager();
-  notes.push(
-    windowManager
-      ? `a window manager (${wmExecutable}) is running`
-      : 'NO window manager: movement and resize assertions are skipped',
-  );
+  await startWindowManager();
+  notes.push(`a window manager (${wmExecutable}) is running`);
 
   // 1. custom: the scene's bar, the insets, the hit test, and real input.
-  const custom = await runCustom(windowManager);
+  const custom = await runCustom();
   // 2. native: no scene bar, zero inset, decorated by the WM.
-  const nativeRun = await runNative(windowManager);
+  const nativeRun = await runNative();
   // 3. the fallbacks: a refused borderless window and a refused hit test.
   await runFallback('borderless');
   await runFallback('hit-test');
@@ -296,7 +315,7 @@ try {
   if (!keep) rmSync(out, { recursive: true, force: true });
 }
 
-async function runCustom(windowManager) {
+async function runCustom() {
   let checks = 0;
   const check = (name, ok, detail) => {
     checks++;
@@ -336,9 +355,7 @@ async function runCustom(windowManager) {
   check('the bar is drawn at the top of the scene', JSON.stringify(bar) !== JSON.stringify(content), `${bar} vs ${content}`);
   check('the content is below the bar', JSON.stringify(below) === JSON.stringify(content), `${below} vs ${content}`);
   const window = await windowFor('Solid chrome test');
-  // With no window manager there is nothing to activate the window with;
-  // the assertions that need one are skipped below.
-  if (windowManager) xdo('windowactivate', '--sync', window);
+  xdo('windowactivate', '--sync', window);
 
   if (screenshots) {
     // The scene's own pixels at the same places: what reached the screen is
@@ -352,69 +369,68 @@ async function runCustom(windowManager) {
     notes.push('a screenshot of the X root shows the scene bar and the content under it');
   }
 
-  if (windowManager) {
-    // Decoration: none on a borderless custom window.
-    assert.deepEqual(frameExtents(window), [0, 0, 0, 0], 'the custom window is decorated');
-    notes.push('the custom window has no frame extents');
+  // Decoration: none on a borderless custom window.
+  assert.deepEqual(frameExtents(window), [0, 0, 0, 0], 'the custom window is decorated');
+  notes.push('the custom window has no frame extents');
 
-    // Drag by the title bar.
-    let before = geometry(window);
-    drag(window, 300, 20, 80, 40);
-    await sleep(350);
-    let after = geometry(window);
-    check('dragging the bar moves the window', after.x === before.x + 80 && after.y === before.y + 40, `${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
-    notes.push('a press on the bar moved the window');
+  // Drag by the title bar.
+  await place(window);
+  const before = geometry(window);
+  const moved = (g) => g.x === before.x + 80 && g.y === before.y + 40;
+  drag(window, 300, 20, 80, 40);
+  const after = await geometryWhen(window, moved);
+  check('dragging the bar moves the window', moved(after), `${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
+  notes.push('a press on the bar moved the window');
 
-    // Each edge and each corner.
-    const resize = async (name, x, y, dx, dy, expected) => {
-      const start = geometry(window);
-      drag(window, x(start), y(start), dx, dy);
-      await sleep(350);
-      const end = geometry(window);
-      const actual = expected(start, end);
-      check(`resize ${name}`, actual, `${JSON.stringify(start)} -> ${JSON.stringify(end)}`);
-    };
-    await resize('right', (g) => g.width - 3, (g) => Math.round(g.height / 2), 40, 0,
-      (s, e) => e.width >= s.width + 30 && e.height === s.height);
-    await resize('bottom', (g) => Math.round(g.width / 2), (g) => g.height - 3, 0, 40,
-      (s, e) => e.height >= s.height + 30 && e.width === s.width);
-    await resize('top', (g) => Math.round(g.width / 2), () => 2, 0, 30,
-      (s, e) => e.height <= s.height - 20 && e.y >= s.y + 20);
-    await resize('left', () => 2, (g) => Math.round(g.height / 2), 30, 0,
-      (s, e) => e.width <= s.width - 20 && e.x >= s.x + 20);
-    await resize('bottom-right', (g) => g.width - 3, (g) => g.height - 3, 30, 30,
-      (s, e) => e.width >= s.width + 20 && e.height >= s.height + 20);
-    await resize('top-left', () => 2, () => 2, 30, 30,
-      (s, e) => e.width <= s.width - 20 && e.height <= s.height - 20 && e.x > s.x && e.y > s.y);
-    await resize('top-right', (g) => g.width - 3, () => 2, 30, 30,
-      (s, e) => e.width >= s.width + 20 && e.height <= s.height - 20);
-    await resize('bottom-left', () => 2, (g) => g.height - 3, 30, 30,
-      (s, e) => e.width <= s.width - 20 && e.height >= s.height + 20);
-    notes.push('all four edges and all four corners resized the window');
+  // Each edge and each corner.
+  const resize = async (name, x, y, dx, dy, expected) => {
+    await place(window);
+    const start = geometry(window);
+    drag(window, x(start), y(start), dx, dy);
+    const end = await geometryWhen(window, (g) => expected(start, g));
+    check(`resize ${name}`, expected(start, end), `${JSON.stringify(start)} -> ${JSON.stringify(end)}`);
+  };
+  await resize('right', (g) => g.width - 3, (g) => Math.round(g.height / 2), 40, 0,
+    (s, e) => e.width >= s.width + 30 && e.height === s.height);
+  await resize('bottom', (g) => Math.round(g.width / 2), (g) => g.height - 3, 0, 40,
+    (s, e) => e.height >= s.height + 30 && e.width === s.width);
+  await resize('top', (g) => Math.round(g.width / 2), () => 2, 0, 30,
+    (s, e) => e.height <= s.height - 20 && e.y >= s.y + 20);
+  await resize('left', () => 2, (g) => Math.round(g.height / 2), 30, 0,
+    (s, e) => e.width <= s.width - 20 && e.x >= s.x + 20);
+  await resize('bottom-right', (g) => g.width - 3, (g) => g.height - 3, 30, 30,
+    (s, e) => e.width >= s.width + 20 && e.height >= s.height + 20);
+  await resize('top-left', () => 2, () => 2, 30, 30,
+    (s, e) => e.width <= s.width - 20 && e.height <= s.height - 20 && e.x > s.x && e.y > s.y);
+  await resize('top-right', (g) => g.width - 3, () => 2, 30, 30,
+    (s, e) => e.width >= s.width + 20 && e.height <= s.height - 20);
+  await resize('bottom-left', () => 2, (g) => g.height - 3, 30, 30,
+    (s, e) => e.width <= s.width - 20 && e.height >= s.height + 20);
+  notes.push('all four edges and all four corners resized the window');
 
-    // A press on a control is not a drag, and the control keeps the press.
-    const still = geometry(window);
-    drag(window, still.width - 54, 20, 60, 40);
-    await sleep(350);
-    const dragged = geometry(window);
-    check('a control is not draggable', dragged.x === still.x && dragged.y === still.y, `${JSON.stringify(still)} -> ${JSON.stringify(dragged)}`);
-    notes.push('a drag that started on a button did not move the window');
+  // A press on a control is not a drag, and the control keeps the press.
+  await place(window);
+  const still = geometry(window);
+  drag(window, still.width - 54, 20, 60, 40);
+  await sleep(350);
+  const dragged = geometry(window);
+  check('a control is not draggable', dragged.x === still.x && dragged.y === still.y, `${JSON.stringify(still)} -> ${JSON.stringify(dragged)}`);
+  notes.push('a drag that started on a button did not move the window');
 
-    // A framework control inside a drag region: no explicit WindowNoDrag,
-    // still not a drag, and the click reaches the control. The count is not
-    // asserted: under Xvfb this SDL build has been seen to deliver one X
-    // press and release as two identical pairs (xev sees one), so the app
-    // may count two presses for one click.
-    let interactiveMark = lines.length;
-    click(window, 370, BAR + 130);
-    await sleep(200);
-    const unmoved = geometry(window);
-    check('an interactive node is not draggable', unmoved.x === still.x && unmoved.y === still.y, `${JSON.stringify(still)} -> ${JSON.stringify(unmoved)}`);
-    xdo('key', 'F9');
-    const controlProbe = await nextLine(lines, interactiveMark, 'PROBE');
-    check('the interactive node kept the press', controlProbe.pressed >= 1, `pressed ${controlProbe.pressed}`);
-    notes.push('an interactive node inside a drag region kept its own press');
-  }
+  // A framework control inside a drag region: no explicit WindowNoDrag,
+  // still not a drag, and the click reaches the control. The count is not
+  // asserted: under Xvfb this SDL build has been seen to deliver one X
+  // press and release as two identical pairs (xev sees one), so the app
+  // may count two presses for one click.
+  let interactiveMark = lines.length;
+  click(window, 370, BAR + 130);
+  await sleep(200);
+  const unmoved = geometry(window);
+  check('an interactive node is not draggable', unmoved.x === still.x && unmoved.y === still.y, `${JSON.stringify(still)} -> ${JSON.stringify(unmoved)}`);
+  xdo('key', 'F9');
+  const controlProbe = await nextLine(lines, interactiveMark, 'PROBE');
+  check('the interactive node kept the press', controlProbe.pressed >= 1, `pressed ${controlProbe.pressed}`);
+  notes.push('an interactive node inside a drag region kept its own press');
 
   // Maximize and restore. The buttons are proven by the state events their
   // clicks produce; the edge behaviour is proven through the keyboard
@@ -491,7 +507,7 @@ async function runCustom(windowManager) {
   return checks;
 }
 
-async function runNative(windowManager) {
+async function runNative() {
   const lines = [];
   let readyResolve;
   const ready = new Promise((resolve) => (readyResolve = resolve));
@@ -509,11 +525,9 @@ async function runNative(windowManager) {
   const [top, , content] = report.pixels;
   assert.deepEqual(top, content, 'native mode draws a scene title bar');
   const window = await windowFor('Solid chrome test');
-  if (windowManager) {
-    const extents = frameExtents(window);
-    assert.ok(extents[2] > 0, `the native window has no top decoration: ${extents}`);
-    notes.push(`the native window is decorated (frame extents ${extents.join(',')})`);
-  }
+  const extents = frameExtents(window);
+  assert.ok(extents[2] > 0, `the native window has no top decoration: ${extents}`);
+  notes.push(`the native window is decorated (frame extents ${extents.join(',')})`);
   if (screenshots) {
     const shot = geometry(window);
     const seen = screenshot(shot.x + 2, shot.y + 2, path.join(out, 'native-root.png'));

@@ -80,9 +80,26 @@ export interface Config {
    * repeat (`repeat` reads `true`) before anything handles it. It must cover
    * the device's initial auto-repeat delay. A key-up that never arrives stops
    * mattering once the window passes. Off by default: on a key that swallows
-   * key-up (webOS OK), a second tap inside the window would read as a repeat.
+   * key-up (webOS OK), a second tap inside the window would read as a repeat,
+   * and a repeat of a key outside `repeatingKeys` is dropped.
    */
   inferKeyRepeat?: number;
+  /**
+   * The mapped key names whose auto-repeat key-downs reach handlers. Default
+   * the four arrows. A repeat of any other mapped key (Enter, Back, Space,
+   * Escape, a media key) is consumed by the focus manager, so one press is
+   * one action whatever the host's repeat behaviour. Unmapped keys always
+   * repeat.
+   */
+  repeatingKeys: readonly string[];
+  /**
+   * Whether the host delivers a key-up for every key-down. While it is true,
+   * a key with no key-up yet counts as held (`isKeyHeld`), so a hold is
+   * recognised on hosts that send no auto-repeat (Roku). Set it to false
+   * where a key-up can go missing (LG webOS's OK): a key then counts as held
+   * only once an auto-repeat has arrived. Default true.
+   */
+  keyUpReliable: boolean;
   /**
    * Call `preventDefault()` on every key event the app consumed: a handler
    * returned `true`, or the focus manager dropped the press itself (a
@@ -133,6 +150,8 @@ export const Config: Config = {
   },
   focusStateKey: '$focus',
   lockStyles: true,
+  repeatingKeys: ['Up', 'Down', 'Left', 'Right'],
+  keyUpReliable: true,
   preventDefaultOnHandledKeys: false,
   rendererOptions: {},
   stateOrder: [],

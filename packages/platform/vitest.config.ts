@@ -1,5 +1,25 @@
+import { readFileSync } from 'node:fs';
 import { configDefaults, defineConfig } from 'vitest/config';
 import solidPlugin from 'vite-plugin-solid';
+
+// Every renderer subpath resolves to its TypeScript source, so a test sees a
+// renderer edit without a rebuild. Most of the renderer's exports name only
+// the built file; its source has the same path without `dist/`.
+const renderer = new URL('../renderer/', import.meta.url);
+const rendererExports = JSON.parse(
+  readFileSync(new URL('package.json', renderer), 'utf8'),
+).exports as Record<string, string | { default: string }>;
+export const rendererSources = Object.entries(rendererExports).map(
+  ([subpath, target]) => ({
+    find: new RegExp(`^@solid-multiplatform/renderer${subpath.slice(1)}$`),
+    replacement: new URL(
+      (typeof target === 'string' ? target : target.default)
+        .replace(/^\.\/dist\//, './')
+        .replace(/\.js$/, '.ts'),
+      renderer,
+    ).pathname,
+  }),
+);
 
 const shared = [
   ...configDefaults.exclude,
@@ -52,30 +72,44 @@ export default defineConfig(() => ({
           name: 'host',
           include: ['tests/host/**/*.test.{ts,tsx}'],
           isolate: true,
+          // Packages of a device build, for a test that loads a host's
+          // launcher and mocks what it uses of them.
+          alias: {
+            '@nativescript/core': new URL(
+              './tests/stubs/nativescript.ts',
+              import.meta.url,
+            ).pathname,
+            '@nativescript/canvas': new URL(
+              './tests/stubs/nativescript.ts',
+              import.meta.url,
+            ).pathname,
+            '@roku-sdk/rsg-ts/runtime': new URL(
+              './tests/webgl/scenegraph-sdk/runtime.ts',
+              import.meta.url,
+            ).pathname,
+          },
         },
       },
     ],
   },
   resolve: {
     dedupe: ['solid-js'],
-    conditions: [
-      '@solidtv/source',
-      '@solid-multiplatform/renderer-source',
-      'browser',
-      'development',
-    ],
-    alias: {
+    conditions: ['@solidtv/source', 'browser', 'development'],
+    alias: [
+      ...rendererSources,
       // @solidjs/router resolves to untranspiled .jsx under the
       // `@solidtv/source` condition, which vitest can't load. Tests only
       // need <Route> to exist.
-      '@solidjs/router': new URL(
-        './tests/stubs/solidjs-router.ts',
-        import.meta.url,
-      ).pathname,
-      '@roku-sdk/solid': new URL(
-        './tests/stubs/roku-solid.mjs',
-        import.meta.url,
-      ).pathname,
-    },
+      {
+        find: '@solidjs/router',
+        replacement: new URL('./tests/stubs/solidjs-router.ts', import.meta.url)
+          .pathname,
+      },
+      {
+        find: '@roku-sdk/solid',
+        replacement: new URL('./tests/stubs/roku-solid.mjs', import.meta.url)
+          .pathname,
+      },
+    ],
   },
 }));

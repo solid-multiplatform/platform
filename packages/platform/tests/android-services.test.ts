@@ -26,7 +26,9 @@ import {
   startForResult,
 } from '../hosts/nativescript/providers/android/results.js';
 import { systemBars } from '../hosts/nativescript/providers/android/system-bars.js';
+import { KeyBridge } from '../src/hosts/nativescript/KeyBridge.js';
 import { applySystemBarStyle } from '../src/sdk/device.js';
+import { createShortcuts } from '../src/sdk/shortcuts.js';
 import {
   installServices,
   installedServices,
@@ -421,6 +423,29 @@ describe('androidServices', () => {
     expect(peekService('keyEvents')?.target()).toBe(keyTarget);
     // An asynchronous provider is not there yet: it is loading.
     expect(peekService('clipboard')).toBeUndefined();
+  });
+
+  test("a TV shortcut fires on the host's key bridge, and not after dispose", () => {
+    // The Android TV host passes its bridge as the key target; its key
+    // handler raises the remote's DPAD_DOWN there as ArrowDown.
+    const bridge = new KeyBridge();
+    installServices(
+      androidServices({
+        form: 'tv',
+        app: untouched,
+        features: everything,
+        keyTarget: bridge as unknown as EventTarget,
+        preview: true,
+      }),
+    );
+    const seen: string[] = [];
+    const shortcuts = createShortcuts([
+      { combo: 'ArrowDown', handler: () => (seen.push('down'), true) },
+    ]);
+    expect(bridge.tap('ArrowDown')).toBe(false);
+    shortcuts.dispose();
+    bridge.tap('ArrowDown');
+    expect(seen).toEqual(['down']);
   });
 });
 

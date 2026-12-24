@@ -10,6 +10,7 @@ import { defineConfig } from 'vitest/config';
 import { playwright } from '@vitest/browser-playwright';
 import solid from 'vite-plugin-solid';
 import { firefoxLaunch } from './tests/webgl/firefox-launch.mjs';
+import { rendererSources } from './vitest.config.ts';
 import { videoFixtures } from '../video/tests/media/server.mjs';
 
 // Every engine runs the same suite. Chromium's headless build has no GPU, so
@@ -80,16 +81,23 @@ export default defineConfig({
     projects: [engine('chromium'), engine('firefox'), engine('webkit')],
   },
   resolve: {
-    alias: {
-      '@roku-sdk/solid': new URL(
-        './tests/webgl/scenegraph-sdk/nodes.ts',
-        import.meta.url,
-      ).pathname,
-      '@roku-sdk/rsg-ts/runtime': new URL(
-        './tests/webgl/scenegraph-sdk/runtime.ts',
-        import.meta.url,
-      ).pathname,
-    },
+    alias: [
+      ...rendererSources,
+      {
+        find: '@roku-sdk/solid',
+        replacement: new URL(
+          './tests/webgl/scenegraph-sdk/nodes.ts',
+          import.meta.url,
+        ).pathname,
+      },
+      {
+        find: '@roku-sdk/rsg-ts/runtime',
+        replacement: new URL(
+          './tests/webgl/scenegraph-sdk/runtime.ts',
+          import.meta.url,
+        ).pathname,
+      },
+    ],
     conditions: ['@solidtv/source', 'browser', 'development'],
     dedupe: ['solid-js', 'solid-js/universal', 'solid-js/store'],
   },
