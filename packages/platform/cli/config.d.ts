@@ -109,12 +109,6 @@ export interface WebosConfig {
   vendor?: string;
 }
 
-/** What the video package may do beyond playing. */
-export interface VideoConfig {
-  pictureInPicture?: boolean;
-  backgroundPlayback?: boolean;
-}
-
 export interface SolidPlatformConfig {
   /** Fonts, design size and theme of the app. */
   app?: AppConfig;
@@ -164,8 +158,6 @@ export interface SolidPlatformConfig {
   video?: VideoConfig;
   /** Signing settings by target. Passwords are named by environment variable, never stored. */
   signing?: Partial<Record<TargetName, SigningSettings>>;
-  /** What the video package may do beyond playing; the build writes each into the app's manifest. */
-  video?: VideoConfig;
   /** The Tizen package's ids, network origins and privileges. */
   tizen?: TizenConfig;
   /** The webOS package's vendor. */
@@ -187,7 +179,6 @@ export interface ResolvedConfig extends SolidPlatformConfig {
   services: string[];
   video: Required<VideoConfig>;
   signing: Partial<Record<TargetName, SigningSettings>>;
-  video: Required<VideoConfig>;
   tizen: TizenConfig & { privileges: string[] };
   webos: WebosConfig;
   /** The file the settings came from. */
