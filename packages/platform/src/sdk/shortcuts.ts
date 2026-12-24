@@ -336,8 +336,10 @@ export function bindBackKey(
     // The dispatcher owns Back on the target it is bound to: it delivers the
     // one synthetic mapped Back to the focus path itself, so the real key
     // must not reach the scene's own key handler and deliver it a second
-    // time. Swallowing it whatever the result keeps one consumer per press.
-    dispatcher.handle({ event });
+    // time. Swallowing it whatever the result keeps one consumer per press,
+    // and a held key's auto-repeats are swallowed without acting: one press
+    // is one Back.
+    if (!event.repeat) dispatcher.handle({ event });
     event.preventDefault();
     event.stopImmediatePropagation?.();
   };

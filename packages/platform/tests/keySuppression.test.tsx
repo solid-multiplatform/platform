@@ -8,49 +8,52 @@ import {
 import { Config } from '@solid-multiplatform/platform';
 import { renderer, waitForUpdate } from './setup.js';
 
+// The latch is for keys whose repeats reach handlers: an arrow here. Enter's
+// repeats never do (one press is one action, key-repeat-policy.test.tsx), so
+// on Enter a lifted latch and a held one look the same.
 const keydown = (repeat = false) =>
   document.dispatchEvent(
-    new KeyboardEvent('keydown', { key: 'Enter', repeat }),
+    new KeyboardEvent('keydown', { key: 'ArrowRight', repeat }),
   );
 const keyup = () =>
-  document.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter' }));
+  document.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight' }));
 
 async function setup(props: Record<string, unknown> = {}) {
-  const onEnter = v.vi.fn();
+  const onRight = v.vi.fn();
   let dispose!: () => void;
   dispose = renderer.render(() => {
     useFocusManager();
-    return <view autofocus onEnter={onEnter} {...props} />;
+    return <view autofocus onRight={onRight} {...props} />;
   }) as unknown as () => void;
   await waitForUpdate();
-  return { onEnter, dispose };
+  return { onRight, dispose };
 }
 
 v.describe('key suppression', () => {
-  v.afterEach(() => releaseKeySuppression('Enter'));
+  v.afterEach(() => releaseKeySuppression('ArrowRight'));
 
   v.test('drops auto-repeat key-downs while a key is suppressed', async () => {
-    const { onEnter, dispose } = await setup();
+    const { onRight, dispose } = await setup();
 
     keydown();
-    v.assert.equal(onEnter.mock.calls.length, 1);
+    v.assert.equal(onRight.mock.calls.length, 1);
 
     // A hold fired and latched the key — the repeats that follow must not
     // propagate, even though this element is still focused.
-    suppressKeyUntilRelease('Enter');
+    suppressKeyUntilRelease('ArrowRight');
     keydown(true);
     keydown(true);
-    v.assert.equal(onEnter.mock.calls.length, 1);
+    v.assert.equal(onRight.mock.calls.length, 1);
 
     dispose();
   });
 
   v.test('key-up lifts suppression and runs the release callback', async () => {
-    const { onEnter, dispose } = await setup();
+    const { onRight, dispose } = await setup();
     const onRelease = v.vi.fn();
 
     keydown();
-    suppressKeyUntilRelease('Enter', onRelease);
+    suppressKeyUntilRelease('ArrowRight', onRelease);
     keydown(true);
     v.assert.equal(onRelease.mock.calls.length, 0);
 
@@ -59,7 +62,7 @@ v.describe('key suppression', () => {
 
     // Suppression is gone, so repeats propagate again.
     keydown(true);
-    v.assert.equal(onEnter.mock.calls.length, 2);
+    v.assert.equal(onRight.mock.calls.length, 2);
 
     dispose();
   });
@@ -67,44 +70,44 @@ v.describe('key suppression', () => {
   v.test(
     'a fresh key-down lifts suppression when key-up never arrives',
     async () => {
-      const { onEnter, dispose } = await setup();
+      const { onRight, dispose } = await setup();
       const onRelease = v.vi.fn();
 
       keydown();
-      suppressKeyUntilRelease('Enter', onRelease);
+      suppressKeyUntilRelease('ArrowRight', onRelease);
       keydown(true);
-      v.assert.equal(onEnter.mock.calls.length, 1);
+      v.assert.equal(onRight.mock.calls.length, 1);
 
       // webOS: no key-up is ever delivered. The next real press must not be
       // swallowed, and must settle the abandoned one.
       keydown();
       v.assert.equal(onRelease.mock.calls.length, 1);
-      v.assert.equal(onEnter.mock.calls.length, 2);
+      v.assert.equal(onRight.mock.calls.length, 2);
 
       dispose();
     },
   );
 
   v.test('never suppresses non-repeat key-downs', async () => {
-    const { onEnter, dispose } = await setup();
+    const { onRight, dispose } = await setup();
 
-    suppressKeyUntilRelease('Enter');
+    suppressKeyUntilRelease('ArrowRight');
     keydown();
-    v.assert.equal(onEnter.mock.calls.length, 1);
+    v.assert.equal(onRight.mock.calls.length, 1);
 
     dispose();
   });
 
   v.test('releaseKeySuppression lifts by name or by event, once', async () => {
-    const { onEnter, dispose } = await setup();
+    const { onRight, dispose } = await setup();
     const onRelease = v.vi.fn();
 
     keydown();
-    suppressKeyUntilRelease('Enter', onRelease);
-    releaseKeySuppression('Enter');
+    suppressKeyUntilRelease('ArrowRight', onRelease);
+    releaseKeySuppression('ArrowRight');
     v.assert.equal(onRelease.mock.calls.length, 1);
     keydown(true);
-    v.assert.equal(onEnter.mock.calls.length, 2);
+    v.assert.equal(onRight.mock.calls.length, 2);
 
     // An event finds the suppression under its keyCode, and every alias goes.
     suppressKeyUntilRelease(
@@ -242,9 +245,13 @@ v.describe('key identity across key-down and key-up', () => {
       backUp();
       v.assert.equal(onRelease.mock.calls.length, 1);
 
-      // ...and the key must not be left latched.
+      // ...and the key must not be left latched: lifting it again finds no
+      // latch to release. (Back's repeats never reach handlers, latched or
+      // not: one press is one Back.)
+      releaseKeySuppression(461);
+      v.assert.equal(onRelease.mock.calls.length, 1);
       backDown(true);
-      v.assert.deepEqual(reached, ['repeat']);
+      v.assert.deepEqual(reached, []);
     } finally {
       v.vi.useRealTimers();
       dispose();
@@ -289,6 +296,16 @@ const enterUp = () =>
   document.dispatchEvent(
     new KeyboardEvent('keyup', { key: 'Enter', keyCode: 13 }),
   );
+// The inference is watched on an arrow: Enter's repeats, inferred or not,
+// never reach handlers (one press is one action).
+const arrowDown = () =>
+  document.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'ArrowDown', keyCode: 40 }),
+  );
+const arrowUp = () =>
+  document.dispatchEvent(
+    new KeyboardEvent('keyup', { key: 'ArrowDown', keyCode: 40 }),
+  );
 
 // Renders a focused view that records whether each key-down it sees is a
 // repeat, then switches to fake timers so tests control the repeat window.
@@ -319,11 +336,11 @@ v.describe('inferred key repeat (Config.inferKeyRepeat)', () => {
   v.test('is off by default: every key-down is a fresh press', async () => {
     const { seen, dispose } = await setupRecorder();
 
-    enterDown();
+    arrowDown();
     v.vi.advanceTimersByTime(50);
-    enterDown();
+    arrowDown();
 
-    v.assert.deepEqual(seen, ['Enter', 'Enter']);
+    v.assert.deepEqual(seen, ['ArrowDown', 'ArrowDown']);
     dispose();
   });
 
@@ -333,13 +350,17 @@ v.describe('inferred key repeat (Config.inferKeyRepeat)', () => {
       Config.inferKeyRepeat = 700;
       const { seen, dispose } = await setupRecorder();
 
-      enterDown();
+      arrowDown();
       v.vi.advanceTimersByTime(500); // the device's initial repeat delay
-      enterDown();
+      arrowDown();
       v.vi.advanceTimersByTime(50);
-      enterDown();
+      arrowDown();
 
-      v.assert.deepEqual(seen, ['Enter', 'Enter:repeat', 'Enter:repeat']);
+      v.assert.deepEqual(seen, [
+        'ArrowDown',
+        'ArrowDown:repeat',
+        'ArrowDown:repeat',
+      ]);
       dispose();
     },
   );
@@ -348,12 +369,12 @@ v.describe('inferred key repeat (Config.inferKeyRepeat)', () => {
     Config.inferKeyRepeat = 700;
     const { seen, dispose } = await setupRecorder();
 
-    enterDown();
-    enterUp();
+    arrowDown();
+    arrowUp();
     v.vi.advanceTimersByTime(50);
-    enterDown();
+    arrowDown();
 
-    v.assert.deepEqual(seen, ['Enter', 'Enter']);
+    v.assert.deepEqual(seen, ['ArrowDown', 'ArrowDown']);
     dispose();
   });
 
@@ -361,11 +382,11 @@ v.describe('inferred key repeat (Config.inferKeyRepeat)', () => {
     Config.inferKeyRepeat = 700;
     const { seen, dispose } = await setupRecorder();
 
-    enterDown(); // key-up never arrives
+    arrowDown(); // key-up never arrives
     v.vi.advanceTimersByTime(700);
-    enterDown();
+    arrowDown();
 
-    v.assert.deepEqual(seen, ['Enter', 'Enter']);
+    v.assert.deepEqual(seen, ['ArrowDown', 'ArrowDown']);
     dispose();
   });
 
@@ -375,14 +396,14 @@ v.describe('inferred key repeat (Config.inferKeyRepeat)', () => {
       Config.inferKeyRepeat = 700;
       const { seen, dispose } = await setupRecorder();
 
-      enterDown();
+      arrowDown();
       for (let i = 0; i < 20; i++) {
         v.vi.advanceTimersByTime(100);
-        enterDown();
+        arrowDown();
       }
 
       v.assert.equal(seen.length, 21);
-      v.assert.equal(seen.filter((s) => s === 'Enter').length, 1);
+      v.assert.equal(seen.filter((s) => s === 'ArrowDown').length, 1);
       dispose();
     },
   );
@@ -391,12 +412,12 @@ v.describe('inferred key repeat (Config.inferKeyRepeat)', () => {
     Config.inferKeyRepeat = 700;
     const { seen, dispose } = await setupRecorder();
 
-    enterDown();
+    arrowDown();
     document.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'ArrowDown', keyCode: 40 }),
+      new KeyboardEvent('keydown', { key: 'ArrowUp', keyCode: 38 }),
     );
 
-    v.assert.deepEqual(seen, ['Enter', 'ArrowDown']);
+    v.assert.deepEqual(seen, ['ArrowDown', 'ArrowUp']);
     dispose();
   });
 

@@ -689,34 +689,59 @@ const findSuppression = (
   code: KeyNameOrKeyCode | undefined,
 ): Suppression | undefined => findByIdentity(suppressedKeys, name, code);
 
-// Keys down with no key-up yet, for Config.inferKeyRepeat: when each last sent
-// a key-down. Indexed under every identity like suppressedKeys, so a key-up
-// naming the key differently (webOS Back) still ends the press.
-type HeldKey = { ids: KeyNameOrKeyCode[]; time: number };
+// Every key that is down with no key-up yet. Indexed under every identity
+// like suppressedKeys, so a key-up naming the key differently (webOS Back)
+// still ends the press. One entry per press: its repeats reuse it.
+type HeldKey = {
+  ids: KeyNameOrKeyCode[];
+  /** When the key last sent a key-down, for Config.inferKeyRepeat. */
+  time: number;
+  /** When a repeat of this press last reached the focus path, for coalescing. */
+  delivered: number;
+  /** Whether an auto-repeat of this press has arrived. */
+  repeated: boolean;
+};
 const heldKeys = new Map<KeyNameOrKeyCode, HeldKey>();
 
-// Marks a key-down as a repeat when it follows a key-down of the same key,
-// with no key-up between, by less than `windowMs`. KeyboardEvent.repeat is a
-// read-only getter; an own property shadows it, so handlers, useHold and the
-// suppression check below all read the same value.
-const inferRepeat = (
+// A repeat this soon after the last delivered repeat of its key is dropped: a
+// stalled thread replays its queued repeats in one frame, and each would move
+// focus and lay out again for a frame nobody sees.
+const REPEAT_COALESCE_MS = 16;
+
+// Records a key-down in heldKeys and returns its entry; undefined for a key
+// with no identity. With Config.inferKeyRepeat set, a key-down that follows a
+// key-down of the same key, with no key-up between, by less than that many ms
+// is marked as a repeat. KeyboardEvent.repeat is a read-only getter; an own
+// property shadows it, so handlers, useHold and the checks in handleKeyEvents
+// all read the same value.
+const holdKey = (
   e: KeyboardEvent,
   name: KeyNameOrKeyCode | undefined,
   code: KeyNameOrKeyCode | undefined,
-  windowMs: number,
-): void => {
-  const now = performance.now();
+  now: number,
+): HeldKey | undefined => {
   const held = findByIdentity(heldKeys, name, code);
   if (held === undefined) {
+    if (name === undefined && code === undefined) return undefined;
     const ids = keyIdentities(e);
-    const entry: HeldKey = { ids, time: now };
+    const entry: HeldKey = {
+      ids,
+      time: now,
+      delivered: -Infinity,
+      repeated: e.repeat === true,
+    };
     for (let i = 0; i < ids.length; i++) heldKeys.set(ids[i]!, entry);
-    return;
+    return entry;
   }
-  if (!e.repeat && now - held.time < windowMs) {
+  const windowMs = Config.inferKeyRepeat;
+  if (!e.repeat && windowMs && now - held.time < windowMs) {
     Object.defineProperty(e, 'repeat', { value: true });
   }
   held.time = now;
+  // A fresh key-down with no key-up since the last one is a new press: the
+  // key-up went missing (webOS), and the repeats seen belong to the old one.
+  held.repeated = e.repeat === true;
+  return held;
 };
 
 const releaseHeldKey = (
@@ -727,6 +752,28 @@ const releaseHeldKey = (
   if (!held) return;
   const ids = held.ids;
   for (let i = 0; i < ids.length; i++) heldKeys.delete(ids[i]!);
+};
+
+/**
+ * Whether a key is held down: no key-up has arrived since its key-down, and
+ * either an auto-repeat of it has arrived or the host's key-ups are reliable
+ * (`Config.keyUpReliable`). With `requireRepeat`, only once an auto-repeat has
+ * arrived. Repeats the focus manager consumed count too, so a key that acts
+ * once per press (Enter) still tells a hold from a tap.
+ *
+ * Pass the `KeyboardEvent` of the press where you have one: the key is then
+ * matched on both its name and its keyCode, as a key-up is.
+ */
+export const isKeyHeld = (
+  keyOrEvent: KeyboardEvent | KeyNameOrKeyCode,
+  requireRepeat = false,
+): boolean => {
+  const held =
+    typeof keyOrEvent !== 'object'
+      ? heldKeys.get(keyOrEvent)
+      : findByIdentity(heldKeys, keyNameId(keyOrEvent), keyCodeId(keyOrEvent));
+  if (held === undefined) return false;
+  return held.repeated || (!requireRepeat && Config.keyUpReliable);
 };
 
 const liftSuppression = (found: Suppression | undefined): void => {
@@ -778,7 +825,8 @@ export const releaseKeySuppression = (
 };
 
 // Returns whether the app consumed the event: a handler took it, or the focus
-// manager dropped it on purpose (a suppressed repeat, a throttled press).
+// manager dropped it on purpose (a suppressed or non-repeating repeat, a
+// throttled press).
 const handleKeyEvents = (
   keydown?: KeyboardEvent,
   keyup?: KeyboardEvent,
@@ -789,21 +837,27 @@ const handleKeyEvents = (
     showFocusVisible();
     const name = keyNameId(keydown);
     const code = keyCodeId(keydown);
-    if (Config.inferKeyRepeat) {
-      inferRepeat(keydown, name, code, Config.inferKeyRepeat);
-    }
+    const now = performance.now();
+    const held = holdKey(keydown, name, code, now);
+    const mapped = mappedEntry(keydown.key, keydown.keyCode);
     if (keydown.repeat) {
       if (findSuppression(name, code)) return true;
+      if (mapped !== undefined) {
+        // One press is one action, whatever the host repeats: of the mapped
+        // keys only the repeating ones (the arrows) act again while held.
+        // Enter, Back, Space and Escape repeats stop here.
+        if (Config.repeatingKeys.indexOf(mapped) === -1) return true;
+        if (held !== undefined && now - held.delivered < REPEAT_COALESCE_MS)
+          return true;
+      }
     } else {
       // A fresh press starts a new gesture, so the previous one is over even
       // though its key-up never arrived. Settle it before handling this press.
       liftSuppression(findSuppression(name, code));
     }
+    if (held !== undefined) held.delivered = keydown.repeat ? now : -Infinity;
 
-    return propagateKeyPress(
-      keydown,
-      mappedEntry(keydown.key, keydown.keyCode),
-    );
+    return propagateKeyPress(keydown, mapped);
   }
   if (keyup) {
     // The key is up: whatever was suppressing its repeats is done. Settle it

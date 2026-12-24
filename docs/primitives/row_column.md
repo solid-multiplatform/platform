@@ -73,6 +73,16 @@ needs no extra code: after 10 units the gesture locks to its dominant axis,
 so the rail claims horizontal drags and the page claims vertical ones. See
 [Scrolling](/app-api.md#scrolling) for the engine, its constants and sources.
 
+## Holding an arrow
+
+The first press of an arrow scrolls with the direction's transition. While the
+arrow is held, each repeat scrolls with a linear leg that lasts the time since
+the previous step, at most the transition's duration, so the list moves at a
+constant speed instead of starting an eased curve from rest on every repeat.
+On Roku a linear leg runs natively. `Grid` does the same, and
+`applyNavigationTransition(list, transition, repeat)` applies the rule to a
+list of your own before it moves.
+
 ## Skipping a child
 
 Set `skipFocus` on a child and navigation steps over it.
