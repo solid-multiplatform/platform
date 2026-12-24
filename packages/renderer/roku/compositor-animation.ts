@@ -1,6 +1,8 @@
 import { Events } from './events.js';
 import { bezierEasing, easingCurve } from '../common/easing.js';
 import type { AnimationSettings } from './animation.js';
+import { LOST_REPORT_MARGIN_MS, nowMs } from './motion/flight.js';
+import type { Flight, FlightRun } from './motion/flight.js';
 
 let nextMotionSerial = 0;
 
@@ -125,7 +127,7 @@ export function compositorEasing(settings: AnimationSettings): string | undefine
   return nearestNativeEasing(easing);
 }
 
-export class CompositorAnimation extends Events {
+export class CompositorAnimation extends Events implements FlightRun {
   readonly nativeClock = true;
   value: number;
   target: number;
@@ -133,23 +135,38 @@ export class CompositorAnimation extends Events {
   private serial = 0;
   private state: 'scheduled' | 'running' | 'paused' | 'stopped' = 'scheduled';
   private removed = false;
-  /** When the current run began, for `progress`; the render thread reports no frames. */
+  /** When the current run began, for `progress`; the render thread reports no frames. Moved on by a pause. */
   private began = 0;
+  private pausedAt = 0;
   private runDuration = 0;
+  /** The renderer's runs in flight, which this animation's runs join while the render thread plays them. */
+  private flight: Flight | null = null;
+  /** The animated prop, for the ROKU_MOTION_LOST line. */
+  private prop = '';
 
   constructor(value: number, target: number, private duration: number, private easing: string,
     private publish: (value: number) => void, private sink: MotionSink) {
     super();this.value = value;this.initial = value;this.target = target;
   }
+  /**
+   * Puts this animation's runs in the renderer's flight registry (the
+   * renderer does it for the animations its host makes), under `prop`'s name.
+   * A run in flight holds the renderer's 'idle', and one whose end report is
+   * lost ends at its deadline.
+   */
+  fly(flight: Flight, prop: string): this {
+    this.flight = flight;this.prop = prop;
+    return this;
+  }
   get running() { return this.state === 'running'; }
   get done() { return this.state === 'stopped' || this.removed; }
   /**
    * How much of the run has gone by, by the clock: the render thread runs
-   * it and reports only its end. An estimate, and not kept through a pause.
+   * it and reports only its end. An estimate; 0 while paused.
    */
   get progress(): number {
     if (!this.running || this.runDuration <= 0) return 0;
-    const elapsed = (Date.now() - this.began) / this.runDuration;
+    const elapsed = (nowMs() - this.began) / this.runDuration;
     return elapsed < 0 ? 0 : elapsed > 1 ? 1 : elapsed;
   }
   /** The speed now, in units per second, from the device curve at `progress`: an estimate. */
@@ -180,14 +197,16 @@ export class CompositorAnimation extends Events {
       // apply the same value on the render thread.
       this.value = target;this.publish(target);
       this.send('start', 0);this.emit('start');
-      this.state = 'stopped';this.emit('finish');
+      this.end('finish');
       return this;
     }
     // The JS node keeps the value it started from while the render thread
     // animates; the component reports the final value when it stops. Publishing
     // the target here would make layout and hit-testing jump to the end.
-    this.began = Date.now();this.runDuration = duration;
-    this.send('start', duration, from);this.emit('start');
+    this.began = nowMs();this.runDuration = duration;
+    this.send('start', duration, from);
+    this.flight?.add(this, this.began + duration + LOST_REPORT_MARGIN_MS);
+    this.emit('start');
     return this;
   }
   private send(action: MotionAction, duration = this.duration, from?: number) {
@@ -197,19 +216,51 @@ export class CompositorAnimation extends Events {
       if (feedback.state === 'paused' || feedback.state === 'stopped') {
         this.value = feedback.value;this.publish(feedback.value);
       }
-      if (feedback.state === 'stopped' && this.state !== 'stopped') {
-        this.state = 'stopped';this.emit('finish');
-      }
+      if (feedback.state === 'stopped' && this.state !== 'stopped') this.end('finish');
     }, from);
   }
-  pause(): this { if (this.running) { this.state = 'paused';this.send('pause'); } return this; }
-  resume(): this { if (!this.removed && this.state === 'paused') { this.state = 'running';this.send('resume'); } return this; }
+  /**
+   * The run is over: `event` tells the controller, then the run leaves
+   * flight, unless a listener has started it again.
+   */
+  private end(event: 'finish' | 'stop') {
+    this.state = 'stopped';
+    this.emit(event);
+    if (this.state === 'stopped') this.flight?.remove(this);
+  }
+  pause(): this {
+    if (this.running) {
+      this.state = 'paused';this.pausedAt = nowMs();this.send('pause');
+      // Nothing moves while paused: the run is not in flight.
+      this.flight?.remove(this);
+    }
+    return this;
+  }
+  resume(): this {
+    if (!this.removed && this.state === 'paused') {
+      this.state = 'running';this.began += nowMs() - this.pausedAt;this.send('resume');
+      this.flight?.add(this, this.began + this.runDuration + LOST_REPORT_MARGIN_MS);
+    }
+    return this;
+  }
   stop(): this {
     if (this.done) return this;
-    this.state = 'stopped';this.send('stop');this.emit('stop');return this;
+    this.state = 'stopped';this.send('stop');this.end('stop');return this;
   }
   restore(): this { if (!this.removed) this.begin(this.initial, 0);return this; }
   retarget(target: number): this { if (!this.removed) this.begin(target, this.duration);return this; }
   tick(_delta: number): boolean { return !this.done; }
-  remove() { if (this.removed) return;this.removed = true;this.state = 'stopped';this.serial++;this.sink.dispose();this.emit('stop'); }
+  remove() { if (this.removed) return;this.removed = true;this.serial++;this.sink.dispose();this.end('stop'); }
+  /**
+   * The render thread never reported the end of this run (its deadline
+   * passed): the run ends at its target, the prop goes back to the JS flush,
+   * and the loss is logged. A report that still comes is ignored.
+   */
+  expire(): void {
+    if (this.state !== 'running') return;
+    console.warn('ROKU_MOTION_LOST ' + this.prop);
+    this.serial++;this.sink.dispose();
+    this.value = this.target;this.publish(this.target);
+    this.end('finish');
+  }
 }
