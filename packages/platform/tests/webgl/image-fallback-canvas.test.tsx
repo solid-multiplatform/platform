@@ -91,3 +91,53 @@ test('Canvas: the fallback is drawn after the one failure, silently, until a new
     target.remove();
   }
 });
+
+test('Canvas: a src written by a failed listener wins over the fallback of the src that failed', async () => {
+  const target = document.body.appendChild(document.createElement('div'));
+  const renderer = new RendererMain(
+    {
+      appWidth: 100,
+      appHeight: 100,
+      deviceLogicalPixelRatio: 1,
+      devicePhysicalPixelRatio: 1,
+      clearColor: 0x000000ff,
+      numImageWorkers: 0,
+      renderEngine: CanvasRenderer,
+      fontEngines: [CanvasTextRenderer],
+    },
+    target,
+  );
+  const canvas = target.querySelector('canvas')!;
+  const context = canvas.getContext('2d')!;
+  const centre = () => [...context.getImageData(50, 50, 1, 1).data];
+  try {
+    const node = renderer.createNode({
+      x: 0,
+      y: 0,
+      w: 100,
+      h: 100,
+      color: 0xffffffff,
+      fallbackSrc: imageFixtures.wide,
+      parent: renderer.root,
+    });
+    const loaded: unknown[] = [];
+    let failed = 0;
+    node.on('loaded', (_target: unknown, payload: unknown) => {
+      loaded.push(payload);
+    });
+    node.on('failed', () => {
+      failed++;
+      // The app moves on at once (a recycled tile, an Image's onError).
+      node.src = imageFixtures.pixel;
+    });
+    node.src = `${imageFixtures.missing}?canvas-listener`;
+    await until(() => failed === 1, 'the final failure');
+    await until(() => loaded.length === 1, 'the new src loading');
+    for (let i = 0; i < 10; i++) await frame();
+    expect(node.src).toBe(imageFixtures.pixel);
+    expect(centre(), 'the new src, not the fallback').toEqual(BLUE);
+  } finally {
+    renderer.destroy();
+    target.remove();
+  }
+});

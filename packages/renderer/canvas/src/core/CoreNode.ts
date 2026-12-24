@@ -1156,16 +1156,21 @@ export class CoreNode extends EventEmitter {
     this.updateTextureOwnership(false);
     this.setUpdateType(UpdateType.IsRenderable);
 
+    const texture = this.texture;
     if (
       this.showingFallback === false &&
-      this.texture !== null &&
-      this.texture.retryCount > this.texture.maxRetryCount
+      texture !== null &&
+      texture.retryCount > texture.maxRetryCount
     ) {
       this.emit('failed', {
         type: 'texture',
         error,
       } satisfies NodeTextureFailedPayload);
-      this.showFallback();
+      // A listener that wrote another src or texture has moved on: the
+      // fallback belongs to the src that failed.
+      if (this.texture === texture) {
+        this.showFallback();
+      }
     }
   };
 
