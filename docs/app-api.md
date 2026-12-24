@@ -141,7 +141,7 @@ For thousands of items use `VirtualRow`, `VirtualColumn` or `VirtualGrid`: see [
 
 ### TextField and SearchField
 
-A labelled field drawn in the scene. Focus it and press Enter (or click it) and the host's own editor takes over: the system keyboard, IME and autofill; every change calls `onChange`. There is no `Controls` wrapper and no bounds to compute — the host editor comes from the app context. `SearchField` is a `TextField` that asks for the search keyboard and defaults its placeholder to the label.
+A labelled field drawn in the scene. Activate it (OK or Enter, a tap or a click) and the host's own editor takes over: the system keyboard, IME and autofill; every change calls `onChange`. Focus alone does not start editing, so moving across a form with the D-pad, autofocus and a focus restored after a dialog or Back raise no keyboard (on Roku each would open the keyboard dialog). The exception is a keyboard host (desktop, web, a phone with a hardware keyboard): when a key such as Tab moves focus onto a field, the field edits, as an `<input>` does. Editing ends when the host's editor ends it (Done, Back, Escape) or when scene focus leaves the field. There is no `Controls` wrapper and no bounds to compute — the host editor comes from the app context. `SearchField` is a `TextField` that asks for the search keyboard and defaults its placeholder to the label.
 
 ```tsx
 import {
@@ -168,7 +168,12 @@ export function SignIn() {
 - `value` and `onChange`: controlled value; leave `value` out to let the field keep its own.
 - `password`: draws bullets and asks for a password keyboard.
 - `numeric`: asks for a numeric keyboard (the host's one-time-code layout).
-- `multiline`, `autofocus`, `disabled`, `width`, `height`, `onSubmit` and `purpose` are also taken.
+- `editOnFocus`: start editing whenever the field takes focus, however it got it: for a search screen that wants the keyboard at once.
+- `width`: defaults to the theme's field width (`theme.spacing(70)`, 280). The field does not grow with its value.
+- `height`: at least the label's line, the value's line and the padding; a smaller one is raised to that.
+- `multiline`, `autofocus`, `disabled`, `onSubmit` and `purpose` are also taken.
+
+The field never draws outside its box. The label is one line that ends in `…` when it is too long. The value (and a password's bullets) is one line clipped to the field's content box; while it is wider than the box its end stays in view, as a platform field keeps the caret in view, and a placeholder shows its start. A host editor that draws over the scene (the web input, the phone's native field) is placed on that value line, wherever the field is drawn (scaled ancestors included), and is told which part of it clipping ancestors leave visible. While it edits the field hides only its own value text; the label stays.
 
 On a host without an editor the field still draws its label, placeholder and value; pressing Enter does nothing. The host editor is the `text` of `HostContext`, so a web build shows a real input and Roku opens its native keyboard dialog.
 
