@@ -1,7 +1,8 @@
 // The WebGL texture records without a GPU or a network (spec 9): the load
-// order, the LRU, the grace period, and what a node's src write does to
-// its records. The store runs with no retry timer (schedule null) and no GL
-// sink; a test plays the loader and the uploader itself.
+// order, final failures, the LRU, the grace period, and what a node's src
+// write does to its records. The store runs with no retry timer (schedule
+// null, unless a test plays the timers) and no GL sink; a test plays the
+// loader and the uploader itself.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { NodeStore } from '../dist/webgl/src/core/nodes/NodeStore.js';
@@ -13,6 +14,7 @@ import {
 } from '../dist/webgl/src/core/nodes/NodeLayout.js';
 import {
   KIND_IMAGE,
+  TX_FAILED,
   TX_FREED,
   TX_IDLE,
   TX_QUEUED,
@@ -26,6 +28,7 @@ import {
 import { FrameEvents } from '../dist/webgl/src/core/FrameEvents.js';
 import { EventEmitter } from '../dist/webgl/src/common/EventEmitter.js';
 import { RendererCore } from '../dist/webgl/src/core/RendererCore.js';
+import { imageError } from '../dist/webgl/src/platform/Platform.js';
 
 function image(store, src) {
   return store.create(KIND_IMAGE, { src }, src);
@@ -82,6 +85,36 @@ test('a record nobody wants any more leaves the queue unloaded', () => {
   assert.equal(store.nextQueued(), NULL);
   assert.equal(store.state[gone], TX_IDLE, 'back to idle, never loading');
   assert.equal(store.pending, 1, 'only the loading record is pending');
+});
+
+test('a load is failed for good, and told, once its retries have run out (R5)', () => {
+  const store = new TextureStore(new NodeStore());
+  const timers = [];
+  store.schedule = (callback) => timers.push(callback);
+  const told = [];
+  store.onFailed = (rec) => told.push(rec);
+  const rec = image(store, 'flaky.png');
+  store.want(rec, true);
+  for (let attempt = 1; attempt <= store.maxRetries; attempt++) {
+    assert.equal(store.nextQueued(), rec, `attempt ${attempt} starts`);
+    store.failed(rec, imageError('network', 'no response'));
+    assert.equal(told.length, 0, `nobody told after attempt ${attempt}`);
+    assert.equal(store.failedForGood(rec), false);
+    timers.shift()();
+  }
+  assert.equal(store.nextQueued(), rec, 'the last attempt starts');
+  const last = imageError('http', 'HTTP 503', 503);
+  store.failed(rec, last);
+  assert.deepEqual(told, [rec], 'told once, when final');
+  assert.equal(store.state[rec], TX_FAILED);
+  assert.equal(store.failedForGood(rec), true);
+  assert.equal(store.errors[rec], last, 'the last error is kept, with its reason');
+  assert.equal(timers.length, 0, 'no retry timer left');
+  // Wanted again, a final failure stays final: no load, no second report.
+  store.unwant(rec);
+  store.want(rec, true);
+  assert.equal(store.nextQueued(), NULL);
+  assert.deepEqual(told, [rec]);
 });
 
 test('a cleanup frees the least recently wanted texture first', () => {

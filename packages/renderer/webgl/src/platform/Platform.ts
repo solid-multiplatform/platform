@@ -186,7 +186,7 @@ export abstract class Platform {
    * `'timeout'` when the request, transfer included, has not completed
    * within REQUEST_TIMEOUT ms (a stalled request would hold a loader slot),
    * through the transport's own timeout, never a JavaScript timer left
-   * armed.
+   * armed; `'unsupported'` for a URL or scheme it cannot request at all.
    *
    * `init.signal`: the host sets `signal.onabort` to stop the transfer and
    * free what it holds; the renderer calls it once when nobody wants the

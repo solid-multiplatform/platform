@@ -105,8 +105,7 @@ texture reports nothing.
 
 `failed` receives `{ type: 'texture', error }`. It fires once for each `src`
 you set, and only when the backend has given up, after its retries. If the
-image loads later after all, `loaded` follows. On every backend except the
-jsdom test backend, `error.reason` says why:
+image loads later after all, `loaded` follows. `error.reason` says why:
 
 | `reason`        | Meaning                                                                  |
 | --------------- | ------------------------------------------------------------------------ |
@@ -118,6 +117,12 @@ jsdom test backend, `error.reason` says why:
 
 A texture from `createTexture` emits `loaded` with `{ w, h }`, `failed` with
 the error itself, once and only when final, and `freed`.
+
+WebGL follows the rules above, from [Changing `src`](#changing-src) on, and
+its tests hold it to them. The other backends are not held to them yet:
+Canvas gives no `reason` and can report a `src` replaced in the same task;
+Roku sends `{ type: 'image', dimensions: { width, height } }` and no
+`reason`; the jsdom test backend gives no `reason`.
 
 ## When an image loads
 

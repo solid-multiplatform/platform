@@ -129,8 +129,9 @@ export class WebPlatform extends Platform {
    * cannot read `file://`, and which the NativeScript hosts polyfill. Its
    * own events tell the failures apart: `load` for any response (a status
    * that is not 2xx is reason 'http'), `error` for none ('network'),
-   * `timeout` for REQUEST_TIMEOUT ('timeout', the request's own timer). The
-   * signal aborts the request; the rejection that follows is ignored.
+   * `timeout` for REQUEST_TIMEOUT ('timeout', the request's own timer); a
+   * URL it refuses to open is 'unsupported'. The signal aborts the request;
+   * the rejection that follows is ignored.
    */
   override fetch(
     url: string,
@@ -183,9 +184,20 @@ export class WebPlatform extends Platform {
           xhr.abort();
         };
       }
-      xhr.open('GET', url, true);
-      xhr.timeout = REQUEST_TIMEOUT;
-      xhr.send(null);
+      try {
+        xhr.open('GET', url, true);
+        xhr.timeout = REQUEST_TIMEOUT;
+        xhr.send(null);
+      } catch (e) {
+        // A URL the transport refuses outright (open throws a SyntaxError):
+        // no request was made, and none would succeed, as the worker says.
+        reject(
+          imageError(
+            'unsupported',
+            `${e instanceof Error ? e.message : String(e)} loading ${url}`,
+          ),
+        );
+      }
     });
   }
 
