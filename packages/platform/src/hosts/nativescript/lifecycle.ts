@@ -63,8 +63,11 @@ export function bindLifecycle(
   };
   // A native resume coincides with WindowManager relaying out the window
   // (visibility, insets, focus). Drawing in that vsync guarantees a missed
-  // presentation deadline. Wait for two refresh cycles so the app's first
-  // frame is submitted after the window has settled.
+  // presentation deadline. NativeScript runs an animation frame requested
+  // outside one as a macrotask, at once, and one requested inside a frame on
+  // the next vsync, so the nested request below resumes one refresh cycle
+  // after the resume (NativeScript core 9.1 on Android), once the window has
+  // settled.
   const resume = (): void => {
     const target = current();
     if (target === undefined) return;

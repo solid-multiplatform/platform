@@ -97,7 +97,7 @@ A script that throws while it starts ends the process with status 1. Later error
 - `__solid.text`: the system's text input and input method (`start`, `stop`, `area`), and where user-perceived characters begin (`graphemes`).
 - `__solid.window`: its size in layout units and pixels with the display's scale, `setSize`, `setTitle`, its state, the system theme, and the screen saver. `__solid.clipboard`: `read` and `write`.
 - `__solid.system`: the machine (`info`, `power`, `locales`) and `openURL`. `__solid.store` and `__solid.fs`: an app's settings file and its own directories, confined (`src/storage.rs`). `__solid.dialog`: the system's file dialogs. `__solid.http`: HTTP(S) requests on worker threads (`src/http.rs`).
-- `__solid.readFile`, `readText` and `decodeImage`: files and images, read and decoded on worker threads.
+- `__solid.readFile`, `readText` and `decodeImage`: files and images, read and decoded on worker threads. A file or a response body reaches JavaScript as a copy the collector counts; a decoded image's pixels are not copied, and its `close()` frees them at once.
 - `__solid.a11y`: the scene's semantics for assistive technology (see "Accessibility").
 - `__solid.notifications`: the desktop's notification service on the session bus (`org.freedesktop.Notifications`): `available()` asks the bus whether anything provides it, which the host does once as it starts so that `notifications` is absent where nothing does; `show` makes the call on a worker thread. Titles and bodies only: what the user does with a notification is not reported, because nothing listens on the bus. The `notifications` cargo feature, on by default, Linux only; 0.3 MB beside accessibility, whose D-Bus client it shares.
 - `__solid.network`: NetworkManager on the system bus: `available()` (is it running: asked once as the host starts, so that `connectivity` is absent where it is not), `state()` and `watch(callback)`. `watch` starts one thread that sleeps on the bus until NetworkManager's `StateChanged` signal; nothing asks again. Online means NetworkManager's "connected, internet reachable" (state 70). The `connectivity` cargo feature, on by default, Linux only; 0.2 MB.
@@ -145,7 +145,7 @@ Frames are paced by the buffer swap when it waits for the display, and by the cl
 - `src/a11y.rs`: the scene's semantics for assistive technology.
 - `src/notify.rs`, `src/network.rs`, `src/secrets.rs`: notifications; connectivity; secure storage.
 - `src/testing.rs`: made-up input for tests.
-- `src/worker.rs`: the thread pools for work that must not run on the JavaScript thread (decodes; files; requests). Every thread blocks until it has work.
+- `src/worker.rs`: the thread pools for work that must not run on the JavaScript thread (decodes, on every core but one and at most four; files; requests). Every thread blocks until it has work and runs at a lower priority than the JavaScript thread.
 - `src/gl/`: the GL context and binding. `table.rs` is the binding as one table, `bind.rs` the macro that generates code from it, `calls.rs` the calls that need more than argument conversion.
 - `src/images.rs`, `src/files.rs`: image decoding and file reading.
 - `src/console.rs`, `src/prelude.js`: output, `console`, and the report of unhandled rejections.
