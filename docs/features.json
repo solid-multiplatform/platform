@@ -1003,7 +1003,8 @@
             },
             "roku": {
               "status": "device",
-              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a public HTTPS page returns 200 and a missing host fails; HOST RESULT passed=48 failed=0)"
+              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a public HTTPS page returns 200 and a missing host fails; HOST RESULT passed=48 failed=0)",
+              "note": "Since that run, an abort or a `timeoutMs` deadline rejects at once and the firmware's later answer is dropped (the firmware's fetch takes no signal), headers may be a `Headers` object or pairs, and the input may be a `URL` object (sent as its address) or the firmware's own `Request` (sent as is when the call adds nothing to it). An abort while the firmware's fetch was on its way rejected with `AbortError` on the TV (docs/evidence/2026-12-24-roku-host-capabilities.md); the deadline, the input and header forms are unit-tested only."
             },
             "desktop-linux": {
               "status": "tested",
@@ -1685,8 +1686,9 @@
               "status": "preview"
             },
             "roku": {
-              "status": "preview",
-              "note": "`rokuServices` installs it (`packages/platform/hosts/roku/services.ts`); it reports FairPlay, which a Roku does not play (services-u06). No device run has checked it."
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-roku-host-capabilities.md (TCL 50S435, Roku OS 16.1.4; PlayReady, Widevine, HEVC, VP9, AC-3, E-AC-3 and HDR as roDeviceInfo reports them, no FairPlay, answered in 25 ms)",
+              "note": "`rokuServices` installs it (`packages/platform/hosts/roku/services.ts`). The first `get()` asks `roDeviceInfo` once on the Task thread (`CanDecodeVideo`, `CanDecodeAudio`, `GetDrmInfoEx`, `GetDisplayProperties`); when that fails it reports the documented baseline (PlayReady, Widevine, H.264, AAC, no HEVC, no HDR). It never reports FairPlay."
             },
             "android": {
               "status": "tested",
