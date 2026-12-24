@@ -1,4 +1,4 @@
-import { viewport, type Insets } from './viewport.js';
+import { insets, keyboard, windowSize, type Insets } from './viewport.js';
 import type { Rect } from './input.js';
 import { scrollAxis } from './scroll.js';
 
@@ -14,17 +14,16 @@ export interface KeyboardState {
 }
 
 /**
- * Reactive keyboard state. The host updates `viewport().insets.ime` from
- * Android `WindowInsets.Type.ime()`, iOS keyboard notifications, or the web
- * `visualViewport`.
+ * Reactive keyboard state over `keyboard()`, which the host publishes from
+ * Android `WindowInsets.Type.ime()`, iOS keyboard notifications, or the
+ * web's VirtualKeyboard API and `visualViewport`.
  */
 export function useKeyboard(): KeyboardState {
   return {
-    visible: () => viewport().insets.ime.bottom > 0,
-    height: () => viewport().insets.ime.bottom,
-    insets: () => viewport().insets.ime,
-    availableHeight: () =>
-      Math.max(0, viewport().height - viewport().insets.ime.bottom),
+    visible: () => keyboard().height > 0,
+    height: () => keyboard().height,
+    insets: () => insets('ime'),
+    availableHeight: () => Math.max(0, windowSize().height - keyboard().height),
   };
 }
 
@@ -76,9 +75,9 @@ export function keyboardAwareBounds(
   return () => {
     const rect = bounds();
     if (options.avoid === false) return rect;
-    const keyboard = viewport().insets.ime.bottom;
-    if (keyboard <= 0) return rect;
-    const limit = viewport().height - keyboard - margin;
+    const covered = keyboard().height;
+    if (covered <= 0) return rect;
+    const limit = windowSize().height - covered - margin;
     if (rect.y + rect.height <= limit) return rect;
     return { ...rect, y: Math.max(0, limit - rect.height) };
   };
