@@ -1100,7 +1100,7 @@ export interface ElementNode
   /**
    * Called while a press that started on the element moves: `start` once it
    * has left the tap slop, then `move`, then `end` or `cancel`. A drag is not
-   * a click. `dragToScroll` adapts it to a scroll axis.
+   * a click. `createScrollEngine`'s `drag` follows it.
    */
   onPointerDrag?: (
     this: ElementNode,
@@ -1112,13 +1112,36 @@ export interface ElementNode
   /**
    * Called for a wheel or trackpad scroll over the element or anything inside
    * it, innermost handler first. Returning `false` passes the scroll on to
-   * the next handler out. `wheelToScroll` adapts it to a scroll axis.
+   * the next handler out.
    */
   onPointerScroll?: (
     this: ElementNode,
     event: { deltaX: number; deltaY: number },
     node: ElementNode,
   ) => boolean | void;
+  /**
+   * Called for every press on the element or anything inside it, before
+   * anything else sees the press, outermost element first; `node` is the
+   * element pressed. Return `true` to catch the press: it shows no pressed
+   * state, holds nothing and activates nothing, and a drag from it still
+   * goes to whatever takes drags there. A scroller catches a press that
+   * lands on its moving content.
+   */
+  onPointerDownCapture?: (
+    this: ElementNode,
+    point: ScenePoint,
+    node: ElementNode,
+  ) => boolean | void;
+  /**
+   * A caught press ended (lifted, cancelled, or its drag ended): called on
+   * the same elements as `onPointerDownCapture`, outermost first. A scroller
+   * lets go of content it stopped and did not drag.
+   */
+  onPointerUpCapture?: (
+    this: ElementNode,
+    point: ScenePoint,
+    node: ElementNode,
+  ) => void;
 
   /**
    * The individual padding on each side of an element, acting as an override to the `padding` array property.
@@ -1138,10 +1161,20 @@ export interface ElementNode
   stateOrder?: DollarString[];
 }
 
-/** A position in scene coordinates. */
+/** A position in scene coordinates, and when a pointer was there. */
 export interface ScenePoint {
   x: number;
   y: number;
+  /**
+   * When the pointer was here, in ms: the host's event time if the press's
+   * down carried one, else when the scene received the event (`synthetic`).
+   * One press never mixes the two.
+   */
+  time?: number;
+  /** `time` is when the scene received the event, not the host's event time. */
+  synthetic?: boolean;
+  /** What the pointer is; `undefined` when the host does not say. */
+  pointerType?: 'mouse' | 'touch' | 'pen';
 }
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
@@ -1572,7 +1605,10 @@ export class ElementNode {
     const settings = animationSettings || this.animationSettings || {};
     // The one place the reduced-motion preference reaches a direct
     // animation; the `transition` prop is gated by Config.animationsEnabled.
-    if (wantsReducedMotion())
+    // A gesture's continuation (fling, bounce, snap glide) keeps its motion,
+    // as UIKit and Android keep scroll momentum. Motion's planRun replaces
+    // this check.
+    if (wantsReducedMotion() && settings.role !== 'gesture')
       return landedAnimation(this.lng as SceneNode, props, settings);
     return (this.lng as SceneNode).animate(props, settings);
   }

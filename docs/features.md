@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1313 cells: 101 features on 13 targets.
+1326 cells: 102 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
 | tested      | 223   |
 | device      | 28    |
-| preview     | 560   |
+| preview     | 568   |
 | in progress | 12    |
-| no          | 490   |
+| no          | 495   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 42     | 0      | 35      | 0           | 24  |
-| `tizen`           | 5      | 0      | 61      | 0           | 35  |
-| `webos`           | 6      | 0      | 60      | 0           | 35  |
-| `vizio`           | 5      | 0      | 60      | 0           | 36  |
-| `ps4`             | 6      | 0      | 60      | 0           | 35  |
-| `roku`            | 7      | 17     | 20      | 0           | 57  |
-| `android`         | 43     | 6      | 31      | 0           | 21  |
-| `android-tv`      | 26     | 5      | 33      | 0           | 37  |
-| `ios`             | 30     | 0      | 40      | 0           | 31  |
-| `apple-tv`        | 19     | 0      | 33      | 0           | 49  |
-| `desktop-linux`   | 34     | 0      | 23      | 4           | 40  |
-| `desktop-windows` | 0      | 0      | 52      | 4           | 45  |
-| `desktop-macos`   | 0      | 0      | 52      | 4           | 45  |
+| `web`             | 42     | 0      | 36      | 0           | 24  |
+| `tizen`           | 5      | 0      | 62      | 0           | 35  |
+| `webos`           | 6      | 0      | 61      | 0           | 35  |
+| `vizio`           | 5      | 0      | 61      | 0           | 36  |
+| `ps4`             | 6      | 0      | 61      | 0           | 35  |
+| `roku`            | 7      | 17     | 20      | 0           | 58  |
+| `android`         | 43     | 6      | 32      | 0           | 21  |
+| `android-tv`      | 26     | 5      | 34      | 0           | 37  |
+| `ios`             | 30     | 0      | 41      | 0           | 31  |
+| `apple-tv`        | 19     | 0      | 33      | 0           | 50  |
+| `desktop-linux`   | 34     | 0      | 23      | 4           | 41  |
+| `desktop-windows` | 0      | 0      | 52      | 4           | 46  |
+| `desktop-macos`   | 0      | 0      | 52      | 4           | 46  |
 
 ## Rendering backends
 
@@ -182,6 +182,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlaye
 | `openExternal` (`src/sdk/device.ts`)               | preview | preview | preview | preview | preview | no      | tested  | tested     | tested  | preview  | tested        | preview         | preview       |
 | `orientation` (`src/sdk/device.ts`)                | preview | no      | no      | no      | no      | no      | tested  | no         | preview | no       | no            | no              | no            |
 | `systemBars` (`src/sdk/device.ts`)                 | tested  | no      | no      | no      | no      | no      | tested  | no         | tested  | no       | no            | no              | no            |
+| `softKeyboard` (`src/sdk/keyboard.ts`)             | preview | preview | preview | preview | preview | no      | preview | preview    | preview | no       | no            | no              | no            |
 | `appReview` (`src/sdk/device.ts`)                  | no      | no      | no      | no      | no      | no      | preview | no         | tested  | no       | no            | no              | no            |
 | `locale` (`src/sdk/i18n.ts`)                       | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `colorScheme` (`src/sdk/theme.tsx`)                | tested  | preview | preview | preview | preview | no      | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
@@ -253,6 +254,9 @@ Notes:
 - `orientation` (`src/sdk/device.ts`), tizen, webos, vizio: Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`).
 - `orientation` (`src/sdk/device.ts`), ios: The probe only warns when the delegate hook is not live, so its check cannot fail.
 - `systemBars` (`src/sdk/device.ts`), tizen, webos, vizio: Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`).
+- `softKeyboard` (`src/sdk/keyboard.ts`), web, tizen, webos, vizio, ps4: `dismissKeyboard()` and a tap on a Screen's empty space blur the focused `input` or `textarea` (the scene's editor), which closes the browser's keyboard. Unit test with jsdom: `tests/contract-keyboard-avoidance.test.tsx`. Not run on a phone browser or a TV.
+- `softKeyboard` (`src/sdk/keyboard.ts`), android, android-tv: `WindowInsetsControllerCompat.hide(ime())` on the foreground activity's window and `clearFocus()` on its focused view, so the native field's blur fires. Fake-AndroidX unit test: `tests/android-services.test.ts`. Not run on a device.
+- `softKeyboard` (`src/sdk/keyboard.ts`), ios: `endEditing(true)` on the scene view's window. Fake-UIKit unit test: `tests/native/ios-viewport.test.mjs`. Not run on a simulator.
 - `appReview` (`src/sdk/device.ts`), android: Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES`): written but not verified on a device; the phone probe reports it unavailable.
 - `locale` (`src/sdk/i18n.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `colorScheme` (`src/sdk/theme.tsx`), apple-tv: The service answers. A simulator appearance change was not reported, so live updates stay unverified on tvOS.
