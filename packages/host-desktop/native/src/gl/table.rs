@@ -61,6 +61,10 @@ gl_table! {
         fn glTexSubImage2D(target: u32, level: i32, x: i32, y: i32, width: i32, height: i32, format: u32, kind: u32, pixels: *const c_void);
         fn glCompressedTexImage2D(target: u32, level: i32, internal: u32, width: i32, height: i32, border: i32, size: i32, data: *const c_void);
         fn glReadPixels(x: i32, y: i32, width: i32, height: i32, format: u32, kind: u32, pixels: *mut c_void);
+        fn glGetBooleanv(name: u32, value: *mut u8);
+        fn glGetFloatv(name: u32, value: *mut f32);
+        fn glIsEnabled(capability: u32) -> u8;
+        fn glClearBufferfv(buffer: u32, draw_buffer: i32, value: *const f32);
     }
 
     direct {
@@ -70,6 +74,7 @@ gl_table! {
         fn disable = glDisable(capability: u32);
         fn blendFunc = glBlendFunc(source: u32, destination: u32);
         fn clearColor = glClearColor(red: f32, green: f32, blue: f32, alpha: f32);
+        fn colorMask = glColorMask(red: bool, green: bool, blue: bool, alpha: bool);
         #[draws] fn clear = glClear(mask: u32);
         #[draws] fn drawElements = glDrawElements(mode: u32, count: i32, kind: u32, offset: Offset);
         #[draws] fn drawArrays = glDrawArrays(mode: u32, first: i32, count: i32);
@@ -143,7 +148,7 @@ gl_table! {
 
     unimplemented {
         bindRenderbuffer blendColor blendEquation blendEquationSeparate blendFuncSeparate bufferSubData
-        clearDepth clearStencil colorMask compressedTexSubImage2D copyTexImage2D copyTexSubImage2D
+        clearDepth clearStencil compressedTexSubImage2D copyTexImage2D copyTexSubImage2D
         createRenderbuffer cullFace deleteRenderbuffer depthFunc depthMask depthRange detachShader
         disableVertexAttribArray finish flush framebufferRenderbuffer frontFace generateMipmap
         getActiveAttrib getActiveUniform getAttachedShaders getBufferParameter getContextAttributes

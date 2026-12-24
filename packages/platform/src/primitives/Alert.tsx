@@ -1,6 +1,6 @@
 import type { JSX } from 'solid-js';
 import type { ElementNode } from '../core/elementNode.js';
-import { useTheme } from '../sdk/theme.jsx';
+import { focusRing, useTheme } from '../sdk/theme.jsx';
 import { supports } from '../sdk/capabilities.js';
 import type { NodeStyles } from '../core/intrinsicTypes.js';
 import { Modal } from './Modal.jsx';
@@ -38,17 +38,15 @@ export function Alert(props: AlertProps): JSX.Element {
   // read once, when the alert opens; each has the border it goes back to
   // when focus leaves.
   const cancelStyle = (): NodeStyles => ({
+    ...focusRing(theme()),
     color: theme().colors.surfaceRaised,
     border: { width: 1, color: theme().colors.border },
-    $focus: { border: { width: 2, color: theme().colors.focus } },
   });
   // The ring is drawn on the panel, outside the action: it takes the text
   // colour, which every theme sets against its surfaces (`onPrimary` is set
   // against the action, and can be the panel's own colour).
-  const confirmStyle = (): NodeStyles => ({
-    border: { width: 0, color: theme().colors.text },
-    $focus: { border: { width: 2, color: theme().colors.text } },
-  });
+  const confirmStyle = (): NodeStyles =>
+    focusRing(theme(), theme().colors.text);
   // Apple's alert is a compact card (270 pt on a phone), not a wide dialog:
   // the text decides the height, within the safe room (the viewport less the
   // safe area and the keyboard), where the card is centred.
@@ -94,13 +92,17 @@ export function Alert(props: AlertProps): JSX.Element {
       ),
     );
   let actions: ElementNode | undefined;
+  // Each action takes its Enter: it does not go on to what is behind the
+  // dialog.
   const confirm = () => {
     props.onConfirm?.();
     props.onRequestClose?.();
+    return true;
   };
   const cancel = () => {
     props.onCancel?.();
     props.onRequestClose?.();
+    return true;
   };
   return (
     <Modal
@@ -170,7 +172,6 @@ export function Alert(props: AlertProps): JSX.Element {
             role="button"
             ariaLabel={props.cancelLabel ?? 'Cancel'}
             onEnter={cancel}
-            onMouseClick={cancel}
           >
             <text
               x={16}
@@ -193,7 +194,6 @@ export function Alert(props: AlertProps): JSX.Element {
             role="button"
             ariaLabel={props.confirmLabel ?? 'OK'}
             onEnter={confirm}
-            onMouseClick={confirm}
           >
             <text
               x={16}

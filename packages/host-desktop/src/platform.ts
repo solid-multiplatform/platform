@@ -142,10 +142,13 @@ class DesktopImage {
       )
       .then(
         (image) => {
-          if (this.source !== url) return;
+          if (this.source !== url) return image.close();
           this.width = image.width;
           this.height = image.height;
-          this.data = image.data;
+          // Nothing closes an `<img>`: it keeps a copy, which the collector
+          // counts and frees, and the decoded pixels go now.
+          this.data = new Uint8Array(image.data);
+          image.close();
           this.onload?.();
         },
         () => {

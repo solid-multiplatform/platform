@@ -1,6 +1,12 @@
 import type { JSX } from 'solid-js';
 import type { NodeStyles } from '../core/intrinsicTypes.js';
-import { viewport } from '../sdk/viewport.js';
+import {
+  InsetScope,
+  allEdges,
+  useInsets,
+  type Edge,
+} from '../sdk/insets.js';
+import { keyboard, windowSize } from '../sdk/viewport.js';
 
 export type KeyboardAvoidingBehavior = 'padding' | 'height' | 'position';
 
@@ -26,9 +32,9 @@ export interface KeyboardAvoidingViewProps {
 
 /**
  * Makes its children avoid the software keyboard. The inset is the same value
- * the host reports through `viewport().insets.ime`, so it works on Android
+ * the host reports through `keyboard()`, so it works on Android
  * (`WindowInsets.Type.ime()`), iOS (`UIKeyboardWillChangeFrame`) and web
- * (`visualViewport`) without per-platform code in the screen.
+ * (VirtualKeyboard, `visualViewport`) without per-platform code in the screen.
  */
 export function KeyboardAvoidingView(
   props: KeyboardAvoidingViewProps,
@@ -39,18 +45,18 @@ export function KeyboardAvoidingView(
       ? 0
       : Math.max(
           0,
-          viewport().insets.ime.bottom - (props.keyboardVerticalOffset ?? 0),
+          keyboard().height - (props.keyboardVerticalOffset ?? 0),
         );
-  const width = () => props.width ?? viewport().width;
+  const width = () => props.width ?? windowSize().width;
   const height = () =>
-    Math.max(0, (props.height ?? viewport().height) - inset());
+    Math.max(0, (props.height ?? windowSize().height) - inset());
   return (
     <view
       ref={props.ref}
       x={props.x ?? 0}
       y={behavior() === 'position' ? -inset() : (props.y ?? 0)}
       width={width()}
-      height={behavior() === 'position' ? (props.height ?? viewport().height) : height()}
+      height={behavior() === 'position' ? (props.height ?? windowSize().height) : height()}
       style={props.style}
     >
       {props.children}
@@ -58,11 +64,14 @@ export function KeyboardAvoidingView(
   );
 }
 
-export type SafeAreaEdge = 'top' | 'right' | 'bottom' | 'left';
+export type SafeAreaEdge = Edge;
 
 export interface SafeAreaProps {
-  /** Edges to inset. Defaults to all four. */
-  edges?: SafeAreaEdge[];
+  /**
+   * Edges to inset. Defaults to all four. An edge a container above has
+   * already applied (a `Screen`, another `SafeArea`) is not applied again.
+   */
+  edges?: readonly SafeAreaEdge[];
   /**
    * Both modes keep the children clear of the insets.
    * - `padding` (default): the box keeps its frame, so its colour fills behind
@@ -83,19 +92,24 @@ export interface SafeAreaProps {
 }
 
 /**
- * Insets its children by the host's safe area. This is the one API an app
- * needs for status bars, notches, camera housings, the Dynamic Island and TV
- * overscan; it follows Apple's `safeAreaInsets` guidance and Android's
- * system-bar/display-cutout insets rather than device-specific checks.
+ * Insets its children by the safe area that is left to apply here: the
+ * host's, less the edges a container above has applied. This is the one API
+ * an app needs for status bars, notches, camera housings, the Dynamic Island
+ * and TV overscan; it follows Apple's `safeAreaInsets` guidance and
+ * Android's system-bar/display-cutout insets rather than device-specific
+ * checks. Its children see the edges it applies as consumed.
  */
 export function SafeArea(props: SafeAreaProps): JSX.Element {
-  const edges = () => props.edges ?? ['top', 'right', 'bottom', 'left'];
-  const area = () => viewport().insets.safeArea;
+  const environment = useInsets();
+  const edges = () => props.edges ?? allEdges;
   const side = (edge: SafeAreaEdge) =>
-    edges().includes(edge) ? area()[edge] : 0;
+    edges().includes(edge) ? environment.safeArea()[edge] : 0;
   const margin = () => props.mode === 'margin';
-  const width = () => props.width ?? viewport().width;
-  const height = () => props.height ?? viewport().height;
+  const width = () => props.width ?? windowSize().width;
+  const height = () => props.height ?? windowSize().height;
+  const content = () => (
+    <InsetScope consume={edges()}>{props.children}</InsetScope>
+  );
   const innerWidth = () => Math.max(0, width() - side('left') - side('right'));
   const innerHeight = () =>
     Math.max(0, height() - side('top') - side('bottom'));
@@ -109,7 +123,7 @@ export function SafeArea(props: SafeAreaProps): JSX.Element {
       style={props.style}
     >
       {margin() ? (
-        props.children
+        content()
       ) : (
         <view
           x={side('left')}
@@ -117,7 +131,7 @@ export function SafeArea(props: SafeAreaProps): JSX.Element {
           width={innerWidth()}
           height={innerHeight()}
         >
-          {props.children}
+          {content()}
         </view>
       )}
     </view>
