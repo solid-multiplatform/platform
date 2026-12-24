@@ -573,7 +573,38 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
   };
 
   let body: ElementNode | undefined;
+  let header: ElementNode | undefined;
   let grid: ElementNode | undefined;
+  let timeRow: ElementNode | undefined;
+  let actions: ElementNode | undefined;
+
+  /** The body's row that holds focus. */
+  const focusedRow = (): ElementNode | undefined => {
+    let node = activeElement();
+    while (node !== undefined && node.parent !== body) node = node.parent;
+    return node;
+  };
+
+  /**
+   * Beside the calendar, the month row, the time and the actions are one
+   * column: Up and Down move along it, to what is drawn above or below, and
+   * Left goes back to the days. In one column the body's rows are in reading
+   * order and its own Up and Down move between them.
+   */
+  const sideStep = (delta: number): boolean => {
+    if (!layout().beside) return false;
+    const column = [header, props.withTime ? timeRow : undefined, actions];
+    const at = focusedRow();
+    const index = at === undefined ? -1 : column.indexOf(at);
+    if (index < 0) return false;
+    for (let i = index + delta; i >= 0 && i < column.length; i += delta) {
+      const row = column[i];
+      if (row === undefined) continue;
+      row.setFocus();
+      return true;
+    }
+    return false;
+  };
 
   // The grid's children are the days of the month in order: day 1 is first.
   const focusDay = (day: number) =>
@@ -703,8 +734,8 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
       >
         {/* Rows in reading order: title, month, weekdays, days, time,
             actions. Up and Down move between the ones that take focus; it
-            opens on the days (index 3). An over-tall body is a scroller
-            (`scroll`), which is how the overflow audit knows it moves. */}
+            opens on the days (index 3). An over-tall body scrolls along y
+            (`scrollAxis`), which is how the overflow audit knows it moves. */}
         <view
           ref={(node) => {
             body = node as ElementNode;
@@ -713,14 +744,18 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
           y={-scrollY()}
           width={layout().panel.width}
           height={layout().content}
-          scroll={overTall() ? 'auto' : 'none'}
+          scrollAxis={overTall() ? 'y' : undefined}
           role="none"
           selected={3}
           forwardFocus={navigableForwardFocus}
-          onUp={onUp}
-          onDown={onDown}
-          // Beside the calendar, Left past the time or the actions goes back
-          // to the days.
+          onUp={function (this: ElementNode, ...args) {
+            return sideStep(-1) || onUp.apply(this, args);
+          }}
+          onDown={function (this: ElementNode, ...args) {
+            return sideStep(1) || onDown.apply(this, args);
+          }}
+          // Beside the calendar, Left from the side column goes back to the
+          // days.
           onLeft={() => {
             if (!layout().beside || grid === undefined) return false;
             grid.setFocus();
@@ -740,8 +775,12 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
           </text>
 
           {/* Left on the first button and Right on the last change the
-              month as the buttons themselves do. */}
+              month as the buttons themselves do; beside the calendar, Left
+              on the first goes back to the days instead. */}
           <view
+            ref={(node) => {
+              header = node as ElementNode;
+            }}
             x={layout().header.x}
             y={layout().header.y}
             width={layout().header.width}
@@ -749,7 +788,9 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
             selected={0}
             forwardFocus={navigableForwardFocus}
             onLeft={function (this: ElementNode, ...args) {
-              if (onLeft.apply(this, args) !== true) shiftMonth(-1);
+              if (onLeft.apply(this, args) === true) return true;
+              if (layout().beside) return false;
+              shiftMonth(-1);
               return true;
             }}
             onRight={function (this: ElementNode, ...args) {
@@ -890,6 +931,9 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
           {/* Always a row of the body, so that the rows keep their places;
               without a time it is empty and passed over. */}
           <view
+            ref={(node) => {
+              timeRow = node as ElementNode;
+            }}
             skipFocus={!props.withTime}
             x={layout().time.x}
             y={layout().time.y}
@@ -965,6 +1009,9 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
 
           {/* Focus arrives on Done, the action a chosen day leads to. */}
           <view
+            ref={(node) => {
+              actions = node as ElementNode;
+            }}
             x={layout().actions.x}
             y={layout().actions.y}
             width={layout().actions.width}

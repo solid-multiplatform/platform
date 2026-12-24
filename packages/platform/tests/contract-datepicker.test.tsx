@@ -365,6 +365,47 @@ v.describe('DatePicker is laid out from the safe room', () => {
       // Above the first week is the month row.
       await press(target, 'ArrowUp', 'ArrowUp', 'ArrowUp');
       v.expect(lng.activeElement()!.ariaLabel).toBe('Previous month');
+      // The side column is a column: Down and Up move along it, to what is
+      // drawn below and above, not back across to the days.
+      await press(target, 'ArrowDown');
+      v.expect(lng.activeElement()!.ariaLabel).toBe('Add an hour');
+      // The actions keep the one last focused.
+      await press(target, 'ArrowDown');
+      v.expect(focusedText()).toBe('Cancel');
+      await press(target, 'ArrowUp', 'ArrowUp');
+      v.expect(lng.activeElement()!.ariaLabel).toBe('Previous month');
+      // Left on the month row goes back to the days, which are to its
+      // left; it does not turn the month.
+      await press(target, 'ArrowLeft');
+      v.expect(focusedText()).toBe('15');
+      v.expect(texts(panelNode()).join('|')).toContain('August 2026');
+    },
+  );
+
+  v.it(
+    'beside the calendar without a time, the month row and the actions are one column',
+    async () => {
+      useSize(SIZES.find((size) => size.target === 'android-tv')!);
+      const { target, dispose } = await mount(() => (
+        <DatePicker visible title="Pick a date" value={new Date(2026, 7, 15)} />
+      ));
+      restore = dispose;
+      await flush();
+      await flush();
+      const days = dayCells();
+      const right = Math.max(...days.map((day) => boxOf(day).x + day.width));
+      v.expect(boxOf(button('Done')).x).toBeGreaterThanOrEqual(right);
+      await press(target, 'ArrowUp', 'ArrowUp', 'ArrowUp');
+      v.expect(lng.activeElement()!.ariaLabel).toBe('Previous month');
+      await press(target, 'ArrowDown');
+      v.expect(focusedText()).toBe('Done');
+      await press(target, 'ArrowUp');
+      v.expect(lng.activeElement()!.ariaLabel).toBe('Previous month');
+      // From the days, Down past the last week still reaches the actions.
+      await press(target, 'ArrowLeft');
+      v.expect(focusedText()).toBe('15');
+      await press(target, 'ArrowDown', 'ArrowDown', 'ArrowDown');
+      v.expect(focusedText()).toBe('Done');
     },
   );
 
@@ -415,6 +456,115 @@ v.describe('DatePicker is laid out from the safe room', () => {
         await press(target, 'ArrowUp');
       v.expect(lng.activeElement()!.ariaLabel).toMatch(/month/);
       expectInside(boxOf(lng.activeElement()!), window, 'month button');
+    },
+  );
+
+  // Large text sizes (iOS accessibility sizes, Android's 200 % font scale):
+  // the type grows and the cells are fitted to it, but nothing shrinks
+  // under a touch target and the panel never leaves the room.
+  for (const size of SIZES.filter(
+    (size) => size.target === 'ios' || size.target === 'android',
+  ))
+    v.it(`${size.name} at large text sizes`, async () => {
+      for (const scale of [1.5, 2, 3]) {
+        useSize(size);
+        setTextScale(scale);
+        let theme!: Theme;
+        const dispose = renderer.render(() => {
+          theme = useTheme();
+          return (
+            <DatePicker
+              visible
+              withTime
+              title="Pick a date"
+              value={new Date(2026, 7, 15)}
+            />
+          );
+        });
+        try {
+          await waitForUpdate();
+          const panel = panelNode();
+          expectInside(boxOf(panel), roomOf(size), `x${scale} panel`);
+          const min = theme.metrics.minTarget;
+          for (const node of [
+            ...dayCells(),
+            ...findAll(panel, (node) => node.role === 'button'),
+          ]) {
+            const what = `x${scale} ${node.ariaLabel ?? texts(node).join('')}`;
+            v.expect(node.width, `${what} width`).toBeGreaterThanOrEqual(min);
+            v.expect(node.height, `${what} height`).toBeGreaterThanOrEqual(min);
+            v.expect(node.scale ?? 1, `${what} scale`).toBe(1);
+          }
+        } finally {
+          dispose();
+        }
+      }
+    });
+
+  v.it(
+    'a keyboard that rises while it is open shrinks the room; focus stays in sight',
+    async () => {
+      const size = SIZES.find((size) => size.name.includes('Android phone'))!;
+      useSize(size);
+      const { target, dispose } = await mount(() => (
+        <DatePicker
+          visible
+          withTime
+          title="Pick a date"
+          value={new Date(2026, 7, 29)}
+        />
+      ));
+      restore = dispose;
+      await flush();
+      await flush();
+      v.expect(focusedText()).toBe('29');
+      updateViewport({
+        width: size.width,
+        height: size.height,
+        scale: 1,
+        safeArea: size.safeArea,
+        keyboardInset: 400,
+        reducedMotion: false,
+      });
+      await flush();
+      const panel = panelNode();
+      const window = boxOf(panel);
+      expectInside(window, { ...roomOf(size), height: 400 - 24 }, 'panel');
+      v.expect(panel.clipping).toBe(true);
+      expectInside(boxOf(lng.activeElement()!), window, 'the 29th');
+      await press(target, 'ArrowDown', 'ArrowDown');
+      v.expect(focusedText()).toBe('Done');
+      expectInside(boxOf(lng.activeElement()!), window, 'Done');
+    },
+  );
+
+  v.it(
+    'a rotation while it is open lays it out again and keeps focus in sight',
+    async () => {
+      // An over-tall panel on a phone at 3x text, turned on its side.
+      const portrait = SIZES.find((size) => size.name === '390x844 iPhone')!;
+      const landscape = SIZES.find((size) => size.name.includes('landscape'))!;
+      useSize(portrait);
+      setTextScale(3);
+      const { target, dispose } = await mount(() => (
+        <DatePicker
+          visible
+          withTime
+          title="Pick a date"
+          value={new Date(2026, 7, 29)}
+        />
+      ));
+      restore = dispose;
+      await flush();
+      await flush();
+      await press(target, 'ArrowDown');
+      v.expect(lng.activeElement()!.ariaLabel).toBe('Add an hour');
+      useSize(landscape);
+      await flush();
+      const panel = panelNode();
+      expectInside(boxOf(panel), roomOf(landscape), 'panel');
+      v.expect(panel.clipping).toBe(true);
+      expectInside(boxOf(lng.activeElement()!), boxOf(panel), 'the stepper');
     },
   );
 });
