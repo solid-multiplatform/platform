@@ -4,9 +4,10 @@
 //
 // - pacing: 3 s of the animation, start to start, against the display's
 //   period;
-// - the window out of sight (minimized, hidden, occluded, put on the test
-//   queue by `__solid.test`): no frame and no present, and the frames back
-//   within two periods of it coming back;
+// - the window out of sight (minimized, hidden, occluded, and minimized
+//   then hidden, which shown alone ends, put on the test queue by
+//   `__solid.test`): no frame and no present, and the frames back within
+//   two periods of it coming back;
 // - a display change: the period is read again and the frames go on;
 // - the settled scene: no frame, no present, at most the one wakeup of the
 //   timer that ends the wait.
@@ -131,13 +132,17 @@ async function gate(): Promise<void> {
   // Out of sight: the requested frames are held, and the loop sleeps.
   const away: Record<string, unknown> = {};
   result.away = away;
-  for (const [gone, back, ms] of [
-    ['minimized', 'restored', 1000],
-    ['hidden', 'shown', 300],
-    ['occluded', 'exposed', 300],
+  for (const [events, back, ms] of [
+    [['minimized'], 'restored', 1000],
+    [['hidden'], 'shown', 300],
+    [['occluded'], 'exposed', 300],
+    // SDL's shown clears minimized as well, and then drops the restored
+    // that would have followed: shown alone brings the window back.
+    [['minimized', 'hidden'], 'shown', 300],
   ] as const) {
+    const gone = events.join('+');
     try {
-      test.window(gone);
+      for (const event of events) test.window(event);
     } catch (error) {
       problems.push(`${gone}: ${String(error)}`);
       continue;

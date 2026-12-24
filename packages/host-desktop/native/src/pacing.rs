@@ -18,8 +18,9 @@
 //! mean it does not (a software rasterizer, a driver with sync forced off),
 //! and the clock takes over. That is decided afresh, from the swap interval
 //! again, whenever the window moves to another display or comes back into
-//! sight. Frames of a window out of sight never run, so a swap that returns
-//! at once for a minimized window cannot decide it.
+//! sight, and not on every expose of a window that never left. Frames of a
+//! window out of sight never run, so a swap that returns at once for a
+//! minimized window cannot decide it.
 //!
 //! Out of sight means minimized, hidden or occluded, as the window's events
 //! said. Requested frames are held, not dropped: they run once the window is
@@ -154,29 +155,33 @@ impl Pacing {
         self.last_presented = drew;
     }
 
+    /// The state follows SDL's own flags event for event
+    /// (`SDL_SendWindowEvent`), which is what decides which events come at
+    /// all: shown is neither hidden nor minimized, so a window that was both
+    /// comes back with that one event.
     pub fn window(&mut self, change: Window) {
+        let was_visible = self.visible();
         match change {
             Window::Minimized => self.minimized = true,
             Window::Hidden => self.hidden = true,
             Window::Occluded => self.occluded = true,
-            Window::Restored => {
-                self.minimized = false;
-                self.rearm();
-            }
-            Window::Shown => {
-                self.hidden = false;
-                self.rearm();
-            }
-            Window::Exposed => {
-                self.occluded = false;
-                self.rearm();
-            }
+            Window::Restored => self.minimized = false,
+            Window::Shown => (self.hidden, self.minimized) = (false, false),
+            Window::Exposed => self.occluded = false,
             Window::Display(period) => {
                 if let Some(period) = period {
                     self.period = period;
                 }
                 self.rearm();
+                return;
             }
+        }
+        // Back in sight. Only then: an exposed window that never left (X11
+        // and Windows send one for every repaint, SDL one for every size
+        // change) would otherwise get a burst of unpaced frames from a swap
+        // that does not wait each time.
+        if !was_visible && self.visible() {
+            self.rearm();
         }
     }
 
@@ -401,14 +406,24 @@ mod tests {
 
     #[test]
     fn vsync_is_rearmed_when_the_window_comes_back_or_changes_display() {
-        for back in [Window::Restored, Window::Shown, Window::Exposed, Window::Display(None)] {
+        for (gone, back) in [
+            (None, Window::Display(None)),
+            (Some(Window::Minimized), Window::Restored),
+            (Some(Window::Hidden), Window::Shown),
+            (Some(Window::Occluded), Window::Exposed),
+        ] {
             let mut l = Loop::new(true, HZ_60, 60_000, 2 * MS);
-            // A swap that returns at once: after the first frame, four
+            // A swap that returns at once (as a window going out of sight
+            // may, before its event arrives): after the first frame, four
             // presented frames in a row too close, and the clock takes over.
             for _ in 0..5 {
                 l.turn(instant);
             }
             assert!(!l.pacing.vsync());
+            if let Some(gone) = gone {
+                l.pacing.window(gone);
+                assert!(!l.pacing.vsync());
+            }
             l.pacing.window(back);
             assert!(l.pacing.vsync(), "{back:?}");
             // And it is watched again from the start.
@@ -418,8 +433,47 @@ mod tests {
         // A swap interval that never asked for sync stays unsynced.
         let mut pacing = Pacing::new();
         pacing.install(false, Some(HZ_60));
+        pacing.window(Window::Minimized);
         pacing.window(Window::Restored);
         assert!(!pacing.vsync());
+    }
+
+    #[test]
+    fn exposes_of_a_window_that_never_left_keep_the_clock_pacing() {
+        // Sync asked for, a swap that returns at once: the clock paces. X11
+        // and Windows send an expose for every repaint and SDL one for every
+        // size change, dozens a second in a live resize; restored also ends
+        // a maximize. None of them brings the window back into sight, so
+        // none may hand pacing back to a swap that does not wait: that ran
+        // four frames back to back each time.
+        let mut l = Loop::new(true, HZ_60, 60_000, 2 * MS);
+        l.run_until(SECOND, instant);
+        assert!(!l.pacing.vsync());
+        let (start, first) = (l.now, l.starts.len());
+        for step in 1..=20 {
+            l.pacing.window(Window::Exposed);
+            l.pacing.window(Window::Restored);
+            l.run_until(start + step * SECOND / 20, instant);
+        }
+        assert!(!l.pacing.vsync());
+        let run = &l.starts[first..];
+        let shortest = run.windows(2).map(|w| w[1] - w[0]).min().unwrap();
+        assert!(shortest >= HZ_60 / 2, "two frames {shortest} ns apart");
+        assert!((59..=61).contains(&run.len()), "{} frames in a second", run.len());
+    }
+
+    #[test]
+    fn shown_brings_back_a_window_that_was_minimized_and_hidden() {
+        // SDL's shown clears both flags, after which it drops the restored
+        // that would have followed: waiting for that would hold the frames
+        // for good.
+        let mut pacing = Pacing::new();
+        pacing.install(false, Some(HZ_60));
+        pacing.window(Window::Minimized);
+        pacing.window(Window::Hidden);
+        pacing.window(Window::Shown);
+        assert!(pacing.visible());
+        assert!(pacing.ready(0));
     }
 
     #[test]

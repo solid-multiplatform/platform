@@ -228,7 +228,9 @@ unsafe fn observe(event: &SDL_Event, window: *mut SDL_Window) {
         SDL_EVENT_WINDOW_SHOWN => Window::Shown,
         SDL_EVENT_WINDOW_OCCLUDED => Window::Occluded,
         SDL_EVENT_WINDOW_EXPOSED => Window::Exposed,
-        SDL_EVENT_WINDOW_DISPLAY_CHANGED | SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED => {
+        SDL_EVENT_WINDOW_DISPLAY_CHANGED => Window::Display(display_period(window)),
+        // The mode of another display than the window's changes nothing.
+        SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED if event.display.displayID == SDL_GetDisplayForWindow(window) => {
             Window::Display(display_period(window))
         }
         _ => return,
