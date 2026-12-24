@@ -46,9 +46,12 @@ export interface Source {
    * with none of them in `capabilities.drm`, `load` rejects.
    */
   readonly drm?: { readonly [System in DrmSystem]?: DrmLicense };
-  /** Where to start, in seconds. */
+  /** Where to start, in seconds. Ignored for a live stream: it starts at the live edge. */
   readonly startAt?: number;
-  /** A live stream: no duration, and seekable only inside its window. */
+  /**
+   * A hint that the stream is live, for the engine to use before it knows.
+   * `snapshot.live` is what the engine found.
+   */
   readonly live?: boolean;
   /** Details to publish in the engine's system media controls. */
   readonly metadata?: SourceMetadata;
@@ -129,6 +132,8 @@ export type PlayerErrorCode =
   | 'not-found'
   /** The device cannot decode the container or a codec. */
   | 'unsupported-format'
+  /** The key system refused the media: no licence, or a licence it cannot use. */
+  | 'drm'
   /** The browser allows playback only from a user gesture. */
   | 'autoplay-blocked'
   /** The system allows this only from a user gesture, or not now. */
@@ -143,22 +148,53 @@ export type PlayerErrorCode =
 export interface PlayerFailure {
   readonly code: PlayerErrorCode;
   readonly message: string;
+  /** The HTTP status of the response that failed, when one did. */
+  readonly status?: number;
+}
+
+/** A span of the source, in seconds. */
+export interface TimeRange {
+  readonly start: number;
+  readonly end: number;
 }
 
 /**
  * Everything observable about a player. Immutable: a change makes a new
- * object, and the lists keep their identity until they change.
+ * object, and the lists and the range keep their identity until they change.
+ *
+ * For a live stream, `position`, `seekableRange` and `liveEdge` are on one
+ * timeline that does not move as the window slides: the window's start and
+ * end grow while it plays.
  */
 export interface PlayerSnapshot {
   readonly state: PlayerState;
   /** Seconds. */
   readonly position: number;
+  /**
+   * When `position` was true: `performance.now()`, in milliseconds. While
+   * `state` is `playing`, the position now is
+   * `position + rate * (performance.now() - positionAt) / 1000`, so a
+   * progress bar can move between snapshots without a timer of its own.
+   */
+  readonly positionAt: number;
   /** Seconds; null while unknown, and for a live stream. */
   readonly duration: number | null;
   /** The second up to which media is buffered; null when not reported. */
   readonly buffered: number | null;
+  /**
+   * Where `seek` can go: from 0 to `duration` for a file, the window of a
+   * live stream with DVR. Null when the source cannot seek.
+   */
+  readonly seekableRange: TimeRange | null;
+  /** `seekableRange` has some length. */
   readonly seekable: boolean;
+  /** The engine found the source to be live. */
   readonly live: boolean;
+  /**
+   * Where the engine plays a live stream from: a little behind the window's
+   * end. Null for a source that is not live.
+   */
+  readonly liveEdge: number | null;
   readonly rate: number;
   /** 0 to 1. */
   readonly volume: number;
@@ -182,6 +218,11 @@ export interface PlayerSnapshot {
 
 export type PlayerListener = (snapshot: PlayerSnapshot) => void;
 
+export interface LoadOptions {
+  /** Start playing once the source can play, rather than pause there. */
+  readonly play?: boolean;
+}
+
 /**
  * Every method returns a promise. It resolves when the engine has accepted
  * the command; the snapshot reports the result when the engine reaches it.
@@ -197,17 +238,37 @@ export interface Player {
   subscribe(listener: PlayerListener): () => void;
 
   /**
-   * Loads a source and resolves once it can play, paused at `startAt`. A
-   * source that was loaded before is released. A `load` that a later `load`,
-   * `stop` or `dispose` overtakes rejects with `aborted`; one that fails
-   * leaves the player in `error`.
+   * Loads a source and resolves once it can play, paused at `startAt` (a
+   * live stream at its live edge). A source that was loaded before is
+   * released. A `load` that a later `load`, `stop` or `dispose` overtakes
+   * rejects with `aborted`; one that fails leaves the player in `error`.
+   *
+   * With `play`, the engine starts playing as soon as it can, in the same
+   * command (a channel change), and `load` resolves once it plays. Where
+   * the system allows playback only from a gesture, it rejects with
+   * `autoplay-blocked` and leaves the source loaded, paused.
    */
-  load(source: Source): Promise<void>;
+  load(source: Source, options?: LoadOptions): Promise<void>;
+  /**
+   * Loads the source again, where it was (a live stream at its live edge),
+   * with its audio and text tracks selected as they were; it plays on if it
+   * was playing, or if the failure interrupted playback. For a source in
+   * `error` or in any loaded state.
+   */
+  retry(): Promise<void>;
   /** Plays; from the beginning when the source has ended. */
   play(): Promise<void>;
   pause(): Promise<void>;
-  /** Moves to `seconds`, held inside the source's length. */
+  /**
+   * Moves to `seconds`, held inside `seekableRange`, and for a live stream
+   * no further than `liveEdge`.
+   */
   seek(seconds: number): Promise<void>;
+  /**
+   * Moves to the live edge. Rejects with `unsupported` when the source is
+   * not live.
+   */
+  seekToLive(): Promise<void>;
   /** Releases the source. The player is `idle` and can load again. */
   stop(): Promise<void>;
   /**
@@ -258,10 +319,17 @@ export class CapabilityError extends Error {
 }
 
 export class PlayerError extends Error {
-  constructor(code: PlayerErrorCode, message: string, cause?: unknown);
+  constructor(
+    code: PlayerErrorCode,
+    message: string,
+    cause?: unknown,
+    status?: number,
+  );
   readonly name: 'PlayerError';
   readonly code: PlayerErrorCode;
   readonly cause?: unknown;
+  /** The HTTP status of the response that failed, when one did. */
+  readonly status?: number;
 }
 
 /** The snapshot of a player with nothing loaded. */

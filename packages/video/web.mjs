@@ -21,11 +21,18 @@
  * whenever the element is paused or ended. While a load waits, one deadline
  * timer runs. The element never asks for CORS (`crossorigin`): the page
  * reads no pixels from it.
+ *
+ * A live stream seeks in its window: the playlist's, through hls.js, or the
+ * element's seekable range where the platform plays HLS. Its live edge is
+ * hls.js's `liveSyncPosition`, or the window's end. Errors are typed by tables: hls.js's (`web-hls.mjs`), the element's
+ * codes, and for a source the element calls unsupported, the status of one
+ * ranged GET of its URL after the failure: the element says nothing of a
+ * 404 or a 403.
  */
 import { browserKeySystems, protect } from './browser-drm.mjs';
 import { PlayerError } from './contract.mjs';
 import { createPlayer } from './player.mjs';
-import { createHls, loadHls } from './web-hls.mjs';
+import { createHls, httpFailure, loadHls } from './web-hls.mjs';
 
 const DEADLINE = 20000;
 const HAVE_METADATA = 1;
@@ -56,24 +63,44 @@ function platformHls(video) {
   );
 }
 
-function elementFailure(video) {
+// The element's error codes (MediaError), as the contract's.
+const ELEMENT = { 2: 'network', 3: 'unsupported-format' };
+const MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
+
+/**
+ * The element's error as the contract's. For one the element calls
+ * unsupported, one ranged GET of `src` (aborted with `signal`) tells a URL
+ * that is missing or refused from media the browser cannot play.
+ */
+async function elementFailure(video, src, signal) {
   const error = video.error;
-  const code =
-    error?.code === 2
-      ? 'network'
-      : error?.code === 3 || error?.code === 4
-        ? 'unsupported-format'
-        : 'load-failed';
-  return new PlayerError(
-    code,
+  const message =
     error?.message ||
-      `The browser could not play the source (media error ${error?.code})`,
-    error ?? undefined,
-  );
+    `The browser could not play the source (media error ${error?.code})`;
+  let code = ELEMENT[error?.code] ?? 'load-failed';
+  let status;
+  if (error?.code === MEDIA_ERR_SRC_NOT_SUPPORTED)
+    try {
+      const response = await fetch(src, {
+        headers: { Range: 'bytes=0-0' },
+        cache: 'no-store',
+        signal,
+      });
+      void response.body?.cancel().catch(() => {});
+      code = httpFailure(response.status) ?? 'unsupported-format';
+      if (response.status >= 400) status = response.status;
+    } catch {
+      // Refused by CORS, or no connection: nothing more is known.
+    }
+  return new PlayerError(code, message, error ?? undefined, status);
 }
 const reported = (error) => ({
   state: 'error',
-  error: { code: error.code, message: error.message },
+  error: {
+    code: error.code,
+    message: error.message,
+    ...(error.status && { status: error.status }),
+  },
 });
 
 function webDriver(surface, options, keySystems) {
@@ -102,18 +129,30 @@ function webDriver(surface, options, keySystems) {
         return ranges.end(i);
     return null;
   };
+  // Where the source can seek: the media's length, or a live window.
+  const seekable = () => {
+    const window = source?.live ? source.hls?.window() : null;
+    if (window) return window;
+    const ranges = video.seekable;
+    return ranges.length
+      ? { start: ranges.start(0), end: ranges.end(ranges.length - 1) }
+      : null;
+  };
   const time = () => {
-    const live = source?.live === true || video.duration === Infinity;
-    const duration =
-      !live && Number.isFinite(video.duration) && video.duration > 0
-        ? video.duration
-        : null;
+    const live = source?.live === true;
+    const range = seekable();
+    const sync = live && range ? (source.hls?.liveEdge() ?? range.end) : null;
     return {
       position: video.currentTime || 0,
-      duration,
+      duration:
+        !live && Number.isFinite(video.duration) && video.duration > 0
+          ? video.duration
+          : null,
       buffered: buffered(),
-      seekable: duration !== null,
+      seekableRange: range,
       live,
+      liveEdge:
+        sync === null ? null : Math.max(range.start, Math.min(range.end, sync)),
     };
   };
   // The element's own tracks; those an earlier source left behind (hls.js
@@ -164,29 +203,60 @@ function webDriver(surface, options, keySystems) {
     own.report(reported(error));
     own.report = () => {};
   };
+  // The element's failure of the source in place.
+  const failed = () => {
+    const own = source;
+    void elementFailure(video, own.src, own.signal).then((error) => {
+      if (own === source) fail(error);
+    });
+  };
+  // Plays the source in place. Refused without a gesture, it stays paused.
+  const start = async () => {
+    const own = source;
+    own?.hls?.resume(video.currentTime);
+    try {
+      await video.play();
+    } catch (error) {
+      if (own !== source || error?.name === 'AbortError') return;
+      idle();
+      if (error?.name === 'NotAllowedError') {
+        report({ state: 'paused', position: video.currentTime });
+        throw new PlayerError('autoplay-blocked', error.message, error);
+      }
+      throw video.error
+        ? await elementFailure(video, own.src, own.signal)
+        : error;
+    }
+  };
 
   const handlers = {
-    timeupdate: () =>
-      report({ position: video.currentTime, buffered: buffered() }),
+    // A live window moves on as it plays: each report reads it again.
+    timeupdate: () => report(time()),
     progress: () => report({ buffered: buffered() }),
-    durationchange: () => report(time()),
+    durationchange() {
+      // The platform's HLS says a stream is live by an endless duration.
+      if (source && !source.hls && !Number.isNaN(video.duration))
+        source.live = video.duration === Infinity;
+      report(time());
+    },
     seeked() {
-      report({ position: video.currentTime, buffered: buffered() });
+      report(time());
       if (ready() && video.paused) idle();
     },
     play() {
       if (ready() && video.readyState < HAVE_FUTURE_DATA)
-        report({ state: 'buffering' });
+        report({ state: 'buffering', position: video.currentTime });
     },
     playing() {
-      if (ready()) report({ state: 'playing' });
+      if (ready()) report({ state: 'playing', position: video.currentTime });
     },
     waiting() {
-      if (ready() && !video.paused) report({ state: 'buffering' });
+      if (ready() && !video.paused)
+        report({ state: 'buffering', position: video.currentTime });
     },
     pause() {
       if (!ready() || video.ended) return;
-      report({ state: 'paused', position: video.currentTime });
+      report({ state: 'paused', ...time() });
       idle();
     },
     ended() {
@@ -195,7 +265,7 @@ function webDriver(surface, options, keySystems) {
       idle();
     },
     error() {
-      if (ready() && video.error) fail(elementFailure(video));
+      if (ready() && video.error) failed();
     },
     enterpictureinpicture: () => pipReport({ pip: true }),
     leavepictureinpicture: () => pipReport({ pip: false }),
@@ -284,9 +354,9 @@ function webDriver(surface, options, keySystems) {
       tracks: () => {
         if (own === source) report(own.hls.tracks());
       },
-      live: () => {
-        if (own !== source || own.live) return;
-        own.live = true;
+      live: (live) => {
+        if (own !== source || own.live === live) return;
+        own.live = live;
         report(time());
       },
       error: (error) => {
@@ -296,9 +366,9 @@ function webDriver(surface, options, keySystems) {
     own.hls.start();
   };
 
-  // Waits until the frame at the start can be shown, while `start` opens the
+  // Waits until the frame at the start can be shown, while `open` opens the
   // source; the load's one timer is its deadline.
-  const settle = (own, request, signal, start) =>
+  const settle = (own, request, signal, open) =>
     new Promise((resolve, reject) => {
       let metadata = false;
       // The platform's HLS may refuse the stream: hls.js gets one try.
@@ -324,7 +394,10 @@ function webDriver(surface, options, keySystems) {
           ),
         DEADLINE,
       );
+      let settled = false;
       function done(error) {
+        if (settled) return;
+        settled = true;
         clearTimeout(deadline);
         for (const type in waits) video.removeEventListener(type, waits[type]);
         signal.removeEventListener('abort', abandon);
@@ -343,10 +416,12 @@ function webDriver(surface, options, keySystems) {
       function check() {
         if (!metadata && video.readyState >= HAVE_METADATA) {
           metadata = true;
-          const target =
-            own.live || video.duration === Infinity
-              ? 0
-              : Math.min(request.startAt, video.duration || Infinity);
+          // A live stream starts at its live edge, whatever `startAt` says.
+          const target = own.live
+            ? request.startAt > 0
+              ? time().liveEdge
+              : null
+            : Math.min(request.startAt, video.duration || Infinity);
           if (target > 0 && Math.abs(video.currentTime - target) > 0.1)
             video.currentTime = target;
         }
@@ -377,14 +452,14 @@ function webDriver(surface, options, keySystems) {
           );
           return;
         }
-        done(elementFailure(video));
+        void elementFailure(video, request.src, signal).then(done);
       }
       for (const type in waits) video.addEventListener(type, waits[type]);
       signal.addEventListener('abort', abandon);
       own.abandon = abandon;
       own.fail = done;
       try {
-        start();
+        open();
       } catch (error) {
         done(error);
       }
@@ -416,7 +491,10 @@ function webDriver(surface, options, keySystems) {
       await keyWrites;
       if (signal.aborted) return;
       const own = (source = {
+        src: request.src,
+        signal,
         report: sourceReport,
+        // A hint until the engine says.
         live: request.live,
         ready: false,
         hls: null,
@@ -448,22 +526,15 @@ function webDriver(surface, options, keySystems) {
       }
       if (own !== source) return;
       own.ready = true;
+      // Played by the load, hls.js loads on: nothing it fetched is dropped.
+      if (request.play) {
+        report({ ...time(), ...tracks() });
+        return start();
+      }
       idle();
       report({ ...time(), ...tracks() });
     },
-    async play() {
-      const own = source;
-      own?.hls?.resume(video.currentTime);
-      try {
-        await video.play();
-      } catch (error) {
-        if (own !== source || error?.name === 'AbortError') return;
-        idle();
-        if (error?.name === 'NotAllowedError')
-          throw new PlayerError('autoplay-blocked', error.message, error);
-        throw video.error ? elementFailure(video) : error;
-      }
-    },
+    play: start,
     pause() {
       video.pause();
       idle();
@@ -473,7 +544,20 @@ function webDriver(surface, options, keySystems) {
       // While paused, hls.js loads what the new position shows, and stops
       // again once the element has it (`seeked`).
       if (video.paused) source?.hls?.resume(seconds);
-      report({ position: video.currentTime, buffered: buffered() });
+      report(time());
+    },
+    // The live edge as it is now: a paused stream's snapshot holds the edge
+    // it had when it paused.
+    seekToLive() {
+      const hls = source?.hls;
+      if (hls) {
+        // Read again from the edge: `seeked` reports where it is.
+        if (!hls.seekToLive()) return;
+      } else {
+        const range = seekable();
+        if (range) video.currentTime = range.end;
+      }
+      report(time());
     },
     async stop() {
       release(true);
