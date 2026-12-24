@@ -456,7 +456,8 @@ v.describe('when the editor opens and closes', () => {
 v.describe('the field never draws outside its box', () => {
   const CHAR = 10;
   // jsdom lays nothing out: measure a text as 10 units a character and one
-  // 20-unit line, within its maxWidth when it is contained, as a browser does.
+  // line of its lineHeight (20 without one), within its maxWidth when it is
+  // contained, as a browser does.
   const measureText = () =>
     v.vi
       .spyOn(Element.prototype, 'getBoundingClientRect')
@@ -464,13 +465,19 @@ v.describe('the field never draws outside its box', () => {
         const props = (
           this as unknown as {
             _node?: {
-              props?: { text?: unknown; contain?: string; maxWidth?: number };
+              props?: {
+                text?: unknown;
+                contain?: string;
+                maxWidth?: number;
+                lineHeight?: number;
+              };
             };
           }
         )._node?.props;
         const text = props?.text;
         let width = typeof text === 'string' ? text.length * CHAR : 0;
-        const height = typeof text === 'string' ? 20 : 0;
+        const height =
+          typeof text === 'string' ? props?.lineHeight || 20 : 0;
         if (
           (props?.contain === 'width' || props?.contain === 'both') &&
           (props.maxWidth ?? 0) > 0

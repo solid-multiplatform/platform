@@ -17,6 +17,13 @@ export class AnimationManager {
    */
   maxFirstStep = Infinity;
   /**
+   * The current time, in the same ms as `now`: where `start()` and `pause()`
+   * read the time a wait begins or is left at. `now` stands still while the
+   * loop sleeps through a delay; the Renderer points this at
+   * `platform.now()`. The headless default reads `now`.
+   */
+  clock: () => number = () => this.now;
+  /**
    * Called whenever an animation is newly added to the active list (mirrors
    * `NodeStore.onDirty`). Reaches `RendererCore.requestRender()`, which
    * calls the frame-request funnel (`onFrameRequest()`); `requestRender()`
@@ -25,15 +32,83 @@ export class AnimationManager {
    */
   onActive: (() => void) | null = null;
   /**
+   * Called whenever an animation leaves the active list (stop(), pause(),
+   * its end): the Renderer points it at the loop, whose wake timer then
+   * follows the delays that are left (`FrameLoop.rearm`).
+   */
+  onInactive: (() => void) | null = null;
+  /**
    * Bumped at the start of every `step()`. Paired with `Animation.stepFrame`
    * so a re-entrant unregister mid-loop (a setter track's write stopping
    * other animations) can move an animation into an index this loop has
    * not visited yet without stepping it a second time this frame.
    */
   private frame = 0;
+  /** A renderer pause holds the waits (`hold`), at `heldAt` on the clock. */
+  private held = false;
+  private heldAt = 0;
 
   get hasActive(): boolean {
     return this.active.length > 0;
+  }
+
+  /**
+   * An active animation needs a frame by `until` (a time on `clock`'s
+   * clock): it runs, or its delay ends by then. One that waits longer needs
+   * none: the loop sleeps and wakes for it at `wakeAt()`.
+   */
+  dueBy(until: number): boolean {
+    const active = this.active;
+    for (let i = 0; i < active.length; i++) {
+      if (active[i]!.waitEnd <= until) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * When the earliest delay of an active animation ends, on `clock`'s
+   * clock; Infinity when none waits.
+   */
+  wakeAt(): number {
+    const active = this.active;
+    let at = Infinity;
+    for (let i = 0; i < active.length; i++) {
+      const end = active[i]!.waitEnd;
+      if (end > -Infinity && end < at) {
+        at = end;
+      }
+    }
+    return at;
+  }
+
+  /**
+   * The time waits are measured against (`Animation.start`, `pause`): the
+   * clock, or the time a renderer pause holds them at (`hold`).
+   */
+  waitClock(): number {
+    return this.held === true ? this.heldAt : this.clock();
+  }
+
+  /**
+   * The loop paused at `now`: delays stand still from here until `release`,
+   * as the steps of running animations do. A run paused or started in the
+   * meantime measures its wait from `now` too.
+   */
+  hold(now: number): void {
+    this.held = true;
+    this.heldAt = now;
+  }
+
+  /** The loop resumed at `now`: every delay moves on by the time it was held. */
+  release(now: number): void {
+    this.held = false;
+    const ms = now - this.heldAt;
+    const active = this.active;
+    for (let i = 0; i < active.length; i++) {
+      active[i]!.waitEnd += ms;
+    }
   }
 
   register(a: Animation): void {
@@ -59,6 +134,9 @@ export class AnimationManager {
       last.index = i;
     }
     a.index = -1;
+    if (this.onInactive !== null) {
+      this.onInactive();
+    }
   }
 
   step(dt: number): void {

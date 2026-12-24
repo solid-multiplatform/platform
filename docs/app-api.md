@@ -363,6 +363,7 @@ visual content from its current position to that box.
 - `usePlugin<T>(name)`: one plugin, or `undefined` when it is not built for this target.
 - `useViewport()`: the viewport's `width`, `height`, `scale` and `insets` (`safeArea`, `systemBars`, `displayCutout`, `ime`; see [System bars and insets](/essentials/system-bars.md)), with `safeArea` and `keyboardInset` as shorthands. Reactive.
 - `useBreakpoint()`: `compact`, `medium` or `expanded`, from the viewport's width. Reactive.
+- `useUiFamily()`: `phone`, `tablet`, `tv` or `desktop`, the family the theme's type and control sizes are for, from the target and its input (a remote is `tv`) and, on a phone or tablet, the window's short side. Reactive. With `useBreakpoint()` it is the layout class: the family for how the interface is used, the breakpoint for how wide it is. See [Theming](/essentials/theming.md#sizes-per-ui-family).
 - `useTheme()`: the current theme's tokens.
 - `useColorScheme()`: an accessor of `light` or `dark`, following the device while the caller is mounted. Import `deviceColorScheme` for the raw reactive accessor, without binding the host service.
 - `useLocale()`: an accessor of the app's locale.
@@ -400,6 +401,27 @@ export function Status() {
 }
 ```
 
+The layout class is the two together. A TV and a wide window show posters; a phone, and a narrow window, a list:
+
+```tsx
+import {
+  Show,
+  useBreakpoint,
+  useUiFamily,
+} from '@solid-multiplatform/platform/app';
+
+export function Library() {
+  return (
+    <Show
+      when={useUiFamily() === 'tv' || useBreakpoint() === 'expanded'}
+      fallback={<TitleList />}
+    >
+      <PosterGrid />
+    </Show>
+  );
+}
+```
+
 ## Services
 
 One-shot calls are functions. A host that lacks the service rejects the call, so ask first with `available`:
@@ -423,7 +445,7 @@ Exported from `/app`: `share`, `readClipboard`, `writeClipboard`, `openExternal`
 
 ## Theme
 
-`Screen`, `Text` and `Button` read the theme of [Theming](/essentials/theming.md): colours, the 4-point `spacing` scale, the `typography` sizes and the focus colour. `defineTheme` makes a theme from the dark one (or a base you pass) and your changes:
+`Screen`, `Text` and `Button` read the theme of [Theming](/essentials/theming.md): colours, the 4-point `spacing` scale, the `typography` sizes, the control sizes in `metrics` and the focus colour. The sizes are those of the UI family (`useUiFamily()`) times the OS text scale: a `Button` is 44 high on iOS, 48 on Android, 32 on the desktop and the web, and 72 on a TV. `defineTheme` makes a theme from the dark one (or a base you pass) and your changes:
 
 ```tsx
 import { ThemeProvider, defineTheme } from '@solid-multiplatform/platform/app';
@@ -434,7 +456,7 @@ const brand = defineTheme({
 });
 ```
 
-Export it as `options.theme` for the whole app, or wrap part of a screen in `<ThemeProvider theme={brand}>`. A `Button` reads its colours when it is created: it does not follow a theme that changes while it is on screen.
+Export it as `options.theme` for the whole app, or wrap part of a screen in `<ThemeProvider theme={brand}>`. The `typography` you give replaces the family's sizes and is scaled by the OS text scale. A `Button` follows a theme that changes while it is on screen in its sizes and its label; its fill and its focus, hover and pressed colours are in its `style`, read when it is created.
 
 ## Target variants
 

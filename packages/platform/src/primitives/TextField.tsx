@@ -18,7 +18,7 @@ import {
 import { AppScope } from '../app/context.js';
 import { focusVisibility } from '../sdk/capabilities.js';
 import type { Editor, EditorHost, EditorOptions } from '../sdk/editor.js';
-import { useTheme } from '../sdk/theme.jsx';
+import { useThemeAccessor } from '../sdk/theme.jsx';
 
 export interface TextFieldProps {
   /** Drawn above the value, on one line, and given to assistive technology. */
@@ -84,7 +84,7 @@ const sameRect = (a: Rect | undefined, b: Rect) =>
  * Without an editor it still draws label, placeholder and value.
  */
 export function TextField(props: TextFieldProps): JSX.Element {
-  const theme = useTheme();
+  const theme = useThemeAccessor();
   const host: EditorHost | undefined = useContext(AppScope)?.text;
   const [inner, setInner] = createSignal(props.value ?? '');
   const [editing, setEditing] = createSignal(false);
@@ -99,12 +99,12 @@ export function TextField(props: TextFieldProps): JSX.Element {
   let placed: Rect | undefined;
   let placedVisible: Rect | undefined;
 
-  const padding = () => theme.spacing(2);
-  const gap = () => theme.spacing(1);
-  const width = () => props.width ?? theme.spacing(70);
+  const padding = () => theme().spacing(2);
+  const gap = () => theme().spacing(1);
+  const width = () => props.width ?? theme().spacing(70);
   const contentWidth = () => Math.max(0, width() - 2 * padding());
-  const labelLine = () => Math.round(theme.typography.label * 1.25);
-  const valueLine = () => Math.round(theme.typography.body * 1.35);
+  const labelLine = () => Math.round(theme().typography.label * 1.25);
+  const valueLine = () => Math.round(theme().typography.body * 1.35);
   const valueY = () => padding() + labelLine() + gap();
   const height = () =>
     Math.max(props.height ?? 0, valueY() + valueLine() + padding());
@@ -112,9 +112,9 @@ export function TextField(props: TextFieldProps): JSX.Element {
   // One object for the field's life: the template's props share one effect,
   // and a fresh style object on each run would be set again (and refused).
   const style = {
-    color: theme.colors.surface,
-    $focus: { color: theme.colors.focus },
-    $hover: { color: theme.colors.border },
+    color: theme().colors.surface,
+    $focus: { color: theme().colors.focus },
+    $hover: { color: theme().colors.border },
   };
 
   const value = () => props.value ?? inner();
@@ -169,8 +169,8 @@ export function TextField(props: TextFieldProps): JSX.Element {
         multiline: props.multiline,
         blurOnSubmit: props.blurOnSubmit,
         overlay: host.overlaysScene,
-        fontSize: theme.typography.body,
-        color: theme.colors.text,
+        fontSize: theme().typography.body,
+        color: theme().colors.text,
         onBlur() {
           opened = false;
           setEditing(false);
@@ -248,8 +248,8 @@ export function TextField(props: TextFieldProps): JSX.Element {
         maxLines={1}
         overflowSuffix="…"
         lineHeight={labelLine()}
-        fontSize={theme.typography.label}
-        color={theme.colors.textMuted}
+        fontSize={theme().typography.label}
+        color={theme().colors.textMuted}
       >
         {props.label}
       </text>
@@ -276,8 +276,8 @@ export function TextField(props: TextFieldProps): JSX.Element {
           <text
             maxLines={1}
             lineHeight={valueLine()}
-            fontSize={theme.typography.body}
-            color={value() === '' ? theme.colors.textMuted : theme.colors.text}
+            fontSize={theme().typography.body}
+            color={value() === '' ? theme().colors.textMuted : theme().colors.text}
             alpha={editing() ? 0 : 1}
           >
             {shown()}

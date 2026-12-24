@@ -298,15 +298,39 @@ beforeAll(() => {
   }
 
   // Apple: the delegate hooks are live, as in a generated app. Push and
-  // background refresh are ports the app installs itself.
+  // background refresh are ports the app installs itself. iOS offers
+  // biometrics and location only when Info.plist has their usage
+  // descriptions, which the starter plist does not: the app writes them.
   vi.stubGlobal('UIApplication', {
     sharedApplication: { delegate: { respondsToSelector: () => true } },
   });
+  const starterKeys = [
+    ...readFileSync(
+      path.join(
+        root,
+        'packages/platform/examples/apple-tv/App_Resources/iOS/Info.plist',
+      ),
+      'utf8',
+    ).matchAll(/<key>([^<]+)<\/key>/g),
+  ].map(([, key]) => key);
+  const startIOS = (...keys: string[]): string[] => {
+    vi.stubGlobal('NSBundle', {
+      mainBundle: {
+        objectForInfoDictionaryKey: (key: string) =>
+          starterKeys.includes(key) || keys.includes(key) ? 'declared' : null,
+      },
+    });
+    return runIOS(loadApp);
+  };
   expect(typeof messagingPort).toBe('function');
   expect(typeof appleJobs).toBe('function');
-  record('ios', runIOS(loadApp), {
+  record('ios', startIOS(), {
     '`messagingPort`': ['push'],
     '`appleJobs`': ['jobs'],
+    '`NSFaceIDUsageDescription`': startIOS('NSFaceIDUsageDescription'),
+    '`NSLocationWhenInUseUsageDescription`': startIOS(
+      'NSLocationWhenInUseUsageDescription',
+    ),
   });
   record('apple-tv', runAppleTV(loadApp));
 

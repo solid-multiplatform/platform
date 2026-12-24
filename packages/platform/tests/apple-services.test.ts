@@ -12,7 +12,7 @@ import {
 } from '../hosts/nativescript/providers/apple/manifest.js';
 import { haptics } from '../hosts/nativescript/providers/apple/haptics.js';
 import { confine } from '../hosts/nativescript/providers/apple/paths.js';
-import { appleInfoPlistRequirements } from '../hosts/nativescript/providers/apple/plist.js';
+import { appleInfoPlistRequirements } from '../hosts/nativescript/providers/apple/plist.mjs';
 import { bindMediaKeys } from '../src/sdk/media.js';
 import { createShortcuts } from '../src/sdk/shortcuts.js';
 import { KeyBridge } from '../src/hosts/nativescript/KeyBridge.js';
@@ -59,8 +59,9 @@ afterEach(() => {
 
 describe('Apple service manifest', () => {
   it('installs every phone service without importing or constructing one', () => {
-    // No native class exists here: constructing anything would throw.
-    const map = appleServices({ form: 'phone' });
+    // No native class exists here: constructing anything would throw. The
+    // stand-in for the host's Info.plist reader declares every key.
+    const map = appleServices({ form: 'phone', declares: () => true });
     install(map);
     expect(Object.keys(map).sort()).toEqual([
       'appReview',
@@ -88,9 +89,13 @@ describe('Apple service manifest', () => {
   });
 
   it('leaves the services tvOS cannot provide out of the TV map', () => {
-    const tv = appleServices({ form: 'tv' });
+    const tv = appleServices({ form: 'tv', declares: () => true });
     const hook = { allow() {} };
-    const phone = appleServices({ form: 'phone', orientation: hook });
+    const phone = appleServices({
+      form: 'phone',
+      orientation: hook,
+      declares: () => true,
+    });
     expect('orientation' in appleServices({ form: 'phone' })).toBe(false);
     expect(
       'orientation' in appleServices({ form: 'tv', orientation: hook }),
@@ -139,6 +144,44 @@ describe('Apple service manifest', () => {
     expect(imported).toEqual([]);
   });
 
+  it('offers biometrics and location only when Info.plist declares their usage descriptions', () => {
+    // Without the sentence its prompt shows, iOS lets neither ask: the
+    // service would be installed and could never work. (The registry is
+    // shared with the files that install the web providers, so this reads
+    // the map rather than serviceAvailable.)
+    const undeclared = appleServices({ form: 'phone' });
+    expect('biometrics' in undeclared).toBe(false);
+    expect('geolocation' in undeclared).toBe(false);
+
+    const asked: string[] = [];
+    const faceOnly = appleServices({
+      form: 'phone',
+      declares: (key) => {
+        asked.push(key);
+        return key === 'NSFaceIDUsageDescription';
+      },
+    });
+    expect(asked.sort()).toEqual([
+      'NSFaceIDUsageDescription',
+      'NSLocationWhenInUseUsageDescription',
+    ]);
+    expect('biometrics' in faceOnly).toBe(true);
+    expect('geolocation' in faceOnly).toBe(false);
+    install(faceOnly);
+    expect(imported).toEqual([]);
+
+    const located = appleServices({
+      form: 'phone',
+      declares: (key) => key === 'NSLocationWhenInUseUsageDescription',
+    });
+    expect('biometrics' in located).toBe(false);
+    expect('geolocation' in located).toBe(true);
+    // tvOS has neither, and asks for nothing.
+    const tvAsked: string[] = [];
+    appleServices({ form: 'tv', declares: (key) => !!tvAsked.push(key) });
+    expect(tvAsked).toEqual([]);
+  });
+
   it('installs keyEvents only on the key target the host feeds', () => {
     // Nothing raises keys on `document` in a native host: a service there
     // would hand shortcuts and media keys a target that stays silent.
@@ -174,18 +217,18 @@ describe('Apple Info.plist requirements', () => {
   it('needs nothing for the services that have no declaration', () => {
     expect(
       appleInfoPlistRequirements(
-        ['settings', 'secureStorage', 'clipboard', 'keepAwake'],
+        ['settings', 'secureStorage', 'clipboard', 'keepAwake', 'links'],
         'phone',
       ),
     ).toEqual({
       usageDescriptions: [],
-      backgroundModes: [],
       infoPlistKeys: [],
-      entitlements: [],
+      backgroundModes: [],
+      unavailable: [],
     });
   });
 
-  it('collects usage descriptions, background modes and entitlements', () => {
+  it('collects usage descriptions, keys and background modes', () => {
     expect(
       appleInfoPlistRequirements(
         ['push', 'links', 'geolocation', 'biometrics', 'mediaSession', 'jobs'],
@@ -196,13 +239,43 @@ describe('Apple Info.plist requirements', () => {
         'NSFaceIDUsageDescription',
         'NSLocationWhenInUseUsageDescription',
       ],
-      backgroundModes: ['audio', 'fetch', 'remote-notification'],
-      infoPlistKeys: [
-        'BGTaskSchedulerPermittedIdentifiers',
-        'CFBundleURLTypes',
-      ],
-      entitlements: ['aps-environment'],
+      infoPlistKeys: ['BGTaskSchedulerPermittedIdentifiers'],
+      // No audio mode for the media session: App Review refuses it in an
+      // app that plays nothing audible in the background.
+      backgroundModes: ['fetch', 'remote-notification'],
+      unavailable: [],
     });
+  });
+
+  it('reports the services no Apple provider offers, and needs nothing for them', () => {
+    expect(
+      appleInfoPlistRequirements(
+        ['calendar', 'contacts', 'sensors', 'keyEvents', 'settings'],
+        'phone',
+      ),
+    ).toEqual({
+      usageDescriptions: [],
+      infoPlistKeys: [],
+      backgroundModes: [],
+      unavailable: ['calendar', 'contacts', 'sensors', 'keyEvents'],
+    });
+  });
+
+  it('lists in the table every service the manifest installs', () => {
+    const hook = { allow() {} };
+    const links = { initial: () => null, subscribe: () => () => {} };
+    for (const form of ['phone', 'tv'] as const) {
+      const names = Object.keys(
+        appleServices({
+          form,
+          declares: () => true,
+          links,
+          orientation: hook,
+          keyTarget: form === 'tv' ? new EventTarget() : undefined,
+        }),
+      );
+      expect(appleInfoPlistRequirements(names, form).unavailable).toEqual([]);
+    }
   });
 
   it('installs the links port only when the host captured one', () => {
@@ -214,14 +287,14 @@ describe('Apple Info.plist requirements', () => {
   it('drops what tvOS has no service for', () => {
     expect(
       appleInfoPlistRequirements(
-        ['biometrics', 'geolocation', 'mediaSession'],
+        ['biometrics', 'geolocation', 'mediaSession', 'push', 'jobs'],
         'tv',
       ),
     ).toEqual({
       usageDescriptions: [],
-      backgroundModes: ['audio'],
       infoPlistKeys: [],
-      entitlements: [],
+      backgroundModes: [],
+      unavailable: ['biometrics', 'geolocation', 'push', 'jobs'],
     });
   });
 });

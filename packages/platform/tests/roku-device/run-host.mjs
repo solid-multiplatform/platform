@@ -213,6 +213,7 @@ try {
       'lifecycle',
       'links',
       'locale',
+      'mediaCapabilities',
       'memory',
       'request',
       'secureStorage',
@@ -285,6 +286,29 @@ try {
     'fetch of a host that does not exist fails',
     /^HOST FETCH missing (rejected|status=(0|[45]\d\d) ok=false)/.test(missing),
     missing,
+  );
+  const abort = line(/^HOST FETCH abort /);
+  check(
+    'an aborted request rejects with AbortError',
+    abort === 'HOST FETCH abort rejected AbortError',
+    abort,
+  );
+  // What the device's roDeviceInfo answered: no FairPlay, within the 2.5 s
+  // the host waits (a slower answer is the baseline, which says no HEVC).
+  const caps = line(/^HOST CAPS /);
+  const capsJson = /^HOST CAPS (\{.*\}) ms=(\d+)$/.exec(caps);
+  check(
+    'mediaCapabilities answers from the device, without FairPlay',
+    capsJson !== null &&
+      !JSON.parse(capsJson[1]).drm.includes('com.apple.fps') &&
+      Number(capsJson[2]) < 2500,
+    caps,
+  );
+  const features = line(/^HOST VIDEOFEATURES /);
+  check(
+    "the video seam's features() states FairPlay false from the same answers",
+    /"fairplay":false/.test(features) && /"hevc":(true|false)/.test(features),
+    features,
   );
   const beacon = await waitFor(/AppLaunchComplete/, 5000);
   check(

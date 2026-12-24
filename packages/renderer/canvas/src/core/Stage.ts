@@ -198,6 +198,13 @@ export class Stage {
   loopStop: (() => boolean) | null = null;
 
   /**
+   * Moves or cancels the timer a sleeping loop keeps for the end of the
+   * earliest animation delay, after an animation left the active list.
+   * Installed by the platform in `startLoop`.
+   */
+  loopRearm: (() => void) | null = null;
+
+  /**
    * True while the platform loop is asleep: its last tick found nothing to
    * do, so it requested no frame and no timer, and nothing runs until
    * {@link wakeLoop}.
@@ -356,10 +363,18 @@ export class Stage {
     this.txMemManager = new TextureMemoryManager(this, textureMemory);
 
     this.animationManager = new AnimationManager();
+    // Delays end on the frames' clock, also while the loop sleeps.
+    this.animationManager.clock = () => this.platform.getTimeStamp();
     // An animation started while the loop sleeps needs a tick to step it: it
     // writes no prop until then, so no other wake source would fire.
     this.animationManager.onActive = () => {
       this.wakeLoop();
+    };
+    // A stopped or paused animation takes its delay's wake with it.
+    this.animationManager.onInactive = () => {
+      if (this.loopAsleep === true && this.loopRearm !== null) {
+        this.loopRearm();
+      }
     };
     this.contextSpy = enableContextSpy ? new ContextSpy() : null;
 
@@ -650,6 +665,7 @@ export class Stage {
     // `processUntil` upload path run on a frame the viewer still sees moving.
     const hadAnimations = animationManager.activeAnimations.length > 0;
     // step animation
+    animationManager.now = this.currentFrameTime;
     animationManager.update(this.deltaTime);
     return hadAnimations || animationManager.activeAnimations.length > 0;
   }
@@ -671,10 +687,17 @@ export class Stage {
     );
   }
 
+  /** One frame at the loop's pace: the cap's period, or a 60 fps frame. */
+  nominalFrameTime(): number {
+    return this.targetFrameTime > 0 ? this.targetFrameTime : 100 / 6;
+  }
+
   /**
    * Whether the platform loop must tick again: the scene has updates, an
-   * animation is active (it has to be stepped even where it changes nothing
-   * yet, as during its delay), or events wait for a flush.
+   * animation runs or its delay ends within a frame, or events wait for a
+   * flush. An animation further inside its delay needs no tick: the loop
+   * sleeps, and a timer wakes it a frame before the delay ends
+   * (`AnimationManager.wakeAt`).
    *
    * @remarks
    * The platform reads this as the last thing it does before it sleeps, after
@@ -685,7 +708,9 @@ export class Stage {
   needsTick(): boolean {
     return (
       this.hasSceneUpdates() === true ||
-      this.animationManager.activeAnimations.length > 0 ||
+      this.animationManager.dueBy(
+        this.currentFrameTime + this.nominalFrameTime(),
+      ) === true ||
       this.frameEventQueue.length > 0
     );
   }
@@ -1346,12 +1371,23 @@ export class Stage {
   pauseLoop(immediate: boolean = false) {
     this.loopPauseRequested = true;
     this.loopPauseImmediate = immediate;
-    // A sleeping loop has no tick coming to honour the request, and nothing
-    // to wait for either: no animation is active and no frame is pending. It
-    // is paused as of now, without a frame requested just to say so.
+    // A sleeping loop has no tick coming to honour the request. Unless an
+    // animation waits inside its delay, whose wake runs it and lands the
+    // pause after it, there is nothing to wait for: no frame is pending, and
+    // the loop is paused as of now, without a frame requested just to say
+    // so. An immediate pause does not wait: the delay's timer is taken back.
     if (this.loopAsleep === true) {
+      if (
+        immediate === false &&
+        this.animationManager.activeAnimations.length > 0
+      ) {
+        return;
+      }
       this.loopAsleep = false;
-      this.isLoopPaused = true;
+      this.markLoopPaused();
+      if (this.loopStop !== null) {
+        this.loopStop();
+      }
       return;
     }
     // An immediate pause draws nothing more, so it does not wait for the
@@ -1364,8 +1400,17 @@ export class Stage {
       this.loopStop !== null &&
       this.loopStop() === true
     ) {
-      this.isLoopPaused = true;
+      this.markLoopPaused();
     }
+  }
+
+  /**
+   * The loop has stopped for a pause: {@link isLoopPaused}, and delays stand
+   * still from now until {@link resumeLoop}, as running animations do.
+   */
+  markLoopPaused() {
+    this.isLoopPaused = true;
+    this.animationManager.hold(this.platform.getTimeStamp());
   }
 
   /**
@@ -1378,6 +1423,7 @@ export class Stage {
       return;
     }
     this.isLoopPaused = false;
+    this.animationManager.release(this.platform.getTimeStamp());
     // Zero the previous frame time so the first tick after resume takes the
     // nominal delta. Otherwise the whole paused gap would reach the animation
     // step (an animation started while paused would jump to its end) and the

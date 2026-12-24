@@ -28,7 +28,7 @@ import * as appEntryModule from '@solid-multiplatform/platform/app/entry';
 const names = (mod: object) => Object.keys(mod).sort();
 
 v.describe('Exports: runtime export names of every entry point', () => {
-  v.test('@solid-multiplatform/platform (src/index.ts): 307 names', () => {
+  v.test('@solid-multiplatform/platform (src/index.ts): 309 names', () => {
     v.expect(names(main)).toEqual([
       'Config',
       'DOMNode',
@@ -325,7 +325,9 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'useLogger',
       'useTextScale',
       'useTheme',
+      'useThemeAccessor',
       'useTransition',
+      'useUiFamily',
       'vibrate',
       'visibleSceneRect',
       'visibleSectionRows',
@@ -583,7 +585,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
   // The authoring surface: what an app imports. A name here is a promise to
   // every app; add one only with an example in docs/app-api.md.
   // src/app/index.ts and src/app/entry.ts.
-  v.test('@solid-multiplatform/platform/app: 65 names', () => {
+  v.test('@solid-multiplatform/platform/app: 66 names', () => {
     v.expect(names(app)).toEqual([
       'Alert',
       'AnimatedNumber',
@@ -649,6 +651,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'usePlugin',
       'usePlugins',
       'useTheme',
+      'useUiFamily',
       'useViewport',
       'writeClipboard',
     ]);
@@ -788,7 +791,6 @@ v.describe('package.json exports', () => {
       './package.json',
       './roku',
       './roku/preset',
-      './roku/storage',
       './roku/tasks',
       './web-standard',
       './apple-tv',
