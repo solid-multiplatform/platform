@@ -136,11 +136,13 @@ export function Grid<T>(props: GridProps<T>): JSX.Element {
   const [anchor, setAnchor] = createSignal(untrack(() => props.selected ?? 0));
   const holdsFocus = () => untrack(focusPath).indexOf(gridRef) !== -1;
 
-  // The last cell asked for focus, and what had focus when it was asked: a
-  // second ask before focus has moved at all (autofocus forwards twice) is
-  // the same move, and is not reported again.
+  // The last cell asked for focus, and the focus path when it was asked: a
+  // second ask before focus has moved at all (autofocus forwards twice until
+  // core keeps one focus request) is the same move, and is not reported
+  // again. Every focus change publishes a new path array, so any move in
+  // between (focus applied, a tap, leaving the grid) makes the next ask new.
   let asked: ElementNode | undefined;
-  let askedFrom: ElementNode | undefined;
+  let askedOn: readonly ElementNode[] | undefined;
 
   /** Focuses cell `index`; false when it was focused already. */
   function focusAt(index: number): boolean {
@@ -148,11 +150,11 @@ export function Grid<T>(props: GridProps<T>): JSX.Element {
     if (!isElementNode(cell)) return false;
     gridRef.selected = index;
     setAnchor(index);
-    const active = untrack(activeElement);
-    if (active === cell) return false;
-    const again = cell === asked && active === askedFrom;
+    if (untrack(activeElement) === cell) return false;
+    const path = untrack(focusPath);
+    const again = cell === asked && path === askedOn;
     asked = cell;
-    askedFrom = active;
+    askedOn = path;
     cell.setFocus();
     if (!again) props.onSelectedChanged?.call(gridRef, index, gridRef, cell);
     return true;
@@ -218,9 +220,11 @@ export function Grid<T>(props: GridProps<T>): JSX.Element {
       (selected) => {
         if (selected === undefined || gridRef === undefined) return;
         untrack(() => {
-          if (selected < 0 || selected >= count()) return;
-          if (selected === gridRef.selected) return;
-          if (holdsFocus()) focusAt(selected);
+          if (selected < 0 || selected === gridRef.selected) return;
+          // Past the items (they have not arrived yet): the cursor waits
+          // there, and focus enters on it once that cell exists.
+          if (selected >= count()) gridRef.selected = selected;
+          else if (holdsFocus()) focusAt(selected);
           else {
             gridRef.selected = selected;
             setAnchor(selected);

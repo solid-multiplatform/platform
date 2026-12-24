@@ -155,7 +155,10 @@ export function Drawer(props: DrawerProps): JSX.Element {
           borderRadius={theme().radius.small}
           role="button"
           ariaLabel="Close"
-          onEnter={() => props.onRequestClose?.()}
+          onEnter={() => {
+            props.onRequestClose?.();
+            return true;
+          }}
           cursorStyle="pointer"
         >
           <CloseIcon size={24} color={theme().colors.text} />

@@ -86,7 +86,10 @@ export function ListState(props: ListStateProps): JSX.Element {
           style={/* @once */ focusRing(theme(), theme().colors.text)}
           role="button"
           ariaLabel={props.actionLabel}
-          onEnter={() => props.onAction?.()}
+          onEnter={() => {
+            props.onAction?.();
+            return true;
+          }}
           cursorStyle="pointer"
         >
           <text

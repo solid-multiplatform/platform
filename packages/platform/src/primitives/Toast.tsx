@@ -22,8 +22,10 @@ export interface ToastProps {
  * It is anchored inside the safe area and above the keyboard.
  *
  * The message is not a focus stop. The action is a button of its own: Enter
- * or a tap runs it, and the dismiss countdown stops while it is focused or
- * under the pointer, then runs out the time that was left.
+ * or a tap runs it and ends the toast (`onAction`, then `onDismiss`), as the
+ * action of Android's `Snackbar` and Flutter's `SnackBar` does. The dismiss
+ * countdown stops while the action is focused or under the pointer, then
+ * runs out the time that was left.
  */
 export function Toast(props: ToastProps): JSX.Element {
   const theme = () => useTheme();
@@ -52,7 +54,18 @@ export function Toast(props: ToastProps): JSX.Element {
   const hold = () => {
     if (timer === undefined) return;
     stop();
-    remaining = Math.max(0, remaining - (Date.now() - startedAt));
+    // A countdown that is due but has not run yet (a busy frame) still ends
+    // when the hold does.
+    remaining = Math.max(1, remaining - (Date.now() - startedAt));
+  };
+  // A tap focuses the action before it runs, and focus holds the countdown:
+  // the action ends the toast itself, or a phone would keep it up for good.
+  const act = () => {
+    stop();
+    remaining = 0;
+    props.onAction?.();
+    props.onDismiss?.();
+    return true;
   };
 
   createEffect(() => {
@@ -135,7 +148,7 @@ export function Toast(props: ToastProps): JSX.Element {
               }
               role="button"
               ariaLabel={props.actionLabel}
-              onEnter={() => props.onAction?.()}
+              onEnter={act}
               onFocus={() => {
                 focused = true;
                 hold();

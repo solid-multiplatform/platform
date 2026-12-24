@@ -4,8 +4,11 @@ import * as lng from '@solid-multiplatform/platform';
 import {
   Checkbox,
   Column,
+  GestureAlternatives,
+  ListState,
   RadioGroup,
 } from '@solid-multiplatform/platform/primitives';
+import { Button } from '@solid-multiplatform/platform/app';
 import { hideFocusVisible } from '@solid-multiplatform/platform/focusManager';
 import { createScenePointer, type ScenePointer } from '../src/sdk/input.js';
 import { flush, mount } from './contract-focus-helpers.js';
@@ -300,6 +303,135 @@ v.describe('focus looks are $focus states', () => {
         v.expect(lng.activeElement()).toBe(rowFor(`One-${id}`));
         v.expect(border(rowFor(`One-${id}`))).toBeGreaterThan(0);
         v.expect(border(radio)).toBe(0);
+      } finally {
+        pointer.dispose();
+        dispose();
+      }
+    },
+  );
+});
+
+// A tap presses Enter on the focus path. The control handles it: Enter must
+// not go on to a container's own Enter (a card that opens, a form that
+// submits), or one tap would do two things.
+v.describe('a control takes the Enter it handles', () => {
+  v.it(
+    'a tap or Enter on a Checkbox or a Radio does not reach an ancestor onEnter',
+    async () => {
+      const id = Math.random();
+      let outer = 0;
+      const changes: string[] = [];
+      let app!: lng.ElementNode;
+      const { target, dispose } = await mount(() => (
+        <view
+          ref={app}
+          width={400}
+          height={400}
+          onEnter={() => {
+            outer++;
+            return true;
+          }}
+        >
+          <Column autofocus width={300} gap={0}>
+            <Checkbox
+              label={`Box-${id}`}
+              checked={false}
+              onChange={() => changes.push('box')}
+            />
+            <RadioGroup
+              value="a"
+              onChange={(value) => changes.push(value)}
+              options={[
+                { value: 'a', label: `One-${id}` },
+                { value: 'b', label: `Two-${id}` },
+              ]}
+            />
+            <Checkbox label={`Off-${id}`} checked={false} disabled />
+          </Column>
+        </view>
+      ));
+      const pointer = createScenePointer(app);
+      try {
+        tap(pointer, rowFor(`Box-${id}`));
+        await flush();
+        tap(pointer, rowFor(`Two-${id}`));
+        await flush();
+        v.expect(changes).toEqual(['box', 'b']);
+        v.expect(outer).toBe(0);
+        target.down('Enter');
+        target.up('Enter');
+        await flush();
+        v.expect(changes).toEqual(['box', 'b', 'b']);
+        v.expect(outer).toBe(0);
+        // A disabled box does nothing with its Enter, and keeps it too.
+        rowFor(`Off-${id}`).setFocus();
+        await flush();
+        target.down('Enter');
+        target.up('Enter');
+        await flush();
+        v.expect(changes).toEqual(['box', 'b', 'b']);
+        v.expect(outer).toBe(0);
+      } finally {
+        pointer.dispose();
+        dispose();
+      }
+    },
+  );
+
+  v.it(
+    'a tap on a Button, a ListState action or a GestureAlternatives button does not reach an ancestor onEnter',
+    async () => {
+      const id = Math.random();
+      let outer = 0;
+      const ran: string[] = [];
+      let app!: lng.ElementNode;
+      const { dispose } = await mount(() => (
+        <view
+          ref={app}
+          width={1280}
+          height={720}
+          onEnter={() => {
+            outer++;
+            return true;
+          }}
+        >
+          <Button x={20} y={20} onPress={() => ran.push('button')}>
+            {`Go-${id}`}
+          </Button>
+          <ListState
+            x={0}
+            y={120}
+            width={600}
+            height={400}
+            status="error"
+            actionLabel={`Retry-${id}`}
+            onAction={() => ran.push('retry')}
+          />
+          <GestureAlternatives
+            x={700}
+            y={20}
+            actions={[
+              { id: 'next', label: `Next-${id}`, run: () => ran.push('next') },
+            ]}
+          />
+        </view>
+      ));
+      const pointer = createScenePointer(app);
+      try {
+        const byLabel = (label: string) =>
+          find(
+            renderer.rootNode,
+            (node) =>
+              node !== app &&
+              node.onEnter !== undefined &&
+              (node.ariaLabel === label || texts(node).includes(label)),
+          )!;
+        for (const label of [`Go-${id}`, `Retry-${id}`, `Next-${id}`]) {
+          tap(pointer, byLabel(label));
+          await flush();
+        }
+        v.expect(ran).toEqual(['button', 'retry', 'next']);
+        v.expect(outer).toBe(0);
       } finally {
         pointer.dispose();
         dispose();

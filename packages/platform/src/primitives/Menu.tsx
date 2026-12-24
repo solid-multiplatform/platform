@@ -131,9 +131,10 @@ export function Menu(props: MenuProps): JSX.Element {
           <For each={props.items}>
             {(item) => {
               const select = () => {
-                if (item.disabled) return;
+                if (item.disabled) return true;
                 item.onSelect?.();
                 props.onRequestClose?.();
+                return true;
               };
               return (
                 <view

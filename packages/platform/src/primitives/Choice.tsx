@@ -42,9 +42,11 @@ export function Checkbox(props: CheckboxProps): JSX.Element {
   const width = () => props.width ?? 240;
   const height = () => props.height ?? 48;
   const box = 26;
+  // Enter is the row's, handled or not: a tap presses it, and it must not
+  // reach a container's own Enter.
   const activate = () => {
-    if (props.disabled) return;
-    props.onChange?.(!checked());
+    if (!props.disabled) props.onChange?.(!checked());
+    return true;
   };
 
   return (
@@ -131,6 +133,7 @@ export function Radio(props: RadioProps): JSX.Element {
   const size = 26;
   const activate = () => {
     if (!props.disabled) props.onSelect?.();
+    return true;
   };
 
   return (

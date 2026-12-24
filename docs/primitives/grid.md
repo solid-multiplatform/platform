@@ -94,13 +94,14 @@ The grid does not clip what lies past its height yet.
   row changes.
 - `selected` (`number`): the cell focus is on, or goes to when it enters the
   grid. The grid follows changes to it; focus moves only if the grid has it.
-- `onSelectedChanged` (`(index, grid, elm) => void`): called when focus moves
-  to another cell by a key, `selected` or `scrollToIndex`.
+- `onSelectedChanged` (`(index, grid, elm) => void`): called when focus
+  enters the grid, and when it moves to another cell by a key, `selected` or
+  `scrollToIndex`.
 
 `GridItemProps<T>` has `item`, `index`, `x`, `y`, `width` and `height`.
 
-A ref has `scrollToIndex(index)`, which focuses the grid and the item at that
-index.
+A ref has `scrollToIndex(index, { noFocus })`, which focuses the grid and the
+item at that index. With `noFocus` it only moves the cursor and scrolls.
 
 A tap on a cell focuses it and activates it once (its `onEnter`), as on any
 other control. The grid's `selected` follows, so the next arrow moves from

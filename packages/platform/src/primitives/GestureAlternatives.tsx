@@ -44,6 +44,7 @@ export function GestureAlternatives(
       {(action) => {
         const run = () => {
           if (!disabled(action)) action.run();
+          return true;
         };
         return (
           <view

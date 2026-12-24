@@ -471,6 +471,105 @@ v.describe('Toast', () => {
       }
     },
   );
+
+  // A tap focuses the action before it runs, and focus holds the countdown:
+  // unless the action ends the toast, a phone keeps it up for good.
+  v.it(
+    'running the action ends the toast (onAction, then onDismiss), as a SnackBar action does',
+    async () => {
+      v.vi.useFakeTimers();
+      const ticks = async () => {
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+      };
+      const id = `Undo-${Math.random()}`;
+      const [open, setOpen] = createSignal(true);
+      const calls: string[] = [];
+      const dispose = renderer.render(() => {
+        useFocusManager(undefined, new KeyTarget());
+        return (
+          <Toast
+            visible={open}
+            message="Archived"
+            actionLabel={id}
+            duration={1000}
+            onAction={() => calls.push('action')}
+            onDismiss={() => {
+              calls.push('dismiss');
+              setOpen(false);
+            }}
+          />
+        );
+      });
+      const pointer = createScenePointer(lng.rootNode);
+      try {
+        await ticks();
+        const action = actionOf(id);
+        tapOn(
+          pointer,
+          (action.absX || 0) + action.width / 2,
+          (action.absY || 0) + action.height / 2,
+        );
+        await ticks();
+        v.expect(calls).toEqual(['action', 'dismiss']);
+        v.expect(open()).toBe(false);
+        v.vi.advanceTimersByTime(5000);
+        v.expect(calls).toEqual(['action', 'dismiss']);
+        v.expect(v.vi.getTimerCount()).toBe(0);
+      } finally {
+        pointer.dispose();
+        dispose();
+        v.vi.useRealTimers();
+      }
+    },
+  );
+
+  v.it(
+    'a hold that begins after the time is up (a busy frame) still ends the toast when it ends',
+    async () => {
+      v.vi.useFakeTimers();
+      const ticks = async () => {
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+      };
+      const id = `Retry-${Math.random()}`;
+      const [open, setOpen] = createSignal(true);
+      let dismissed = 0;
+      let outside!: lng.ElementNode;
+      const dispose = renderer.render(() => {
+        useFocusManager(undefined, new KeyTarget());
+        return (
+          <>
+            <view ref={outside} width={100} height={100} onEnter={() => true} />
+            <Toast
+              visible={open}
+              message="Offline"
+              actionLabel={id}
+              duration={1000}
+              onDismiss={() => {
+                dismissed++;
+                setOpen(false);
+              }}
+            />
+          </>
+        );
+      });
+      try {
+        await ticks();
+        outside.setFocus();
+        await ticks();
+        // The clock passes the end before the timer gets to run.
+        v.vi.setSystemTime(Date.now() + 1500);
+        actionOf(id).setFocus();
+        await ticks();
+        outside.setFocus();
+        await ticks();
+        v.vi.advanceTimersByTime(10);
+        v.expect(dismissed).toBe(1);
+      } finally {
+        dispose();
+        v.vi.useRealTimers();
+      }
+    },
+  );
 });
 
 v.describe('overlay primitives', () => {

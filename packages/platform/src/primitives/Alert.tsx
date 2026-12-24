@@ -92,13 +92,17 @@ export function Alert(props: AlertProps): JSX.Element {
       ),
     );
   let actions: ElementNode | undefined;
+  // Each action takes its Enter: it does not go on to what is behind the
+  // dialog.
   const confirm = () => {
     props.onConfirm?.();
     props.onRequestClose?.();
+    return true;
   };
   const cancel = () => {
     props.onCancel?.();
     props.onRequestClose?.();
+    return true;
   };
   return (
     <Modal
