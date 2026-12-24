@@ -4,7 +4,11 @@ import {
   dataURIToBlob,
   isBase64Image,
 } from '../../common/utils.js';
-import { TextureError, TextureErrorCode } from './TextureError.js';
+import {
+  TextureError,
+  TextureErrorCode,
+  asImageError,
+} from './TextureError.js';
 import type { ImageTextureProps } from './Texture.js';
 import type { CreateImageBitmapSupport } from './probes.js';
 import {
@@ -150,15 +154,31 @@ function loadUrl(
   return fetchAndDecode(ctx, url, props, premultiply);
 }
 
-/** Fetch `url` and decode it on the main thread. */
+/**
+ * Fetch `url` and decode it on the main thread. A fetch rejection that
+ * does not say why (a host's fetch that predates the image contract) reads
+ * as the worker's would: a numeric `status` is 'http', anything else
+ * 'network'.
+ */
 function fetchAndDecode(
   ctx: SourceContext,
   url: string,
   props: ImageTextureProps,
   premultiply: boolean,
 ): Promise<LoadedImage> {
-  return (ctx.platform.fetch(url, 'blob') as Promise<Blob>).then(b =>
-    decodeBlob(ctx, b, props, premultiply),
+  return (ctx.platform.fetch(url, 'blob') as Promise<Blob>).then(
+    (b) => decodeBlob(ctx, b, props, premultiply),
+    (error: unknown) => {
+      const status = (error as { status?: unknown } | null)?.status;
+      if (typeof status !== 'number' || status <= 0) {
+        throw asImageError(error, 'network');
+      }
+      const failure = asImageError(error, 'http');
+      if (failure.reason === 'http') {
+        failure.status = status;
+      }
+      throw failure;
+    },
   );
 }
 
@@ -194,8 +214,9 @@ function decodeBlob(
  * (UNPACK_PREMULTIPLY_ALPHA_WEBGL) unless the texture's premultiplyAlpha
  * is false, and with that off texImage2D decodes the image again. No crop
  * on this path (1.10). An `<img>` has no timeout of its own: one still
- * loading after REQUEST_TIMEOUT fails and is stopped
- * (failAfterTimeout), rather than hold its loader slot for good.
+ * loading after REQUEST_TIMEOUT fails ('timeout') and is stopped
+ * (failAfterTimeout), rather than hold its loader slot for good. Its error
+ * event does not say why: the Loader reads it as 'decode'.
  */
 function loadElement(
   platform: Platform,
