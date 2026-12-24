@@ -76,7 +76,7 @@ On this workstation (Radeon RX 7900 XT, Mesa 26.3, emulator 37.1.11), 2026-12-24
 | `up`, AVD created and first boot     | 28.2 s                               | AVD 16 s, boot 84.7 s                  |
 | `up`, later boots with `-gpu host`   |                                      | 34.6 s, 38.5 s                         |
 | `up` with `swiftshader_indirect`     |                                      | 14.1 s                                 |
-| `down`                               |                                      | 1 to 3.6 s                             |
+| `down`                               | 1.1 s                                | 1 to 3.6 s                             |
 | `build apps/gallery`                 | 202 s (the first build), 35.4 MB APK | 60 s                                   |
 | `install`                            |                                      | 17.7 s                                 |
 | `launch`, cold (`TotalTime`)         | 242 to 588 ms                        | 273 and 564 ms; 8289 ms on SwiftShader |
