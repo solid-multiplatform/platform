@@ -215,6 +215,62 @@ describe('Apple colour scheme', () => {
     expect(typeof stop).toBe('function');
     stop();
   });
+
+  it("finds the scene's first window without a key window, else the delegate's", () => {
+    const first = new FakeWindow();
+    system(null as unknown as FakeWindow, 1);
+    const scene = Object.assign(new FakeScene(null), {
+      windows: { firstObject: first },
+    });
+    vi.stubGlobal('UIApplication', {
+      sharedApplication: {
+        connectedScenes: {
+          allObjects: { count: 1, objectAtIndex: () => scene },
+        },
+      },
+    });
+    let stop = colorScheme().subscribe(() => {});
+    expect(first.subviews).toHaveLength(1);
+    stop();
+    expect(first.subviews).toEqual([]);
+
+    // An app without a scene: the application delegate's window.
+    const legacy = new FakeWindow();
+    vi.stubGlobal('UIApplication', {
+      sharedApplication: {
+        connectedScenes: { allObjects: { count: 0, objectAtIndex() {} } },
+        delegate: { window: legacy },
+      },
+    });
+    stop = colorScheme().subscribe(() => {});
+    expect(legacy.subviews).toHaveLength(1);
+    stop();
+    expect(legacy.subviews).toEqual([]);
+  });
+
+  it('gives each subscriber its own observer, and a second stop does nothing', () => {
+    const window = new FakeWindow();
+    const screen = system(window, 1);
+    const port = colorScheme();
+    const first: string[] = [];
+    const second: string[] = [];
+    const stopFirst = port.subscribe((scheme) => first.push(scheme));
+    const stopSecond = port.subscribe((scheme) => second.push(scheme));
+    expect(window.subviews).toHaveLength(2);
+    const [, view] = window.subviews as unknown as {
+      traitCollectionDidChange(previous: unknown): void;
+    }[];
+
+    stopFirst();
+    stopFirst();
+    expect(window.subviews).toEqual([view]);
+    screen.style = 2;
+    view!.traitCollectionDidChange({ userInterfaceStyle: 1 });
+    expect(first).toEqual([]);
+    expect(second).toEqual(['dark']);
+    stopSecond();
+    expect(window.subviews).toEqual([]);
+  });
 });
 
 /** Body text's point size per content size category, as UIKit has it. */

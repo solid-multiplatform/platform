@@ -195,18 +195,35 @@ export async function runServicesProbe(
   // Dynamic Type: the smoke script launches at the largest accessibility
   // size and switches to the default size once it sees this.
   await check('textScale', async () => {
+    // The category UIKit reports, so a miss tells a setting the system did
+    // not apply from a scale the host did not follow.
+    const category = () =>
+      UIApplication.sharedApplication.preferredContentSizeCategory;
     const atLaunch = useTextScale();
+    const launchCategory = category();
     results.awaitingContentSize = true;
     write();
     await until(() => Math.abs(useTextScale() - 1) < 0.05, 10);
     const atDefault = useTextScale();
     // Recorded whatever happens: at the default size a TV must keep its
     // design size even where it ignores the setting (check.mjs).
-    results.textScaleAt = { launch: atLaunch, default: atDefault };
-    expect(atLaunch > 2.5, 'useTextScale() ' + atLaunch + ' at launch');
+    results.textScaleAt = {
+      launch: atLaunch,
+      default: atDefault,
+      launchCategory,
+      defaultCategory: category(),
+    };
+    expect(
+      atLaunch > 2.5,
+      'useTextScale() ' + atLaunch + ' at launch (' + launchCategory + ')',
+    );
     expect(
       Math.abs(atDefault - 1) < 0.05,
-      'useTextScale() ' + atDefault + ' at the default size',
+      'useTextScale() ' +
+        atDefault +
+        ' at the default size (' +
+        category() +
+        ')',
     );
     return atLaunch + ' -> ' + atDefault;
   });

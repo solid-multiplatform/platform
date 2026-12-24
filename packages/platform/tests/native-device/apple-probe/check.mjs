@@ -131,16 +131,27 @@ for (const [name, setting] of Object.entries(preferences)) {
   else failures.push(name + ': ' + results[name]);
 }
 // The host applies the text size on tvOS too: at the default size a TV app
-// must keep its design size, whether or not tvOS honours the setting.
-const atDefault = results.textScaleAt?.default;
+// must keep its design size, whether or not tvOS honours the setting. If
+// tvOS took the launch size but the switch back never reached the running
+// app, it is still at the largest size: that leaves the check unverified.
+const scaleAt = results.textScaleAt;
+const stillLargest =
+  scaleAt?.defaultCategory === 'UICTContentSizeCategoryAccessibilityXXXL';
 if (
   tv &&
   !refused.includes('content_size') &&
-  !(Math.abs(atDefault - 1) < 0.05)
-)
-  failures.push(
-    'useTextScale() is ' + atDefault + ' at the default text size on tvOS',
-  );
+  !(Math.abs(scaleAt?.default - 1) < 0.05)
+) {
+  const message =
+    'useTextScale() is ' +
+    scaleAt?.default +
+    ' at the default text size on tvOS (' +
+    scaleAt?.defaultCategory +
+    ')';
+  if (stillLargest)
+    warn(message + ' UNVERIFIED: the switch to large did not reach the app');
+  else failures.push(message);
+}
 
 // The scene life cycle (the build writes UIApplicationSceneManifest): an app
 // built with the iOS 27 or tvOS 27 SDK does not launch without it. On iOS 13
