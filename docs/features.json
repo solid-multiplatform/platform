@@ -1854,7 +1854,8 @@
             },
             "ios": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads a set location and a watched position in a simulator)"
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads a set location and a watched position in a simulator)",
+              "note": "Only when the app's Info.plist has `NSLocationWhenInUseUsageDescription`; the build fails when `services` lists geolocation without it."
             }
           }
         },
@@ -1950,7 +1951,7 @@
             "ios": {
               "status": "tested",
               "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe gets the expected not-enrolled refusal in a simulator)",
-              "note": "The probe verifies the refusal; a successful authentication needs a person and is not verified."
+              "note": "Only when the app's Info.plist has `NSFaceIDUsageDescription`; the build fails when `services` lists biometrics without it. The probe verifies the refusal; a successful authentication needs a person and is not verified."
             }
           }
         },
