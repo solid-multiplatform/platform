@@ -21,6 +21,7 @@ import {
 } from '../../cli/roku-device.mjs';
 import { decodeImage, imageKind, sample } from './image.mjs';
 import { BG, FADE, MOVE, SCREEN, rgb } from './motion-cases.mjs';
+import { U02_SHOTS, probeU02 } from './motion-u02-probes.mjs';
 
 const project = fileURLToPath(new URL('../../examples/roku/', import.meta.url));
 const out = path.join(project, 'dist-motion');
@@ -119,7 +120,8 @@ const reading = readConsole(
     mark(line);
     return line.includes('MOTION DONE');
   },
-  90_000,
+  // The roku-u02 cases add about 30 s to the sequence.
+  180_000,
 );
 try {
   await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -134,6 +136,7 @@ try {
     ['FADE_PAUSED', 'fadePaused'],
     ['RESTORED', 'restored'],
     ['CHAIN_DONE', 'chain'],
+    ...U02_SHOTS,
   ]) {
     await waitFor(marker);
     shots[key] = await screenshot(device);
@@ -228,7 +231,9 @@ if (lost.length > 0)
   fail(`native runs lost their stopped report: ${lost.join('; ')}`);
 else pass('no ROKU_MOTION_LOST on the console');
 
-// Timer accounting: a native animation must not arm a per-frame timer.
+// Timer accounting: a native animation must not arm a per-frame timer. The
+// one timer it may arm while it runs is its lost-report deadline, which the
+// flush that sends the run sets (roku-u02: it was set by animate() before).
 const idle = notes.find((line) => line.startsWith('IDLE '));
 const numbers = Object.fromEntries(
   (idle ?? '')
@@ -238,9 +243,9 @@ const numbers = Object.fromEntries(
 );
 if (idle === undefined) fail('no IDLE line on the console');
 else {
-  if (!(numbers.during === 0))
+  if (!(numbers.during <= 1))
     fail(`the backend armed ${numbers.during} timers while animating`);
-  else pass('no timers armed while animating');
+  else pass(`no frame timer armed while animating (${numbers.during})`);
   if (!(numbers.idle === 0))
     fail(`the backend armed ${numbers.idle} timers after settling`);
   else pass('no timers armed after settling');
@@ -256,6 +261,11 @@ if (!(elapsed >= expected - 200 && elapsed <= expected + 1200))
   );
 else
   pass(`native animation ended after ${elapsed}ms (paused half-way by design)`);
+
+// roku-u02: start values, mount and RTL, a write after stop(), Row reversal.
+for (const { pass: ok, line } of probeU02(image, notes))
+  if (ok) pass(line);
+  else fail(line);
 
 for (const note of notes) report.push('NOTE ' + note);
 for (const line of report) console.log(line);
