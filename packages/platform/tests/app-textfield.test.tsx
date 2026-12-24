@@ -36,14 +36,18 @@ const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 5));
 /**
  * A host whose editors record what the field asks of them. `focus`, `blur`
  * and `setBounds` count over every editor; `editors` keeps each one's own.
+ * With `handOff`, focusing an editor ends the one that had the keyboard, as
+ * the web input, a native field and the desktop editor do: its `onBlur` runs
+ * then, before the scene's focus moves.
  */
-function fakeEditorHost() {
+function fakeEditorHost({ handOff = false } = {}) {
   const calls: EditorOptions[] = [];
   const focus = v.vi.fn();
   const blur = v.vi.fn();
   const setBounds = v.vi.fn<(rect: Rect, visible?: Rect) => void>();
   const dispose = v.vi.fn();
   const editors: Array<{ focus: v.Mock; blur: v.Mock }> = [];
+  let active: EditorOptions | undefined;
   const host: EditorHost = {
     createEditor(options) {
       calls.push(options);
@@ -54,10 +58,17 @@ function fakeEditorHost() {
         focus() {
           own.focus();
           focus();
+          if (!handOff || active === options) return;
+          const previous = active;
+          active = options;
+          previous?.onBlur?.();
         },
         blur() {
           own.blur();
           blur();
+          if (!handOff || active !== options) return;
+          active = undefined;
+          options.onBlur?.();
         },
         value: () => value,
         setValue(next) {
@@ -451,6 +462,97 @@ v.describe('when the editor opens and closes', () => {
       v.expect(blur).toHaveBeenCalledTimes(1);
     },
   );
+  for (const handOff of [false, true])
+    v.test(
+      `a tap from one field to another moves the editing (${handOff ? 'the host hands the keyboard over' : 'the field ends the old edit'})`,
+      async () => {
+        setCapabilities('android');
+        const { host, editors } = fakeEditorHost({ handOff });
+        const app = await mountApp(
+          () => (
+            <Column autofocus>
+              <TextField label="A" />
+              <TextField label="B" />
+            </Column>
+          ),
+          host,
+        );
+        await tap(app, field('A'));
+        await tap(app, field('B'));
+        v.expect(activeElement()).toBe(field('B'));
+        v.expect(editors).toHaveLength(2);
+        v.expect(editors[0]!.focus).toHaveBeenCalledTimes(1);
+        v.expect(editors[1]!.focus).toHaveBeenCalledTimes(1);
+        // An editor the host already ended is not ended again (on Android a
+        // second dismiss would hide the keyboard B just raised); one it did
+        // not end, the field ends once.
+        v.expect(editors[0]!.blur).toHaveBeenCalledTimes(handOff ? 0 : 1);
+        v.expect(editors[1]!.blur).not.toHaveBeenCalled();
+      },
+    );
+
+  v.test(
+    'a tap on an editing field focuses its editor again; Enter does not',
+    async () => {
+      setCapabilities('android');
+      const { host, focus } = fakeEditorHost();
+      const app = await mountApp(() => <TextField label="A" autofocus />, host);
+      await tap(app, field('A'));
+      v.expect(focus).toHaveBeenCalledTimes(1);
+      // Android's Back hid the keyboard and the native field kept its focus:
+      // no blur reached the field. The next tap must raise the keyboard (and
+      // only a focus() inside a tap raises iOS Safari's).
+      await tap(app, field('A'));
+      v.expect(focus).toHaveBeenCalledTimes(2);
+      // A key never refocuses an open editor: Roku's would close and reopen.
+      await key(app, 'Enter');
+      v.expect(focus).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  v.test('disabling an editing field ends its edit', async () => {
+    setCapabilities('android');
+    const { host, focus, blur } = fakeEditorHost();
+    const [disabled, setDisabled] = createSignal(false);
+    const app = await mountApp(
+      () => <TextField label="A" autofocus disabled={disabled()} />,
+      host,
+    );
+    await tap(app, field('A'));
+    v.expect(focus).toHaveBeenCalledTimes(1);
+    // A form that disables its fields while it submits takes no more text.
+    setDisabled(true);
+    await settle();
+    v.expect(blur).toHaveBeenCalledTimes(1);
+    await tap(app, field('A'));
+    v.expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  v.test(
+    'an editing field that unmounts disposes its editor and ends nothing after',
+    async () => {
+      setCapabilities('android');
+      const { host, blur, dispose } = fakeEditorHost();
+      const [shown, setShown] = createSignal(true);
+      const app = await mountApp(
+        () => (
+          <Column autofocus>
+            {shown() ? <TextField label="A" /> : null}
+            <Button>Next</Button>
+          </Column>
+        ),
+        host,
+      );
+      await tap(app, field('A'));
+      setShown(false);
+      await settle();
+      v.expect(dispose).toHaveBeenCalledTimes(1);
+      // A blur after dispose would reach a removed native view.
+      const blurredAt = blur.mock.invocationCallOrder[0];
+      if (blurredAt !== undefined)
+        v.expect(blurredAt).toBeLessThan(dispose.mock.invocationCallOrder[0]!);
+    },
+  );
 });
 
 v.describe('the field never draws outside its box', () => {
@@ -476,8 +578,7 @@ v.describe('the field never draws outside its box', () => {
         )._node?.props;
         const text = props?.text;
         let width = typeof text === 'string' ? text.length * CHAR : 0;
-        const height =
-          typeof text === 'string' ? props?.lineHeight || 20 : 0;
+        const height = typeof text === 'string' ? props?.lineHeight || 20 : 0;
         if (
           (props?.contain === 'width' || props?.contain === 'both') &&
           (props.maxWidth ?? 0) > 0
@@ -570,6 +671,28 @@ v.describe('the field never draws outside its box', () => {
       expectNoOverflow();
     },
   );
+  for (const width of [10, 16, 17])
+    v.test(
+      `a field ${width} wide, narrower than its text, draws nothing outside its box`,
+      async () => {
+        measureText();
+        const { host } = fakeEditorHost();
+        await mountApp(
+          () => (
+            <view x={40} y={40} width={400} height={300}>
+              <TextField
+                label="A long label for a narrow field"
+                value="Ada Lovelace"
+                width={width}
+              />
+            </view>
+          ),
+          host,
+        );
+        await settle();
+        expectNoOverflow();
+      },
+    );
 });
 
 v.describe('the editor stands on the value box', () => {
@@ -625,6 +748,41 @@ v.describe('the editor stands on the value box', () => {
       });
     },
   );
+  v.test(
+    'a field wholly outside its clip hands the editor an empty visible rect',
+    async () => {
+      const { host, setBounds } = fakeEditorHost();
+      host.overlaysScene = true;
+      const app = await mountApp(
+        () => (
+          <view x={0} y={0} width={150} height={20} clipping>
+            <TextField label="Name" width={300} autofocus />
+          </view>
+        ),
+        host,
+      );
+      await key(app, 'Enter');
+      const [rect, visible] = setBounds.mock.lastCall!;
+      v.expect(rect.height).toBeGreaterThan(0);
+      v.expect(visible!.height).toBe(0);
+    },
+  );
+
+  v.test("a clip's margins widen the visible rect", async () => {
+    const { host, setBounds } = fakeEditorHost();
+    host.overlaysScene = true;
+    const app = await mountApp(
+      () => (
+        <view x={0} y={0} width={150} height={300} clipping={[0, 20, 0, 0]}>
+          <TextField label="Name" width={300} autofocus />
+        </view>
+      ),
+      host,
+    );
+    await key(app, 'Enter');
+    const [rect, visible] = setBounds.mock.lastCall!;
+    v.expect(visible).toEqual({ ...rect, width: 170 - rect.x });
+  });
 });
 
 v.afterAll(() => flush());

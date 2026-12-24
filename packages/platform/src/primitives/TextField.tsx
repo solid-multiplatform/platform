@@ -19,6 +19,7 @@ import { AppScope } from '../app/context.js';
 import { focusVisibility } from '../sdk/capabilities.js';
 import type { Editor, EditorHost, EditorOptions } from '../sdk/editor.js';
 import { useThemeAccessor } from '../sdk/theme.jsx';
+import { controlWidth } from './utils/controlWidth.js';
 
 export interface TextFieldProps {
   /** Drawn above the value, on one line, and given to assistive technology. */
@@ -44,7 +45,11 @@ export interface TextFieldProps {
    */
   editOnFocus?: boolean;
   disabled?: boolean;
-  /** Defaults to the theme's field width (280 at the default theme). */
+  /**
+   * Defaults to the width of the theme's other controls (a Select's): a
+   * menu's width for the UI family, never wider than the window's safe width
+   * less a gutter on each side.
+   */
   width?: number;
   /** At least the label's and the value's lines and the padding. */
   height?: number;
@@ -101,7 +106,7 @@ export function TextField(props: TextFieldProps): JSX.Element {
 
   const padding = () => theme().spacing(2);
   const gap = () => theme().spacing(1);
-  const width = () => props.width ?? theme().spacing(70);
+  const width = () => props.width ?? controlWidth(theme());
   const contentWidth = () => Math.max(0, width() - 2 * padding());
   const labelLine = () => Math.round(theme().typography.label * 1.25);
   const valueLine = () => Math.round(theme().typography.body * 1.35);
@@ -153,14 +158,19 @@ export function TextField(props: TextFieldProps): JSX.Element {
     });
   });
 
-  /** Starts editing. True when the field took the activation. */
-  const open = (): boolean => {
+  /**
+   * Starts editing. True when the field took the activation. A `tap` focuses
+   * the editor even while it is open: the host may have hidden its keyboard
+   * without ending the edit (Android's Back hides the IME and the field keeps
+   * focus), and only a focus() inside a tap raises iOS Safari's keyboard.
+   */
+  const open = (tap = false): boolean => {
     if (props.disabled || node === undefined) return false;
     // A tap lands here before focus does: take scene focus, so the field that
     // was editing resigns and Back reaches this one.
     if (!isFocused(node)) node.setFocus();
     if (host === undefined) return false;
-    if (opened) return true;
+    if (opened && !tap) return true;
     if (editor === undefined) {
       editor = host.createEditor({
         label: props.label,
@@ -212,6 +222,11 @@ export function TextField(props: TextFieldProps): JSX.Element {
     editor?.blur();
   };
 
+  // A disabled field takes no text: one that was editing lets its editor go.
+  createEffect(() => {
+    if (props.disabled) release();
+  });
+
   createEffect(() => {
     if (props.value !== undefined) setInner(props.value);
     if (editor !== undefined) editor.setValue(value());
@@ -237,8 +252,8 @@ export function TextField(props: TextFieldProps): JSX.Element {
       style={style}
       onFocus={focused}
       onBlur={release}
-      onEnter={open}
-      onMouseClick={() => void open()}
+      onEnter={() => open()}
+      onMouseClick={() => void open(true)}
     >
       <text
         x={padding()}

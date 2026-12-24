@@ -141,7 +141,7 @@ For thousands of items use `VirtualRow`, `VirtualColumn` or `VirtualGrid`: see [
 
 ### TextField and SearchField
 
-A labelled field drawn in the scene. Activate it (OK or Enter, a tap or a click) and the host's own editor takes over: the system keyboard, IME and autofill; every change calls `onChange`. Focus alone does not start editing, so moving across a form with the D-pad, autofocus and a focus restored after a dialog or Back raise no keyboard (on Roku each would open the keyboard dialog). The exception is a keyboard host (desktop, web, a phone with a hardware keyboard): when a key such as Tab moves focus onto a field, the field edits, as an `<input>` does. Editing ends when the host's editor ends it (Done, Back, Escape) or when scene focus leaves the field. There is no `Controls` wrapper and no bounds to compute — the host editor comes from the app context. `SearchField` is a `TextField` that asks for the search keyboard and defaults its placeholder to the label.
+A labelled field drawn in the scene. Activate it (OK or Enter, a tap or a click) and the host's own editor takes over: the system keyboard, IME and autofill; every change calls `onChange`. Focus alone does not start editing, so moving across a form with the D-pad, autofocus and a focus restored after a dialog or Back raise no keyboard (on Roku each would open the keyboard dialog). The exception is a keyboard host (desktop, web, a phone with a hardware keyboard): when a key such as Tab moves focus onto a field, the field edits, as an `<input>` does. Editing ends when the host's editor ends it (Done, Back, Escape), when scene focus leaves the field, or when the field is disabled. A tap on a field that is editing focuses its editor again, so a keyboard the system hid (Android's Back) comes back. There is no `Controls` wrapper and no bounds to compute — the host editor comes from the app context. `SearchField` is a `TextField` that asks for the search keyboard and defaults its placeholder to the label.
 
 ```tsx
 import {
@@ -169,7 +169,7 @@ export function SignIn() {
 - `password`: draws bullets and asks for a password keyboard.
 - `numeric`: asks for a numeric keyboard (the host's one-time-code layout).
 - `editOnFocus`: start editing whenever the field takes focus, however it got it: for a search screen that wants the keyboard at once.
-- `width`: defaults to the theme's field width (`theme.spacing(70)`, 280). The field does not grow with its value.
+- `width`: defaults to the width of the theme's other controls, a `Select`'s: the UI family's `metrics.menuWidth` (280 on Android and the desktop, 250 on iOS, 420 on a TV, larger with the OS text size), never wider than the window's safe width less a `gutter` on each side. The field does not grow with its value.
 - `height`: at least the label's line, the value's line and the padding; a smaller one is raised to that.
 - `multiline`, `autofocus`, `disabled`, `onSubmit` and `purpose` are also taken.
 
