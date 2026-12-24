@@ -21,11 +21,13 @@ case "$target" in
   apple-tv) runtime=tvOS; device='Apple TV'; model="${SOLID_SIM_MODEL:-Apple TV 4K (3rd generation)}" ;;
   *) exit 2 ;;
 esac
+# Phases: build, launch (the Swift, playback and services checks), idle (the
+# idle CPU gate), or all of them.
 phase="${2:-all}"
 probe="$(pwd)/tests/native-device/apple-probe"
 if [[ "$phase" == all ]]; then scratch=$(mktemp -d)
 else scratch="${RUNNER_TEMP:?}/solid-swift-$target"; mkdir -p "$scratch"; fi
-if [[ "$phase" != launch ]]; then
+if [[ "$phase" == all || "$phase" == build ]]; then
 framework=$(pwd)
 node cli/main.mjs init "$scratch/swift-probe" --targets "$target"
 cd "$scratch/swift-probe"
@@ -40,6 +42,7 @@ cp "$probe/services-probe.ts" src/services-probe.ts
 cp "$probe/edge-back-probe.ts" src/edge-back-probe.ts
 cp "$probe/remote-probe.tsx" src/remote-probe.tsx
 cp "$probe/incoming-links.ts" src/incoming-links.ts
+cp "$probe/idle-probe.tsx" src/idle-probe.tsx
 cp "$probe/../mobile-scene/app.tsx" src/mobile-scene.tsx
 cp "$probe/semantics.mjs" src/semantics.mjs
 node --input-type=module - <<'JS'
@@ -53,11 +56,12 @@ for plist in "targets/$target"/App_Resources/*/Info.plist; do
   /usr/libexec/PlistBuddy -c 'Add :NSLocationWhenInUseUsageDescription string Services probe' "$plist"
 done
 cp "$framework/tests/cli/media/clip.mp4" "targets/$target/clip.mp4"
+cp "$framework/bench/public/images/poster-0.png" "targets/$target/idle-poster.png"
 node --input-type=module - "$target" <<'JS'
 import fs from 'node:fs';
 const file='targets/'+process.argv[2]+'/webpack.config.js';
 fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('chainSolidTV(config);',`chainSolidTV(config);
-config.plugin('CopyWebpackPlugin').tap(args=>{args[0].patterns.push({from:path.resolve(__dirname,'clip.mp4'),to:'clip.mp4'});return args;});`));
+config.plugin('CopyWebpackPlugin').tap(args=>{args[0].patterns.push({from:path.resolve(__dirname,'clip.mp4'),to:'clip.mp4'},{from:path.resolve(__dirname,'idle-poster.png'),to:'idle-poster.png'});return args;});`));
 if (process.argv[2] === 'ios') {
   const path='solid-platform.config.json';
   const config=JSON.parse(fs.readFileSync(path,'utf8'));
@@ -66,11 +70,22 @@ if (process.argv[2] === 'ios') {
 }
 JS
 corepack pnpm build "$target"
+# The probe build, kept aside: later CI steps build into the same platforms
+# folder (apple-ui-test.sh's runner app under derived-ui-tests, ios-dev.sh's
+# dev variant), and the launch and idle phases must install this one.
+built=$(find "targets/$target/platforms" -path '*/Debug-*simulator/*.app' -type d | head -1)
+test -d "$built"
+rm -rf "$scratch/probe-app"
+mkdir -p "$scratch/probe-app"
+ditto "$built" "$scratch/probe-app/$(basename "$built")"
 if [[ "$phase" == build ]]; then exit; fi
 fi
 cd "$scratch/swift-probe"
-app=$(find "targets/$target/platforms" -path '*/Debug-*simulator/*.app' -type d | head -1)
-test -d "$app"
+app=$(find "$scratch/probe-app" -mindepth 1 -maxdepth 1 -name '*.app' -type d 2>/dev/null | head -1 || true)
+if ! test -d "$app"; then
+  echo "::error::No probe build in $scratch/probe-app: run the build phase first"
+  exit 1
+fi
 bundle=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
 # The newest runtime's simulator of that model; if the image has none, its
 # first simulator of the family, with a warning.
@@ -96,6 +111,102 @@ xcrun simctl install "$udid" "$app"
 stdout="$scratch/app-stdout.log"
 stderr="$scratch/app-stderr.log"
 trap 'code=$?; if ((code)); then tail -100 "$stdout" "$stderr" 2>/dev/null || true; fi' EXIT
+
+# The CPU seconds `ps` reports for a process ([hh:]mm:ss.cc).
+cpu_seconds() {
+  ps -o cputime= -p "$1" | awk -F: '{ s = 0; for (i = 1; i <= NF; i++) s = s * 60 + $i; printf "%.2f\n", s }'
+}
+
+# An idle scene must leave the app asleep. The idle probe draws text and a
+# bundled image, then writes Documents/idle-probe.json with what the renderer
+# draws at. From then on nothing should run: over a 20 s window the app may
+# use at most 1% CPU, and no display link may fire on its main thread.
+# Simulator apps are host processes, so `ps` and `sample` see them. The
+# sample and the numbers are kept in $scratch/idle.
+check_idle() {
+  local out="$scratch/idle" window=20
+  mkdir -p "$out"
+  local data report launched pid
+  data=$(xcrun simctl get_app_container "$udid" "$bundle" data)
+  report="$data/Documents/idle-probe.json"
+  rm -f "$report"
+  xcrun simctl terminate "$udid" "$bundle" 2>/dev/null || true
+  launched=$(SIMCTL_CHILD_SOLID_IDLE_PROBE=1 xcrun simctl launch --stdout="$stdout" --stderr="$stderr" "$udid" "$bundle")
+  pid=${launched##*: }
+  if ! [[ "$pid" =~ ^[0-9]+$ ]]; then
+    echo "::error::No pid in the simctl launch output: $launched"
+    return 1
+  fi
+  for _ in {1..90}; do test -s "$report" && break; sleep 1; done
+  if ! test -s "$report"; then
+    echo "::error::The idle probe wrote no report"
+    return 1
+  fi
+  cp "$report" "$out/idle-probe.json"
+  echo "Idle probe: $(cat "$report")"
+  if grep -q '"error"' "$report"; then
+    echo "::error::The idle probe failed before the scene was idle"
+    return 1
+  fi
+  sleep 2
+  if ! ps -p "$pid" > /dev/null; then
+    echo "::error::The app (pid $pid) is no longer running"
+    return 1
+  fi
+  local before after used percent
+  before=$(cpu_seconds "$pid")
+  sleep "$window"
+  if ! ps -p "$pid" > /dev/null; then
+    echo "::error::The app (pid $pid) exited during the idle window"
+    return 1
+  fi
+  after=$(cpu_seconds "$pid")
+  used=$(awk -v a="$before" -v b="$after" 'BEGIN { printf "%.2f", b - a }')
+  percent=$(awk -v u="$used" -v w="$window" 'BEGIN { printf "%.2f", 100 * u / w }')
+  echo "Idle CPU: $used s in $window s ($percent%), cputime $before s -> $after s" | tee "$out/idle-cpu.txt"
+  local sample="$out/idle-sample.txt" main="$out/idle-main-thread.txt"
+  sample "$pid" 5 -file "$sample" > /dev/null 2>&1 || sudo -n sample "$pid" 5 -file "$sample" > /dev/null 2>&1 || true
+  if ! test -s "$sample"; then
+    echo "::error::Could not sample the app (pid $pid): the main thread was not checked"
+    return 1
+  fi
+  # The main thread's part of the call graph.
+  awk '/^Call graph:/ { graph = 1; next }
+    graph && /^[^ ]/ { exit }
+    graph && /^    [0-9]+ Thread_/ { main = ($0 ~ /com\.apple\.main-thread/) }
+    graph && main { print }' "$sample" > "$main"
+  if ! test -s "$main"; then
+    echo "::error::No main thread in the sample"
+    head -60 "$sample"
+    return 1
+  fi
+  echo "Main thread over 5 s of the idle scene (sample):"
+  head -40 "$main"
+  sed -n '/^Sort by top of stack/,/^Binary Images/p' "$sample" | head -20 || true
+  local failed=0
+  if awk -v p="$percent" 'BEGIN { exit !(p > 1) }'; then
+    echo "::error::The idle scene used $percent% CPU, over 1% of the window"
+    failed=1
+  fi
+  # The canvas plugin's display link (alpha.10): its WebGL context starts one
+  # when it is made (WebGLRenderingContextBase's constructor, continuous
+  # render mode on), through the Rust `display_link` crate (canvas_c::raf),
+  # and each vsync calls OnRafCallbackOnFrame, which swaps only a frame
+  # drawn since. The crate's name survives Rust mangling as well.
+  if grep -Eq 'display_link|canvas_c::raf|canvas_native_raf|OnRafCallback' "$main"; then
+    echo "::error::The canvas plugin's own display link (@nativescript/canvas: display_link::ios, canvas_c::raf, OnRafCallbackOnFrame) fires on the main thread while the scene is idle. That is a defect of the plugin's presentation (apple-hosts-16): stop it while the renderer is idle, do not loosen this gate."
+    failed=1
+  elif grep -Eq 'CA::Display::DisplayLink|CADisplayLink' "$main"; then
+    echo "::error::A display link fires on the main thread while the scene is idle: the renderer's (ApplePlatform), NativeScript core's requestAnimationFrame or UIKit's is left running with nothing to draw."
+    failed=1
+  fi
+  xcrun simctl terminate "$udid" "$bundle" || true
+  return "$failed"
+}
+if [[ "$phase" == idle || "$phase" == all ]]; then
+  check_idle
+  if [[ "$phase" == idle ]]; then exit; fi
+fi
 if [[ "$target" == ios ]]; then
   data=$(xcrun simctl get_app_container "$udid" "$bundle" data)
   report="$data/Documents/mobile-scene.json"
