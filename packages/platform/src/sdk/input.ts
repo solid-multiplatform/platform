@@ -88,16 +88,22 @@ export interface Point {
   x: number;
   y: number;
   /**
-   * When the pointer was here: the host's event time in ms (a DOM event's
-   * `timeStamp`, Android's `getEventTime()`, `UITouch.timestamp` in ms).
-   * A press whose down carries none runs on the scene's receipt times.
+   * When the platform sampled this point, in milliseconds on the
+   * `performance.now()` clock (a DOM event's `timeStamp`; Android's event
+   * time moved onto that clock); absent when the host has no event time. A
+   * host passes it on `down`, `move` and `up` of a press; a press whose down
+   * carries none runs on the scene's receipt times.
    */
   time?: number;
   /** What the pointer is; `undefined` when the host does not say. */
   pointerType?: 'mouse' | 'touch' | 'pen';
 }
 
-/** What a host calls with pointer input. Points are in scene coordinates. */
+/**
+ * What a host calls with pointer input. Points are in scene coordinates. A
+ * host may pass the same point object again with new values (the Android
+ * host does, to allocate nothing per event): a sink copies what it keeps.
+ */
 export interface PointerSink {
   /** A pointer went down. True when it landed on something. */
   down(id: number, point: Point): boolean;
@@ -570,8 +576,8 @@ export function createScenePointer(
 
   function begin(id: number, node: ElementNode, x: number, y: number) {
     cancel(id);
-    // One clock per press, chosen at its down. Android's event times are
-    // uptime, not performance.now(): the two never mix within a press.
+    // One clock per press, chosen at its down: a host's event times and the
+    // scene's receipt times never mix within a press.
     const synthetic = argTime === undefined;
     const time = synthetic ? performance.now() : argTime;
     const press: Press = {
