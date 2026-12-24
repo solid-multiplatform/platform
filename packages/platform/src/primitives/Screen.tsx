@@ -102,10 +102,16 @@ function ScreenFrame(props: ScreenProps): JSX.Element {
     appClick()?.call(this, point, node);
   };
   // Set only while the keyboard is up, so hit-testing is unchanged otherwise.
+  // The screen's root takes a tap anywhere no control takes it (the column's
+  // empty space, the margins, the safe area); it is never moved, so it never
+  // reads as content pushed off screen. A column with the app's own click
+  // takes the taps on its empty space and dismisses too.
+  const dismissing = () =>
+    keyboard().height > 0 && (local.dismissKeyboardOnTap ?? supports('touch'));
+  const dismissOnTap = (): Click =>
+    dismissing() ? () => dismissKeyboard() : undefined;
   const onMouseClick = (): Click =>
-    keyboard().height > 0 && (local.dismissKeyboardOnTap ?? supports('touch'))
-      ? tapOutside
-      : appClick();
+    appClick() !== undefined && dismissing() ? tapOutside : appClick();
   const frame = createMemo(() => {
     const v = windowSize();
     const area = insets('safeArea');
@@ -143,6 +149,7 @@ function ScreenFrame(props: ScreenProps): JSX.Element {
       width={windowSize().width}
       height={windowSize().height}
       color={theme().colors.background}
+      onMouseClick={dismissOnTap()}
     >
       <view ref={layer} width={windowSize().width} height={windowSize().height}>
         <Column

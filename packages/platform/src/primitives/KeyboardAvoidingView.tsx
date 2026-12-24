@@ -2,7 +2,7 @@ import type { SceneAnimationController } from '@solid-multiplatform/renderer/con
 import { createEffect, createSignal, untrack, type JSX } from 'solid-js';
 import type { ElementNode } from '../core/elementNode.js';
 import type { NodeStyles } from '../core/intrinsicTypes.js';
-import { sceneRect } from '../core/utils.js';
+import { layoutRect } from '../core/utils.js';
 import { InsetScope, allEdges, useInsets, type Edge } from '../sdk/insets.js';
 import { keyboard, keyboardAnimation, windowSize } from '../sdk/viewport.js';
 
@@ -73,7 +73,7 @@ export function KeyboardAvoidingView(
       if (active && covered > 0 && frame !== undefined) {
         // The frame's bottom at its full height, in window units: the
         // frame itself never moves.
-        const rect = sceneRect(frame);
+        const rect = layoutRect(frame);
         const scale = frame.width > 0 ? rect.width / frame.width : 1;
         const bottom = rect.y + full * scale;
         overlap = Math.max(0, (bottom - top) / scale + extra);

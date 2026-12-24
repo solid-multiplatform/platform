@@ -7,7 +7,7 @@ import { createEffect, untrack, type Accessor } from 'solid-js';
 import { activeElement } from '../core/activeElement.js';
 import type { ElementNode } from '../core/elementNode.js';
 import type { AnimationSettings } from '../core/intrinsicTypes.js';
-import { sceneRect } from '../core/utils.js';
+import { layoutRect } from '../core/utils.js';
 import { motionDefaults } from './motion.js';
 import { withService } from './registry.js';
 import {
@@ -130,7 +130,9 @@ export function avoidKeyboard(options: AvoidKeyboardOptions): void {
       // insets-u06: the nearest scroller of the target reveals it first;
       // this layer then moves only for what the scroller cannot show.
       if (target !== undefined) {
-        const rect = sceneRect(target);
+        // From the props as they are now, not the last drawn frame: a move
+        // set at once, a layout or a field mounted since then counts already.
+        const rect = layoutRect(target);
         // Where it rests: the layer's current `y` (mid-animation too) taken
         // back out, so a second change does not compound the first.
         const top = rect.y - (layer.y || 0);

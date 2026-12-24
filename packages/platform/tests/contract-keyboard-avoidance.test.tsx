@@ -32,6 +32,7 @@ import {
 } from '../src/sdk/viewport.js';
 import { KeyTarget } from './contract-focus-helpers.js';
 import { renderer } from './setup.js';
+import { auditScreen } from './verify/overflow.js';
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 5));
 
@@ -175,6 +176,53 @@ v.describe('Screen', () => {
     },
   );
 
+  v.it(
+    'adds nothing the overflow audit finds: only what the pan moves off the top',
+    async () => {
+      fields = [];
+      await mount(() => (
+        <Screen ref={column} gap={8}>
+          {Array.from({ length: 10 }, () => (
+            <view
+              ref={(node: lng.ElementNode) => fields.push(node)}
+              width={300}
+              height={56}
+              onEnter={() => {}}
+            />
+          ))}
+        </Screen>
+      ));
+      v.expect(auditScreen({ rules: { unsafe: false } }).findings).toEqual([]);
+      fields[9]!.setFocus();
+      await settle();
+      const dismiss = v.vi.fn();
+      const remove = installServices({ softKeyboard: { dismiss } });
+      try {
+        showKeyboard(336);
+        const offset = -column.parent!.y;
+        v.expect(offset).toBeGreaterThan(0);
+        // The development audit's rules: a full-window tap target under the
+        // bars (the root while the keyboard is up, as a Modal's barrier) is
+        // not 'unsafe' content there.
+        const found = auditScreen({ rules: { unsafe: false } }).findings;
+        v.expect(found.length).toBeGreaterThan(0);
+        for (const finding of found) {
+          v.expect(finding.rule).toBe('cut-off');
+          v.expect(fields).toContain(finding.node);
+          v.expect(finding.by.top).toBeGreaterThan(0);
+          v.expect(finding.rect.y).toBeLessThan(0);
+        }
+        // Every field the pan leaves on screen is clear.
+        const moved = fields.filter((field) => core.sceneRect(field).y < 0);
+        v.expect(found.map((finding) => finding.node)).toEqual(
+          v.expect.arrayContaining(moved),
+        );
+      } finally {
+        remove();
+      }
+    },
+  );
+
   v.it('leaves a field the keyboard does not cover where it is', async () => {
     await form();
     fields[0]!.setFocus();
@@ -208,8 +256,11 @@ v.describe('Screen', () => {
       await form();
       fields[10]!.setFocus();
       await settle();
+      const measure = v.vi.spyOn(core, 'layoutRect');
       showKeyboard(336);
-      const measure = v.vi.spyOn(core, 'sceneRect');
+      // The spy sees the measure of the keyboard change itself.
+      v.expect(measure).toHaveBeenCalledTimes(1);
+      measure.mockClear();
       for (let i = 0; i < 10; i++)
         updateViewport({
           ...phone,
@@ -464,21 +515,35 @@ v.describe('dismissing the keyboard', () => {
         scope.down(1, { x, y });
         scope.up(1, { x, y });
       };
+      // The Screen's root, above the keyboard layer.
+      const root = () => column.parent!.parent!;
       try {
         v.expect(column.onMouseClick).toBeUndefined();
+        v.expect(root().onMouseClick).toBeUndefined();
         tap(300, 600);
+        tap(8, 400);
         v.expect(dismiss).not.toHaveBeenCalled();
 
         showKeyboard(336);
-        v.expect(column.onMouseClick).toBeTypeOf('function');
+        v.expect(root().onMouseClick).toBeTypeOf('function');
+        // Only the root takes it: what the keyboard moves does not become a
+        // pointer target.
+        v.expect(column.onMouseClick).toBeUndefined();
+        v.expect(column.parent!.onMouseClick).toBeUndefined();
         tap(300, 400);
         v.expect(dismiss).toHaveBeenCalledTimes(1);
         const rect = core.sceneRect(button);
         tap(rect.x + 10, rect.y + 10);
         v.expect(dismiss).toHaveBeenCalledTimes(1);
+        // The margins outside the column: the padding and the safe area.
+        tap(8, 400);
+        v.expect(dismiss).toHaveBeenCalledTimes(2);
+        tap(200, 30);
+        v.expect(dismiss).toHaveBeenCalledTimes(3);
 
         showKeyboard(0);
         v.expect(column.onMouseClick).toBeUndefined();
+        v.expect(root().onMouseClick).toBeUndefined();
       } finally {
         scope.dispose();
         remove();
@@ -492,11 +557,13 @@ v.describe('dismissing the keyboard', () => {
     await mount(() => <Screen ref={column} />);
     showKeyboard(336);
     v.expect(column.onMouseClick).toBeUndefined();
+    v.expect(column.parent!.parent!.onMouseClick).toBeUndefined();
     dispose!();
     setCapabilities('android');
     await mount(() => <Screen ref={column} dismissKeyboardOnTap={false} />);
     showKeyboard(336);
     v.expect(column.onMouseClick).toBeUndefined();
+    v.expect(column.parent!.parent!.onMouseClick).toBeUndefined();
   });
 
   v.it("keeps the app's own click on the Screen", async () => {

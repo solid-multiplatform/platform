@@ -206,6 +206,17 @@ export function sceneRect(node: ElementNode): Rect {
   const lng = node.lng as Partial<SceneNode> | undefined;
   if (node.rendered && typeof lng?.getWorldBounds === 'function')
     return lng.getWorldBounds();
+  return layoutRect(node);
+}
+
+/**
+ * Where the props `node` and its ancestors have now put it, in scene units:
+ * each box composed from the root down, with mount and a scale about the
+ * pivot, without rotation. Unlike {@link sceneRect} on a backend that
+ * composes world bounds, it needs no frame: a prop written a moment ago
+ * (a layout, a move set at once) and a node not yet drawn count already.
+ */
+export function layoutRect(node: ElementNode): Rect {
   let x0 = 0;
   let y0 = 0;
   let x1 = node.width || 0;
