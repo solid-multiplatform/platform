@@ -12,9 +12,10 @@
  * `c` is the part of the curve's start slope the leg can hand over without
  * ever stepping backward; with v = 0 the leg is the curve eased in from zero
  * speed. A speed toward the target is capped at `(c + k) * |from - to| *
- * 1000 / T`, where `k` is the least `(1 - E) / H`, so the leg never passes
- * its target; a speed away from it carries in full and the prop turns
- * round.
+ * 1000 / T`, so the leg goes on toward its target without ever turning
+ * back short of it or passing it: `k` is the least `E' / -H'` past p = 1/3,
+ * where H falls, and never more than the least `(1 - E) / H`. A speed away
+ * from the target carries in full and the prop turns round.
  *
  * What a curve needs is worked out once per curve (by its string, or by
  * function identity) and kept; sampling a leg allocates nothing.
@@ -25,7 +26,11 @@ import { easingCurve, type Easing } from './easing.js';
 export interface CarryCurve {
   /** How much of the start slope a carried leg hands over; 0 or more. */
   readonly c: number;
-  /** The least `(1 - E(p)) / H(p)`: with `c`, the speed a leg absorbs. */
+  /**
+   * With `c`, the speed toward its target a leg absorbs: the least
+   * `E'(p) / -H'(p)` past p = 1/3 (more would turn the leg back short of its
+   * target), and at most the least `(1 - E(p)) / H(p)` (more would pass it).
+   */
   readonly k: number;
   /** The curve's slope dE/dp at progress `p`. */
   slope(p: number): number;
@@ -55,8 +60,9 @@ export function carriedSpeed(
   curve: CarryCurve,
 ): number {
   const d = from - to;
-  // Toward the target is against the displacement.
-  if (velocity * d >= 0) return velocity;
+  // Toward the target is against the displacement. At the target, any
+  // speed would pass it: the cap there is 0.
+  if (velocity * d > 0) return velocity;
   const cap = ((curve.c + curve.k) * (d < 0 ? -d : d) * 1000) / duration;
   if (velocity > cap) return cap;
   if (velocity < -cap) return -cap;
@@ -74,13 +80,19 @@ const SAMPLES = 32;
 const C_POINTS = points(1 / 3, false);
 /** Where `k` is looked for: 32 even steps inside (0, 1), and halvings toward 1. */
 const K_POINTS = points(1, true);
+/**
+ * Where the turn-back bound of `k` is looked for: 32 even steps inside
+ * (1/3, 1), where H falls, and halvings toward 1.
+ */
+const TURN_POINTS = points(2 / 3, true, 1 / 3);
 
-function points(range: number, toEnd: boolean): number[] {
+function points(range: number, toEnd: boolean, from = 0): number[] {
   const list: number[] = [];
-  for (let i = 1; i <= SAMPLES; i++) list.push((i * range) / (SAMPLES + 1));
+  for (let i = 1; i <= SAMPLES; i++)
+    list.push(from + (i * range) / (SAMPLES + 1));
   for (let j = 6; j <= 20; j++) {
     const step = range * 2 ** -j;
-    list.push(toEnd ? range - step : step);
+    list.push(from + (toEnd ? range - step : step));
   }
   return list.sort((a, b) => a - b);
 }
@@ -123,7 +135,15 @@ function make(
     least((p) => slope(p) / hermiteSlope(p), C_POINTS),
   );
   if (!(c > 0)) c = 0;
-  let k = least((p) => (1 - e(p)) / hermite(p), K_POINTS);
+  // Toward the target the leg is `1 - E + (c - u) H` of its way, u the
+  // carried speed over the leg's average. Past p = 1/3 H falls: a u over
+  // c + E' / -H' turns the leg back short of its target (linear, at u = 5,
+  // went back 7% of the way; ease-in-cubic, at 6.5, 28%), and a u over
+  // c + (1 - E) / H passes it.
+  let k = Math.min(
+    least((p) => slope(p) / -hermiteSlope(p), TURN_POINTS),
+    least((p) => (1 - e(p)) / hermite(p), K_POINTS),
+  );
   if (!(k > 0)) k = 0;
   return { c, k, slope };
 }

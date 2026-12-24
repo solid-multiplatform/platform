@@ -30,11 +30,6 @@ export interface AnimationInit {
   reverse?: boolean;
   /** A spring replaces `duration` and `easing` (common/spring.ts). */
   spring?: SpringSpec;
-  /**
-   * The speed, in units per second, of the run this one took the value
-   * from; NaN or absent for a value at rest (common/carry.ts).
-   */
-  velocity?: number;
   /** How close to its target a spring's value rests (common/spring.ts `restDelta`). */
   rest?: number;
   onUpdate?: (value: number) => void;

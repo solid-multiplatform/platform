@@ -217,9 +217,10 @@ export type SceneSpring =
  * much of the curve's start slope as keeps it from ever stepping back; it
  * leaves `from` at the carried speed and ends as the curve does. A speed
  * toward the target is capped at `(c + k) * |to - from| * 1000 /
- * duration`, `k` the least `(1 - E(p)) / H(p)`, so the prop never passes
- * its target; a speed away from it carries in full and the prop turns
- * round. Loops, repeats, `stopMethod: 'reverse'`, a `delay` and step
+ * duration`, `k` the least `E'(p) / -H'(p)` past p = 1/3 (and never more
+ * than the least `(1 - E(p)) / H(p)`), so the prop goes on to its target
+ * without turning back short of it or passing it; a speed away from it
+ * carries in full and the prop turns round. Loops, repeats, `stopMethod: 'reverse'`, a `delay` and step
  * easings carry nothing, and a colour carries no speed.
  *
  * A spring writes the same form from its solver, and rests when every prop

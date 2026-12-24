@@ -98,7 +98,7 @@ export class Animation extends Events {
       // A colour runs on its 0..1 progress, which a velocity in colour units does not fit.
       this.restVelocity = init.map ? 0 : (init.spring.velocity ?? 0);
     }
-    this.leg(init.velocity ?? NaN);
+    this.leg(NaN);
   }
 
   /**
@@ -109,8 +109,7 @@ export class Animation extends Events {
    * lasts until the value is within `rest` of its target.
    */
   private leg(carried: number) {
-    const mayCarry = !this.map && !this.loop && this.plays === 0 && !this.reverses && this.delay <= 0;
-    const v = mayCarry ? carried : NaN;
+    const v = this.carries ? carried : NaN;
     this.carrying = false;
     const spring = this.spring;
     if (spring) {
@@ -132,6 +131,22 @@ export class Animation extends Events {
   private curveOf(): CarryCurve | null {
     if (this.curve === undefined) this.curve = carryOf(this.easingSource, this.easing);
     return this.curve;
+  }
+
+  /** A leg of this run may carry a speed: it does not loop, repeat, turn round or wait. */
+  private get carries(): boolean {
+    return !this.map && !this.loop && this.plays === 0 && !this.reverses && this.delay <= 0;
+  }
+
+  /**
+   * Its first start took the prop from a run going at `carried` (NaN: from
+   * none, or from one not under way): a leg that carries goes on from
+   * `value`, where the prop is now, at that speed.
+   */
+  takeOver(carried: number, value: number): void {
+    if (carried !== carried || !this.carries) return;
+    this.value = this.startValue = this.initialValue = value;
+    this.leg(carried);
   }
 
   start(): this {
@@ -334,7 +349,7 @@ interface Claims {
   animator: Animator;
   node: any;
   keys: string[];
-  remove: boolean;
+  remove: boolean[];
 }
 
 export class AnimationController extends Events {
@@ -344,6 +359,8 @@ export class AnimationController extends Events {
   private over = false;
   private entries: AnimationEntry[];
   private claims: Claims | null;
+  /** Its props are its own: taken at the first `start()` (or `retarget()`). */
+  private claimed = false;
   private stopPromise: Promise<void> | null = null;
   private resolveStop: (() => void) | null = null;
 
@@ -366,7 +383,7 @@ export class AnimationController extends Events {
       this.state = 'running';
       const claims = this.claims;
       for (let i = 0; i < this.entries.length; i++) {
-        if (claims) claims.animator.claim(claims.node, claims.keys[i], this.entries[i], claims.remove);
+        if (claims) claims.animator.claim(claims.node, claims.keys[i], this.entries[i], claims.remove[i]);
         this.entries[i].replay();
       }
       if (this.entries.length === 0 || this.entries.every((entry) => entry.done)) this.finish();
@@ -374,6 +391,18 @@ export class AnimationController extends Events {
     }
     const paused = this.state === 'paused';
     this.state = 'running';
+    const claims = this.claims;
+    if (claims && !this.claimed) {
+      // A leg takes its props when it starts: each from the run that drives
+      // it, a JavaScript run at that run's speed.
+      this.claimed = true;
+      for (let i = 0; i < this.entries.length; i++) {
+        const entry = this.entries[i];
+        const key = claims.keys[i];
+        const carried = claims.animator.claim(claims.node, key, entry, claims.remove[i]);
+        if (entry instanceof Animation && typeof claims.node[key] === 'number') entry.takeOver(carried, claims.node[key]);
+      }
+    }
     for (let i = 0; i < this.entries.length; i++) { if (paused) this.entries[i].resume();else this.entries[i].start(); }
     if (this.entries.length === 0 || this.entries.every((entry) => entry.done)) this.finish();
     return this;
@@ -402,10 +431,11 @@ export class AnimationController extends Events {
   retarget(value: number): this {
     this.over = false;
     this.state = 'running';
+    this.claimed = true;
     const claims = this.claims;
     for (let i = 0; i < this.entries.length; i++) {
       const entry = this.entries[i];
-      const carried = claims ? claims.animator.claim(claims.node, claims.keys[i], entry, claims.remove) : NaN;
+      const carried = claims ? claims.animator.claim(claims.node, claims.keys[i], entry, claims.remove[i]) : NaN;
       if (entry instanceof Animation) entry.retarget(value, carried);
       else entry.retarget(value);
     }
@@ -451,10 +481,6 @@ interface Track {
   remove: boolean;
 }
 
-/** A key's place held while its run is made; never ticked, always done. */
-const PENDING = new Animation({ value: 0, target: 0 });
-PENDING.remove();
-
 export class Animator {
   private tracks = new Map<any, Map<string, Track>>();
   private _paused = false;
@@ -484,9 +510,13 @@ export class Animator {
   /**
    * Makes `animation` the run of `node`'s `key` (a prop has one run): the run
    * that drove it stops. Returns that run's speed while it was under way, NaN
-   * otherwise.
+   * otherwise. On a node that is gone the run ends at once instead.
    */
   claim(node: any, key: string, animation: AnimationEntry, remove: boolean): number {
+    if (node.destroyed) {
+      animation.remove();
+      return NaN;
+    }
     let map = this.tracks.get(node);
     if (!map) this.tracks.set(node, (map = new Map<string, Track>()));
     const existing = map.get(key);
@@ -502,9 +532,10 @@ export class Animator {
   }
 
   /**
-   * The runs of a leg: one per numeric prop, each taking its prop from the
-   * run that drives it, with the value and the speed it has (a native run
-   * the host makes starts without the speed until the roku track bakes it).
+   * The runs of a leg: one per numeric prop. Its controller's `start()` takes
+   * each prop from the run that drives it, with the value and the speed it
+   * has (a native run the host makes starts without the speed until the roku
+   * track bakes it).
    */
   create(node: any, props: any, settings: AnimationSettings, wake: () => void): AnimationController {
     // A node that is gone draws nothing, and its runs were stopped with it: a
@@ -513,6 +544,7 @@ export class Animator {
     if (node.destroyed) return new AnimationController([]);
     const entries: AnimationEntry[] = [];
     const keys: string[] = [];
+    const removes: boolean[] = [];
     const remove = !!settings.remove;
     for (const key in props) {
       const target = props[key];
@@ -520,9 +552,7 @@ export class Animator {
       const current = typeof node[key] === 'number' ? node[key] : 0;
       const isColor = isColorKey(key);
       const native = node.renderer?.host?.createNativeAnimation?.(node, key, target, settings) as CompositorAnimation | undefined;
-      // Taken before the JavaScript run is made: it starts at the speed.
-      const carried = this.claim(node, key, native?.fly(this.flight, key) ?? PENDING, remove);
-      const animation = native ?? new Animation({
+      const animation = native?.fly(this.flight, key) ?? new Animation({
         // Colours are interpolated channel-by-channel. Treating a packed
         // 0xRRGGBBAA value as one number produced random low bytes on the Roku
         // JS engine (large-number arithmetic), so the intermediate fills
@@ -537,7 +567,6 @@ export class Animator {
         repeatDelay: settings.repeatDelay,
         reverse: settings.stopMethod === 'reverse',
         spring: settings.spring,
-        velocity: carried,
         rest: restDelta(key),
         onWake: wake,
         map: isColor ? (p: number) => lerpColor(current, target, p) : undefined,
@@ -546,16 +575,15 @@ export class Animator {
           node.requestRender();
         },
       });
-      if (!native) this.tracks.get(node)!.set(key, { animation, remove });
       if ((animation as CompositorAnimation).nativeClock) this.registerNativePause(animation as CompositorAnimation);
       entries.push(animation);
       keys.push(key);
+      removes.push(remove);
     }
     const shaderTarget = props.shaderProps;
     if (shaderTarget && typeof shaderTarget === 'object' && typeof node.shaderPropsBlend === 'function') {
       // Shader props (a radius, a border width or colour) run on one 0..1
       // progress: the node blends from the values it has now.
-      this.claim(node, 'shaderProps', PENDING, remove);
       const blend = node.shaderPropsBlend(shaderTarget) as (progress: number) => void;
       const animation = new Animation({
         value: 0,
@@ -575,9 +603,9 @@ export class Animator {
           node.requestRender();
         },
       });
-      this.tracks.get(node)!.set('shaderProps', { animation, remove });
       entries.push(animation);
       keys.push('shaderProps');
+      removes.push(remove);
     } else if (Object.keys(props).every((key) => typeof props[key] !== 'number')) {
       // Other non-numeric props (textureOptions) still need a completion
       // signal; the visual values were already written by the caller.
@@ -589,12 +617,11 @@ export class Animator {
         easing: settings.easing ?? settings.timingFunction,
         onWake: wake,
       });
-      const key = '__wait__' + Math.random();
-      this.claim(node, key, animation, true);
       entries.push(animation);
-      keys.push(key);
+      keys.push('__wait__' + Math.random());
+      removes.push(true);
     }
-    return new AnimationController(entries, { animator: this, node, keys, remove });
+    return new AnimationController(entries, { animator: this, node, keys, remove: removes });
   }
 
   tick(delta: number) {

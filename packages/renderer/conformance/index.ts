@@ -484,6 +484,21 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
     equal(waiting.x, 50, 'x after it was started');
   });
 
+  add('a run takes its props at start(), not before', async (r) => {
+    const node = box(r, r.root, 0);
+    const moving = node.animate({ x: 1000 }, { duration: LONG }).start();
+    await until(() => node.x > 0, 'x leaving 0');
+    // Made, never started: the run that moves x goes on.
+    const idle = node.animate({ x: -100 }, { duration: 100 });
+    const x = node.x;
+    await until(() => node.x > x, `x going on from ${x}`);
+    equal(moving.state, 'running', 'state of the run x was not taken from');
+    // Started, it takes x.
+    await within(idle.start().waitUntilStopped(), PATIENCE, 'its own end');
+    equal(moving.state, 'stopped', 'state of the run x was taken from');
+    equal(node.x, -100, 'x after the run that took it');
+  });
+
   add('a named easing follows its CSS curve', async (r) => {
     const names = Object.keys(EASINGS);
     let eased: SceneNode[] = [];
@@ -1235,30 +1250,35 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
     },
   );
 
-  add(
-    'a run that takes over a prop faster than it can absorb never passes its target',
-    async (r) => {
-      const node = box(r, r.root, 0);
-      node.animateProp('x', 100000, { duration: 10000, easing: 'linear' });
-      await until(() => node.x > 200, 'x passing 200');
-      // 10000 units per second toward a target 50 units on.
-      const target = node.x + 50;
-      let previous = node.x;
-      const second = node.animateProp('x', target, {
-        duration: 400,
-        easing: 'ease-out-cubic',
-      });
-      await until(() => {
-        if (node.x > target + 0.05)
-          fail(`x passed its target ${target}: ${node.x}`);
-        if (node.x < previous - 0.05)
-          fail(`x went back from ${previous} to ${node.x}`);
-        previous = node.x;
-        return second.state === 'stopped';
-      }, 'the carried run ending');
-      equal(node.x, target, 'x at the end');
-    },
-  );
+  // ease-out-cubic absorbs no more than its start speed; linear and
+  // ease-in-cubic absorb more, and a leg carrying more than that turned back
+  // short of its target and came again.
+  for (const easing of ['ease-out-cubic', 'linear', 'ease-in-cubic'])
+    add(
+      'a run that takes over a prop faster than it can absorb never passes its target nor turns back, ' +
+        easing,
+      async (r) => {
+        const node = box(r, r.root, 0);
+        node.animateProp('x', 100000, { duration: 10000, easing: 'linear' });
+        await until(() => node.x > 200, 'x passing 200');
+        // 10000 units per second toward a target 50 units on.
+        const target = node.x + 50;
+        let previous = node.x;
+        const second = node.animateProp('x', target, {
+          duration: 400,
+          easing,
+        });
+        await until(() => {
+          if (node.x > target + 0.05)
+            fail(`x passed its target ${target}: ${node.x}`);
+          if (node.x < previous - 0.05)
+            fail(`x went back from ${previous} to ${node.x}`);
+          previous = node.x;
+          return second.state === 'stopped';
+        }, 'the carried run ending');
+        equal(node.x, target, 'x at the end');
+      },
+    );
 
   add('a 24-unit spring rests before 500 ms', async (r) => {
     // Rest is absolute: within half a unit, not a share of the way. A

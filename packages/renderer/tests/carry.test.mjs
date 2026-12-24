@@ -8,15 +8,17 @@ import { easingCurve } from '../dist/common/easing.js';
 
 /**
  * The curves of the motion tokens, with c and the cap (c + k, times the
- * leg's average speed) of design/motion.md 2.2, rounded there.
+ * leg's average speed) of design/motion.md 2.2, rounded there. Linear and
+ * ease-in-cubic absorb less than 2.2 says (5.0 and 6.5): at those a leg
+ * turns back short of its target (7% and 28% of the way) and comes again.
  */
 const CURVES = [
-  ['linear', 1, 5.0],
+  ['linear', 1, 4.0],
   ['ease', 0.4, 0.95],
   ['ease-out', 1.72, 3.6],
   ['ease-in-out', 0, 1.9],
   ['ease-out-cubic', 3.03, 3.0],
-  ['ease-in-cubic', 0, 6.5],
+  ['ease-in-cubic', 0, 3.0],
   // M3 standard, AOSP decelerate_quint, and today's Column Down curve, whose
   // start is steeper than a leg can hand over.
   ['cubic-bezier(0.2,0,0,1)', 0, 0.34],
@@ -119,7 +121,7 @@ test('a leg carrying no speed never steps backward', () => {
   }
 });
 
-test('at the cap a leg overshoots its target by under 0.1%, and a faster carry is capped', () => {
+test('at the cap a leg overshoots its target by under 0.1% and never turns back, and a faster carry is capped', () => {
   for (const [easing] of CURVES) {
     for (const [from, to] of [[0, 100], [100, -50]]) {
       const D = to - from;
@@ -130,8 +132,18 @@ test('at the cap a leg overshoots its target by under 0.1%, and a faster carry i
         const { at, speed } = leg(easing, from, to, T, v);
         assert.ok(Math.abs(speed) <= cap * (1 + 1e-12), `${easing}: carried ${speed} over the cap ${cap}`);
         let most = 0;
-        for (let i = 0; i <= 4000; i++) most = Math.max(most, (at(i / 4000) - to) * Math.sign(D));
+        let back = 0;
+        let previous = at(0);
+        for (let i = 0; i <= 4000; i++) {
+          const value = at(i / 4000);
+          most = Math.max(most, (value - to) * Math.sign(D));
+          back = Math.max(back, (previous - value) * Math.sign(D));
+          previous = value;
+        }
         assert.ok(most < 0.001 * Math.abs(D), `${easing} carrying ${v.toFixed(0)}: passed its target by ${most}`);
+        // Toward its target the leg only goes on: a step back of more than
+        // the sampling's 0.1% is a turn short of the target.
+        assert.ok(back < 0.001 * Math.abs(D), `${easing} carrying ${v.toFixed(0)}: turned back by ${back}`);
       }
       // Away from the target the speed carries in full: the prop turns round,
       // and comes to its target from the side it left.
@@ -163,6 +175,7 @@ test('steps never carry, functions carry by their own slope, and a curve is work
   assert.ok(curve.c < 1e-3, `p * p carries ${curve.c}`);
   // An unknown name eases linearly, so it carries as linear.
   assert.equal(carryCurve('no-such-curve').c, 1);
-  // Toward a target at nothing, any speed is away from it.
-  assert.equal(carriedSpeed(500, 10, 10, 200, carryCurve('linear')), 500);
+  // At its target a leg carries nothing: any speed would pass it.
+  assert.equal(carriedSpeed(500, 10, 10, 200, carryCurve('linear')), 0);
+  assert.equal(Math.abs(carriedSpeed(-500, 10, 10, 200, carryCurve('ease-out'))), 0);
 });

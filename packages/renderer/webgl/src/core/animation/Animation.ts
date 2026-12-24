@@ -952,7 +952,13 @@ export class Animation implements IAnimationController {
         // A colour blends on a 0..1 progress.
         d = d === 0 ? 0 : 1;
       }
-      const ms = spring.restTime(d, v, restDelta(this.keys[i]!));
+      // A colour rests on its blend, also one a shader flags without
+      // 'color' in its name (`border-fill`).
+      const ms = spring.restTime(
+        d,
+        v,
+        restDelta(color === true ? 'color' : this.keys[i]!),
+      );
       if (ms > longest) {
         longest = ms;
       }
