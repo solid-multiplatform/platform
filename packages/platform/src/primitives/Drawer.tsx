@@ -3,7 +3,7 @@ import type { ElementNode } from '../core/elementNode.js';
 import type { ForwardFocusHandler } from '../core/focusKeyTypes.js';
 import { isElementNode } from '../core/utils.js';
 import { dir } from '../sdk/i18n.js';
-import { focusRing, useTheme } from '../sdk/theme.jsx';
+import { focusRing, useThemeAccessor } from '../sdk/theme.jsx';
 import { viewport } from '../sdk/viewport.js';
 import { Modal } from './Modal.jsx';
 import { activeElement } from '../core/activeElement.js';
@@ -35,7 +35,10 @@ export interface DrawerProps {
    * Defaults to `start`.
    */
   side?: 'start' | 'end';
-  /** Panel width in logical units. Defaults to 360, capped to the window. */
+  /**
+   * Panel width in logical units, capped to the window. Defaults to a
+   * menu's width and margins (360 on Android and desktop).
+   */
   width?: number;
   initialFocus?: ElementNode | (() => ElementNode | undefined);
   children?: JSX.Element;
@@ -47,8 +50,14 @@ export interface DrawerProps {
  * (`dir()` from the i18n module).
  */
 export function Drawer(props: DrawerProps): JSX.Element {
-  const theme = () => useTheme();
-  const width = () => Math.min(props.width ?? 360, viewport().width);
+  // The drawer is drawn at the window's origin: its sizes are in window
+  // units.
+  const theme = useThemeAccessor('window');
+  const width = () =>
+    Math.min(
+      props.width ?? theme().metrics.menuWidth + 2 * theme().spacing(10),
+      viewport().width,
+    );
   // `end` in a left-to-right locale, `start` in a right-to-left one.
   const onRight = () => (props.side === 'end') !== (dir() === 'rtl');
   const x = () => (onRight() ? viewport().width - width() : 0);
@@ -56,6 +65,11 @@ export function Drawer(props: DrawerProps): JSX.Element {
   const left = () => Math.max(0, safe().left - x());
   const right = () =>
     Math.max(0, x() + width() - (viewport().width - safe().right));
+  // The header: the close button, a control's height square, with the title
+  // centred beside it.
+  const closeSize = () => theme().metrics.controlHeight;
+  const headerTop = () => theme().spacing(5) + safe().top;
+  const contentTop = () => headerTop() + closeSize() + theme().spacing(6);
   let content: ElementNode | undefined;
   let close: ElementNode | undefined;
 
@@ -107,10 +121,20 @@ export function Drawer(props: DrawerProps): JSX.Element {
       >
         <text
           skipFocus
-          x={24 + left()}
-          y={24 + safe().top}
-          width={Math.max(0, width() - left() - right() - 96)}
+          x={theme().spacing(6) + left()}
+          y={headerTop() + (closeSize() - theme().typography.title) / 2}
+          width={Math.max(
+            0,
+            width() -
+              left() -
+              right() -
+              closeSize() -
+              theme().spacing(6) -
+              theme().spacing(5) -
+              theme().spacing(3),
+          )}
           contain="width"
+          maxLines={1}
           fontSize={theme().typography.title}
           color={theme().colors.text}
         >
@@ -120,15 +144,18 @@ export function Drawer(props: DrawerProps): JSX.Element {
           ref={(node) => {
             content = node as ElementNode;
           }}
-          x={24 + left()}
-          y={88 + safe().top}
-          width={Math.max(0, width() - left() - right() - 48)}
+          x={theme().spacing(6) + left()}
+          y={contentTop()}
+          width={Math.max(
+            0,
+            width() - left() - right() - 2 * theme().spacing(6),
+          )}
           height={Math.max(
             0,
             viewport().height -
-              safe().top -
+              contentTop() -
               Math.max(safe().bottom, viewport().insets.ime.bottom) -
-              112,
+              theme().spacing(6),
           )}
           forwardFocus={focusContent}
         >
@@ -138,10 +165,10 @@ export function Drawer(props: DrawerProps): JSX.Element {
           ref={(node) => {
             close = node as ElementNode;
           }}
-          x={width() - right() - 64}
-          y={20 + safe().top}
-          width={44}
-          height={44}
+          x={width() - right() - theme().spacing(5) - closeSize()}
+          y={headerTop()}
+          width={closeSize()}
+          height={closeSize()}
           display="flex"
           justifyContent="center"
           alignItems="center"
@@ -161,7 +188,10 @@ export function Drawer(props: DrawerProps): JSX.Element {
           }}
           cursorStyle="pointer"
         >
-          <CloseIcon size={24} color={theme().colors.text} />
+          <CloseIcon
+            size={Math.round(closeSize() / 2)}
+            color={theme().colors.text}
+          />
         </view>
       </view>
     </Modal>

@@ -297,13 +297,18 @@ v.describe('Button and List', () => {
     const label = button.children[0] as lng.ElementNode;
     // What a drawing backend reports once the text is measured.
     label.width = 60;
-    label.height = 30;
+    label.height = 18;
     button.updateLayout();
-    const theme = defineTheme({});
-    v.expect([label.x, label.y]).toEqual([theme.spacing(6), theme.spacing(3)]);
+    const theme = useThemeOutside();
+    // The family's control height, the label centred in it.
+    const height = theme.metrics.controlHeight;
+    v.expect([label.x, label.y]).toEqual([
+      theme.spacing(6),
+      (height - 18) / 2,
+    ]);
     v.expect([button.width, button.height]).toEqual([
       60 + 2 * theme.spacing(6),
-      Math.round(theme.typography.body * 1.25) + 2 * theme.spacing(3),
+      height,
     ]);
     v.expect(sceneSemantics(button)[0]).toMatchObject({
       role: 'button',
