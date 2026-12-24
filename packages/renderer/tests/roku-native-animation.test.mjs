@@ -29,7 +29,7 @@ function nativeHost() {
       // the same gate the Roku host applies.
       if (!node.nativeMotionRoot) return undefined;
       if (key !== 'x' && key !== 'y' && key !== 'alpha') return undefined;
-      if (settings.loop || settings.repeat || settings.delay) return undefined;
+      if (settings.loop || settings.repeat || settings.delay || settings.spring) return undefined;
       const sink = {
         key,
         calls: [],
@@ -344,6 +344,39 @@ test('a property the host refuses falls back to the JS clock', async (t) => {
   assert.equal(renderer.animator.running, true, 'the JS animator did not take the fallback');
   await controller.waitUntilStopped();
   assert.equal(node.scaleX, 2);
+  assert.equal(renderer.animator.running, false);
+});
+
+test('an x run on a named easing that takes over a running x run stays on the compositor', async (t) => {
+  const { host, sinks } = nativeHost();
+  const renderer = scene(t, host);
+  const node = renderer.createNode({ x: 0, y: 0, w: 20, h: 20, parent: renderer.root });
+  renderer.flush();
+
+  // A spring runs on the JavaScript clock. The eased run that takes x from it
+  // goes to the render thread (without the spring's speed), and the spring stops.
+  const spring = node.animateProp('x', 500, { spring: { duration: 500 } });
+  assert.equal(sinks.length, 0, 'a spring was handed to the render thread');
+  await sleep(40);
+  assert.equal(spring.state, 'running');
+  assert.ok(spring.velocity > 0, `the spring is not moving: ${spring.velocity}`);
+  const eased = node.animateProp('x', 200, { duration: 300, easing: 'ease-out' });
+  assert.equal(sinks.length, 1, 'the run that took x from a spring fell back to the JS clock');
+  assert.deepEqual(sinks[0].calls.map((call) => call.action), ['start']);
+  assert.equal(spring.state, 'stopped');
+  assert.equal(eased.state, 'running');
+  assert.equal(renderer.animator.running, false, 'the stopped spring still runs on the JS clock');
+
+  // A run on another named easing takes x from the native run: it stays on
+  // the render thread too, and the run it took x from is stopped and let go.
+  const next = node.animateProp('x', 50, { duration: 300, easing: 'ease-in-out' });
+  assert.equal(sinks.length, 2, 'the run that took x from a native run fell back to the JS clock');
+  assert.deepEqual(sinks[0].calls.map((call) => call.action), ['start', 'stop']);
+  assert.equal(sinks[0].disposed, true);
+  assert.deepEqual(sinks[1].calls.map((call) => call.action), ['start']);
+  assert.equal(eased.state, 'stopped');
+  assert.equal(next.state, 'running');
+  assert.equal(node.nativeMotionOwned?.has('x'), true, 'the render thread does not own x');
   assert.equal(renderer.animator.running, false);
 });
 

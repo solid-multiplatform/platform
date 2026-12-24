@@ -36,7 +36,12 @@ onMount(() => sports.setFocus());
 ```
 
 The focused element gets the `$focus` state, so `$focus` styles apply to it.
-See [States](/essentials/states.md).
+See [States](/essentials/states.md). On a pointer-first host (web, desktop,
+phones) the state is drawn only after a key: a click focuses without it.
+
+`hasFocus(element)` (also `isFocused`) says whether the element is on the focus
+path, focused itself or containing the focused element. It answers the same
+whether or not the `$focus` state is shown.
 
 ## Turning key handling on
 
@@ -112,6 +117,39 @@ useFocusManager({
 
 These fire for every element on the focus path, not only the focused leaf. A
 parent hears `onFocus` when focus enters any of its descendants.
+
+## Containers follow focus
+
+A click, a hover on a pointer remote, Tab, a screen-history restore and
+`setFocus()` all move focus without a list's own arrow keys. Every container
+on the new focus path still selects the child focus is in: a `Row` or `Column`
+sets `selected` and calls `onSelectedChanged`, `VirtualRow` moves its cursor,
+`Grid` its focused cell. The next arrow moves on from the focused item.
+
+Such a move scrolls a list only as far as it takes to show the item whole, and
+not at all when it is on screen: a list does not move under the pointer.
+A screen-history restore instead puts each list where walking there with the
+arrows would have left it, without transitions.
+
+A container of your own with a numeric `selected` gets the same. To handle it
+yourself, give the container `onChildFocused(child)`. It is called on every
+focus change, leaf first, before any `onFocus`, so compare `child` with what
+you have selected and return at once when they agree. `followingFocus()` from
+`@solid-multiplatform/platform/focusManager` says how to scroll: `'reveal'`
+(the least movement) or `'land'` (a restore).
+
+```tsx
+const [cursor, setCursor] = createSignal(0);
+
+<view
+  onChildFocused={function (child) {
+    if (this.children[cursor()] === child) return;
+    setCursor(this.children.indexOf(child));
+  }}
+>
+  <For each={items()}>{(item) => <Card item={item} />}</For>
+</view>;
+```
 
 ## `autofocus`
 
