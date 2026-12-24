@@ -63,6 +63,7 @@ jobs:
           npm test
           npm run typecheck:native
           npm run typecheck:apple
+          npm run typecheck:cli
           node --test tests/cli/variants.test.mjs
           python tests/performance/test_frame_timeline.py
           node --test tests/performance/test_roku_pacing.mjs
