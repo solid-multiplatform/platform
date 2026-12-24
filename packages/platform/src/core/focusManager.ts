@@ -696,16 +696,17 @@ type HeldKey = {
   ids: KeyNameOrKeyCode[];
   /** When the key last sent a key-down, for Config.inferKeyRepeat. */
   time: number;
-  /** When a repeat of this press last reached the focus path, for coalescing. */
+  /** When a key-down of this press last reached the focus path, for coalescing. */
   delivered: number;
   /** Whether an auto-repeat of this press has arrived. */
   repeated: boolean;
 };
 const heldKeys = new Map<KeyNameOrKeyCode, HeldKey>();
 
-// A repeat this soon after the last delivered repeat of its key is dropped: a
-// stalled thread replays its queued repeats in one frame, and each would move
-// focus and lay out again for a frame nobody sees.
+// A repeat this soon after the last delivered key-down of its key (the press
+// or a repeat) is dropped: a stalled thread replays the press and its queued
+// repeats in one frame, and each would move focus and lay out again for a
+// frame nobody sees.
 const REPEAT_COALESCE_MS = 16;
 
 // Records a key-down in heldKeys and returns its entry; undefined for a key
@@ -855,7 +856,7 @@ const handleKeyEvents = (
       // though its key-up never arrived. Settle it before handling this press.
       liftSuppression(findSuppression(name, code));
     }
-    if (held !== undefined) held.delivered = keydown.repeat ? now : -Infinity;
+    if (held !== undefined) held.delivered = now;
 
     return propagateKeyPress(keydown, mapped);
   }

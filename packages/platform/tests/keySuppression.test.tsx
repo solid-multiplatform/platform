@@ -106,7 +106,14 @@ v.describe('key suppression', () => {
     suppressKeyUntilRelease('ArrowRight', onRelease);
     releaseKeySuppression('ArrowRight');
     v.assert.equal(onRelease.mock.calls.length, 1);
+    // The repeat comes a repeat delay after its press: one in the press's own
+    // frame would be a stalled thread's replay, which the focus manager drops.
+    const pressedAt = performance.now();
+    const clock = v.vi
+      .spyOn(performance, 'now')
+      .mockReturnValue(pressedAt + 500);
     keydown(true);
+    clock.mockRestore();
     v.assert.equal(onRight.mock.calls.length, 2);
 
     // An event finds the suppression under its keyCode, and every alias goes.

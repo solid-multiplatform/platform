@@ -10,7 +10,9 @@ import {
   Column,
   Grid,
   Modal,
+  Row,
   VirtualGrid,
+  defaultTransitionBack,
   defaultTransitionDown,
   isKeyHeld,
   spatialForwardFocus,
@@ -24,8 +26,10 @@ import { setActiveElement } from '../src/core/activeElement.js';
 import { Button } from '../src/primitives/Button.jsx';
 import { bindBackKey, createBackDispatcher } from '../src/sdk/shortcuts.js';
 import { setCapabilities } from '../src/sdk/capabilities.js';
+import { KeyBridge } from '../src/hosts/nativescript/KeyBridge.js';
 import { bindBrowserTV } from '../hosts/web-tv/input.mjs';
 import { KeyTarget, flush, mount } from './contract-focus-helpers.js';
+import { renderer } from './setup.js';
 
 const savedSetActiveElement = lng.Config.setActiveElement;
 const animationsEnabled = lng.Config.animationsEnabled;
@@ -138,6 +142,71 @@ v.describe('one press is one action', () => {
     },
   );
 
+  v.it(
+    'a keyboard Backspace repeats: it edits text, it is not Back',
+    async () => {
+      const onKeyPress = v.vi.fn(() => false);
+      const m = await mount(() => <view autofocus onKeyPress={onKeyPress} />);
+      dispose = m.dispose;
+      m.target.down('Backspace', { keyCode: 8 });
+      m.target.down('Backspace', { keyCode: 8, repeat: true });
+      m.target.down('Backspace', { keyCode: 8, repeat: true });
+      v.expect(onKeyPress).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  v.it('a held remote Back reaches onBack once per press', async () => {
+    setCapabilities('roku');
+    const onBack = v.vi.fn(() => true);
+    const m = await mount(() => <view autofocus onBack={onBack} />);
+    dispose = m.dispose;
+    m.target.down('Backspace', { keyCode: 8 });
+    for (let i = 0; i < 6; i++)
+      m.target.down('Backspace', { keyCode: 8, repeat: true });
+    m.target.up('Backspace', { keyCode: 8 });
+    m.target.down('Backspace', { keyCode: 8 });
+    v.expect(onBack).toHaveBeenCalledTimes(2);
+  });
+
+  v.it(
+    'KeyBridge (Android TV, tvOS): a held OK presses once, a held Down keeps moving',
+    async () => {
+      const bridge = new KeyBridge();
+      const onPress = v.vi.fn();
+      dispose = renderer.render(() => {
+        useFocusManager(undefined, bridge);
+        return (
+          <Column autofocus>
+            <Button id="b0" onPress={onPress}>
+              Play
+            </Button>
+            {Array.from({ length: 9 }, (_, i) => (
+              <view id={`b${i + 1}`} width={400} height={100} />
+            ))}
+          </Column>
+        );
+      }) as unknown as () => void;
+      await flush();
+      v.expect(focusedId()).toBe('b0');
+      v.vi.useFakeTimers();
+      try {
+        bridge.down('Enter');
+        v.vi.advanceTimersByTime(2000);
+        bridge.up('Enter');
+        // The press, then a repeat at 400 ms and every 80 ms after.
+        bridge.down('ArrowDown');
+        v.vi.advanceTimersByTime(400 + 80 * 3);
+        bridge.up('ArrowDown');
+        v.expect(v.vi.getTimerCount()).toBe(0);
+      } finally {
+        v.vi.useRealTimers();
+      }
+      await flush();
+      v.expect(onPress).toHaveBeenCalledTimes(1);
+      v.expect(focusedId()).toBe('b5');
+    },
+  );
+
   v.it('Config.repeatingKeys lets a mapped key repeat', async () => {
     lng.Config.repeatingKeys = ['Up', 'Down', 'Left', 'Right', 'Enter'];
     const time = clock();
@@ -203,6 +272,14 @@ v.describe('held keys', () => {
       v.expect(isKeyHeld(press)).toBe(false);
     },
   );
+
+  v.it('isKeyHeld: no key is held once the focus manager is gone', async () => {
+    const m = await mount(() => <view autofocus />);
+    const press = m.target.down('Enter', { keyCode: 13 });
+    v.expect(isKeyHeld(press)).toBe(true);
+    m.dispose();
+    v.expect(isKeyHeld(press)).toBe(false);
+  });
 
   v.it('the webOS host does not rely on key-up', () => {
     const root = document.createElement('div');
@@ -297,6 +374,135 @@ v.describe('a list tracks a held arrow', () => {
       m.target.down('ArrowDown', { keyCode: 40, repeat: true });
       await flush();
       v.expect(focusedId()).toBe('c3');
+    },
+  );
+
+  v.it(
+    'a repeat replayed in the frame of its press does not move again',
+    async () => {
+      const time = clock();
+      let column!: lng.ElementNode;
+      const m = await mount(() => (
+        <Column ref={column} autofocus>
+          {items(10)}
+        </Column>
+      ));
+      dispose = m.dispose;
+      // A thread stalled past the repeat delay delivers both at once: the
+      // press eases, and no zero-length leg jumps over it.
+      m.target.down('ArrowDown', { keyCode: 40 });
+      m.target.down('ArrowDown', { keyCode: 40, repeat: true });
+      await flush();
+      v.expect(focusedId()).toBe('c1');
+      v.expect((column.transition as Record<string, unknown>).y).toBe(
+        defaultTransitionDown.y,
+      );
+      time.set(1020);
+      m.target.down('ArrowDown', { keyCode: 40, repeat: true });
+      await flush();
+      v.expect(focusedId()).toBe('c2');
+    },
+  );
+
+  v.it(
+    'a spring is left to track: retargeted, it keeps its speed',
+    async () => {
+      const time = clock();
+      let column!: lng.ElementNode;
+      const spring = { spring: { stiffness: 300, damping: 30 } };
+      const m = await mount(() => (
+        <Column ref={column} autofocus transition={{ y: spring }}>
+          {items(10)}
+        </Column>
+      ));
+      dispose = m.dispose;
+      m.target.down('ArrowDown', { keyCode: 40 });
+      time.set(1400);
+      m.target.down('ArrowDown', { keyCode: 40, repeat: true });
+      await flush();
+      v.expect(focusedId()).toBe('c2');
+      v.expect((column.transition as Record<string, unknown>).y).toBe(spring);
+    },
+  );
+
+  v.it('a transition the app turned off stays off on repeats', async () => {
+    const time = clock();
+    let column!: lng.ElementNode;
+    const m = await mount(() => (
+      <Column ref={column} autofocus transition={{ y: false }}>
+        {items(10)}
+      </Column>
+    ));
+    dispose = m.dispose;
+    m.target.down('ArrowDown', { keyCode: 40 });
+    time.set(1400);
+    m.target.down('ArrowDown', { keyCode: 40, repeat: true });
+    await flush();
+    v.expect((column.transition as Record<string, unknown>).y).toBe(false);
+  });
+
+  v.it('Row: a fresh Left after a held Right eases back', async () => {
+    const time = clock();
+    let row!: lng.ElementNode;
+    const m = await mount(() => (
+      <Row ref={row} autofocus>
+        {items(10)}
+      </Row>
+    ));
+    dispose = m.dispose;
+    m.target.down('ArrowRight', { keyCode: 39 });
+    for (let i = 1; i < 4; i++) {
+      time.set(1400 + 80 * i);
+      m.target.down('ArrowRight', { keyCode: 39, repeat: true });
+    }
+    m.target.up('ArrowRight', { keyCode: 39 });
+    await flush();
+    v.expect((row.transition as Record<string, unknown>).x).toEqual({
+      easing: 'linear',
+      duration: 80,
+    });
+    time.set(3000);
+    m.target.down('ArrowLeft', { keyCode: 37 });
+    await flush();
+    v.expect((row.transition as Record<string, unknown>).x).toBe(
+      defaultTransitionBack.x,
+    );
+  });
+
+  v.it(
+    'a transition the app changes mid-hold is the base of the next step',
+    async () => {
+      const time = clock();
+      let column!: lng.ElementNode;
+      const [transition, setTransition] = createSignal<
+        Record<string, lng.AnimationSettings>
+      >({ alpha: { duration: 100 } });
+      const m = await mount(() => (
+        <Column ref={column} autofocus transition={transition()}>
+          {items(10)}
+        </Column>
+      ));
+      dispose = m.dispose;
+      m.target.down('ArrowDown', { keyCode: 40 });
+      await flush();
+      const applied = column.transition as Record<string, unknown>;
+      v.expect(applied.alpha).toEqual({ duration: 100 });
+      v.expect(applied.y).toBe(defaultTransitionDown.y);
+
+      const y = { duration: 120, easing: 'ease-out' };
+      setTransition({ y });
+      await flush();
+      time.set(1400);
+      m.target.down('ArrowDown', { keyCode: 40, repeat: true });
+      await flush();
+      v.expect(applied.alpha).toBeUndefined();
+      v.expect(applied.y).toEqual({ easing: 'linear', duration: 120 });
+
+      m.target.up('ArrowDown', { keyCode: 40 });
+      time.set(3000);
+      m.target.down('ArrowDown', { keyCode: 40 });
+      await flush();
+      v.expect(applied.y).toBe(y);
     },
   );
 

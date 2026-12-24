@@ -144,9 +144,10 @@ reach handlers:
   `Config.preventDefaultOnHandledKeys`. Holding OK presses a button once, and
   holding Back goes back once.
 - A repeat of an unmapped key (`PageDown`, a letter) travels.
-- A repeat of an arrow that arrives less than 16 ms after the last repeat of
-  that key is dropped: a stalled thread replays its queued repeats in one
-  frame, and each would move focus again.
+- A repeat of an arrow that arrives less than 16 ms after the last key-down
+  of that key that reached handlers (the press or a repeat) is dropped: a
+  stalled thread replays the press and its queued repeats in one frame, and
+  each would move focus again.
 
 `isKeyHeld(event)` says whether the key of a press is still down: no key-up
 has arrived, and either an auto-repeat has arrived (consumed ones count) or

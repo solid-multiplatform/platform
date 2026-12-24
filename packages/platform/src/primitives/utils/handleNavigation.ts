@@ -185,6 +185,7 @@ const navMotion = new WeakMap<lng.ElementNode, NavMotion>();
  * linear and lasts the time since the previous step, at most the configured
  * duration, so consecutive legs join at a constant speed rather than starting
  * an eased curve from rest on every repeat. Roku runs a linear leg natively.
+ * A spring is left as it is: retargeted, it goes on at the speed it has.
  *
  * The list keeps one transition object; a repeat allocates nothing.
  */
@@ -228,8 +229,14 @@ export function applyNavigationTransition(
   for (const key in step) {
     const setting =
       base !== undefined && key in base ? base[key] : (step as Transition)[key];
-    if (repeat && setting) {
-      const duration = (setting as lng.AnimationSettings).duration;
+    // `true` animates with the node's settings.
+    const settings =
+      setting === true
+        ? el.animationSettings
+        : (setting as lng.AnimationSettings | undefined | false);
+    // A spring already tracks: retargeted, it goes on at the speed it has.
+    if (repeat && setting && (!settings || settings.spring === undefined)) {
+      const duration = settings ? settings.duration : undefined;
       const configured =
         typeof duration === 'number'
           ? duration

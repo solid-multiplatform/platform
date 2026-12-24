@@ -79,9 +79,10 @@ The first press of an arrow scrolls with the direction's transition. While the
 arrow is held, each repeat scrolls with a linear leg that lasts the time since
 the previous step, at most the transition's duration, so the list moves at a
 constant speed instead of starting an eased curve from rest on every repeat.
-On Roku a linear leg runs natively. `Grid` does the same, and
-`applyNavigationTransition(list, transition, repeat)` applies the rule to a
-list of your own before it moves.
+On Roku a linear leg runs natively. A spring transition stays a spring: each
+repeat retargets it, and it goes on at the speed it has. `Grid` does the same,
+and `applyNavigationTransition(list, transition, repeat)` applies the rule to
+a list of your own before it moves.
 
 ## Skipping a child
 
