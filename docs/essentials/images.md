@@ -128,8 +128,10 @@ Roku sends `{ type: 'image', dimensions: { width, height } }` and no
 ## Placeholder and fallback
 
 - `placeholderSrc` (a URL) is drawn while `src` loads, once it has loaded
-  itself, over `placeholderColor`. It is fitted by its own size with the
-  node's `resizeMode`, never sizes the node, and is requested before `src`. A
+  itself, in place of `placeholderColor` (not over it: a `contain`
+  placeholder leaves the rest of the box empty). It is fitted by its own size
+  with the node's `resizeMode`, never sizes the node, and is requested before
+  `src`. A
   placeholder that many nodes share is loaded once and stays while any of them
   still waits for its image.
 - `fallbackSrc` (a URL) is drawn after `src` failed for good: from the frame

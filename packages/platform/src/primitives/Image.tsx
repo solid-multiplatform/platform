@@ -15,11 +15,17 @@ export interface ImageProps extends NewOmit<
   NodeProps,
   'src' | 'placeholderColor' | 'placeholderSrc' | 'fallbackSrc'
 > {
-  /** The image. `null` or `''` shows the placeholder, or nothing. */
+  /**
+   * The image. `null` or `''` draws the placeholder image, else the
+   * placeholder colour, else nothing.
+   */
   src?: string | null;
   /** An image drawn while `src` loads, fitted by its own size. */
   placeholder?: string;
-  /** A colour drawn while `src` loads (under the placeholder). */
+  /**
+   * A colour drawn while `src` loads and no placeholder image is ready (not
+   * under one), and in place of any image when there is no `src`.
+   */
   placeholderColor?: number | string;
   /** An image drawn once `src` failed for good. */
   fallback?: string;
@@ -34,9 +40,12 @@ export interface ImageProps extends NewOmit<
   decodeSize?: 'box' | 'source';
   /** On a `src` change, keep drawing the old image until the new one is ready. */
   keepPrevious?: boolean;
-  /** `onEvent.loaded`, for `src` only. */
+  /**
+   * `onEvent.loaded`, for `src` only: never for the placeholder, even when
+   * it is drawn as the image for want of a `src`.
+   */
   onLoad?: (node: ElementNode, payload: SceneLoadedPayload) => void;
-  /** `onEvent.failed`, once `src` failed for good. */
+  /** `onEvent.failed`, once `src` failed for good (`src` only, as onLoad). */
   onError?: (node: ElementNode, payload: SceneFailedPayload) => void;
 }
 
@@ -62,6 +71,10 @@ export function Image(props: ImageProps): JSX.Element {
     'onEvent',
   ]);
   const hasSrc = () => typeof own.src === 'string' && own.src !== '';
+  const placeholderColor = () =>
+    typeof own.placeholderColor === 'string'
+      ? hexColor(own.placeholderColor)
+      : own.placeholderColor;
 
   // A memo: the backend derives its texture state again on every write of
   // textureOptions, and a spread reads every prop when any one changes.
@@ -82,7 +95,8 @@ export function Image(props: ImageProps): JSX.Element {
   });
 
   // onLoad and onError join onEvent, which the node reads once, when it is
-  // rendered; each handler reads its prop when it runs.
+  // rendered; each handler reads its prop when it runs. Without a src the
+  // node's src is the placeholder, whose events are not src's.
   const onEvent = createMemo((): OnEvent | undefined => {
     const base = own.onEvent;
     const load = own.onLoad !== undefined;
@@ -92,12 +106,12 @@ export function Image(props: ImageProps): JSX.Element {
     if (load)
       events.loaded = (target, payload) => {
         base?.loaded?.call(target, target, payload);
-        own.onLoad?.(target, payload as SceneLoadedPayload);
+        if (hasSrc()) own.onLoad?.(target, payload as SceneLoadedPayload);
       };
     if (error)
       events.failed = (target, payload) => {
         base?.failed?.call(target, target, payload);
-        own.onError?.(target, payload as SceneFailedPayload);
+        if (hasSrc()) own.onError?.(target, payload as SceneFailedPayload);
       };
     return events;
   });
@@ -109,13 +123,14 @@ export function Image(props: ImageProps): JSX.Element {
       src={hasSrc() ? own.src : (own.placeholder ?? null)}
       placeholderSrc={hasSrc() ? (own.placeholder ?? null) : null}
       fallbackSrc={hasSrc() ? (own.fallback ?? null) : null}
-      // The tint; nothing at all drawn without an image.
-      color={hasSrc() || own.placeholder ? (own.color ?? 0xffffffff) : 0}
-      placeholderColor={
-        typeof own.placeholderColor === 'string'
-          ? hexColor(own.placeholderColor)
-          : own.placeholderColor
+      // The tint of the image; with no image at all, a node of the
+      // placeholder colour (R3's reset applies to a cleared src too).
+      color={
+        hasSrc() || own.placeholder
+          ? (own.color ?? 0xffffffff)
+          : (placeholderColor() ?? 0)
       }
+      placeholderColor={placeholderColor()}
       textureOptions={textureOptions()}
       onEvent={onEvent()}
     />

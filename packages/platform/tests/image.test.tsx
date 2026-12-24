@@ -178,6 +178,60 @@ v.describe('Image', () => {
       }
     },
   );
+  v.it(
+    'with no image at all it draws the placeholder colour; onLoad and onError hear src only',
+    () => {
+      const heard: string[] = [];
+      const [src, setSrc] = createSignal<string | null>(null);
+      const [placeholder, setPlaceholder] = createSignal<string | undefined>(
+        undefined,
+      );
+      let node!: ElementNode;
+      const dispose = renderer.render(() => (
+        <Image
+          ref={node}
+          width={100}
+          height={100}
+          src={src()}
+          placeholder={placeholder()}
+          placeholderColor="#202020ff"
+          onLoad={() => heard.push('onLoad')}
+          onError={() => heard.push('onError')}
+          onEvent={{ loaded: () => heard.push('onEvent.loaded') }}
+        />
+      ));
+      try {
+        const lng = backend(node);
+        v.expect(lng.src).toBe(null);
+        v.expect(lng.color, 'a node of the placeholder colour').toBe(
+          0x202020ff,
+        );
+        // The placeholder drawn as the image is not src: onLoad and onError
+        // stay silent (onEvent hears the node).
+        setPlaceholder('blur.png');
+        v.expect(lng.src).toBe('blur.png');
+        v.expect(lng.color).toBe(0xffffffff);
+        lng.emit('loaded', { type: 'texture', dimensions: { w: 8, h: 8 } });
+        lng.emit('failed', { type: 'texture', error: new Error('404') });
+        v.expect(heard).toEqual(['onEvent.loaded']);
+        setSrc('a.png');
+        lng.emit('loaded', { type: 'texture', dimensions: { w: 64, h: 32 } });
+        lng.emit('failed', { type: 'texture', error: new Error('404') });
+        v.expect(heard).toEqual([
+          'onEvent.loaded',
+          'onEvent.loaded',
+          'onLoad',
+          'onError',
+        ]);
+        // Cleared again, with no placeholder: the colour, not a hole.
+        setPlaceholder(undefined);
+        setSrc(null);
+        v.expect(lng.color).toBe(0x202020ff);
+      } finally {
+        dispose();
+      }
+    },
+  );
 });
 
 v.describe('ElementNode src', () => {

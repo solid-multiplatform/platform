@@ -27,12 +27,15 @@ export const Poster = (props: { url: string; title: string }) => (
 
 `Image` accepts every `<view>` prop, plus:
 
-- `src` (`string | null`): the image. `null`, `''` or no `src` shows the
-  placeholder as the image, or nothing.
+- `src` (`string | null`): the image. `null`, `''` or no `src` draws the
+  placeholder as the image, else a rectangle of `placeholderColor`, else
+  nothing.
 - `placeholder` (`string`): an image drawn while `src` loads. It is fitted by
   its own size and never sizes the node.
 - `placeholderColor` (`number` or an 8-digit hex `string`): a colour drawn
-  while `src` loads and no placeholder image is ready.
+  while `src` loads and no placeholder image is ready (not under one: a
+  `contain` placeholder leaves the rest of the box empty), and over the whole
+  node when there is neither a `src` nor a `placeholder`.
 - `fallback` (`string`): an image drawn once `src` has failed for good, after
   the backend's retries.
 - `fit` (`'cover' | 'contain' | 'fill'`, default `'cover'`): `cover` fills
@@ -44,8 +47,9 @@ export const Poster = (props: { url: string; title: string }) => (
   until the new one is ready.
 - `onLoad(node, { type, dimensions })` and `onError(node, { type, error })`:
   the node's `onEvent.loaded` and `onEvent.failed`. They report `src` only,
-  never the placeholder or the fallback. A handler in `onEvent` for the same
-  event still runs, first.
+  never the placeholder or the fallback, not even a placeholder drawn as the
+  image for want of a `src`. A handler in `onEvent` for the same event still
+  runs, first, and hears the node's own events.
 
 `color` tints the image (white by default). For screen readers, set
 `ariaLabel`, as on any node; `Image` has no `alt` prop.

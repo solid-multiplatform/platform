@@ -511,3 +511,249 @@ test('imageStats() reads the renderer memory, pending included', async () => {
   expect(renderer.capabilities.images?.placeholderSrc).toBe(true);
   expect(renderer.capabilities.images?.fallbackSrc).toBe(true);
 });
+
+// Review cases. Each starts from a cleared canvas: the drawing buffer is
+// kept, so a pixel the previous test left could pass for this one's.
+async function cleared(): Promise<void> {
+  await until(() => centre().join() === CLEAR.join(), 'a cleared canvas');
+}
+
+/** Records still referenced whose image URL is one of `urls`. */
+function referenced(...urls: string[]): string[] {
+  const store = (
+    renderer as unknown as {
+      textures: { props: unknown[]; refCount: Int32Array };
+    }
+  ).textures;
+  const out: string[] = [];
+  store.props.forEach((p, rec) => {
+    const src = (p as { src?: unknown } | null)?.src;
+    if (
+      typeof src === 'string' &&
+      urls.includes(src) &&
+      store.refCount[rec]! > 0
+    )
+      out.push(src);
+  });
+  return out;
+}
+
+test('a recycled tile shows its loaded placeholder from the frame of the write, never the previous image', async () => {
+  await cleared();
+  const placeholder = named(squareFixture);
+  const first = named(imageFixtures.wide);
+  const second = named(imageFixtures.pixel);
+  platform.hold(first);
+  platform.hold(second);
+  const heard = events();
+  const [src, setSrc] = createSignal(first);
+  const dispose = render(() => (
+    <Image
+      width={100}
+      height={100}
+      src={src()}
+      placeholder={placeholder}
+      onLoad={heard.onLoad}
+    />
+  ));
+  try {
+    await until(() => centre().join() === GREEN.join(), 'the placeholder');
+    platform.release(first);
+    await until(() => heard.loaded.length === 1, 'the first image');
+    await frame();
+    expect(centre()).toEqual(RED);
+    setSrc(second);
+    for (let i = 0; i < 5; i++) {
+      await frame();
+      expect(centre(), `frame ${i + 1} after the src write`).toEqual(GREEN);
+    }
+    expect(platform.fetched(placeholder), 'the placeholder from memory').toBe(
+      1,
+    );
+    platform.release(second);
+    await until(() => heard.loaded.length === 2, 'the second image');
+    await frame();
+    expect(centre()).toEqual(BLUE);
+  } finally {
+    platform.release(first);
+    platform.release(second);
+    dispose();
+  }
+});
+
+test('a src already in memory is drawn in its first frame and never requests its placeholder', async () => {
+  await cleared();
+  const src = named(imageFixtures.wide);
+  const placeholder = named(squareFixture);
+  const heard = events();
+  const [second, setSecond] = createSignal(false);
+  const dispose = render(() => (
+    <view width={100} height={100}>
+      <Image x={0} width={50} height={100} src={src} onLoad={heard.onLoad} />
+      <Show when={second()}>
+        <Image
+          x={50}
+          width={50}
+          height={100}
+          src={src}
+          placeholder={placeholder}
+          onLoad={heard.onLoad}
+        />
+      </Show>
+    </view>
+  ));
+  try {
+    await until(() => heard.loaded.length === 1, 'the image');
+    await frame();
+    expect(pixel(75, 50), 'no second tile yet').toEqual(CLEAR);
+    setSecond(true);
+    await frame();
+    expect(pixel(75, 50), 'the memory hit, in its first frame').toEqual(RED);
+    for (let i = 0; i < 5; i++) await frame();
+    expect(heard.loaded.length, 'one loaded per node').toBe(2);
+    expect(platform.fetched(placeholder), 'placeholder requests').toBe(0);
+  } finally {
+    dispose();
+  }
+});
+
+test('a second failure starts from placeholderColor again, then draws the fallback from memory', async () => {
+  await cleared();
+  const first = named(imageFixtures.missing);
+  const second = named(imageFixtures.missing);
+  const fallback = named(imageFixtures.wide);
+  platform.hold(second);
+  const heard = events();
+  const [src, setSrc] = createSignal(first);
+  const dispose = render(() => (
+    <Image
+      width={100}
+      height={100}
+      src={src()}
+      fallback={fallback}
+      placeholderColor={0x00ff00ff}
+      onLoad={heard.onLoad}
+      onError={heard.onError}
+    />
+  ));
+  try {
+    await until(() => heard.failed.length === 1, 'the first failure');
+    await until(() => centre().join() === RED.join(), 'the first fallback');
+    setSrc(second);
+    for (let i = 0; i < 3; i++) {
+      await frame();
+      expect(
+        centre(),
+        `frame ${i + 1}: the fallback was the old src's`,
+      ).toEqual(GREEN);
+    }
+    platform.release(second);
+    await until(() => heard.failed.length === 2, 'the second failure');
+    await frame();
+    await frame();
+    expect(centre(), 'the fallback, already in memory').toEqual(RED);
+    expect(platform.fetched(fallback), 'one request for the fallback').toBe(1);
+    expect(heard.loaded, 'the fallback reports nothing').toEqual([]);
+  } finally {
+    platform.release(second);
+    dispose();
+  }
+});
+
+test('a hidden Image (alpha 0) requests neither its src nor its placeholder', async () => {
+  await cleared();
+  const src = named(imageFixtures.wide);
+  const placeholder = named(squareFixture);
+  const [alpha, setAlpha] = createSignal(0);
+  const dispose = render(() => (
+    <Image
+      width={100}
+      height={100}
+      alpha={alpha()}
+      src={src}
+      placeholder={placeholder}
+    />
+  ));
+  try {
+    for (let i = 0; i < 5; i++) await frame();
+    expect(platform.fetched(src)).toBe(0);
+    expect(platform.fetched(placeholder)).toBe(0);
+    setAlpha(1);
+    await until(() => centre().join() === RED.join(), 'shown and loaded');
+    expect(platform.fetched(placeholder), 'requested once shown').toBe(1);
+  } finally {
+    dispose();
+  }
+});
+
+test('a tile removed while its fallback loads lets go of every record, and the fallback is never uploaded', async () => {
+  await cleared();
+  const missing = named(imageFixtures.missing);
+  const fallback = named(imageFixtures.wide);
+  const placeholder = named(squareFixture);
+  platform.hold(fallback);
+  const heard = events();
+  const [shown, setShown] = createSignal(true);
+  const dispose = render(() => (
+    <Show when={shown()}>
+      <Image
+        width={100}
+        height={100}
+        src={missing}
+        placeholder={placeholder}
+        fallback={fallback}
+        onError={heard.onError}
+      />
+    </Show>
+  ));
+  try {
+    await until(() => heard.failed.length === 1, 'the final failure');
+    await until(() => platform.fetched(fallback) === 1, 'the fallback asked');
+    expect(referenced(missing, placeholder, fallback).sort()).toEqual(
+      [missing, fallback].sort(),
+    );
+    const loaded = renderer.memoryInfo().loadedTextures;
+    setShown(false);
+    await frame();
+    expect(referenced(missing, placeholder, fallback)).toEqual([]);
+    platform.release(fallback);
+    for (let i = 0; i < 5; i++) await frame();
+    expect(centre(), 'nothing left on screen').toEqual(CLEAR);
+    expect(
+      renderer.memoryInfo().loadedTextures,
+      'the fallback nobody wants is not uploaded',
+    ).toBe(loaded);
+  } finally {
+    platform.release(fallback);
+    dispose();
+  }
+});
+
+test('without a src the placeholder is drawn and onLoad stays silent; with neither, placeholderColor', async () => {
+  await cleared();
+  const placeholder = named(squareFixture);
+  const heard = events();
+  const [ph, setPh] = createSignal<string | undefined>(placeholder);
+  const dispose = render(() => (
+    <Image
+      width={100}
+      height={100}
+      src={null}
+      placeholder={ph()}
+      placeholderColor={0x0000ffff}
+      onLoad={heard.onLoad}
+      onError={heard.onError}
+    />
+  ));
+  try {
+    await until(() => centre().join() === GREEN.join(), 'the placeholder');
+    for (let i = 0; i < 3; i++) await frame();
+    expect(heard.loaded, 'onLoad reports src only').toEqual([]);
+    setPh(undefined);
+    await frame();
+    await frame();
+    expect(centre(), 'no image at all: the placeholder colour').toEqual(BLUE);
+  } finally {
+    dispose();
+  }
+});
