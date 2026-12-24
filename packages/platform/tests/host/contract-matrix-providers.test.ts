@@ -98,7 +98,7 @@ vi.mock('../../hosts/nativescript/boot.mjs', async () => {
   };
 });
 vi.mock('../../hosts/nativescript/viewport.mjs', () => ({
-  bindMobileViewport: () => () => {},
+  bindMobileViewport: () => ({ dispose() {}, refresh() {} }),
   observeSafeArea: () => () => {},
 }));
 vi.mock('../../hosts/nativescript/tv-viewport.mjs', () => ({

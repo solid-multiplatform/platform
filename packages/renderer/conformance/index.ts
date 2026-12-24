@@ -153,6 +153,19 @@ function springAt(
 }
 
 /**
+ * The physics of SwiftUI's `Spring(duration:bounce:)`, the duration in ms:
+ * with mass 1 and `w = 2 * pi / duration`, stiffness `w^2` and damping
+ * `2 * zeta * w`, where `zeta` is `1 - bounce`, or `1 / (1 + bounce)` below
+ * 0. `.spring(response:dampingFraction:)` is the one whose `zeta` is the
+ * fraction.
+ */
+function apple(duration: number, bounce: number) {
+  const w = (2 * Math.PI) / (duration / 1000);
+  const zeta = bounce >= 0 ? 1 - bounce : 1 / (1 + bounce);
+  return { stiffness: w * w, damping: 2 * zeta * w, mass: 1 };
+}
+
+/**
  * The curve names every backend knows, as CSS cubic-bezier control points,
  * and one `cubic-bezier()` string. `linear`, `step-start` and `step-end`
  * are the other names.
@@ -471,6 +484,21 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
     equal(waiting.x, 50, 'x after it was started');
   });
 
+  add('a run takes its props at start(), not before', async (r) => {
+    const node = box(r, r.root, 0);
+    const moving = node.animate({ x: 1000 }, { duration: LONG }).start();
+    await until(() => node.x > 0, 'x leaving 0');
+    // Made, never started: the run that moves x goes on.
+    const idle = node.animate({ x: -100 }, { duration: 100 });
+    const x = node.x;
+    await until(() => node.x > x, `x going on from ${x}`);
+    equal(moving.state, 'running', 'state of the run x was not taken from');
+    // Started, it takes x.
+    await within(idle.start().waitUntilStopped(), PATIENCE, 'its own end');
+    equal(moving.state, 'stopped', 'state of the run x was taken from');
+    equal(node.x, -100, 'x after the run that took it');
+  });
+
   add('a named easing follows its CSS curve', async (r) => {
     const names = Object.keys(EASINGS);
     let eased: SceneNode[] = [];
@@ -592,10 +620,12 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
         equal(node.x, at, 'x right after the second animateProp');
         if (second !== first && first.state !== 'stopped')
           fail('the replaced controller is ' + first.state + ', not stopped');
-        await h.settle();
-        if (!(node.x <= at && node.x >= 0))
-          fail(`x left ${at} for ${node.x}, away from its new target 0`);
-        await within(second.waitUntilStopped(), PATIENCE, 'the second end');
+        // The way back starts at the speed x had, away from 0: x turns
+        // round, and never passes its new target.
+        await until(() => {
+          if (node.x < 0) fail(`x passed its new target 0: ${node.x}`);
+          return second.state === 'stopped';
+        }, 'the second end');
         equal(node.x, 0, 'x at the end');
         await h.settle();
         equal(node.x, 0, 'x a frame after the end');
@@ -890,7 +920,8 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
   });
 
   add('a spring follows its equation and lands on the target', async (r) => {
-    const standard = { stiffness: 170, damping: 26, mass: 1 };
+    // `{}` is SwiftUI's `.smooth`: Spring(duration: 0.5, bounce: 0).
+    const standard = apple(500, 0);
     const springs = [
       // `{}` is the default spring; `duration` and `easing` are not used.
       {
@@ -900,6 +931,22 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
         is: standard,
         settings: { duration: 1, easing: 'step-start', spring: {} },
       },
+      // The Apple forms: duration and bounce (over and under 0), and
+      // response and dampingFraction, each the spring of its physics.
+      ...[
+        { spring: { duration: 500, bounce: 0.3 }, is: apple(500, 0.3) },
+        { spring: { duration: 300, bounce: -0.5 }, is: apple(300, -0.5) },
+        {
+          spring: { response: 400, dampingFraction: 0.6 },
+          is: apple(400, 0.4),
+        },
+      ].map(({ spring, is }) => ({
+        from: 0,
+        to: 1000,
+        velocity: 0,
+        is,
+        settings: { spring },
+      })),
       // One that bounces, one that creeps, one thrown at its target, and
       // one thrown from its target, which comes back.
       ...[
@@ -1053,6 +1100,208 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
       },
     );
 
+  add(
+    'a prop has one run: animateProp takes it from animate(), which keeps its other props',
+    async (r) => {
+      const node = box(r, r.root, 0);
+      const first = node
+        .animate({ x: 1000, y: 1000 }, { duration: LONG, easing: 'linear' })
+        .start();
+      await until(() => node.x > 0, 'x leaving 0');
+      const second = node.animateProp('x', -100, {
+        duration: 100,
+        easing: 'linear',
+      });
+      await within(second.waitUntilStopped(), PATIENCE, 'the animateProp end');
+      const y = node.y;
+      // A frame or more later (a backend whose clock is a timer may take none
+      // in one settle): y goes on, x stays where its own run left it.
+      await until(() => node.y > y, `y going on from ${y} once x was taken`);
+      equal(
+        node.x,
+        -100,
+        'x after animateProp ended, the animate() run going on',
+      );
+      equal(first.state, 'running', 'state of the run x was taken from');
+      first.stop();
+    },
+  );
+
+  add(
+    'a prop has one run: animate() takes it from animateProp, which then stops',
+    async (r) => {
+      const node = box(r, r.root, 0);
+      const first = node.animateProp('x', 1000, {
+        duration: LONG,
+        easing: 'linear',
+      });
+      await until(() => node.x > 0, 'x leaving 0');
+      let stopped = false;
+      void first.waitUntilStopped().then(() => {
+        stopped = true;
+      });
+      const second = node
+        .animate({ x: -100, y: 50 }, { duration: 100, easing: 'linear' })
+        .start();
+      equal(first.state, 'stopped', 'state of a run whose only prop was taken');
+      await Promise.resolve();
+      if (!stopped) fail('waitUntilStopped of a run whose only prop was taken');
+      await within(second.waitUntilStopped(), PATIENCE, 'the animate() end');
+      await h.settle();
+      equal(node.x, -100, 'x after animate() ended');
+      equal(node.y, 50, 'y after animate() ended');
+    },
+  );
+
+  /**
+   * Starts `make()`'s run and, in the same turn, a linear one of 1000 units
+   * in 1000 ms on another node; resolves, a frame or more later, with the
+   * ms the linear one has run, which the other has run too.
+   */
+  const raced = async (r: SceneRenderer, make: () => void) => {
+    const clock = box(r, r.root, 0);
+    const reference = clock.animate(
+      { x: 1000 },
+      { duration: 1000, easing: 'linear' },
+    );
+    make();
+    reference.start();
+    await until(() => clock.x > 0, 'a frame of the linear run');
+    reference.stop();
+    return clock.x;
+  };
+
+  for (const same of [true, false])
+    add(
+      'an eased run that takes a moving prop over starts at its speed, ' +
+        (same ? 'with the same settings object' : 'with new settings'),
+      async (r) => {
+        const node = box(r, r.root, 0);
+        // An ease-in-out leg restarted from where x is would start at
+        // speed 0.
+        const settings = { duration: 2000, easing: 'ease-in-out' };
+        const first = node.animateProp('x', 2000, settings);
+        await until(() => node.x > 200, 'x passing 200');
+        const before = first.velocity;
+        if (!(before > 100))
+          fail('an eased run on its way has velocity ' + before);
+        const at = node.x;
+        let second!: SceneAnimationController;
+        const elapsed = await raced(r, () => {
+          second = node.animateProp(
+            'x',
+            at + 4000,
+            same ? settings : { duration: 2000, easing: 'ease-in-out' },
+          );
+          near(
+            second.velocity,
+            before,
+            before / 50,
+            'velocity right after the second animateProp',
+          );
+        });
+        // The first frames move x on at about that speed.
+        const moved = node.x - at;
+        if (!(moved >= (0.5 * before * elapsed) / 1000))
+          fail(
+            `x moved ${moved.toFixed(2)} in ${elapsed.toFixed(0)} ms, at ${before.toFixed(0)} per second before`,
+          );
+        second.stop();
+      },
+    );
+
+  add(
+    'a run that takes two moving props over carries the speed of each',
+    async (r) => {
+      const node = box(r, r.root, 0);
+      // x moves on at 1000 units per second, y back at 500.
+      const first = node
+        .animate({ x: 2000, y: -1000 }, { duration: 2000, easing: 'linear' })
+        .start();
+      await until(() => node.x > 100, 'x passing 100');
+      const x = node.x;
+      const y = node.y;
+      let second!: SceneAnimationController;
+      // Both targets are ahead: x goes on, y turns round.
+      const elapsed = await raced(r, () => {
+        second = node
+          .animate(
+            { x: x + 2000, y: y + 2000 },
+            { duration: 4000, easing: 'ease-in-out' },
+          )
+          .start();
+      });
+      equal(
+        first.state,
+        'stopped',
+        'state of a run both props were taken from',
+      );
+      const dx = node.x - x;
+      const dy = node.y - y;
+      if (!(dx >= 0.5 * elapsed))
+        fail(
+          `x moved ${dx.toFixed(2)} in ${elapsed.toFixed(0)} ms, at 1000 per second before`,
+        );
+      if (!(-dy >= 0.25 * elapsed))
+        fail(
+          `y moved ${dy.toFixed(2)} in ${elapsed.toFixed(0)} ms, at -500 per second before`,
+        );
+      second.stop();
+    },
+  );
+
+  // ease-out-cubic absorbs no more than its start speed; linear and
+  // ease-in-cubic absorb more, and a leg carrying more than that turned back
+  // short of its target and came again.
+  for (const easing of ['ease-out-cubic', 'linear', 'ease-in-cubic'])
+    add(
+      'a run that takes over a prop faster than it can absorb never passes its target nor turns back, ' +
+        easing,
+      async (r) => {
+        const node = box(r, r.root, 0);
+        node.animateProp('x', 100000, { duration: 10000, easing: 'linear' });
+        await until(() => node.x > 200, 'x passing 200');
+        // 10000 units per second toward a target 50 units on.
+        const target = node.x + 50;
+        let previous = node.x;
+        const second = node.animateProp('x', target, {
+          duration: 400,
+          easing,
+        });
+        await until(() => {
+          if (node.x > target + 0.05)
+            fail(`x passed its target ${target}: ${node.x}`);
+          if (node.x < previous - 0.05)
+            fail(`x went back from ${previous} to ${node.x}`);
+          previous = node.x;
+          return second.state === 'stopped';
+        }, 'the carried run ending');
+        equal(node.x, target, 'x at the end');
+      },
+    );
+
+  add('a 24-unit spring rests before 500 ms', async (r) => {
+    // Rest is absolute: within half a unit, not a share of the way. A
+    // frame that takes the two over their ends at once is run again.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const node = box(r, r.root, 0);
+      const clock = box(r, r.root, 0);
+      const reference = clock.animate(
+        { x: 1000 },
+        { duration: 500, easing: 'linear' },
+      );
+      const spring = node.animate({ x: 24 }, { spring: {} });
+      reference.start();
+      spring.start();
+      await within(spring.waitUntilStopped(), PATIENCE, 'the spring resting');
+      const running = reference.state !== 'stopped';
+      equal(node.x, 24, 'x at rest');
+      reference.stop();
+      if (running) return;
+    }
+    fail('a 24-unit {} spring ran 500 ms or more, three times over');
+  });
+
   add('a text node reads back its text props', (renderer) => {
     const text: SceneTextNode = renderer.createTextNode({
       text: 'Hello',
@@ -1168,6 +1417,19 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
       await h.settle();
       looping.stop();
       await quiet('after a loop was stopped');
+    });
+
+    add('nothing is scheduled after a run whose prop was taken', async (r) => {
+      const node = box(r, r.root, 0);
+      const first = node.animate({ x: 1000 }, { duration: LONG }).start();
+      await until(() => node.x > 0, 'x leaving 0');
+      await within(
+        node.animateProp('x', 0, { duration: 60 }).waitUntilStopped(),
+        PATIENCE,
+        'the run that took x ending',
+      );
+      equal(first.state, 'stopped', 'state of the run x was taken from');
+      await quiet('after a run lost its prop and the one that took it ended');
     });
 
     add('a paused animation schedules nothing', async (r) => {

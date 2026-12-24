@@ -28,6 +28,19 @@ export interface FocusNode {
     handlerElm: ElementNode,
     currentFocusedElm: ElementNode,
   ) => KeyHandlerReturn;
+  /**
+   * Focus is in `child`, one of this node's children, and was not moved there
+   * by this node's own navigation: a pointer, Tab, a restore or `setFocus()`.
+   * Called on every focus change, leaf first, before any `onFocus`, so a
+   * container compares `child` with what it has selected and returns at once
+   * when they agree. Without it, a node with a numeric `selected` selects the
+   * child and runs `onSelectedChanged`. `followingFocus()` says how to scroll.
+   */
+  onChildFocused?: (
+    this: ElementNode,
+    child: ElementNode,
+    container: ElementNode,
+  ) => void;
 }
 
 export type KeyNameOrKeyCode = string | number;
