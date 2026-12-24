@@ -57,8 +57,12 @@ export const SolidMotionGroup = {
         m.top.opacity = value;
       } else if (key === 'x') {
         m.top.motionX = value;
+        const position = m.top.translation;
+        m.top.translation = [value, position[1]];
       } else {
         m.top.motionY = value;
+        const position = m.top.translation;
+        m.top.translation = [position[0], value];
       }
     }
 

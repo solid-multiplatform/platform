@@ -5,8 +5,10 @@
  */
 
 import { Events } from './events.js';
-import type { CompositorAnimation } from './compositor-animation.js';
-import type { Flight } from './motion/flight.js';
+import { compositorEasing } from './compositor-animation.js';
+import { isMotionKey } from './motion/channel.js';
+import type { MotionKey, MotionSystem } from './motion/channel.js';
+import type { RokuMotionController } from './motion/controller.js';
 import { resolveEasing } from './animation-easing.js';
 import { Spring } from '../common/spring.js';
 import { isColorKey, lerpColor } from './animation-color.js';
@@ -15,9 +17,11 @@ export { resolveEasing } from './animation-easing.js';
 export { isColorKey, lerpColor } from './animation-color.js';
 export type { Easing, AnimationControllerState, AnimationSettings, AnimationInit } from './animation-types.js';
 
-type AnimationEntry = Animation | CompositorAnimation;
+type AnimationEntry = Animation | RokuMotionController;
 
 export class Animation extends Events {
+  /** Stepped by the JavaScript clock. */
+  readonly nativeClock = false;
   value: number;
   startValue: number;
   initialValue: number;
@@ -30,6 +34,7 @@ export class Animation extends Events {
   repeatDelay: number;
   private onUpdate: ((value: number) => void) | undefined;
   private onWake: (() => void) | undefined;
+  private onRun: (() => void) | undefined;
   private map: ((progress: number) => number) | undefined;
   private t = 0;
   private started = false;
@@ -78,12 +83,14 @@ export class Animation extends Events {
     this.repeatDelay = Math.max(0, init.repeatDelay || 0);
     this.onUpdate = init.onUpdate;
     this.onWake = init.onWake;
+    this.onRun = init.onRun;
     this.map = init.map;
     this.wait = this.delay;
   }
 
   start(): this {
     if (this.finished) return this;
+    if (!this.active && this.onRun) this.onRun();
     this.active = true;
     if (this.onWake) this.onWake();
     return this;
@@ -122,6 +129,7 @@ export class Animation extends Events {
     this.paused = false;
     this.finished = false;
     this.active = true;
+    if (this.onRun) this.onRun();
     if (this.onWake) this.onWake();
     return this;
   }
@@ -149,6 +157,7 @@ export class Animation extends Events {
     this.wait = 0;
     this.finished = false;
     this.active = true;
+    if (this.onRun) this.onRun();
     if (this.onWake) this.onWake();
     return this;
   }
@@ -328,7 +337,7 @@ export class AnimationController extends Events {
     }
     return this.stopPromise;
   }
-  get nativeClock(): boolean { return this.entries.some(entry => !!(entry as CompositorAnimation).nativeClock); }
+  get nativeClock(): boolean { return this.entries.some(entry => entry.nativeClock); }
   /** Of the first animated prop; see the scene contract. */
   get progress(): number {
     return this.state === 'stopped' || this.entries.length === 0 ? 0 : this.entries[0].progress;
@@ -358,29 +367,15 @@ interface Track {
 
 export class Animator {
   private tracks = new Map<any, Map<string, Track>>();
-  private _paused = false;
-  private pausedNative = new Set<CompositorAnimation>();
-  /** `flight` holds the native runs the host makes while the render thread plays them. */
-  constructor(private flight: Flight) {}
-  get paused() { return this._paused; }
-  set paused(value: boolean) {
-    if (value === this._paused) return;
-    this._paused = value;
-    if (value) this.tracks.forEach(map => map.forEach(track => {
-      const animation = track.animation as CompositorAnimation;
-      if (animation.nativeClock && animation.running) { this.pausedNative.add(animation);animation.pause(); }
-    }));
-    else {
-      this.pausedNative.forEach(animation => { if (!animation.done) animation.resume(); });
-      this.pausedNative.clear();
-    }
-  }
-
-  private registerNativePause(animation: CompositorAnimation) {
-    animation.on('start', () => {
-      if (this.paused && animation.running) { this.pausedNative.add(animation);animation.pause(); }
-    });
-  }
+  /** The app is in the background: the JavaScript clock does not tick (native runs are held by the motion system). */
+  paused = false;
+  /** JavaScript-clock runs begun, one per prop (stats()). */
+  runs = 0;
+  private readonly countRun = () => {
+    this.runs++;
+  };
+  /** `motion` plays x, y and alpha of SolidMotionGroup nodes on the render thread; null when the host has no such component. */
+  constructor(private readonly motion: MotionSystem | null = null) {}
 
   /** `carried` is the speed of the animation this one replaces, for a spring to go on at. */
   create(node: any, props: any, settings: AnimationSettings, wake: () => void, carried = 0): AnimationController {
@@ -391,18 +386,31 @@ export class Animator {
     const map = this.tracks.get(node) || new Map<string, Track>();
     this.tracks.set(node, map);
     const entries: AnimationEntry[] = [];
+    // x, y and alpha of a motion root run on the render thread when the device has the curve.
+    const motion = this.motion;
+    const easing = motion !== null && node.nativeMotionRoot ? compositorEasing(settings) : undefined;
+    let native: { key: MotionKey; to: number }[] | null = null;
+    let nativeAt = -1;
     for (const key in props) {
       const target = props[key];
       if (typeof target !== 'number') continue;
       const existing = map.get(key);
       if (existing) {
-        existing.animation.stop();
-        if ((existing.animation as CompositorAnimation).nativeClock) existing.animation.remove();
+        // A native run lets go of this prop only; its others go on.
+        if (existing.animation.nativeClock) (existing.animation as RokuMotionController).release(key as MotionKey);
+        else existing.animation.stop();
+      }
+      if (easing !== undefined && isMotionKey(key) && Number.isFinite(target)) {
+        if (native === null) {
+          native = [];
+          nativeAt = entries.length;
+        }
+        native.push({ key, to: key === 'alpha' ? Math.max(0, Math.min(1, target)) : target });
+        continue;
       }
       const current = typeof node[key] === 'number' ? node[key] : 0;
       const isColor = isColorKey(key);
-      const native = node.renderer?.host?.createNativeAnimation?.(node, key, target, settings) as CompositorAnimation | undefined;
-      const animation = native?.fly(this.flight, key) ?? new Animation({
+      const animation = new Animation({
         // Colours are interpolated channel-by-channel. Treating a packed
         // 0xRRGGBBAA value as one number produced random low bytes on the Roku
         // JS engine (large-number arithmetic), so the intermediate fills
@@ -418,15 +426,21 @@ export class Animator {
         reverse: settings.stopMethod === 'reverse',
         spring: carried !== 0 && settings.spring ? { ...settings.spring, velocity: carried } : settings.spring,
         onWake: wake,
+        onRun: this.countRun,
         map: isColor ? (p: number) => lerpColor(current, target, p) : undefined,
         onUpdate: (value) => {
           node[key] = value;
           node.requestRender();
         },
       });
-      if ((animation as CompositorAnimation).nativeClock) this.registerNativePause(animation as CompositorAnimation);
       map.set(key, { animation, remove: !!settings.remove });
       entries.push(animation);
+    }
+    if (native !== null) {
+      // One run for the call's native props, in the place of the first.
+      const run = motion!.create(node, native, Number(settings.duration ?? 0), easing!);
+      for (let i = 0; i < native.length; i++) map.set(native[i]!.key, { animation: run, remove: false });
+      entries.splice(nativeAt, 0, run);
     }
     const shaderTarget = props.shaderProps;
     if (shaderTarget && typeof shaderTarget === 'object' && typeof node.shaderPropsBlend === 'function') {
@@ -448,6 +462,7 @@ export class Animator {
         // The blend is a 0..1 progress: the spring shapes it, without its velocity.
         spring: settings.spring && { ...settings.spring, velocity: 0 },
         onWake: wake,
+        onRun: this.countRun,
         onUpdate: (progress) => {
           blend(progress);
           node.requestRender();
@@ -477,13 +492,14 @@ export class Animator {
     if (this.paused) return;
     this.tracks.forEach((map, node) => {
       map.forEach((track, key) => {
-        if (track.animation.done || (track.animation as CompositorAnimation).nativeClock) return;
-        const alive = track.animation.tick(delta);
+        const animation = track.animation;
+        if (animation.done || animation.nativeClock) return;
+        const alive = animation.tick(delta);
         if (!alive) {
           if (track.remove) {
             map.delete(key);
             if (map.size === 0) this.tracks.delete(node);
-            if (key === 'alpha' && track.animation.target === 0) node.destroy();
+            if (key === 'alpha' && animation.target === 0) node.destroy();
           }
         }
       });
@@ -495,13 +511,13 @@ export class Animator {
     if (!map) return;
     // Out of the table first: a removed run stops, and a listener of that may animate again.
     this.tracks.delete(node);
-    map.forEach((track) => { this.pausedNative.delete(track.animation as CompositorAnimation);track.animation.remove(); });
+    map.forEach((track) => track.animation.remove());
   }
 
   get running(): boolean {
     for (const map of this.tracks.values()) {
       for (const track of map.values()) {
-        if (track.animation.running && !(track.animation as CompositorAnimation).nativeClock) return true;
+        if (track.animation.running && !track.animation.nativeClock) return true;
       }
     }
     return false;
@@ -509,7 +525,7 @@ export class Animator {
 
   clear() {
     const tracks = this.tracks;
-    this.tracks = new Map();this.pausedNative.clear();
+    this.tracks = new Map();
     tracks.forEach(map => map.forEach(track => track.animation.remove()));
   }
 }

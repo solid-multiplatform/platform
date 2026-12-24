@@ -33,6 +33,8 @@ export interface AnimationInit {
   spring?: Partial<SpringSettings>;
   onUpdate?: (value: number) => void;
   onWake?: () => void;
+  /** A run begins: a first start, a replay or a retarget (stats()). */
+  onRun?: () => void;
   /** Optional eased-progress -> value map (color interpolation). */
   map?: (progress: number) => number;
 }

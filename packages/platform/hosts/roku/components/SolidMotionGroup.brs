@@ -25,13 +25,19 @@ function currentValue(key as string) as float
     return m.top.translation[1]
 end function
 
+' A request's value lands in translation even when motionX/motionY already
+' holds it: JS may have written translation itself since.
 sub writeValue(key as string, value as float)
     if key = "alpha" then
         m.top.opacity = value
     else if key = "x" then
         m.top.motionX = value
+        position = m.top.translation
+        m.top.translation = [value, position[1]]
     else
         m.top.motionY = value
+        position = m.top.translation
+        m.top.translation = [position[0], value]
     end if
 end sub
 

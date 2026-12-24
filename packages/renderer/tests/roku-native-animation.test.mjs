@@ -1,6 +1,7 @@
-// A host that supplies native animations: the JS clock must not run for the
-// properties it took, the controller keeps the contract's semantics, and a
-// property it refuses falls back to the JavaScript animation.
+// x, y and alpha of a SolidMotionGroup node run on the render thread (the
+// SDK fake's model of the component): the JS clock does not run for them, the
+// controller keeps the contract's semantics, and a prop or setting the device
+// cannot run stays on the JavaScript clock.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { registerHooks } from 'node:module';
@@ -14,112 +15,46 @@ registerHooks({
     return nextResolve(specifier, context);
   },
 });
-const { createElement } = await import(sdk);
-const { SceneGraphRenderer, CompositorAnimation, compositorEasing, nearestNativeEasing } = await import('../dist/roku/index.js');
+const { createElement, device } = await import(sdk);
+const { SceneGraphRenderer, compositorEasing, nearestNativeEasing } = await import('../dist/roku/index.js');
 
 const realTimeout = globalThis.setTimeout;
 const sleep = (ms) => new Promise((resolve) => realTimeout(resolve, ms));
+/** Lets the SDK's transaction commit and a report reach the renderer, without letting timers run. */
+const microtasks = () => new Promise((resolve) => setImmediate(resolve));
 
-/** A host whose native animations report through `sinks`. */
-function nativeHost() {
-  const sinks = [];
-  const host = {
-    createNativeAnimation(node, key, target, settings) {
-      // Only x/y/alpha on a motion root, and only without loop bookkeeping:
-      // the same gate the Roku host applies.
-      if (!node.nativeMotionRoot) return undefined;
-      if (key !== 'x' && key !== 'y' && key !== 'alpha') return undefined;
-      if (settings.loop || settings.repeat || settings.delay) return undefined;
-      const sink = {
-        key,
-        calls: [],
-        serial: 0,
-        reply: null,
-        disposed: false,
-        prepare() {},
-        send(action, serial, to, duration) {
-          this.serial = serial;
-          this.calls.push({ action, to, duration });
-          if (action === 'start') node.holdNativeMotion(key);
-          this.reply = arguments[5];
-        },
-        dispose() {
-          this.disposed = true;
-          node.releaseNativeMotion(key);
-        },
-      };
-      sinks.push(sink);
-      return new CompositorAnimation(
-        key === 'alpha' ? node.alpha : node[key],
-        target,
-        settings.duration ?? 0,
-        'linear',
-        (value) => {
-          node[key] = value;
-          node.requestRender();
-        },
-        sink,
-      );
-    },
-  };
-  return { host, sinks };
-}
+const NATIVE = { nativeMotion: true };
 
 // These tests read what one flush wrote. A flush writes for `flushBudgetMs`
 // of wall time (8 ms by default) and leaves the rest of the dirty nodes to the
 // next one, so on a busy machine one `flush()` is not the whole scene. The
 // scenes here get a budget that cannot run out; roku-flush-budget.test.mjs
 // covers the budget itself, on a clock the test moves.
-function scene(t, host = nativeHost().host) {
+function scene(t, host = NATIVE) {
   const renderer = new SceneGraphRenderer({ flushBudgetMs: Infinity }, createElement('group'), host);
-  t.after(() => renderer.destroy());
+  t.after(() => {
+    renderer.destroy();
+    device.reset();
+  });
   return renderer;
 }
 
-test('a native property runs without a JS frame timer', async (t) => {
-  const { host, sinks } = nativeHost();
-  const renderer = scene(t, host);
-  const node = renderer.createNode({ x: 10, y: 20, w: 40, h: 40, color: 0xff0000ff, parent: renderer.root });
-  renderer.flush();
+/** The requests the device got for `field` of `node` from now on. */
+function requests(node, field) {
+  const log = device.record();
+  return () =>
+    log.flatMap((transaction) => transaction.filter((op) => op.k === 'set' && op.node === node.dom && op.name === field).map((op) => op.value));
+}
 
-  const armed = [];
-  globalThis.setTimeout = (callback, ms, ...rest) => {
-    armed.push(ms);
-    return realTimeout(callback, ms, ...rest);
-  };
-  try {
-    const controller = node.animateProp('x', 90, { duration: 1000, easing: 'linear' });
-    await sleep(30);
-    assert.equal(controller.state, 'running');
-    // No frame clock: the one timer is the run's deadline, its duration and
-    // 250 ms for an end report that never comes.
-    assert.equal(armed.length, 1, 'timers armed for a native animation: ' + armed.join(', '));
-    assert.ok(armed[0] > 1200 && armed[0] <= 1250, 'a timer of ' + armed[0] + ' ms');
-    assert.equal(renderer.animator.running, false, 'the animator thinks a JS animation is running');
-    assert.deepEqual(sinks.map((sink) => [sink.key, sink.calls[0].action, sink.calls[0].duration]), [['x', 'start', 1000]]);
-    assert.equal(node.nativeMotionOwned?.has('x'), true, 'the render thread does not own the property');
-    // The JS value stays at the start until the render thread reports the end.
-    assert.equal(node.x, 10);
-  } finally {
-    globalThis.setTimeout = realTimeout;
-  }
-
-  const sink = sinks[0];
-  sink.reply({ serial: sink.serial, state: 'stopped', value: 90 });
-  assert.equal(node.x, 90);
-  assert.equal(renderer.animator.running, false);
-  assert.equal(sink.disposed, false);
-});
-
-/** Live timers armed with a delay (the flight deadline; not the 0 ms flush), and how many were armed. */
+/** Live timers armed with a delay (the flight deadline; not a 0 ms flush), and the delays armed. */
 function delayedTimers(t) {
   const set = globalThis.setTimeout;
   const clear = globalThis.clearTimeout;
   const live = new Set();
-  let armed = 0;
+  const armed = [];
   globalThis.setTimeout = (fn, ms, ...rest) => {
     if (!(ms > 0)) return set(fn, ms, ...rest);
-    armed++;
+    armed.push(ms);
     const id = set(() => {
       live.delete(id);
       fn(...rest);
@@ -135,28 +70,62 @@ function delayedTimers(t) {
     globalThis.setTimeout = set;
     globalThis.clearTimeout = clear;
   });
-  return { live: () => live.size, armed: () => armed };
+  return { live: () => live.size, armed };
 }
 
-/** Lets promise callbacks run without letting the (mocked) timers run. */
-const microtasks = () => new Promise((resolve) => setImmediate(resolve));
+test('a native property runs without a JS frame timer', async (t) => {
+  // The render clock moves only when the test says, so the fake device arms nothing either.
+  device.manual();
+  const renderer = scene(t);
+  const node = renderer.createNode({ x: 10, y: 20, w: 40, h: 40, color: 0xff0000ff, parent: renderer.root });
+  renderer.flush();
+  const sent = requests(node, 'xRequest');
+  const timers = delayedTimers(t);
+
+  const controller = node.animateProp('x', 90, { duration: 1000, easing: 'linear' });
+  await sleep(30);
+  assert.equal(controller.state, 'running');
+  // No frame clock: the one timer is the run's deadline, its duration and
+  // 250 ms for an end report that never comes.
+  assert.equal(timers.armed.length, 1, 'timers armed for a native animation: ' + timers.armed.join(', '));
+  assert.ok(timers.armed[0] > 1200 && timers.armed[0] <= 1250, 'a timer of ' + timers.armed[0] + ' ms');
+  assert.equal(renderer.animator.running, false, 'the animator thinks a JS animation is running');
+  assert.equal(renderer.stats().jsFrames, 0);
+  assert.deepEqual(
+    sent().map(({ action, to, from, duration, easing }) => ({ action, to, from, duration, easing })),
+    [{ action: 'start', to: 90, from: 10, duration: 1, easing: 'linear' }],
+  );
+  // Reads are the presentation, estimated from the curve between the start and the target.
+  assert.ok(node.x > 10 && node.x < 90, 'x read ' + node.x + ' 30 ms into a 1 s run');
+
+  device.advance(1000);
+  await microtasks();
+  assert.equal(controller.state, 'stopped');
+  assert.equal(node.x, 90);
+  assert.equal(device(node.dom).translation[0], 90);
+  assert.equal(renderer.animator.running, false);
+});
 
 test('a native run whose stopped report is lost ends at its deadline, at its target', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   t.mock.method(performance, 'now', () => Date.now());
   const warnings = [];
   t.mock.method(console, 'warn', (...args) => warnings.push(args.join(' ')));
-  const { host, sinks } = nativeHost();
-  const renderer = scene(t, host);
+  const renderer = scene(t);
   const node = renderer.createNode({ x: 10, y: 20, w: 40, h: 40, color: 0xff0000ff, parent: renderer.root });
   renderer.flush();
+  await microtasks();
   let idles = 0;
   renderer.on('idle', () => idles++);
+  // The device ends the run; its report never reaches the renderer.
+  device.lose = (handle, field, value) => handle === node.dom && field === 'xState' && value.state === 'stopped';
 
   const sent = Date.now();
   const controller = node.animateProp('x', 90, { duration: 1000, easing: 'linear' });
   let resolvedAt = null;
   void controller.waitUntilStopped().then(() => (resolvedAt = Date.now()));
+  t.mock.timers.tick(0);
+  await microtasks();
   t.mock.timers.tick(1249);
   await microtasks();
   assert.equal(resolvedAt, null, 'the run ended before its deadline');
@@ -167,35 +136,40 @@ test('a native run whose stopped report is lost ends at its deadline, at its tar
   assert.equal(resolvedAt, sent + 1000 + 250);
   assert.equal(controller.state, 'stopped');
   assert.equal(node.x, 90);
-  assert.equal(node.nativeMotionOwned?.has('x') ?? false, false, 'the render thread still owns x');
   t.mock.timers.tick(0);
-  assert.deepEqual(node.dom.props.translation, [90, 20]);
+  await microtasks();
+  assert.deepEqual(device(node.dom).translation, [90, 20]);
   assert.equal(idles, 1);
   assert.deepEqual(warnings.filter((line) => line.includes('ROKU_MOTION_LOST')), ['ROKU_MOTION_LOST x']);
 
   // A report that comes after all changes nothing and is not logged again.
-  const sink = sinks[0];
-  sink.reply({ serial: sink.serial, state: 'stopped', value: 70 });
+  const start = node.dom.props.xRequest;
+  node.dom.props.onXState({ serial: start.serial, state: 'stopped', value: 70 });
   t.mock.timers.tick(2000);
+  await microtasks();
   assert.equal(node.x, 90);
   assert.equal(warnings.filter((line) => line.includes('ROKU_MOTION_LOST')).length, 1);
 });
 
 test('runs in flight share one timer, armed only while a run is in flight', async (t) => {
-  const timers = delayedTimers(t);
-  const { host, sinks } = nativeHost();
-  const renderer = scene(t, host);
+  device.manual();
+  const renderer = scene(t);
   const a = renderer.createNode({ x: 0, y: 0, w: 20, h: 20, parent: renderer.root });
   const b = renderer.createNode({ x: 0, y: 40, w: 20, h: 20, parent: renderer.root });
   renderer.flush();
+  const timers = delayedTimers(t);
   assert.equal(timers.live(), 0);
 
   const first = a.animateProp('x', 90, { duration: 10_000 });
   const second = b.animateProp('x', 90, { duration: 20_000 });
+  // In flight from the flush that sends them.
+  assert.equal(timers.live(), 0);
+  renderer.flush();
   assert.equal(timers.live(), 1);
-  assert.equal(timers.armed(), 1, 'a later deadline armed a timer of its own');
+  assert.equal(timers.armed.length, 1, 'a later deadline armed a timer of its own');
   // An earlier deadline moves the one timer.
   const third = b.animateProp('y', 50, { duration: 5_000 });
+  renderer.flush();
   assert.equal(timers.live(), 1);
   first.stop();
   second.stop();
@@ -205,20 +179,22 @@ test('runs in flight share one timer, armed only while a run is in flight', asyn
 
   // A paused run is not in flight.
   const paused = a.animateProp('x', 0, { duration: 10_000 });
+  renderer.flush();
   assert.equal(timers.live(), 1);
   paused.pause();
   assert.equal(timers.live(), 0, 'a paused run kept a timer');
   paused.start();
   assert.equal(timers.live(), 1);
-  const sink = sinks.at(-1);
-  sink.reply({ serial: sink.serial, state: 'stopped', value: 0 });
+  renderer.flush();
+  await microtasks();
+  device.advance(10_000);
+  await microtasks();
   assert.equal(paused.state, 'stopped');
   assert.equal(timers.live(), 0, 'a timer is armed after the runs settled');
 });
 
 test('destroying a node mid-run resolves waitUntilStopped, on either clock', async (t) => {
-  const { host } = nativeHost();
-  const renderer = scene(t, host);
+  const renderer = scene(t);
   const node = renderer.createNode({ x: 0, y: 0, w: 20, h: 20, parent: renderer.root });
   renderer.flush();
   const js = node.animateProp('scale', 2, { duration: 10_000 });
@@ -241,121 +217,137 @@ test('destroying a node mid-run resolves waitUntilStopped, on either clock', asy
   assert.equal(await Promise.race([ended.then(() => 'resolved'), sleep(500).then(() => 'pending')]), 'resolved');
 });
 
-test('the props a host animates on the render thread are the backend\'s compositorProps', (t) => {
-  // No host: every animation runs on the JavaScript clock.
+test("the props the render thread animates are the backend's compositorProps", (t) => {
+  // No motion component: every animation runs on the JavaScript clock.
   assert.deepEqual(scene(t, {}).capabilities.compositorProps, []);
-  const { host } = nativeHost();
-  host.compositorProps = ['x', 'y', 'alpha'];
-  const capabilities = scene(t, host).capabilities;
+  const capabilities = scene(t, NATIVE).capabilities;
   assert.deepEqual(capabilities.compositorProps, ['x', 'y', 'alpha']);
   assert.equal(capabilities.effects.length, 6);
 });
 
 test('a native run reports its progress and speed by the clock', async (t) => {
-  const { host, sinks } = nativeHost();
-  const renderer = scene(t, host);
+  device.manual();
+  const renderer = scene(t);
   const node = renderer.createNode({ x: 10, y: 20, w: 40, h: 40, color: 0xff0000ff, parent: renderer.root });
   renderer.flush();
 
   // 1000 units in 20 s on the device's linear curve: 50 units per second all the way.
   const controller = node.animateProp('x', 1010, { duration: 20000, easing: 'linear' });
+  renderer.flush();
   await sleep(100);
   assert.ok(controller.progress >= 0.0049 && controller.progress < 1, `progress ${controller.progress} after 100 ms of 20 s`);
   assert.ok(Math.abs(controller.velocity - 50) < 1e-6, `velocity ${controller.velocity}`);
-  // The JavaScript side still holds the starting value: the speed is an estimate from the curve.
-  assert.equal(node.x, 10);
+  // A read in the same turn is the curve at the same clock.
+  assert.ok(Math.abs(node.x - (10 + 1000 * controller.progress)) < 1e-9, `x ${node.x} at progress ${controller.progress}`);
 
   controller.pause();
   assert.equal(controller.velocity, 0);
   controller.start();
-  const sink = sinks[0];
-  sink.reply({ serial: sink.serial, state: 'stopped', value: 1010 });
+  renderer.flush();
+  await microtasks();
+  device.advance(20_000);
+  await microtasks();
   assert.equal(controller.state, 'stopped');
   assert.equal(controller.velocity, 0);
   assert.equal(controller.progress, 0);
+  assert.equal(node.x, 1010);
 });
 
 test('start() on a native run that is over plays it again from where it began', async (t) => {
-  const { host, sinks } = nativeHost();
-  const renderer = scene(t, host);
+  device.manual();
+  const renderer = scene(t);
   const node = renderer.createNode({ x: 10, y: 20, w: 40, h: 40, color: 0xff0000ff, parent: renderer.root });
   renderer.flush();
 
   const controller = node.animate({ x: 90 }, { duration: 1000, easing: 'linear' }).start();
-  const sink = sinks[0];
-  const requests = [];
-  const send = sink.send;
-  sink.send = function (action, serial, to, duration, easing, reply, from) {
-    requests.push({ action, to, duration, from });
-    return send.apply(this, arguments);
-  };
-  sink.reply({ serial: sink.serial, state: 'stopped', value: 90 });
+  renderer.flush();
+  await microtasks();
+  device.advance(1000);
+  await microtasks();
   assert.equal(controller.state, 'stopped');
   assert.equal(node.x, 90);
 
+  const sent = requests(node, 'xRequest');
   controller.start();
   assert.equal(controller.state, 'running');
-  // The render thread is told where to begin; without `from` it would begin at 90, where the node rests.
-  assert.deepEqual(requests, [{ action: 'start', to: 90, duration: 1000, from: 10 }]);
   assert.equal(node.x, 10);
-  sink.reply({ serial: sink.serial, state: 'stopped', value: 90 });
+  renderer.flush();
+  await microtasks();
+  // The render thread is told where to begin; without `from` it would begin at 90, where the node rests.
+  assert.deepEqual(sent().map(({ action, to, duration, from }) => ({ action, to, duration, from })), [
+    { action: 'start', to: 90, duration: 1, from: 10 },
+  ]);
+  assert.equal(device(node.dom).translation[0], 10);
+  device.advance(1000);
+  await microtasks();
   assert.equal(controller.state, 'stopped');
   assert.equal(node.x, 90);
+  assert.equal(device(node.dom).translation[0], 90);
 });
 
-test('stop, pause, resume and restore reach the sink', async (t) => {
-  const { host, sinks } = nativeHost();
-  const renderer = scene(t, host);
+test('stop, pause, resume and restore reach the device', async (t) => {
+  device.manual();
+  const renderer = scene(t);
   const node = renderer.createNode({ x: 0, y: 0, w: 20, h: 20, parent: renderer.root });
   renderer.flush();
 
+  const sent = requests(node, 'alphaRequest');
   const controller = node.animateProp('alpha', 0, { duration: 500 });
-  const sink = sinks[0];
+  renderer.flush();
   controller.pause();
   assert.equal(controller.state, 'paused');
-  assert.equal(sink.calls.at(-1).action, 'pause');
+  renderer.flush();
+  const held = node.alpha;
+  await sleep(20);
+  assert.equal(node.alpha, held, 'a paused run moved');
   controller.start();
-  assert.equal(sink.calls.at(-1).action, 'resume');
-  sink.reply({ serial: sink.serial, state: 'paused', value: 0.75 });
-  assert.equal(node.alpha, 0.75, 'a paused value is published');
-
+  renderer.flush();
+  await sleep(20);
   controller.stop();
   assert.equal(controller.state, 'stopped');
-  assert.equal(sink.calls.at(-1).action, 'stop');
+  renderer.flush();
+  await microtasks();
+  assert.deepEqual(sent().map((request) => request.action), ['start', 'pause', 'resume', 'stop']);
+  const stoppedAt = node.alpha;
+  assert.ok(stoppedAt > 0 && stoppedAt < 1, 'alpha ' + stoppedAt + ' after stop()');
 
   // restore goes back to the value the run started from, at once.
   const second = node.animateProp('alpha', 0.2, { duration: 500 });
-  const restoreSink = sinks.at(-1);
   second.restore();
-  assert.equal(node.alpha, 0.75);
-  assert.equal(restoreSink.calls.at(-1).action, 'start');
-  assert.equal(restoreSink.calls.at(-1).duration, 0);
   assert.equal(second.state, 'stopped');
+  assert.equal(node.alpha, stoppedAt);
+  renderer.flush();
+  await microtasks();
+  // The start never went out; the value it began at is written.
+  assert.deepEqual(sent().map((request) => request.action), ['start', 'pause', 'resume', 'stop']);
+  assert.equal(device(node.dom).opacity, stoppedAt);
 });
 
-test('a property the host refuses falls back to the JS clock', async (t) => {
-  const { host, sinks } = nativeHost();
-  const renderer = scene(t, host);
+/** The motion requests `node` was sent. */
+const motionRequests = (node) => ['xRequest', 'yRequest', 'alphaRequest'].filter((field) => node.dom.props[field] !== undefined);
+
+test('a prop the render thread does not run stays on the JS clock', async (t) => {
+  const renderer = scene(t);
   const node = renderer.createNode({ x: 0, y: 0, w: 20, h: 20, parent: renderer.root });
   renderer.flush();
 
   const controller = node.animateProp('scale', 2, { duration: 20, easing: 'linear' });
-  assert.equal(sinks.length, 0, 'scale was handed to the render thread');
-  assert.equal(renderer.animator.running, true, 'the JS animator did not take the fallback');
+  assert.equal(renderer.animator.running, true, 'the JS animator did not take the prop');
   await controller.waitUntilStopped();
+  assert.deepEqual(motionRequests(node), [], 'scale was handed to the render thread');
   assert.equal(node.scaleX, 2);
   assert.equal(renderer.animator.running, false);
 });
 
 test('a loop stays on the JS clock', async (t) => {
-  const { host, sinks } = nativeHost();
-  const renderer = scene(t, host);
+  const renderer = scene(t);
   const node = renderer.createNode({ x: 0, y: 0, w: 20, h: 20, parent: renderer.root });
   renderer.flush();
 
   const controller = node.animateProp('x', 10, { duration: 5, loop: true });
-  assert.equal(sinks.length, 0, 'a looping animation was handed to the render thread');
   assert.equal(renderer.animator.running, true);
+  renderer.flush();
+  assert.deepEqual(motionRequests(node), [], 'a looping animation was handed to the render thread');
   controller.stop();
   assert.equal(controller.state, 'stopped');
 });
