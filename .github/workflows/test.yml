@@ -73,6 +73,8 @@ jobs:
           node --test tests/native/*.test.mjs
       - working-directory: packages/video
         run: npm test
+      - name: Device lab logic (no device; leases use util-linux flock)
+        run: node --test scripts/lab/tests/*.test.mjs
   browser:
     runs-on: ubuntu-24.04
     defaults:
