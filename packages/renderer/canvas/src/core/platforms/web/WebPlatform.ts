@@ -75,6 +75,11 @@ export class WebPlatform extends Platform {
    * delivered requests the next one from inside it and arms nothing, so a
    * running loop has no timer, and a sleeping, paused, lost or destroyed one
    * has neither timer nor frame: it is not a poll.
+   *
+   * The one exception is an animation inside its delay, which needs no
+   * tick until the delay ends: the loop sleeps through it with one timer
+   * armed a frame before the earliest delay ends, moved or cancelled only
+   * when that changes, and gone with a pause or a stop.
    */
   override startLoop(stage: Stage): void {
     let isIdle = false;
@@ -106,6 +111,11 @@ export class WebPlatform extends Platform {
     let frameHandle = 0;
     let waitTimer: ReturnType<typeof setTimeout> | null = null;
     let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    // A sleeping loop's one timer for the end of the earliest animation
+    // delay, and that end (Infinity when none is armed). It only wakes the
+    // loop: the animation measures its delay on the clock.
+    let wakeTimer: ReturnType<typeof setTimeout> | null = null;
+    let wakeTime = Infinity;
     // The tick running (or the last one, when it requested the next frame)
     // was delivered by an animation frame, so animation frames are coming and
     // a request needs no fallback. False for a tick the fallback ran, and
@@ -164,6 +174,51 @@ export class WebPlatform extends Platform {
       runLoop(stage.platform.getTimeStamp());
     };
 
+    // A frame before the earliest delay ends: wake the loop for it.
+    const onWake = () => {
+      wakeTimer = null;
+      wakeTime = Infinity;
+      stage.wakeLoop();
+    };
+
+    const cancelWake = () => {
+      if (wakeTimer !== null) {
+        clearTimeout(wakeTimer);
+        wakeTimer = null;
+      }
+      wakeTime = Infinity;
+    };
+
+    // Arm, move or cancel the wake timer for the earliest delay end, a
+    // frame before it, so the frame it asks for is in time for the first
+    // step after the delay. True for a delay that ends sooner: the caller
+    // asks for that frame now.
+    const armWake = (): boolean => {
+      const at = stage.animationManager.wakeAt();
+      if (at === wakeTime) {
+        return false;
+      }
+      cancelWake();
+      if (at === Infinity) {
+        return false;
+      }
+      const ms =
+        at - stage.platform.getTimeStamp() - stage.nominalFrameTime();
+      if (ms <= buffer) {
+        return true;
+      }
+      wakeTime = at;
+      wakeTimer = setTimeout(onWake, ms);
+      return false;
+    };
+
+    // The loop stops for a pause: nothing runs until `resumeLoop`, the
+    // delay's wake included.
+    const haltForPause = () => {
+      cancelWake();
+      stage.markLoopPaused();
+    };
+
     // The frame cap's timer ran: request the frame it was holding back.
     const onWait = () => {
       waitTimer = null;
@@ -196,9 +251,18 @@ export class WebPlatform extends Platform {
         clearTimeout(fallbackTimer);
         fallbackTimer = null;
       }
+      cancelWake();
       scheduled = false;
       framed = false;
       return true;
+    };
+
+    // `stage.loopRearm`: an animation left while the loop sleeps, so the
+    // wake timer follows the delays that are left.
+    const rearmLoop = () => {
+      if (wakeTimer !== null && armWake() === true) {
+        stage.wakeLoop();
+      }
     };
 
     // All per-frame work lives in `tick`, deliberately split out of `runLoop`.
@@ -225,7 +289,7 @@ export class WebPlatform extends Platform {
         stage.loopPauseRequested === true &&
         stage.loopPauseImmediate === true
       ) {
-        stage.isLoopPaused = true;
+        haltForPause();
         return;
       }
 
@@ -336,26 +400,34 @@ export class WebPlatform extends Platform {
           (stage.loopPauseRequested === true &&
             stage.loopPauseImmediate === true)
         ) {
-          stage.isLoopPaused = true;
+          haltForPause();
           return;
         }
 
-        // Sleep, unless there is a reason to tick again: an animation is
-        // active (it is stepped every frame, also through a delay in which it
-        // changes nothing), or a listener above dirtied the scene, started
-        // one, or queued an event. Those ran while the loop was awake, when a
-        // wake is a no-op, so this read is what catches them; it is the last
-        // thing the tick does so that nothing can slip in after it. Once
-        // `loopAsleep` is set, every one of these conditions wakes the loop
-        // where it turns true.
+        // Sleep, unless there is a reason to tick again: an animation runs
+        // or its delay ends within a frame, or a listener above dirtied the
+        // scene, started one, or queued an event. Those ran while the loop
+        // was awake, when a wake is a no-op, so this read is what catches
+        // them; it is the last thing the tick does so that nothing can slip
+        // in after it. Once `loopAsleep` is set, every one of these
+        // conditions wakes the loop where it turns true, and the end of a
+        // delay by the wake timer.
         if (stage.needsTick() === true) {
           requestLoop();
-        } else if (stage.loopPauseRequested === true) {
+        } else if (
+          stage.loopPauseRequested === true &&
+          stage.animationManager.activeAnimations.length === 0
+        ) {
           // A pause that waited on an animation, which took its last step in
           // this tick: `pause` above was still false, and no tick is coming
           // to find it true. With nothing left to wait for, it is a pause.
-          stage.isLoopPaused = true;
+          haltForPause();
+        } else if (armWake() === true) {
+          // A delay that ends within a frame.
+          requestLoop();
         } else {
+          // Asleep: through an animation's delay too (a pause waits for
+          // it), which the wake timer ends.
           stage.loopAsleep = true;
         }
         return;
@@ -371,7 +443,7 @@ export class WebPlatform extends Platform {
         pause === true ||
         (stage.loopPauseRequested === true && stage.loopPauseImmediate === true)
       ) {
-        stage.isLoopPaused = true;
+        haltForPause();
         return;
       }
 
@@ -405,7 +477,7 @@ export class WebPlatform extends Platform {
             stage.loopPauseRequested === true &&
             stage.loopPauseImmediate === true
           ) {
-            stage.isLoopPaused = true;
+            haltForPause();
             framed = false;
           } else {
             requestLoop();
@@ -426,6 +498,7 @@ export class WebPlatform extends Platform {
 
     stage.loopResume = restartLoop;
     stage.loopStop = stopLoop;
+    stage.loopRearm = rearmLoop;
     requestLoop();
   }
 

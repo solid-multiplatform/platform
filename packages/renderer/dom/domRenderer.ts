@@ -57,7 +57,19 @@ const supportsCssMask: boolean = supportsStandardMask || supportsWebkitMask;
 
 /** The controllers that are running, in the order they started. */
 const animationTasks: AnimationController[] = [];
-let animationFrameRequested = false;
+/** The frame requested for the tasks; 0 when none is. */
+let animationFrame = 0;
+/**
+ * The timer that wakes the tasks when every one is inside its wait (a
+ * delay, a repeatDelay), and the end of the wait it is armed for: a wait
+ * needs no frame until it ends. Infinity when none is armed.
+ */
+let animationWake: ReturnType<typeof setTimeout> | null = null;
+let animationWakeAt = Infinity;
+/** One 60 fps frame, in ms: how early the wake comes before a wait ends. */
+const ANIMATION_FRAME = 1000 / 60;
+/** `updateAnimations` is stepping the tasks: it asks for what they need at its end. */
+let steppingAnimations = false;
 
 /**
  * The time `start()` and `pause()` read: one value for a whole turn, so
@@ -74,16 +86,76 @@ function turnNow(): number {
   return turnTime;
 }
 
+function cancelAnimationWake() {
+  if (animationWake !== null) {
+    clearTimeout(animationWake);
+    animationWake = null;
+  }
+  animationWakeAt = Infinity;
+}
+
+/** A frame before the earliest wait ends: the frame steps up to its end. */
+function wakeAnimations() {
+  animationWake = null;
+  animationWakeAt = Infinity;
+  if (animationFrame === 0)
+    animationFrame = requestAnimationFrame(updateAnimations);
+}
+
+/**
+ * What the tasks need next, whenever they change or a frame has stepped
+ * them: a frame when one runs or its wait ends within a frame; else one
+ * timer a frame before the earliest wait ends; nothing without tasks.
+ */
 function requestAnimationUpdate() {
-  if (!animationFrameRequested && animationTasks.length > 0) {
-    animationFrameRequested = true;
-    requestAnimationFrame(updateAnimations);
+  if (steppingAnimations) return;
+  let waitsUntil = Infinity;
+  for (let i = 0; i < animationTasks.length; i++) {
+    const task = animationTasks[i]!;
+    const end = task.timeStart + task.wait;
+    if (end < waitsUntil) waitsUntil = end;
+  }
+  const ms = waitsUntil - performance.now() - ANIMATION_FRAME;
+  if (ms <= 0) {
+    cancelAnimationWake();
+    if (animationFrame === 0)
+      animationFrame = requestAnimationFrame(updateAnimations);
+    return;
+  }
+  if (animationFrame !== 0) {
+    cancelAnimationFrame(animationFrame);
+    animationFrame = 0;
+  }
+  if (waitsUntil === animationWakeAt) return;
+  cancelAnimationWake();
+  if (waitsUntil === Infinity) return;
+  animationWakeAt = waitsUntil;
+  animationWake = setTimeout(wakeAnimations, ms);
+}
+
+/**
+ * Stops the tasks of destroyed nodes (a node's subtree, or a renderer's),
+ * which take their frames and wake with them.
+ */
+function stopDestroyedAnimations() {
+  for (let i = animationTasks.length - 1; i >= 0; i--) {
+    const task = animationTasks[i];
+    if (task !== undefined && task.node.destroyed) task.stop();
   }
 }
 
 function updateAnimations(time: number) {
-  animationFrameRequested = false;
+  animationFrame = 0;
+  steppingAnimations = true;
+  try {
+    stepAnimations(time);
+  } finally {
+    steppingAnimations = false;
+  }
+  requestAnimationUpdate();
+}
 
+function stepAnimations(time: number) {
   /*
    tasks are iterated in insertion order
    so that the later task will override the earlier ones
@@ -120,8 +192,6 @@ function updateAnimations(time: number) {
       task.write(task.eased);
     }
   }
-
-  requestAnimationUpdate();
 }
 
 class AnimationController implements lng.IAnimationController {
@@ -259,10 +329,11 @@ class AnimationController implements lng.IAnimationController {
     this.leaveTasks();
     this.pausedTime = turnNow();
     this.state = 'paused';
+    requestAnimationUpdate();
     return this;
   }
   stop() {
-    this.leaveTasks();
+    if (this.leaveTasks()) requestAnimationUpdate();
     this.pausedTime = null;
     this.progress = 0;
     this.state = 'stopped';
@@ -306,11 +377,12 @@ class AnimationController implements lng.IAnimationController {
     });
     return this.stopPromise;
   }
-  private leaveTasks() {
+  /** Leaves the running tasks; false when it was not among them. */
+  private leaveTasks(): boolean {
     const index = animationTasks.indexOf(this);
-    if (index !== -1) {
-      animationTasks.splice(index, 1);
-    }
+    if (index === -1) return false;
+    animationTasks.splice(index, 1);
+    return true;
   }
   on() {
     return this;
@@ -1498,6 +1570,8 @@ export class DOMNode extends EventEmitter implements IRendererNode {
 
   destroy(): void {
     this.markDestroyed();
+    // Their animations end with them, waits and wake included.
+    stopDestroyedAnimations();
     elMap.delete(this);
     const parent = this.props.parent;
     if (parent instanceof DOMNode) {

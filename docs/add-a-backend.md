@@ -72,12 +72,13 @@ for (const c of sceneConformance({
   test('WebGL backend: ' + c.name, c.run);
 ```
 
-That is `packages/platform/tests/webgl/conformance-webgl.test.tsx`. The harness has four members:
+That is `packages/platform/tests/webgl/conformance-webgl.test.tsx`. The harness has five members:
 
 - `create()`: a fresh renderer with an empty root.
 - `settle()`: resolves once the backend has applied pending updates, that is, after a frame.
 - `childrenOf(node)`: the node's children in paint order. The contract has no child list, so each backend reads its own.
 - `scheduled()`, optional: how many frame and timer callbacks have been requested so far. `tests/webgl/conformance-harness.ts` counts them by wrapping `requestAnimationFrame` and `setTimeout`.
+- `gaps`, optional: the backend's known gaps, a case name to the id of the finding that tracks it. Such a case comes back with `gap` set; register it with `test.fails`, so the gap shows in the run and the run turns red the day it is fixed. A name that is no case throws.
 
 The cases check that:
 
@@ -95,6 +96,7 @@ The cases check that:
 - `waitUntilStopped` resolves once per run, also for a prop animated a second time with the same settings object;
 - `loop` runs until stopped, `repeat` is the number of plays, `stopMethod: 'reverse'` plays back to the start, and `delay` and `repeatDelay` hold the animation back; `delay` comes before every lap of a loop and before the way back, and during `repeatDelay` the prop rests at the end value;
 - `start()` on a run that is over plays it again from where it began;
+- a renderer `pause({ immediate: true })`, where the backend has one, holds a `delay` where it was;
 - a spring follows the spring equation on each sampled frame, in position and in `velocity`, with and without a starting velocity, ignores `duration` and `easing`, and lands on its target;
 - `progress` and `velocity` follow a run and are 0 when it is stopped;
 - a spring that replaces a moving animation of its prop starts at that animation's speed, and at its own `velocity` when the prop is at rest;
@@ -102,9 +104,9 @@ The cases check that:
 - `capabilities.effects` holds exactly the effect kinds `createShader` makes, and `capabilities.compositorProps` only props that animate;
 - a `rounded` shader, when declared, is created and attaches to a node;
 - listeners can be added and removed;
-- with `scheduled()`: an idle scene schedules nothing, and neither does an animation that has ended, was stopped, is paused or was never started.
+- with `scheduled()`: an idle scene schedules nothing, and neither does an animation that has ended, was stopped, is paused or was never started; an animation inside its `delay`, at the start or before a lap of a loop, schedules at most two callbacks (a wake near its end), and one stopped or paused inside its delay leaves nothing scheduled.
 
-The easing, colour and delay cases read no wall clock: a linear animation started in the same turn gives the progress of each frame, and the others are compared with where they should be at that progress. So animations started in one turn must step together.
+The easing, colour and delay cases read no wall clock: a linear animation started in the same turn gives the progress of each frame, and the others are compared with where they should be at that progress. So animations started in one turn must step together. The cases that count what a delay schedules read the wall clock only to tell whether a count fell inside the delay; one that a late timer pushed out of it is taken again, three times at most.
 
 `packages/renderer/common/easing.ts` has the contract's easing names and a `cubic-bezier` solver (`easingFunction`). Use it unless your platform runs the curve itself.
 

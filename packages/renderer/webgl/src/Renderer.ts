@@ -97,6 +97,8 @@ export class Renderer extends RendererCore {
   private readonly stopFramePeriod: () => void;
   /** Turns frame deltas into animation steps (animationSnapRate). */
   private readonly snapper = new FrameSnapper();
+  /** platform.now() when the loop last paused: resume() moves delays by the time since. */
+  private pausedAt = 0;
   /** The renderer created the canvas (destroy detaches only that one). */
   private readonly ownsCanvas: boolean;
   /** destroy() ran: a frame still in progress must not touch the backend. */
@@ -278,12 +280,16 @@ export class Renderer extends RendererCore {
     this.fonts.schedule = (callback, ms) => {
       platform.setTimeout(callback, ms);
     };
+    const animations = this.animationManager;
     const loop = new FrameLoop(platform, {
-      needsFrame: () =>
+      // An animation inside its delay needs no frame: the loop sleeps
+      // through the delay and wakes for its end (wakeAt).
+      needsFrame: (until) =>
         this.frameRequested === true ||
-        this.animationManager.hasActive === true ||
-        this.uploadRequested === true,
-      animating: () => this.animationManager.hasActive,
+        this.uploadRequested === true ||
+        animations.dueBy(until) === true,
+      wakeAt: () => animations.wakeAt(),
+      animating: () => animations.hasActive,
       frame: (time, dt, nominal) => {
         this.frame(time, dt, nominal);
       },
@@ -303,6 +309,7 @@ export class Renderer extends RendererCore {
         this.emit('idle');
       },
       paused: () => {
+        this.pausedAt = platform.now();
         this.snapper.reset();
         // Asleep, the telemetry would go on closing samples on its timer:
         // nothing is sampled until resume() (1.10).
@@ -334,6 +341,10 @@ export class Renderer extends RendererCore {
     this.snapper.period = frameTime(s.animationSnapRate);
     loop.wakeFallbackDelay = s.wakeFallbackDelay;
     this.loop = loop;
+    // A stopped or paused animation takes its delay's wake with it.
+    animations.onInactive = () => {
+      loop.rearm();
+    };
     // No restore: the context is gone for good and the app reloads (1.10).
     backend.onContextLost = () => {
       // Latched: an app that calls preventDefault() on webglcontextlost lets
@@ -841,6 +852,8 @@ export class Renderer extends RendererCore {
   /** Restart a paused loop with a fresh frame, or cancel a pause still waiting on animations. */
   resume(): void {
     if (this.loop.resume() === true) {
+      // Delays stood still while paused, as running animations did.
+      this.animationManager.shift(this.platform.now() - this.pausedAt);
       // The telemetry starts a new burst, so the first frame after the
       // pause is not paired with a delta, and its timer again (the pause
       // halted it).

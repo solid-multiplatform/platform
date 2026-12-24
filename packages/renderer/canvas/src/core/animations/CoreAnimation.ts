@@ -103,6 +103,8 @@ export function createAnimation(
     duration: spring !== null ? spring.duration : (settings.duration ?? 0),
     delay,
     delayFor: delay,
+    waitEnd: -Infinity,
+    anchorWait: false,
     progress: 0,
     loop: settings.loop ?? false,
     repeat: settings.repeat ?? 0,
@@ -130,6 +132,11 @@ export function createAnimation(
 
     start() {
       if (this.state !== 'running' && this.state !== 'scheduled') {
+        // Before the registration, which wakes the loop: its tick reads it.
+        const delayFor = this.delayFor;
+        this.waitEnd =
+          delayFor > 0 ? this.manager.clock() + delayFor : -Infinity;
+        this.anchorWait = delayFor > 0;
         this.manager.registerAnimation(this);
         this.state = 'scheduled';
       }
@@ -146,6 +153,8 @@ export function createAnimation(
       this.progress = 0;
       this.eased = 0;
       this.delayFor = this.delay;
+      this.waitEnd = -Infinity;
+      this.anchorWait = false;
       this.repeatsLeft = Math.max(1, this.repeat) - 1;
       this.state = 'stopped';
       if (resolve) {
@@ -155,6 +164,15 @@ export function createAnimation(
     },
 
     pause() {
+      // Inside a wait, what is left of it is what start() waits.
+      if (
+        this.waitEnd > -Infinity &&
+        (this.state === 'running' || this.state === 'scheduled')
+      ) {
+        const left = this.waitEnd - this.manager.clock();
+        this.delayFor = left > 0 ? left : 0;
+      }
+      this.waitEnd = -Infinity;
       this.manager.unregisterAnimation(this);
       this.state = 'paused';
       return this;

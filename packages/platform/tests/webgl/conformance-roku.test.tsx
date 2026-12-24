@@ -12,5 +12,14 @@ for (const c of sceneConformance({
   settle,
   childrenOf: (node) => (node as unknown as { children: SceneNode[] }).children,
   scheduled,
+  // Known gaps: the case, and the finding that tracks it.
+  gaps: {
+    'a delayed animation schedules no frames while it waits':
+      'roku-renderer-14',
+    'a looping animation sleeps through the delay of every lap':
+      'roku-renderer-14',
+  },
 }))
-  test('SceneGraph backend: ' + c.name, c.run);
+  if (c.gap === undefined) test('SceneGraph backend: ' + c.name, c.run);
+  // A known gap fails until it is fixed, and then turns the run red.
+  else test.fails(`SceneGraph backend: ${c.name} (gap ${c.gap})`, c.run);

@@ -157,7 +157,9 @@ export interface SceneAnimationSettings {
   /**
    * The wait before the first play, before every lap of a `loop`, and
    * before the way back of `stopMethod: 'reverse'`. Not the wait between the
-   * plays of a `repeat`: that is `repeatDelay`.
+   * plays of a `repeat`: that is `repeatDelay`. No wait draws or schedules a
+   * frame: a backend sleeps through it and wakes near its end. A renderer
+   * pause holds it where it is.
    */
   delay: number;
   /**

@@ -11,4 +11,6 @@ for (const c of sceneConformance({
   childrenOf: (node) => (node as unknown as { children: SceneNode[] }).children,
   scheduled,
 }))
-  test('WebGL backend: ' + c.name, c.run);
+  if (c.gap === undefined) test('WebGL backend: ' + c.name, c.run);
+  // A known gap fails until it is fixed, and then turns the run red.
+  else test.fails(`WebGL backend: ${c.name} (gap ${c.gap})`, c.run);

@@ -43,8 +43,15 @@ export class WebPlatform extends Platform {
     cancelAnimationFrame(handle);
   }
 
-  override setTimeout(callback: () => void, ms: number): void {
-    setTimeout(callback, ms);
+  override setTimeout(
+    callback: () => void,
+    ms: number,
+  ): ReturnType<typeof setTimeout> {
+    return setTimeout(callback, ms);
+  }
+
+  override clearTimeout(handle: unknown): void {
+    clearTimeout(handle as ReturnType<typeof setTimeout>);
   }
 
   /** document.hidden (unprefixed since Chrome 33). */

@@ -18,7 +18,24 @@ export interface AnimationConfig extends IAnimationController {
   node: CoreNode;
   duration: number;
   lastRunTime: number;
+  /**
+   * The wait the next `start()` begins with, in ms: `delay` after `stop()`,
+   * what was left of a wait at `pause()`.
+   */
   delayFor: number;
+  /**
+   * While active: when the current wait (`delay`, `repeatDelay`) ends, on
+   * the manager's clock; -Infinity once the animation runs. A wait is a
+   * deadline, not steps: the loop sleeps through it and wakes for the
+   * earliest one (`AnimationManager.wakeAt`).
+   */
+  waitEnd: number;
+  /**
+   * `start()` began a wait that the first update anchors: it counts from one
+   * step before that tick, so animations started between the same two ticks
+   * end their delays together. `waitEnd` until then is the clock's estimate.
+   */
+  anchorWait: boolean;
   delay: number;
   progress: number;
   loop: boolean;
@@ -63,6 +80,15 @@ export interface AnimationConfig extends IAnimationController {
 export class AnimationManager {
   activeAnimations: AnimationConfig[] = [];
 
+  /** The time of the frame being stepped: the Stage writes it before `update`. */
+  now = 0;
+
+  /**
+   * The current time, on the frames' clock: where `start()` and `pause()`
+   * read it. The Stage points it at the platform's; by hand, it is `now`.
+   */
+  clock: () => number = () => this.now;
+
   /**
    * Called when an animation joins the active list. The Stage points it at
    * its loop wake: the loop runs while an animation is active and sleeps
@@ -70,6 +96,49 @@ export class AnimationManager {
    * nothing else would ask for the tick that steps it.
    */
   onActive: (() => void) | null = null;
+
+  /**
+   * Called when an animation leaves the active list (stop(), pause(), its
+   * end). The Stage points it at the loop, whose wake timer then follows
+   * the delays that are left.
+   */
+  onInactive: (() => void) | null = null;
+
+  /**
+   * An active animation needs a tick by `until`, on the manager's clock:
+   * it runs, or its delay ends by then. One that waits longer needs none:
+   * the loop sleeps and wakes for it at `wakeAt()`.
+   */
+  dueBy(until: number): boolean {
+    const active = this.activeAnimations;
+    for (let i = 0; i < active.length; i++) {
+      if (active[i]!.waitEnd <= until) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** When the earliest delay of an active animation ends; Infinity when none waits. */
+  wakeAt(): number {
+    const active = this.activeAnimations;
+    let at = Infinity;
+    for (let i = 0; i < active.length; i++) {
+      const end = active[i]!.waitEnd;
+      if (end > -Infinity && end < at) {
+        at = end;
+      }
+    }
+    return at;
+  }
+
+  /** Move every delay `ms` later: the time a paused loop stood still. */
+  shift(ms: number) {
+    const active = this.activeAnimations;
+    for (let i = 0; i < active.length; i++) {
+      active[i]!.waitEnd += ms;
+    }
+  }
 
   registerAnimation(animation: AnimationConfig) {
     if (!this.activeAnimations.includes(animation)) {
@@ -84,6 +153,9 @@ export class AnimationManager {
     const idx = this.activeAnimations.indexOf(animation);
     if (idx !== -1) {
       this.activeAnimations.splice(idx, 1);
+      if (this.onInactive !== null) {
+        this.onInactive();
+      }
     }
   }
 
@@ -100,14 +172,24 @@ export class AnimationManager {
       const { duration, loop } = anim;
       let remainingDt = dt;
 
-      if (anim.delayFor > 0) {
-        anim.delayFor -= remainingDt;
-        if (anim.delayFor >= 0) {
+      if (anim.anchorWait === true) {
+        anim.anchorWait = false;
+        anim.waitEnd = this.now - remainingDt + anim.delayFor;
+      }
+      const waitEnd = anim.waitEnd;
+      if (waitEnd > -Infinity) {
+        const late = this.now - waitEnd;
+        if (late < 0) {
           continue;
-        } else {
-          remainingDt = -anim.delayFor;
-          anim.delayFor = 0;
         }
+        // The run began `late` ms ago, within this frame's step when a
+        // frame came by the end of the delay; a wake that came later begins
+        // one step in.
+        if (late < remainingDt) {
+          remainingDt = late;
+        }
+        anim.waitEnd = -Infinity;
+        anim.delayFor = 0;
       }
 
       if (anim.state === 'scheduled') {
@@ -124,7 +206,7 @@ export class AnimationManager {
       if (anim.progress >= 1) {
         if (loop) {
           anim.progress = anim.progress % 1;
-          anim.delayFor = anim.delay;
+          this.waitFor(anim, anim.delay);
         } else {
           anim.progress = 1;
           isFinished = true;
@@ -138,11 +220,11 @@ export class AnimationManager {
         if (anim.stopMethod === 'reverse') {
           this.reverseValues(anim);
           anim.progress = 0;
-          anim.delayFor = anim.delay;
+          this.waitFor(anim, anim.delay);
         } else if (anim.repeatsLeft > 0) {
           anim.repeatsLeft--;
           anim.progress = 0;
-          anim.delayFor = anim.repeatDelay;
+          this.waitFor(anim, anim.repeatDelay);
           if (anim.reverses) {
             // Back to the forward leg, to play out and back again.
             this.reverseValues(anim);
@@ -153,6 +235,12 @@ export class AnimationManager {
         }
       }
     }
+  }
+
+  /** A wait of `ms` from this frame: before a lap, a repeat, the way back. */
+  private waitFor(anim: AnimationConfig, ms: number) {
+    anim.delayFor = ms;
+    anim.waitEnd = ms > 0 ? this.now + ms : -Infinity;
   }
 
   private applyValues(anim: AnimationConfig) {

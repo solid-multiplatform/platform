@@ -1,9 +1,14 @@
 // The uncapped WebGL frame loop's arming and disarming: one animation frame
-// while a frame is needed, none once the scene is idle, and the display's
-// frame period as the wake frame's nominal step.
+// while a frame is needed, none once the scene is idle, the display's frame
+// period as the wake frame's nominal step, and one timer, no frames, through
+// an animation's delay.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { FrameLoop } from '../dist/webgl/src/core/loop.js';
+import { Animation } from '../dist/webgl/src/core/animation/Animation.js';
+import { AnimationManager } from '../dist/webgl/src/core/animation/AnimationManager.js';
+import { NodeStore } from '../dist/webgl/src/core/nodes/NodeStore.js';
+import { F_STRIDE, F_X } from '../dist/webgl/src/core/nodes/NodeLayout.js';
 
 const NOMINAL_60 = 100 / 6;
 
@@ -22,8 +27,12 @@ class FakePlatform {
     this.raf = this.raf.filter((entry) => entry.id !== id);
   }
   setTimeout(callback, ms) {
-    this.timers.push({ callback, ms });
-    return this.timers.length;
+    const id = this.nextId++;
+    this.timers.push({ id, callback, ms, at: this.clock + ms });
+    return id;
+  }
+  clearTimeout(id) {
+    this.timers = this.timers.filter((entry) => entry.id !== id);
   }
   now() {
     return this.clock;
@@ -34,12 +43,26 @@ class FakePlatform {
   runNext(time) {
     const entry = this.raf.shift();
     assert.ok(entry, 'an animation frame was requested');
+    if (time > this.clock) this.clock = time;
     entry.callback(time);
   }
   runTimers() {
     const timers = this.timers;
     this.timers = [];
     for (const timer of timers) timer.callback();
+  }
+  /** The clock moves to `time`, and the timers due by then run in order. */
+  advance(time) {
+    for (;;) {
+      const due = this.timers
+        .filter((entry) => entry.at <= time)
+        .sort((a, b) => a.at - b.at)[0];
+      if (due === undefined) break;
+      this.timers = this.timers.filter((entry) => entry !== due);
+      if (due.at > this.clock) this.clock = due.at;
+      due.callback();
+    }
+    this.clock = time;
   }
 }
 
@@ -48,6 +71,7 @@ function scene({ needs = true, stayNeeds = false } = {}) {
   const state = { needs, idle: 0, paused: 0, maintenance: 0 };
   const host = {
     needsFrame: () => state.needs,
+    wakeAt: () => Infinity,
     animating: () => false,
     frame(time, dt, nominal) {
       frames.push({ time, dt, nominal });
@@ -147,4 +171,184 @@ test('stop() cancels the pending frame and schedules nothing more', () => {
   assert.equal(platform.raf.length, 0);
   loop.schedule();
   assert.equal(platform.raf.length, 0);
+});
+
+/**
+ * A loop over a real animation manager, wired as the Renderer wires them:
+ * a frame steps the animations at its time, and a frame is needed while
+ * one runs or its delay ends within a frame.
+ */
+function animated() {
+  const platform = new FakePlatform();
+  platform.clock = 1000;
+  const nodes = new NodeStore(8);
+  const manager = new AnimationManager();
+  manager.clock = () => platform.now();
+  const node = { id: nodes.alloc(), renderer: { nodes }, shader: null };
+  const other = { id: nodes.alloc(), renderer: { nodes }, shader: null };
+  const state = { requested: false, frames: 0, idle: 0 };
+  const loop = new FrameLoop(platform, {
+    needsFrame: (until) => state.requested || manager.dueBy(until),
+    wakeAt: () => manager.wakeAt(),
+    animating: () => manager.hasActive,
+    frame(time, dt, nominal) {
+      state.frames++;
+      state.requested = false;
+      manager.now = time;
+      manager.maxFirstStep = nominal;
+      manager.step(dt);
+    },
+    idle: () => state.idle++,
+    paused() {},
+    maintain() {},
+    error: (error) => {
+      throw error;
+    },
+  });
+  loop.wakeFallbackDelay = 0;
+  // As requestRender: the registering frame draws.
+  manager.onActive = () => {
+    state.requested = true;
+    loop.schedule();
+  };
+  manager.onInactive = () => loop.rearm();
+  const x = (of = node) => nodes.f64[of.id * F_STRIDE + F_X];
+  const animate = (settings, of = node) =>
+    new Animation(manager, of, { x: 100 }, { duration: 100, ...settings });
+  /** The timers other than idle maintenance's (0 ms). */
+  const wakes = () => platform.timers.filter((entry) => entry.ms > 0);
+  return { platform, loop, manager, state, x, animate, wakes, other };
+}
+
+test('a delay of 1000 ms arms one timer and no frame until it fires', () => {
+  const { platform, state, x, animate, wakes } = animated();
+  const animation = animate({ delay: 1000 }).start();
+  assert.equal(platform.raf.length, 1, 'the start asks for one frame');
+  // The delay counts from the start as the run does: from one step before
+  // its first frame, which is the vsync after the start. It ends at 2000.
+  const first = 1000 + NOMINAL_60;
+  platform.runNext(first);
+  assert.equal(state.idle, 1, 'the loop sleeps inside the delay');
+  assert.equal(platform.raf.length, 0, 'no frame inside the delay');
+  assert.equal(wakes().length, 1, 'one wake timer');
+  const ms = wakes()[0].ms;
+  assert.ok(ms >= 1000 - 2 * NOMINAL_60 - 1e-9 && ms <= 1000, 'timer ms ' + ms);
+  // A nominal frame before the end.
+  assert.ok(Math.abs(first + ms - (2000 - NOMINAL_60)) < 1e-9);
+  // Time passes inside the delay: nothing is asked for.
+  platform.advance(1900);
+  assert.equal(platform.raf.length, 0, 'no frame before the timer');
+  assert.equal(x(), 0);
+  // The timer asks for one frame; the step after the end moves x by the
+  // time since the delay ended, not by the time slept.
+  platform.advance(2000 - NOMINAL_60 + 0.5);
+  assert.equal(platform.raf.length, 1, 'the timer asks for a frame');
+  assert.equal(wakes().length, 0, 'the timer is gone');
+  platform.runNext(2000 - NOMINAL_60 + 1);
+  assert.equal(x(), 0, 'still inside the delay');
+  assert.equal(platform.raf.length, 1, 'a frame for the end of the delay');
+  platform.runNext(2010);
+  assert.ok(Math.abs(x() - 10) < 1e-9, 'x 10 ms after the delay: ' + x());
+  for (let time = 2026; animation.state !== 'stopped'; time += 16) {
+    platform.runNext(time);
+  }
+  assert.equal(x(), 100);
+  assert.equal(platform.raf.length, 0, 'no frame after the end');
+  assert.equal(wakes().length, 0, 'no timer after the end');
+});
+
+test('stop(), pause() or restore() inside the delay leave no timer and no frame', () => {
+  for (const leave of ['stop', 'pause', 'restore']) {
+    const { platform, loop, animate, wakes } = animated();
+    const animation = animate({ delay: 1000 }).start();
+    platform.runNext(1010);
+    assert.equal(wakes().length, 1, leave + ': one wake timer');
+    animation[leave]();
+    assert.equal(wakes().length, 0, leave + ': the wake timer is cancelled');
+    assert.equal(platform.raf.length, 0, leave + ': no frame');
+    platform.advance(5000);
+    assert.equal(platform.raf.length, 0, leave + ': nothing woke the loop');
+    loop.stop();
+  }
+});
+
+test('a run paused inside its delay waits out the rest of it when started again', () => {
+  const { platform, x, animate, wakes } = animated();
+  const animation = animate({ delay: 1000 }).start();
+  platform.runNext(1000 + NOMINAL_60);
+  platform.advance(1400);
+  animation.pause();
+  platform.advance(9000);
+  animation.start();
+  // 600 ms of the delay were left: it ends at 9600.
+  platform.runNext(9000 + NOMINAL_60);
+  assert.equal(wakes().length, 1, 'one wake timer');
+  assert.ok(
+    Math.abs(9000 + NOMINAL_60 + wakes()[0].ms - (9600 - NOMINAL_60)) < 1e-9,
+    'the timer wakes the loop a frame before 9600',
+  );
+  platform.advance(9600 - NOMINAL_60 + 0.5);
+  platform.runNext(9590);
+  platform.runNext(9606);
+  assert.ok(Math.abs(x() - 6) < 1e-9, 'x 6 ms after the delay: ' + x());
+});
+
+test('a loop sleeps through the delay of every lap', () => {
+  const { platform, loop, state, animate, wakes } = animated();
+  const animation = animate({ delay: 300, duration: 50, loop: true }).start();
+  let time = 1000;
+  platform.runNext(time);
+  for (let lap = 0; lap < 3; lap++) {
+    assert.equal(platform.raf.length, 0, 'no frame inside the delay');
+    assert.equal(wakes().length, 1, 'one wake timer for the delay');
+    const idle = state.idle;
+    // The timer, a frame before the end, then frames through the lap.
+    platform.advance(platform.timers.find((entry) => entry.ms > 0).at);
+    time = platform.clock;
+    while (platform.raf.length > 0) {
+      time += NOMINAL_60;
+      platform.runNext(time);
+    }
+    assert.equal(state.idle, idle + 1, 'the loop slept again after the lap');
+  }
+  animation.stop();
+  assert.equal(wakes().length, 0);
+  loop.stop();
+});
+
+test('a delayed animation started beside a running one does not end the burst', () => {
+  const { platform, animate, wakes } = animated();
+  animate({}).start();
+  const delayed = animate({ delay: 50 }).start();
+  let time = 1000;
+  for (; delayed.state !== 'running'; time += NOMINAL_60) {
+    assert.equal(platform.raf.length, 1, 'a frame for the running animation');
+    platform.runNext(time);
+  }
+  assert.equal(wakes().length, 0, 'no wake timer while frames come');
+});
+
+test('stop() of the loop cancels the wake timer', () => {
+  const { platform, loop, animate, wakes } = animated();
+  animate({ delay: 1000 }).start();
+  platform.runNext(1010);
+  assert.equal(wakes().length, 1);
+  loop.stop();
+  assert.equal(wakes().length, 0);
+  assert.equal(platform.raf.length, 0);
+});
+
+test('delays started between the same two frames end in the same frame', () => {
+  const { platform, x, animate, other } = animated();
+  const first = animate({ delay: 300 }).start();
+  // Started 9 ms later, in another task before the next frame.
+  platform.clock = 1009;
+  const second = animate({ delay: 300 }, other).start();
+  let time = 1000 + NOMINAL_60;
+  for (; first.state !== 'running'; time += NOMINAL_60) {
+    platform.advance(time);
+    if (platform.raf.length > 0) platform.runNext(time);
+  }
+  assert.equal(second.state, 'running');
+  assert.equal(x(other), x(), 'the two run as one');
 });

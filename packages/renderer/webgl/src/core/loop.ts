@@ -22,9 +22,19 @@ const NO_FRAME = -1;
 
 /** What the loop asks of its owner (the Renderer). */
 export interface LoopHost {
-  /** A frame is needed: frameRequested, or an animation is active. */
-  needsFrame(): boolean;
-  /** An animation is active: a pause waits until none is. */
+  /**
+   * A frame is needed by `until`, a time on the frame clock one nominal
+   * frame after the frame being decided on: frameRequested, an upload, or
+   * an animation that runs or whose delay ends by then.
+   */
+  needsFrame(until: number): boolean;
+  /**
+   * When the earliest delay of an active animation ends, on `now()`'s
+   * clock; Infinity when none waits. A loop with no frame needed sleeps
+   * through it, on one timer that wakes it a nominal frame before.
+   */
+  wakeAt(): number;
+  /** An animation is active, waiting or not: a pause waits until none is. */
   animating(): boolean;
   /**
    * Draw one frame at animation-frame time `time`, `dt` ms after the last.
@@ -58,6 +68,12 @@ export interface LoopHost {
  * leaves nothing to do puts the loop to sleep (no idle polling): `idle` is
  * emitted and maintenance runs from a timer. The first frame after a sleep
  * or a resume steps one frame, not the time slept.
+ *
+ * An animation inside its delay needs no frame until the delay ends: the
+ * loop sleeps through it as through any idle period, with one timer armed
+ * a nominal frame before the earliest delay ends (`LoopHost.wakeAt`), and
+ * moved or cancelled only when that changes. The timer only asks for a
+ * frame; the animation measures its delay on the clock, not in steps.
  *
  * Some hosts (Xumo's WPE) stop delivering animation frames once none has
  * been requested for a while, until input arrives. A request made while no
@@ -117,6 +133,19 @@ export class FrameLoop {
    * otherwise). Cleared when the timer runs.
    */
   private maintenanceQueued = false;
+  /**
+   * The delay end the wake timer is armed for (`LoopHost.wakeAt`);
+   * Infinity when none is armed.
+   */
+  private wakeTime = Infinity;
+  /** The wake timer's handle, for `platform.clearTimeout`. */
+  private wakeHandle: unknown = undefined;
+  /**
+   * Bumped whenever the wake timer is cancelled or re-armed: a timer runs
+   * its wake only while its number is current, so one a host could not
+   * cancel does nothing.
+   */
+  private wakeSerial = 0;
   /** Pacing grid (1.10 WebPlatform lastFrameTime). */
   private grid = 0;
   /** Time of the last drawn frame; -1 after a sleep or a resume. */
@@ -190,14 +219,18 @@ export class FrameLoop {
       // write only calls onDirty on the clean-to-dirty transition, and a
       // crashed update() can leave frameRequested latched true), freezing
       // the app.
-      if (this.host.needsFrame() === true) {
+      if (this.host.needsFrame(t + this.nominal()) === true) {
         this.schedule();
       } else {
         // Nothing left to do: the loop sleeps without the idle transition
         // (no idle event, no maintenance until a later frame goes idle),
         // and the next frame takes the nominal delta rather than the time
-        // since `time` above, which would be huge or negative.
+        // since `time` above, which would be huge or negative. A delay
+        // still wakes it.
         this.last = -1;
+        if (this.paused === false && this.stopped === false) {
+          this.armWake();
+        }
       }
       if (this.pending === false) {
         this.framed = false;
@@ -271,10 +304,27 @@ export class FrameLoop {
     return true;
   }
 
+  /**
+   * An animation left the active list (stopped, paused, ended): the wake
+   * timer follows the delays that are left, and goes with the last. Only a
+   * sleeping loop's: a frame pending or running re-arms it at its own end.
+   */
+  rearm(): void {
+    if (
+      this.wakeTime === Infinity ||
+      this.pending === true ||
+      this.inFrame === true
+    ) {
+      return;
+    }
+    this.armWake();
+  }
+
   /** Stop for good (context loss, destroy). */
   stop(): void {
     this.stopped = true;
     this.pending = false;
+    this.cancelWake();
     // Awaited no more: a fallback timer armed for it does nothing.
     const handle = this.handle;
     if (handle !== NO_FRAME) {
@@ -290,11 +340,13 @@ export class FrameLoop {
     const host = this.host;
     if (this.pauseRequested === true && this.pauseImmediate === true) {
       this.paused = true;
+      this.cancelWake();
       host.paused();
       return;
     }
-    if (host.needsFrame() === true) {
-      const target = this.targetFrameTime;
+    const target = this.targetFrameTime;
+    const nominal = target > 0 ? target : this.nominalFrameTime;
+    if (host.needsFrame(time + nominal) === true) {
       if (target > 0) {
         const elapsed = time - this.grid;
         if (
@@ -333,7 +385,6 @@ export class FrameLoop {
       const last = this.last;
       this.last = time;
       this.asleep = false;
-      const nominal = target > 0 ? target : this.nominalFrameTime;
       this.inFrame = true;
       host.frame(time, last < 0 ? nominal : time - last, nominal);
       this.inFrame = false;
@@ -351,10 +402,11 @@ export class FrameLoop {
     }
     if (this.pauseRequested === true && host.animating() === false) {
       this.paused = true;
+      this.cancelWake();
       host.paused();
       return;
     }
-    if (host.needsFrame() === true) {
+    if (host.needsFrame(time + nominal) === true) {
       this.schedule();
       return;
     }
@@ -367,6 +419,68 @@ export class FrameLoop {
       }
       host.idle();
     }
+    // Asleep, unless an idle listener asked for a frame (its end re-arms):
+    // an animation inside its delay wakes the loop near the delay's end.
+    // The idle listener may also have stopped the loop or paused it.
+    if (
+      this.pending === false &&
+      (this.stopped as boolean) === false &&
+      (this.paused as boolean) === false
+    ) {
+      this.armWake();
+    }
+  }
+
+  /** One frame at the loop's pace: the cap's period, or the nominal frame. */
+  private nominal(): number {
+    const target = this.targetFrameTime;
+    return target > 0 ? target : this.nominalFrameTime;
+  }
+
+  /**
+   * Arm, move or cancel the wake timer for the host's earliest delay end,
+   * a nominal frame before it: the frame it asks for is then in time for
+   * the first step after the delay. A delay that ends sooner than that
+   * asks for the frame now.
+   */
+  private armWake(): void {
+    const at = this.host.wakeAt();
+    if (at === this.wakeTime) {
+      return;
+    }
+    this.cancelWake();
+    if (at === Infinity) {
+      return;
+    }
+    const ms = at - this.platform.now() - this.nominal();
+    if (ms <= BUFFER) {
+      this.schedule();
+      return;
+    }
+    this.wakeTime = at;
+    const serial = this.wakeSerial;
+    // One closure per arming, which is once per sleep at most.
+    this.wakeHandle = this.platform.setTimeout(() => {
+      if (serial !== this.wakeSerial) {
+        return;
+      }
+      this.wakeSerial++;
+      this.wakeTime = Infinity;
+      this.wakeHandle = undefined;
+      this.schedule();
+    }, ms);
+  }
+
+  /** Cancel the wake timer, if one is armed. */
+  private cancelWake(): void {
+    if (this.wakeTime === Infinity) {
+      return;
+    }
+    this.wakeSerial++;
+    this.wakeTime = Infinity;
+    const handle = this.wakeHandle;
+    this.wakeHandle = undefined;
+    this.platform.clearTimeout(handle);
   }
 
   /** Too early for the cap: come back in `ms` (a timer, then an animation frame). */
