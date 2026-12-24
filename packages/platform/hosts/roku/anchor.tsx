@@ -29,7 +29,7 @@ import {
 } from '@solid-multiplatform/platform/services';
 import { SceneGraphRenderer } from '@solid-multiplatform/renderer/roku';
 import { rokuEditorHost } from './editor';
-import { createKeySource } from './keys';
+import { createKeySource, type RokuKeyRepeat } from './keys';
 import { createNativeTextEntry } from './native-text-entry';
 import { reportError } from './report';
 import { createRokuMotionHost } from './native-motion';
@@ -49,6 +49,14 @@ export interface RokuHostOptions {
    * Defaults to true; `false` keeps every property on the JS clock.
    */
   nativeMotion?: boolean;
+  /**
+   * How a held key repeats. SceneGraph sends one press and one release for
+   * a held key, so the host repeats it: a `keydown` with `repeat` set after
+   * `delay` ms (400), then every `interval` ms (110), while the app consumes
+   * the repeats. `keys` lists the keys that repeat (the four arrows). `false`
+   * sends one `keydown` per press.
+   */
+  keyRepeat?: RokuKeyRepeat | false;
 }
 
 /** The app failed to start: say so on screen instead of leaving it black. */
@@ -120,7 +128,7 @@ export function createAnchor(
         }
       });
       const root = createElement('group');
-      const keys = createKeySource();
+      const keys = createKeySource(options.keyRepeat);
       // The router's stack lives here: Roku has no browser history to read.
       const history = createMemoryHistory();
       // One Back dispatcher beside it. Screen history registers the
@@ -282,6 +290,7 @@ export function createAnchor(
         try {
           stop?.();
         } finally {
+          keys.dispose();
           text.dispose();
           removeServices?.();
           setTaskRoot(undefined);
@@ -291,6 +300,12 @@ export function createAnchor(
         <KeyHandler
           handleAllKeys
           gainFocus
+          // Focus moved elsewhere in SceneGraph: a key that is down now
+          // releases there. (A dialog on `scene.dialog` leaves this node in
+          // the focus chain; the keyboard dialog releases keys as it opens.)
+          onFocusedChild={(child) => {
+            if (child == null) keys.releaseAll();
+          }}
           onKeyEvent={({ key, press }) => {
             // The system keyboard dialog has the remote while it is open.
             if (text.ownsInput()) return;

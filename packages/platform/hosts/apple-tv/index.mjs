@@ -1,4 +1,5 @@
 import { Application } from '@nativescript/core';
+import { Canvas } from '@nativescript/canvas';
 import { bindRemote } from '@solid-multiplatform/platform/nativescript';
 import { installServices } from '@solid-multiplatform/platform/services';
 import { appleServices } from '../nativescript/providers/apple/manifest.ts';
@@ -7,6 +8,7 @@ import { captureAppleLinks } from '../apple/links.mjs';
 import { runNativeApp } from '../nativescript/boot.mjs';
 import { bindTVViewport } from '../nativescript/tv-viewport.mjs';
 import { observeSafeArea } from '../nativescript/viewport.mjs';
+import { bindAppleCanvas } from '../apple/platform.ts';
 
 export function runAppleTV(loadApp, options = {}) {
   const links = captureAppleLinks(Application.ios);
@@ -14,6 +16,11 @@ export function runAppleTV(loadApp, options = {}) {
     'apple-tv',
     loadApp,
     (canvas, bridge, platform, root, _history, back) => {
+      // The renderer's platform: frames from a display link that sleeps
+      // while the scene is idle, private canvases for SVG.
+      const unbindPlatform = bindAppleCanvas(canvas, {
+        createCanvas: () => Canvas.createCustomView(),
+      });
       // Lazy providers: nothing is constructed until the app uses a service.
       // The key bridge is the app's key source, so the key-events service
       // (shortcuts, media keys) listens on it.
@@ -43,6 +50,7 @@ export function runAppleTV(loadApp, options = {}) {
         stopViewport();
         remote.unbind();
         removeServices();
+        unbindPlatform();
       };
     },
     options,
