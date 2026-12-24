@@ -270,11 +270,12 @@ v.describe('device services', () => {
     define('wakeLock', {
       request: async () => {
         actions.push('requested');
-        return {
+        // A WakeLockSentinel is an EventTarget: the browser fires `release`.
+        return Object.assign(new EventTarget(), {
           release: async () => {
             actions.push('released');
           },
-        };
+        });
       },
     });
     await keepAwake(true);
@@ -495,7 +496,9 @@ v.describe('device services', () => {
     v.it('keepAwake: navigator.wakeLock.request', async () => {
       const released = v.vi.fn(async () => {});
       const api = fake(navigator, 'wakeLock', {
-        request: v.vi.fn(async () => ({ release: released })),
+        request: v.vi.fn(async () =>
+          Object.assign(new EventTarget(), { release: released }),
+        ),
       });
       await expectSameTurn(api.request, () => keepAwake(true));
       await expectSameTurn(released, () => keepAwake(false));

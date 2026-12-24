@@ -24,6 +24,7 @@ mod notify;
 mod runtime;
 #[cfg(all(feature = "secure-storage", target_os = "linux"))]
 mod secrets;
+mod stats;
 mod storage;
 mod system;
 mod testing;
@@ -234,6 +235,8 @@ unsafe fn compile(input: &str, output: &str) -> ! {
 fn main() {
     // The clock starts with the process: `performance.now()` counts from here.
     runtime::now_ns();
+    // Before any thread starts: it decides which thread receives SIGUSR1.
+    stats::install();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["--compile", input, output] => unsafe { compile(input, output) },
@@ -357,6 +360,9 @@ fn main() {
         napi_close_handle_scope(env, scope);
         if code == 0 {
             code = runtime::run(env);
+        }
+        if stats::enabled() {
+            stats::report();
         }
         // No teardown: the process is ending, and worker threads may still
         // hold what a tidy shutdown would free.

@@ -5,6 +5,9 @@ import { webServices } from '../src/hosts/web-services/index.ts';
 import { setCapabilities } from '../src/sdk/capabilities.ts';
 
 lng.Config.domRendererEnabled = true;
+// Many tests build overflowing fixtures on purpose; tests assert overflow
+// through tests/verify/overflow.ts instead of the development audit.
+lng.Config.overflowAudit = false;
 
 // jsdom's frame timestamp can have a different origin from performance.now().
 // Keep real frame scheduling/cancellation, but use the animation's start clock.

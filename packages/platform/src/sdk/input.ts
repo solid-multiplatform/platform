@@ -223,6 +223,33 @@ export function activateNode(node: ElementNode): void {
   });
 }
 
+/**
+ * Whether `node` takes a pointer (see "pointer target" above). Pure: it reads
+ * the node's handlers and state styles and nothing else. `hoverState` and
+ * `pressedState` are the scene pointer's state names. The wheel's
+ * scroll-only targets (`onPointerScroll`) are not included.
+ */
+export function isPointerTarget(
+  node: ElementNode,
+  hoverState: DollarString = '$hover',
+  pressedState: DollarString = '$pressed',
+): boolean {
+  return !!(
+    node.onEnter ||
+    node.onMouseClick ||
+    node.onPointerHold ||
+    node.onPointerDrag ||
+    node.onPointerContext ||
+    node.onPointerEnter ||
+    node.onPointerLeave ||
+    node.onFocus ||
+    node.cursorStyle ||
+    node[Config.focusStateKey] ||
+    node[hoverState] ||
+    node[pressedState]
+  );
+}
+
 const attached = new Set<ElementNode>();
 
 /** Whether a scene pointer is hit-testing `root`. */
@@ -267,21 +294,8 @@ export function createScenePointer(
   let forScroll = false;
 
   const isTarget = (node: ElementNode): boolean =>
-    !!(
-      node.onEnter ||
-      node.onMouseClick ||
-      node.onPointerHold ||
-      node.onPointerDrag ||
-      node.onPointerContext ||
-      node.onPointerEnter ||
-      node.onPointerLeave ||
-      node.onFocus ||
-      node.cursorStyle ||
-      node[Config.focusStateKey] ||
-      node[hoverState] ||
-      node[pressedState] ||
-      (forScroll && node.onPointerScroll)
-    );
+    isPointerTarget(node, hoverState, pressedState) ||
+    (forScroll && !!node.onPointerScroll);
 
   const inside = (node: ElementNode): boolean => {
     const x = node.absX || 0;

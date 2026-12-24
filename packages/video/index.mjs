@@ -1,1 +1,1 @@
-export * from './upstream/index.js';
+export * from './contract.mjs';
