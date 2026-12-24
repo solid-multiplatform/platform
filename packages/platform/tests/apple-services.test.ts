@@ -15,6 +15,7 @@ import { confine } from '../hosts/nativescript/providers/apple/paths.js';
 import { appleInfoPlistRequirements } from '../hosts/nativescript/providers/apple/plist.js';
 import { bindMediaKeys } from '../src/sdk/media.js';
 import { createShortcuts } from '../src/sdk/shortcuts.js';
+import { KeyBridge } from '../src/hosts/nativescript/KeyBridge.js';
 
 const lazyModules = [
   'app-review',
@@ -143,18 +144,27 @@ describe('Apple service manifest', () => {
     // would hand shortcuts and media keys a target that stays silent.
     expect('keyEvents' in appleServices({ form: 'phone' })).toBe(false);
     expect('keyEvents' in appleServices({ form: 'tv' })).toBe(false);
-    const keyTarget = new EventTarget();
-    install(appleServices({ form: 'tv', keyTarget }));
+    // What runAppleTV passes: its key bridge, whose events carry no
+    // modifier fields and are not DOM KeyboardEvents.
+    const bridge = new KeyBridge();
+    install(
+      appleServices({
+        form: 'tv',
+        keyTarget: bridge as unknown as EventTarget,
+      }),
+    );
     const shortcut = vi.fn(() => true);
     const layer = createShortcuts([{ combo: 'ArrowUp', handler: shortcut }]);
     const played = vi.fn();
     const stopMedia = bindMediaKeys({ playpause: played });
-    keyTarget.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
-    keyTarget.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'MediaPlayPause' }),
-    );
+    // A key the app handled is consumed for the remote (tap returns false),
+    // so its press never reaches the system as well.
+    expect(bridge.tap('ArrowUp')).toBe(false);
+    expect(bridge.tap('MediaPlayPause')).toBe(false);
+    expect(bridge.tap('ArrowDown')).toBe(true);
     layer.dispose();
     stopMedia();
+    expect(bridge.tap('MediaPlayPause')).toBe(true);
     expect(shortcut).toHaveBeenCalledOnce();
     expect(played).toHaveBeenCalledOnce();
   });

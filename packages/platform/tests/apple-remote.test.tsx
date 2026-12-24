@@ -360,6 +360,69 @@ describe('bindRemote: Menu through the Back dispatcher', () => {
     expect(focused).toHaveBeenCalledTimes(1);
   });
 
+  it('pops one screen per press in a quick run of presses, then fails at the root', async () => {
+    const back = lng.createBackDispatcher();
+    const remote = bind({ back });
+    cleanup.push(() => remote.binding.unbind());
+    const scene = mountScene(remote.bridge, back);
+    cleanup.push(scene.dispose);
+    await waitForUpdate();
+    scene.screen().push('/a');
+    scene.screen().push('/b');
+    scene.screen().push('/c');
+    await waitForUpdate();
+
+    // No frame between presses: each one is still exactly one Back.
+    const paths: string[] = [];
+    for (let press = 0; press < 3; press++) {
+      expect(remote.began(MENU)).toBe(BEGAN);
+      expect(remote.ended(MENU)).toBe(ENDED);
+      paths.push(scene.screen().current().path);
+    }
+    expect(paths).toEqual(['/b', '/a', '/']);
+    expect(remote.began(MENU)).toBe(FAILED);
+    expect(scene.history.read().path).toBe('/');
+    expect(remote.seen).toEqual([]);
+  });
+
+  it('lets a raw onKeyPress on the focus path take Menu, which wants() cannot see', () => {
+    const back = lng.createBackDispatcher();
+    const remote = bind({ back });
+    cleanup.push(() => remote.binding.unbind());
+    const navigate = vi.fn(() => true);
+    back.onBack(navigate, () => false);
+    const raw = vi.fn((event: KeyboardEvent) => event.key === 'Backspace');
+    setFocusPath([{ onKeyPress: raw }] as never);
+
+    // Deciding up front from wants() would have failed this press, and the
+    // system would have left the app under the focused element's handler.
+    expect(back.wants()).toBe(false);
+    expect(remote.began(MENU)).toBe(BEGAN);
+    expect(raw).toHaveBeenCalledTimes(1);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(remote.seen).toEqual([]);
+  });
+
+  it('leaves a held arrow repeating while Menu goes back', () => {
+    const back = { handle: vi.fn(() => true) };
+    const remote = bind({ back });
+    cleanup.push(() => remote.binding.unbind());
+    vi.useFakeTimers();
+    expect(remote.began(DOWN)).toBe(BEGAN);
+    vi.advanceTimersByTime(400);
+    expect(remote.began(MENU)).toBe(BEGAN);
+    expect(remote.ended(MENU)).toBe(ENDED);
+    vi.advanceTimersByTime(80);
+    expect(remote.ended(DOWN)).toBe(ENDED);
+    expect(back.handle).toHaveBeenCalledTimes(1);
+    expect(remote.seen).toEqual([
+      'keydown ArrowDown',
+      'keydown ArrowDown repeat',
+      'keydown ArrowDown repeat',
+      'keyup ArrowDown',
+    ]);
+  });
+
   it('ends a cancelled Menu press without a key', () => {
     const back = { handle: vi.fn(() => true) };
     const remote = bind({ back });
@@ -490,6 +553,50 @@ describe('bindRemote buttons', () => {
       'keyup Enter',
       'keyup ArrowDown',
     ]);
+  });
+
+  it('taps one arrow per swipe on the touch surface', () => {
+    const remote = bind();
+    const swipes = [...remote.attached].filter(
+      (recognizer): recognizer is Recognizer & FakeSwipe =>
+        recognizer instanceof FakeSwipe,
+    );
+    const swipe = (direction: number) => {
+      const recognizer = swipes.find((each) => each.direction === direction)!;
+      const target = recognizer.target as Record<string, (r: object) => void>;
+      target[recognizer.action]!(recognizer);
+    };
+    expect(swipes.map((each) => each.action)).toEqual([
+      'swiped',
+      'swiped',
+      'swiped',
+      'swiped',
+    ]);
+    // UISwipeGestureRecognizerDirection: right 1, left 2, up 4, down 8.
+    for (const direction of [1, 2, 4, 8]) swipe(direction);
+    expect(remote.seen).toEqual([
+      'keydown ArrowRight',
+      'keyup ArrowRight',
+      'keydown ArrowLeft',
+      'keyup ArrowLeft',
+      'keydown ArrowUp',
+      'keyup ArrowUp',
+      'keydown ArrowDown',
+      'keyup ArrowDown',
+    ]);
+    expect(remote.reported.map((press) => press.phase)).toEqual([
+      'swipe',
+      'swipe',
+      'swipe',
+      'swipe',
+    ]);
+    // A recognizer reporting no single direction raises nothing.
+    const target = swipes[0]!.target as Record<string, (r: object) => void>;
+    target.swiped!({ direction: 3 });
+    expect(remote.seen).toHaveLength(8);
+    remote.binding.unbind();
+    swipe(1);
+    expect(remote.seen).toHaveLength(8);
   });
 
   it('ignores presses of other types', () => {
