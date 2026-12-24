@@ -194,6 +194,11 @@ async function report(): Promise<void> {
   const asked = Date.now();
   const caps = await mediaCapabilities();
   log(`CAPS ${JSON.stringify(caps)} ms=${Date.now() - asked}`);
+  // The video adapter's seam reads the same answers, every key stated.
+  const videoHost = scope.__smpRokuVideoHost as
+    | { features(): Record<string, boolean> | undefined }
+    | undefined;
+  log('VIDEOFEATURES ' + JSON.stringify(videoHost?.features()));
 }
 
 function Modal(props: { close: () => void }): JSXElement {

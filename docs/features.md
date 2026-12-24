@@ -17,8 +17,8 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | Status      | Cells |
 | ----------- | ----- |
 | tested      | 206   |
-| device      | 27    |
-| preview     | 561   |
+| device      | 28    |
+| preview     | 560   |
 | in progress | 12    |
 | no          | 468   |
 
@@ -29,7 +29,7 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `webos`           | 6      | 0      | 59      | 0           | 33  |
 | `vizio`           | 5      | 0      | 59      | 0           | 34  |
 | `ps4`             | 6      | 0      | 59      | 0           | 33  |
-| `roku`            | 5      | 16     | 21      | 0           | 56  |
+| `roku`            | 5      | 17     | 20      | 0           | 56  |
 | `android`         | 42     | 6      | 30      | 0           | 20  |
 | `android-tv`      | 25     | 5      | 33      | 0           | 35  |
 | `ios`             | 30     | 0      | 38      | 0           | 30  |
@@ -187,7 +187,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlaye
 | `thumbnails` (`src/sdk/media.ts`)                  | preview | preview | preview | preview | preview | no      | no      | no         | no      | no       | no            | no              | no            |
 | `videoSurface` (`src/sdk/video.ts`)                | preview | preview | preview | preview | preview | no      | preview | preview    | preview | preview  | in progress   | in progress     | in progress   |
 | `videoPlayer` (`@solid-multiplatform/video/scene`) | preview | preview | preview | preview | preview | no      | preview | preview    | preview | preview  | in progress   | in progress     | in progress   |
-| `mediaCapabilities` (`src/sdk/drm.ts`)             | preview | preview | preview | preview | preview | preview | tested  | tested     | no      | no       | no            | no              | no            |
+| `mediaCapabilities` (`src/sdk/drm.ts`)             | preview | preview | preview | preview | preview | device  | tested  | tested     | no      | no       | no            | no              | no            |
 | `camera` (`src/sdk/capture.ts`)                    | preview | preview | preview | preview | preview | no      | preview | preview    | no      | no       | no            | no              | no            |
 | `microphone` (`src/sdk/capture.ts`)                | preview | preview | preview | preview | preview | no      | no      | no         | no      | no       | no            | no              | no            |
 | `download` (`src/sdk/download.ts`)                 | preview | preview | preview | preview | preview | no      | tested  | tested     | no      | no       | tested        | preview         | preview       |
@@ -227,7 +227,7 @@ Notes:
 - `jobs` (`src/sdk/services.ts`), android, android-tv: Only when the app passes `jobs` to the host (`services: { jobs }`), as the probe does.
 - `jobs` (`src/sdk/services.ts`), ios: The app installs `appleJobs` with its background task identifiers. Not probed on the simulator.
 - `request` (`src/sdk/services.ts`), web: The showcase probe reads back a `data:` URL in headless Chromium, but `apps/showcase` (the app track's) carries no `feature-matrix verifies` line. Behaviour test in services-u02.
-- `request` (`src/sdk/services.ts`), roku: Since that run, an abort or a `timeoutMs` deadline rejects at once and the firmware's later answer is dropped (the firmware's fetch takes no signal), and headers may be a `Headers` object or pairs. That is unit-tested only; no device run has aborted a request.
+- `request` (`src/sdk/services.ts`), roku: Since that run, an abort or a `timeoutMs` deadline rejects at once and the firmware's later answer is dropped (the firmware's fetch takes no signal), and headers may be a `Headers` object or pairs. An abort while the firmware's fetch was on its way rejected with `AbortError` on the TV (docs/evidence/2026-12-24-roku-host-capabilities.md); the deadline and the header forms are unit-tested only.
 - `clipboard` (`src/sdk/device.ts`), web: The showcase probe round-trips a value in headless Chromium, but `apps/showcase` (the app track's) carries no `feature-matrix verifies` line. Behaviour test in services-u02.
 - `clipboard` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `share` (`src/sdk/device.ts`), web: The showcase probe reports unverified: it opens the system share sheet.
@@ -280,7 +280,7 @@ Notes:
 - `videoPlayer` (`@solid-multiplatform/video/scene`), roku: The Roku adapter (`packages/video/roku.mjs`) drives a SceneGraph Video node of its own; `<Video>` of `/scene` does not run there.
 - `videoPlayer` (`@solid-multiplatform/video/scene`), desktop-linux, desktop-windows, desktop-macos: PR #154 embeds libmpv in the desktop runtime and plays through `<Video>`.
 - `mediaCapabilities` (`src/sdk/drm.ts`), web: Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02.
-- `mediaCapabilities` (`src/sdk/drm.ts`), roku: `rokuServices` installs it (`packages/platform/hosts/roku/services.ts`). The first `get()` asks `roDeviceInfo` once on the Task thread (`CanDecodeVideo`, `CanDecodeAudio`, `GetDrmInfoEx`, `GetDisplayProperties`); when that fails it reports the documented baseline (PlayReady, Widevine, H.264, AAC, no HEVC, no HDR). It never reports FairPlay. The mapping and the single query are unit-tested; the BrightScript query ran only in a simulator, and no device run has checked it.
+- `mediaCapabilities` (`src/sdk/drm.ts`), roku: `rokuServices` installs it (`packages/platform/hosts/roku/services.ts`). The first `get()` asks `roDeviceInfo` once on the Task thread (`CanDecodeVideo`, `CanDecodeAudio`, `GetDrmInfoEx`, `GetDisplayProperties`); when that fails it reports the documented baseline (PlayReady, Widevine, H.264, AAC, no HEVC, no HDR). It never reports FairPlay.
 - `camera` (`src/sdk/capture.ts`), web: The showcase probe reports unverified: it asks for the camera.
 - `camera` (`src/sdk/capture.ts`), android, android-tv: Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES` in `providers/android/manifest.ts`): written but not verified on a device.
 - `microphone` (`src/sdk/capture.ts`), web: The showcase probe reports unverified: it asks for the microphone.
@@ -611,6 +611,7 @@ Notes:
 - `memory` (`src/sdk/device.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; lowMemory and levels; HOST RESULT passed=48 failed=0)
 - `locale` (`src/sdk/i18n.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a BCP 47 tag from the device; HOST RESULT passed=48 failed=0)
 - `keyEvents` (`src/sdk/shortcuts.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; the keyEvents service raises ArrowRight on keyup; HOST RESULT passed=48 failed=0)
+- `mediaCapabilities` (`src/sdk/drm.ts`), roku: docs/evidence/2026-12-24-roku-host-capabilities.md (TCL 50S435, Roku OS 16.1.4; PlayReady, Widevine, HEVC, VP9, AC-3, E-AC-3 and HDR as roDeviceInfo reports them, no FairPlay, answered in 25 ms)
 - Background audio through the player (`setBackgroundAudio`), android: docs/evidence/2026-12-03-android-video-background-phone.md (API 36 phone emulator; position advances after Home, Media3 provides the foreground service and now-playing metadata, and Home pauses playback when background audio is off)
 - Playback adapter (`packages/video`), roku: docs/evidence/2026-11-19-roku-video.md (TCL 50S435, Roku OS 16.0.4; VIDEO RESULT passed=16 failed=0 -- opens paused at 3 s, plays, pauses/resumes, Fwd seeks, reaches the end, maps a 404 to prepare-failed with the firmware code and message, teardown pending=0; runner packages/platform/tests/roku-device/run-video.mjs, public HTTPS source)
 - Playback adapter (`packages/video`), android-tv: docs/evidence/2026-12-03-android-video-tv.md (API 36 TV emulator; all 17 player conformance cases pass on Media3)

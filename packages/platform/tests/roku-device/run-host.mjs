@@ -304,6 +304,12 @@ try {
       Number(capsJson[2]) < 2500,
     caps,
   );
+  const features = line(/^HOST VIDEOFEATURES /);
+  check(
+    "the video seam's features() states FairPlay false from the same answers",
+    /"fairplay":false/.test(features) && /"hevc":(true|false)/.test(features),
+    features,
+  );
   const beacon = await waitFor(/AppLaunchComplete/, 5000);
   check(
     'AppLaunchComplete beacon',
