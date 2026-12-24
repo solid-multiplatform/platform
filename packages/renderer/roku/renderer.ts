@@ -9,9 +9,8 @@
 import type { SceneCapabilities } from '../contracts.js';
 import { EFFECT_KINDS, NO_COMPOSITOR_PROPS } from '../common/effects.js';
 import type { SceneRenderer } from '../contracts.js';
-import type { AnimationSettings } from './animation-types.js';
-import type { CompositorAnimation } from './compositor-animation.js';
 import { Flight, nowMs } from './motion/flight.js';
+import { MotionSystem } from './motion/channel.js';
 import { getAppMemoryMonitor, getDeviceInfo } from '@roku-sdk/rsg-ts/runtime';
 import { Animator } from './animation.js';
 import { FrameClock } from './frame-clock.js';
@@ -69,10 +68,33 @@ export interface RokuFont {
 
 export interface SceneGraphHost {
   debug?: boolean;
-  /** The props `createNativeAnimation` can take: the backend declares them as `capabilities.compositorProps`. */
-  compositorProps?: readonly ('x' | 'y' | 'alpha')[];
-  createNativeAnimation?(node: RokuNode, key: string, target: number, settings: AnimationSettings): CompositorAnimation | undefined;
+  /**
+   * The app registered the SolidMotionGroup component
+   * (hosts/roku/components): nodes are made as it, and the render thread
+   * plays their x, y and alpha (motion/channel.ts).
+   */
+  nativeMotion?: boolean;
 }
+
+/** Cumulative counters, read without a timer: each call returns a new object. */
+export interface SceneGraphStats {
+  /** Flush slices that wrote at least one node, and the ms they took. */
+  flushes: number;
+  flushMsSum: number;
+  flushMsMax: number;
+  /** Nodes made and not destroyed. */
+  nodes: number;
+  /** Runs begun on the render thread and on the JavaScript clock, one per prop. */
+  nativeRuns: number;
+  jsRuns: number;
+  /** Frames the JavaScript clock stepped. */
+  jsFrames: number;
+  /** Props written at once for want of a native channel, by reason (none yet). */
+  landed: Readonly<Record<string, number>>;
+}
+
+const NATIVE_MOTION_PROPS: readonly ('x' | 'y' | 'alpha')[] = Object.freeze(['x', 'y', 'alpha'] as const);
+const NO_LANDED: Readonly<Record<string, number>> = Object.freeze({});
 
 /** The effect kinds this backend draws: all but `cutout`. */
 const DRAWN = EFFECT_KINDS.filter((kind) => kind !== 'cutout');
@@ -86,7 +108,9 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
    * ends a run whose end report is lost.
    */
   private readonly flight = new Flight(nowMs, () => this.unsettle(), () => this.landed());
-  animator = new Animator(this.flight);
+  /** x, y and alpha runs on the render thread; null when the host has no motion component. */
+  readonly nativeMotion: MotionSystem | null;
+  animator: Animator;
   stage = this;
   /**
    * How effects are drawn, chosen once: `settings.effectTier` when given (a
@@ -108,6 +132,7 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
   private settled = false;
   private ticker = new FrameClock((elapsed) => {
     if (this.destroyed || this.animator.paused) return false;
+    this.totals.jsFrames++;
     this.inAnimationFrame = true;
     try {
       this.animator.tick(elapsed);
@@ -136,12 +161,17 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
   private perfLabel: RokuNode | null = null;
   private routeLabel: RokuNode | null = null;
   private dirtyList: RokuNode[] = [];
+  private readonly totals = { flushes: 0, flushMsSum: 0, flushMsMax: 0, jsFrames: 0 };
+  /** Nodes made and not destroyed (stats()). */
+  liveNodes = 0;
 
   /** The fonts registered with this renderer. */
   readonly fonts: FontRegistry;
 
   constructor(settings: any, rootId: object, readonly host: SceneGraphHost = {}) {
     super();
+    this.nativeMotion = host.nativeMotion ? new MotionSystem({ markDirty: (node) => this.markDirty(node) }, this.flight) : null;
+    this.animator = new Animator(this.nativeMotion);
     this.settings = settings;
     this.rootId = rootId;
     this.nativeRoot = rootId;
@@ -331,10 +361,16 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
         console.error('ROKU_FLUSH ' + node.id + ' ' + String((error as any)?.stack || error));
       }
     }
+    // The motion requests of the nodes written, after their writes.
+    this.nativeMotion?.drain();
     const elapsed = nowMs() - start;
     this.flushMsSum += elapsed;
     if (elapsed > this.flushMsMax) this.flushMsMax = elapsed;
     this.flushSamples++;
+    const totals = this.totals;
+    totals.flushes++;
+    totals.flushMsSum += elapsed;
+    if (elapsed > totals.flushMsMax) totals.flushMsMax = elapsed;
   }
 
   flush() {
@@ -368,7 +404,22 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
    * node. The host says which props its render thread animates.
    */
   get capabilities(): SceneCapabilities {
-    return { effects: DRAWN, compositorProps: this.host.compositorProps ?? NO_COMPOSITOR_PROPS };
+    return { effects: DRAWN, compositorProps: this.nativeMotion !== null ? NATIVE_MOTION_PROPS : NO_COMPOSITOR_PROPS };
+  }
+
+  /** Cumulative counters since the renderer was made. Arms nothing. */
+  stats(): SceneGraphStats {
+    const totals = this.totals;
+    return {
+      flushes: totals.flushes,
+      flushMsSum: totals.flushMsSum,
+      flushMsMax: totals.flushMsMax,
+      nodes: this.liveNodes,
+      nativeRuns: this.nativeMotion !== null ? this.nativeMotion.runs : 0,
+      jsRuns: this.animator.runs,
+      jsFrames: totals.jsFrames,
+      landed: NO_LANDED,
+    };
   }
 
   createShader(name: string | { name?: unknown; shaderType?: unknown }, props: Record<string, any> = {}): ShaderHandle | null {
@@ -542,11 +593,13 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
 
   pause() {
     this.animator.paused = true;
+    this.nativeMotion?.suspend();
     this.ticker.stop();
   }
 
   resume() {
     this.animator.paused = false;
+    this.nativeMotion?.resume();
     this.requestRender();
   }
 
@@ -563,6 +616,7 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
     this.ticker.stop();
     this.flushTimer = null;
     this.animator.clear();
+    this.nativeMotion?.destroy();
     this.flight.clear();
     try {
       this.root.destroy();

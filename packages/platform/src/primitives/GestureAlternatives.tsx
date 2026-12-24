@@ -1,9 +1,10 @@
 import { For, type JSX } from 'solid-js';
 import type { ElementNode } from '../core/elementNode.js';
 import type { GestureAlternative } from '../sdk/gestures.js';
-import { focusRing, useTheme } from '../sdk/theme.jsx';
+import { focusRing, useThemeAccessor } from '../sdk/theme.jsx';
 import { Column } from './Column.jsx';
 import { Row } from './Row.jsx';
+import { controlWidth } from './utils/controlWidth.js';
 
 export interface GestureAlternativesProps {
   actions: readonly GestureAlternative[];
@@ -11,9 +12,12 @@ export interface GestureAlternativesProps {
   y?: number;
   /** Row direction. Defaults to vertical. Read once. */
   direction?: 'row' | 'column';
-  /** Button width. Defaults to 180 in a column. */
+  /**
+   * Button width. Defaults to a menu's width (never wider than the safe
+   * room less its gutters) in a column and half of it in a row.
+   */
   width?: number;
-  /** Button height. Defaults to 44. */
+  /** Button height. The UI family's control height when omitted. */
   height?: number;
   gap?: number;
   ref?: (node: ElementNode) => void;
@@ -29,11 +33,13 @@ export interface GestureAlternativesProps {
 export function GestureAlternatives(
   props: GestureAlternativesProps,
 ): JSX.Element {
-  const theme = () => useTheme();
+  const theme = useThemeAccessor();
   const row = props.direction === 'row';
-  const width = () => props.width ?? (row ? 120 : 180);
-  const height = () => props.height ?? 44;
-  const gap = () => props.gap ?? 8;
+  const width = () =>
+    props.width ??
+    (row ? Math.round(controlWidth(theme()) / 2) : controlWidth(theme()));
+  const height = () => props.height ?? theme().metrics.controlHeight;
+  const gap = () => props.gap ?? theme().spacing(2);
   const disabled = (action: GestureAlternative) =>
     typeof action.disabled === 'function'
       ? action.disabled()
@@ -55,7 +61,6 @@ export function GestureAlternatives(
                 ? theme().colors.border
                 : theme().colors.surfaceRaised
             }
-            // Read once, when the button is created.
             style={/* @once */ focusRing(theme())}
             borderRadius={theme().radius.small}
             role="button"
@@ -65,11 +70,12 @@ export function GestureAlternatives(
             cursorStyle={disabled(action) ? 'not-allowed' : 'pointer'}
           >
             <text
-              x={12}
-              y={(height() - theme().typography.label) / 2}
-              width={width() - 24}
+              x={theme().spacing(3)}
+              y={(height() - theme().typography.body) / 2}
+              width={width() - 2 * theme().spacing(3)}
               contain="width"
-              fontSize={theme().typography.label}
+              maxLines={1}
+              fontSize={theme().typography.body}
               color={
                 disabled(action)
                   ? theme().colors.textMuted

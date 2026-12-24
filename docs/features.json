@@ -260,7 +260,11 @@
               "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; focus moves, Select activates, Back is consumed, Play maps through `rokuKeyMap`; HOST RESULT passed=48 failed=0)",
               "note": "The host test also checks that the keyEvents service raises the key. Held arrows repeat from the host (`tests/host-roku/keys.test.ts`, fake timers); no TV run has checked that yet, as the recorded run predates it."
             },
-            "android,ios": {
+            "android": {
+              "status": "preview",
+              "note": "Hardware keys (keyboard, D-pad, gamepad) reach the scene through the canvas's key listener (`hosts/android-tv/input.mjs`, shared with Android TV), with Android's own repeats and modifiers; the canvas takes view focus with the first navigation key. `tests/native/input.test.mjs` checks it in Node with fakes, and the probe's `keyEvents` row checks on a phone emulator that the keys and their repeats reach the host's key bridge; no test checks focus moving on a phone."
+            },
+            "ios": {
               "status": "preview",
               "note": "Keys are injected from JavaScript (`host.keys.tap`); no hardware key path yet (input track)."
             },
@@ -587,7 +591,7 @@
             "roku": {
               "status": "device",
               "evidence": "docs/evidence/2026-11-18-roku-motion.md (TCL 50S435, Roku OS 16.0.4; x/y/alpha run on the SceneGraph render thread; PASS paused, move land, interrupt land, paused alpha, restored, chain, no timers while animating or after settling, native run ended after 5036 ms)",
-              "note": "x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and an easing with no SceneGraph curve near it fall back to the JavaScript clock. Frame pacing during animation has not been measured. Since that run the JavaScript clock's `repeat`, `repeatDelay` (the prop rests at the end value), the `delay` before each lap of a loop, `stopMethod`, `restore`, `start()` on a finished animation (it plays again; on the render thread the request now says where from) and easing names were changed to match the other backends, and `ease` maps to `outQuad` on the render thread; those are tested on a fake of the Roku SDK and have not run on a device."
+              "note": "x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and an easing with no SceneGraph curve near it fall back to the JavaScript clock. Frame pacing is measured on the render thread from a Perfetto trace by `packages/platform/tests/performance/run-pacing.mjs` (docs/performance.md, \"Measure on Roku\": one pass per case on 2026-11-19, 6 to 28 frames in 60 s over 17.67 ms). Since that run the JavaScript clock's `repeat`, `repeatDelay` (the prop rests at the end value), the `delay` before each lap of a loop, `stopMethod`, `restore`, `start()` on a finished animation (it plays again; on the render thread the request now says where from) and easing names were changed to match the other backends, and `ease` maps to `outQuad` on the render thread; those are tested on a fake of the Roku SDK and have not run on a device."
             }
           }
         },
@@ -616,6 +620,24 @@
             "note": "Decided in core, in one place, and covered by `packages/platform/tests/contract-reduced-motion.test.tsx` in jsdom; no test turns the preference on on a target."
           },
           "cells": {}
+        },
+        {
+          "id": "text-scale",
+          "feature": "System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`)",
+          "default": {
+            "status": "unavailable",
+            "note": "No host reads the system's text size or contrast setting; an app can call `setTextScale` and `setHighContrast` itself."
+          },
+          "cells": {
+            "ios": {
+              "status": "preview",
+              "note": "Dynamic Type (UIKit's own scale for body text) and Increase Contrast, applied at launch and on every change (`hosts/nativescript/providers/apple/accessibility.ts`). The services probe's `textScale` and `highContrast` checks (`packages/platform/tests/cli/apple-smoke.sh`) have not run in CI yet. Bold Text is read but has no SDK signal."
+            },
+            "apple-tv": {
+              "status": "preview",
+              "note": "The same provider as iOS. On tvOS the services probe only reports whether the text size and contrast settings are followed (a simulator may not honour them), and fails unless the default text size gives a scale of 1. It has not run in CI yet. Bold Text is read but has no SDK signal."
+            }
+          }
         }
       ]
     },
@@ -1212,11 +1234,13 @@
             },
             "ios": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads deviceMemoryGb in a simulator)"
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads deviceMemoryGb in a simulator)",
+              "note": "`subscribe` reports UIKit's memory warning as `critical`. The services probe's `memoryWarning` check has not run in CI yet, and nothing in the SDK frees memory on it yet."
             },
             "apple-tv": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe reads deviceMemoryGb in a simulator)"
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe reads deviceMemoryGb in a simulator)",
+              "note": "`subscribe` reports UIKit's memory warning as `critical`. The services probe's `memoryWarning` check has not run in CI yet, and nothing in the SDK frees memory on it yet."
             },
             "desktop-linux": {
               "status": "tested",
@@ -1500,12 +1524,12 @@
               "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; the keyEvents service raises ArrowRight on keyup; HOST RESULT passed=48 failed=0)"
             },
             "android": {
-              "status": "unavailable",
-              "note": "Nothing feeds the host's key bridge on a phone, and `runAndroid` passes no key target: hardware keys on phones are the input track's."
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: DPAD_DOWN raises ArrowDown on the key target and fires a `createShortcuts` handler, a digit and a colour key arrive by name, a key held on a USB keyboard (uhid) repeats with Android's own repeats and stops at its keyup, a held key is released when another activity takes the window, and nothing arrives after dispose)"
             },
             "android-tv": {
-              "status": "preview",
-              "note": "Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES`). In jsdom a `createShortcuts` handler fires on the host's key bridge (`tests/android-services.test.ts`); on the TV emulator the ArrowDown shortcut did not fire though the keydown arrived. It leaves preview once `android-probe.mjs verify --form tv --only keyEvents` passes on a TV emulator."
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); `verify --form tv` on an API 36 TV emulator: the same keyEvents checks as the phone's)"
             },
             "ios": {
               "status": "unavailable",
@@ -1854,7 +1878,8 @@
             },
             "ios": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads a set location and a watched position in a simulator)"
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads a set location and a watched position in a simulator)",
+              "note": "Only when the app's Info.plist has `NSLocationWhenInUseUsageDescription`; the build fails when `services` lists geolocation without it."
             }
           }
         },
@@ -1950,7 +1975,7 @@
             "ios": {
               "status": "tested",
               "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe gets the expected not-enrolled refusal in a simulator)",
-              "note": "The probe verifies the refusal; a successful authentication needs a person and is not verified."
+              "note": "Only when the app's Info.plist has `NSFaceIDUsageDescription`; the build fails when `services` lists biometrics without it. The probe verifies the refusal; a successful authentication needs a person and is not verified."
             }
           }
         },
@@ -2089,7 +2114,7 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/video-stream.test.tsx (test.yml: browser; in Chromium and Firefox hls.js plays the repository's HLS fixtures from a local server: the player conformance suite over two audio renditions, subtitles and the idle-timer case, a master whose playlists sit in sibling directories behind a redirect, an extensionless URL by its type, request headers, audio-only HLS and file, and a paused live stream that requests and schedules nothing)",
+              "evidence": "packages/platform/tests/webgl/video-stream.test.tsx (test.yml: browser; in Chromium and Firefox hls.js plays the repository's HLS fixtures from a local server: the player conformance suite over two audio renditions, subtitles and the idle-timer case, a master whose playlists sit in sibling directories behind a redirect, an extensionless URL by its type, request headers, audio-only HLS and file, a paused live stream that requests and schedules nothing, a live window that moves with seeks held in it, the live edge and a resume after a pause longer than the window, typed 404, 403 and 503 failures with their status, a segment outage that playback survives or that `retry` recovers from with its audio track, and a load that opens playing)",
               "note": "Through hls.js. Safari, iOS, Tizen and webOS use their own HLS, which no test runs here."
             },
             "desktop-linux,desktop-windows,desktop-macos": {
@@ -2362,7 +2387,9 @@
           },
           "cells": {
             "roku": {
-              "status": "preview"
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/unit/roku-package.test.mjs (test.yml: unit; `certify roku` on an empty metrics file exits 1 and lists the four metrics as missing, and a file within every budget exits 0; with tests/contract-certification.test.ts for each budget, a string, NaN, null and a negative number)",
+              "note": "Collecting the metrics from a device is not automated. The launch and key-response budgets are Roku figures; the scene-switch and package budgets are internal targets (`src/sdk/certification.ts`)."
             }
           }
         },
@@ -2463,7 +2490,21 @@
           "cells": {
             "roku": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; opens the zip and asserts its components)"
+              "evidence": "packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; opens the zip and asserts its components)",
+              "note": "The manifest takes `version`, `icons` and `splash` from the app config (`tests/cli/unit/roku-branding.test.mjs`); `build roku` warns when the ZIP is over the 4 MiB package budget, an internal target. A channel branded that way installed and reported its version on a TV (docs/evidence/2026-12-24-roku-branded-channel.md)."
+            }
+          }
+        },
+        {
+          "id": "package-roku-signed",
+          "feature": "Roku signed package (`.pkg`, `solid-platform package roku`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "roku": {
+              "status": "preview",
+              "note": "Sideloads the build, signs it on the configured Roku and downloads the .pkg; refuses a ZIP over the package budget. Tested against a faked device (`tests/cli/unit/roku-package.test.mjs`) and a local server standing in for the developer web server (`roku-sign.test.mjs`); no package has been signed on a Roku, which needs one keyed with the owner's key."
             }
           }
         },

@@ -4,7 +4,7 @@ import type { ElementNode } from '../core/elementNode.js';
 import type { ForwardFocusHandler } from '../core/focusKeyTypes.js';
 import { isElementNode } from '../core/utils.js';
 import type { Point } from '../sdk/input.js';
-import { useTheme } from '../sdk/theme.jsx';
+import { useThemeAccessor } from '../sdk/theme.jsx';
 import { viewport } from '../sdk/viewport.js';
 import { Modal } from './Modal.jsx';
 
@@ -62,7 +62,10 @@ export function Sheet(props: SheetProps): JSX.Element {
 }
 
 function SheetPanel(props: SheetProps): JSX.Element {
-  const theme = () => useTheme();
+  // The sheet is drawn at the window's origin: its sizes are in window units.
+  const theme = useThemeAccessor('window');
+  // The header (the drag handle's area) is a row and its margins tall.
+  const header = () => theme().metrics.rowHeight + theme().spacing(6);
   const safe = () => viewport().insets.safeArea;
   const keyboard = () =>
     props.avoidKeyboard === false ? 0 : viewport().insets.ime.bottom;
@@ -188,37 +191,43 @@ function SheetPanel(props: SheetProps): JSX.Element {
     >
       <view
         width={viewport().width}
-        height={72}
+        height={header()}
         onPointerDrag={enabled ? onDrag : undefined}
       >
         <text
           skipFocus
-          x={28 + safe().left}
-          y={24}
-          fontSize={30}
+          x={theme().spacing(7) + safe().left}
+          y={Math.round((header() - theme().typography.title) / 2)}
+          fontSize={theme().typography.title}
           color={theme().colors.text}
         >
           {props.title ?? props.label}
         </text>
         {enabled && (
           <view
-            x={viewport().width / 2 - 18}
-            y={10}
-            width={36}
-            height={4}
-            borderRadius={2}
+            x={(viewport().width - theme().spacing(9)) / 2}
+            y={theme().spacing(2)}
+            width={theme().spacing(9)}
+            height={theme().spacing(1)}
+            borderRadius={theme().spacing(1) / 2}
             color={theme().colors.textMuted}
           />
         )}
       </view>
       <view
-        x={24 + safe().left}
-        y={82}
+        x={theme().spacing(6) + safe().left}
+        y={header() + theme().spacing(2)}
         width={Math.max(
           0,
-          viewport().width - safe().left - safe().right - 48,
+          viewport().width -
+            safe().left -
+            safe().right -
+            2 * theme().spacing(6),
         )}
-        height={Math.max(0, height() - 106)}
+        height={Math.max(
+          0,
+          height() - header() - theme().spacing(2) - theme().spacing(6),
+        )}
         forwardFocus={focusContent}
       >
         {props.children}

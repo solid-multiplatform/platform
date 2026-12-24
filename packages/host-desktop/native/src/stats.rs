@@ -135,6 +135,12 @@ pub fn present() {
     STATS.lock().unwrap().presents += 1;
 }
 
+/// The window went out of sight and its requested frames are held: the
+/// frame that runs when it is back does not end an interval.
+pub fn held() {
+    STATS.lock().unwrap().chained = None;
+}
+
 /// A frame that started at `start` and was presented, if it drew, by `end`;
 /// `again` is whether it asked for another frame.
 pub fn frame(start: u64, end: u64, again: bool, period: u64) {

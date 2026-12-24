@@ -71,6 +71,7 @@ export function machine({
     exists: (file) => files.includes(file) || Object.hasOwn(dirs, file),
     readdir: (dir) => dirs[dir] ?? [],
     readFile: () => '',
+    fileSize: () => undefined,
     writeFile: () => {},
     exec(bin, args, options = {}) {
       calls.push([bin, ...args]);

@@ -1,0 +1,32 @@
+{
+  "name": "showreel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The reference app: a streaming app over a generated catalogue, and the framework's Labs. Built only by the solid-platform CLI.",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build:web": "solid-platform build web",
+    "build:tizen": "solid-platform build tizen",
+    "build:webos": "solid-platform build webos",
+    "build:vizio": "solid-platform build vizio",
+    "build:ps4": "solid-platform build ps4",
+    "build:desktop": "solid-platform build desktop",
+    "build:android": "solid-platform build android",
+    "build:android-tv": "solid-platform build android-tv",
+    "build:ios": "solid-platform build ios",
+    "build:apple-tv": "solid-platform build apple-tv",
+    "build:roku": "solid-platform build roku"
+  },
+  "dependencies": {
+    "@solid-multiplatform/host-desktop": "workspace:*",
+    "@solid-multiplatform/platform": "workspace:*",
+    "@solid-multiplatform/renderer": "workspace:*",
+    "@solid-multiplatform/video": "workspace:*",
+    "solid-js": "1.9.17"
+  },
+  "devDependencies": {
+    "playwright": "1.56.1",
+    "typescript": "^7.0.2"
+  }
+}

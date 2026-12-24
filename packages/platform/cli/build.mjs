@@ -17,7 +17,7 @@ import { buildWithPhoneBranding, pick } from './phone-branding.mjs';
 import { buildProfile, writeViteProject } from './vite-config.mjs';
 import { applyAndroidConfig } from './android-manifest.mjs';
 import { syncNativeAppLinks } from './native-links.mjs';
-import { applyAppleVideoConfig } from './apple-video.mjs';
+import { applyAppleConfig } from './apple-plist.mjs';
 import { scaffoldTarget, scaffolded } from './scaffold.mjs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -489,9 +489,17 @@ export function mount(host = { target: '${target}' }) {
   // The framework's icons and the app's own.
   stageIcons(root, target);
   if (target === 'apple-tv' || target === 'ios') {
-    if (target === 'ios' && applyAppleVideoConfig(dir, project(root).video))
-      console.log(
-        'Updated App_Resources/iOS/Info.plist from the app’s video settings.',
+    // What every Apple app needs and the app's config asks for. Info.plist
+    // is the app's own file: say what the build put in it.
+    const plist = applyAppleConfig(root, target, project(root));
+    const file = path.relative(root, plist.file);
+    if (plist.added.length)
+      console.log(`Added to ${file}: ${plist.added.join(', ')}`);
+    if (plist.removed.length)
+      console.log(`Removed from ${file}: ${plist.removed.join(', ')}`);
+    if (plist.unavailable.length)
+      console.warn(
+        `solid-platform.config.json: ${target} has no provider for ${plist.unavailable.join(', ')}`,
       );
     const swiftDir = path.join(work, 'swift');
     mkdirSync(swiftDir, { recursive: true });

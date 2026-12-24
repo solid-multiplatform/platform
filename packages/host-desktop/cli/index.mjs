@@ -75,7 +75,7 @@ export function doctorDesktop() {
         name: 'runtime',
         ok: true,
         required: true,
-        detail: `${runtime} (${located.source}): solid-desktop ${made.version}, SDL ${made.sdl} ${made.sdlLinkage}, video drivers ${made.videoDrivers.join(' ')}, title bar ${made.titleBar}, video driver ${made.videoDriver}, hit testing ${made.hitTesting}`,
+        detail: `${runtime} (${located.source}): solid-desktop ${made.version} (commit ${made.commit}), SDL ${made.sdl} ${made.sdlLinkage}, video drivers ${made.videoDrivers.join(' ')}, title bar ${made.titleBar}, video driver ${made.videoDriver}, hit testing ${made.hitTesting}`,
       });
     } else if (source.possible) {
       runtime = builtRuntime;

@@ -127,7 +127,7 @@ export async function doctor(ctx, requested) {
       if (common && shared.has(check.name)) continue;
       if (common) shared.add(check.name);
       ctx.out(
-        `${check.status.padEnd(8)}${(common ? 'all' : name).padEnd(12)}${check.name.padEnd(20)}${check.detail}`,
+        `${check.status.padEnd(8)}${(common ? 'all' : name).padEnd(12)}${(check.name + ' ').padEnd(20)}${check.detail}`,
       );
     }
     if (stops) blocked.push(name);
@@ -261,7 +261,7 @@ const commands = {
   package: {
     usage: 'package <target> [--backend webgl|canvas] [--legacy]',
     summary:
-      'Make the distributable: desktop archive, Tizen and webOS packages, signed Android release.',
+      'Make the distributable: desktop archive, Tizen and webOS packages, signed Android release, signed Roku package (signed on the configured Roku, which replaces its developer app).',
     run(args, flags, ctx) {
       arity(args, 1, 1, this);
       const options = buildFlags(flags);
