@@ -49,12 +49,12 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 Notes:
 
-- WebGL backend (`packages/renderer/webgl`), tizen, webos, vizio: Same backend as web. The generated Tizen build is only smoke-run in desktop Chromium; no TV hardware.
+- WebGL backend (`packages/renderer/webgl`), tizen, webos, vizio: Same backend as web; the default backend of a TV build. The generated builds are smoke-run in desktop Chromium, and the WebGL build at the webOS 3 floor (`webos.minVersion: "3"`) in Chromium 38 under Xvfb; no TV hardware.
 - WebGL backend (`packages/renderer/webgl`), android, android-tv, ios, apple-tv: NativeScript canvas host. CI builds the app; no test asserts what it draws.
 - WebGL backend (`packages/renderer/webgl`), desktop-windows, desktop-macos: The Rust + Hermes runtime (`packages/host-desktop`). Linux draws the real scene in the host suite, and `packages/platform/tests/cli/desktop-smoke.sh` proves a generated app's first frame. macOS arm64 and Windows x64 build and run the headless runtime tests in the `desktop-runtime` workflow; no window is opened there, so drawing on those systems is unverified.
 - Desktop runtime in Rust embedding Hermes, without Node, desktop-windows, desktop-macos: The runtime builds for both and runs its headless tests in CI; no CI job opens a window there, and Windows and macOS app packaging is not implemented.
-- Canvas 2D backend (`packages/renderer/canvas`), tizen, webos, vizio: `build <target> --legacy`. The Tizen legacy build is only smoke-run in desktop Chromium.
-- Canvas 2D backend (`packages/renderer/canvas`), ps4: `build ps4 --legacy` produces the Canvas 2D variant. No test drives a generated PS4 legacy build; the backend itself is tested on web.
+- Canvas 2D backend (`packages/renderer/canvas`), tizen, webos, vizio: `build <target> --backend canvas`, or `--legacy` for Chromium 38. The generated builds are smoke-run in desktop Chromium, and the Tizen and webOS legacy builds in Chromium 38 under Xvfb with their font loaded; no TV hardware.
+- Canvas 2D backend (`packages/renderer/canvas`), ps4: `build ps4 --backend canvas` or `--legacy` produces the Canvas 2D variant. No test drives a generated PS4 Canvas build; the backend itself is tested on web.
 - Roku SceneGraph backend (`packages/renderer/roku`), roku: The shared scene conformance suite ran on the TV. The in-browser fake case remains in the `browser` job.
 
 ## Scene features

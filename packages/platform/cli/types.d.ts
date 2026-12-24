@@ -44,9 +44,7 @@ export interface TargetContext {
   buildProject?: (
     root: string,
     target: string,
-    dev?: boolean | 'plugins',
-    legacy?: boolean,
-    device?: string,
+    options: BuildOptions,
   ) => void | Promise<void>;
   /** Test seam for `cli/roku-device.mjs`. */
   rokuDevice?: RokuDeviceModule;
@@ -83,8 +81,13 @@ export interface BuildOptions {
   device?: string;
   /** `true` serves or launches after building; `plugins` runs desktop plugins only. */
   dev?: boolean | 'plugins';
-  /** Canvas 2D build for older browser TVs. */
+  /**
+   * A browser TV's or the PS4's Canvas 2D build for Chromium 38, in
+   * `dist-legacy`: `backend: 'canvas'` at the oldest floor.
+   */
   legacy?: boolean;
+  /** What draws a browser TV or PS4 build. Default `webgl`. */
+  backend?: 'webgl' | 'canvas';
 }
 
 export interface RunOptions {

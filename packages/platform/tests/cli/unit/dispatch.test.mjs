@@ -137,16 +137,35 @@ test('build, dev and plugins run reach the pipeline through the registry', async
   const m = machine();
   assert.equal(await m.cli('build', 'web'), 0);
   assert.equal(await m.cli('build', 'tizen', '--legacy'), 0);
+  assert.equal(await m.cli('build', 'tizen', '--backend', 'canvas'), 0);
+  assert.equal(await m.cli('build', 'webos', '--backend', 'webgl'), 0);
   assert.equal(await m.cli('dev', 'web'), 0);
   assert.equal(await m.cli('plugins', 'run', 'desktop'), 0);
   assert.equal(await m.cli('build', 'android-tv'), 0);
+  // One options object: what was given, and nothing else.
   assert.deepEqual(m.calls, [
-    ['build', 'web', false, false],
-    ['build', 'tizen', false, true],
-    ['build', 'web', true, false],
-    ['build', 'desktop', 'plugins', false],
-    ['build', 'android-tv', false, false],
+    ['build', 'web', { dev: false }],
+    ['build', 'tizen', { dev: false, legacy: true }],
+    ['build', 'tizen', { dev: false, backend: 'canvas' }],
+    ['build', 'webos', { dev: false, backend: 'webgl' }],
+    ['build', 'web', { dev: true }],
+    ['build', 'desktop', { dev: 'plugins' }],
+    ['build', 'android-tv', { dev: false }],
   ]);
+});
+
+test('--backend is webgl or canvas; anything else is a usage error before the build', async () => {
+  for (const argv of [
+    ['build', 'tizen', '--backend', 'gl'],
+    ['build', 'tizen', '--backend', ''],
+    ['package', 'webos', '--backend', 'Canvas'],
+    ['dev', 'web', '--backend', 'dom'],
+  ]) {
+    const m = machine();
+    assert.equal(await m.cli(...argv), 1, argv.join(' '));
+    assert.deepEqual(m.err, ['--backend expects webgl or canvas']);
+    assert.deepEqual(m.calls, []);
+  }
 });
 
 test('build makes a TV app directory only; package builds it, then packages it', async () => {
@@ -163,8 +182,8 @@ test('build makes a TV app directory only; package builds it, then packages it',
   assert.equal(await b.cli('build', 'webos', '--legacy'), 0);
   // Nothing past the build: no manifest, no vendor tool.
   assert.deepEqual(b.calls, [
-    ['build', 'tizen', false, false],
-    ['build', 'webos', false, true],
+    ['build', 'tizen', { dev: false }],
+    ['build', 'webos', { dev: false, legacy: true }],
   ]);
   assert.deepEqual(b.written, []);
   assert.deepEqual(b.out, []);
@@ -172,8 +191,8 @@ test('build makes a TV app directory only; package builds it, then packages it',
   const p = tv();
   assert.equal(await p.cli('package', 'tizen'), 0);
   assert.equal(await p.cli('package', 'webos', '--legacy'), 0);
-  assert.deepEqual(p.calls[0], ['build', 'tizen', false, false]);
-  assert.deepEqual(p.calls[1], ['build', 'webos', false, true]);
+  assert.deepEqual(p.calls[0], ['build', 'tizen', { dev: false }]);
+  assert.deepEqual(p.calls[1], ['build', 'webos', { dev: false, legacy: true }]);
   // Tizen without a signing profile: the manifest, no `tizen package`.
   // webOS: the manifest, then ares-package.
   assert.equal(p.calls.length, 3);
@@ -338,7 +357,7 @@ test('add target lists the target in a JSON config and creates its project', asy
     'web',
     'webos',
   ]);
-  assert.ok(existsSync(path.join(app.root, 'targets/webos/vite.config.mjs')));
+  assert.ok(existsSync(path.join(app.root, 'targets/webos/package.json')));
   // Again: nothing to change.
   assert.equal(await add('webos'), 0);
   assert.deepEqual(out.splice(0), [

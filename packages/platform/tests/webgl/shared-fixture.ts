@@ -4,9 +4,10 @@ import {
   rootNode,
   type ElementNode,
 } from '@solid-multiplatform/platform';
-import { mount } from '../../examples/shared/app';
+import { mount as mountShared } from '../../examples/shared/app';
 
-export async function verifySharedFixture() {
+/** `mount` renders the shared fixture and returns what removes it. */
+export async function verifySharedFixture(mount = mountShared) {
   const dispose = mount();
   try {
     const container = rootNode.children[0] as ElementNode;

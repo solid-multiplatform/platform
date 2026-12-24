@@ -49,7 +49,7 @@ These still carry the old project's name on `main`. Use them as they are. They w
 ## Removed or changed
 
 - `render` is not exported from the package root. Call `createRenderer()` and use the `render` it returns, or use `startApp` from `@solid-multiplatform/platform/host`. See [Starting an app](/essentials/render.md).
-- The renderer settings `renderEngine` and `fontEngines` are ignored, with a console warning. The WebGL backend has one engine and SDF text. The Canvas 2D backend is a separate entry (`useCanvas()` from `@solid-multiplatform/platform/browser-tv/canvas`).
+- The renderer settings `renderEngine` and `fontEngines` are ignored, with a console warning. The WebGL backend has one engine and SDF text. The Canvas 2D backend is a separate host (`canvasHost` from `@solid-multiplatform/platform/browser-tv/canvas`), which `build <target> --backend canvas` starts a browser TV on.
 - `renderer.stage.shManager.registerShaderType(...)` still works through an alias that warns. Call `renderer.registerShaderType(...)`.
 - There is one flex engine. The `VITE_USE_NEW_FLEX` switch is gone.
 - `HashRouter`, `KeepAlive` and `KeepAliveRoute` are exported from `@solid-multiplatform/platform/primitives/router`, not from the package root.

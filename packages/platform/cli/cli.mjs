@@ -11,11 +11,12 @@ import { devTargets } from './build.mjs';
 /** @typedef {import('./types.d.ts').TargetContext} TargetContext */
 /** @typedef {import('./types.d.ts').TargetDefinition} TargetDefinition */
 /** @typedef {'build' | 'run' | 'package' | 'devices' | 'logs' | 'screenshot'} Verb */
-/** @typedef {{ legacy?: boolean, help?: boolean, targets?: string, 'android-kind'?: string, device?: string, port?: string, 'no-build'?: boolean, timeout?: string }} Flags */
+/** @typedef {{ legacy?: boolean, backend?: string, help?: boolean, targets?: string, 'android-kind'?: string, device?: string, port?: string, 'no-build'?: boolean, timeout?: string }} Flags */
 /** @typedef {{ usage: string, summary: string, run(args: string[], flags: Flags, ctx: TargetContext): unknown }} Command */
 
 const options = /** @type {const} */ ({
   legacy: { type: 'boolean' },
+  backend: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
   targets: { type: 'string' },
   'android-kind': { type: 'string' },
@@ -63,6 +64,21 @@ function configured(ctx, target) {
 function arity(args, min, max, command) {
   if (args.length < min || args.length > max)
     throw new CliError('Usage: solid-platform ' + command.usage);
+}
+
+/**
+ * The build options of `build`, `dev` and `package`.
+ * @param {Flags} flags
+ * @returns {import('./types.d.ts').BuildOptions}
+ */
+function buildFlags(flags) {
+  const { backend } = flags;
+  if (backend !== undefined && backend !== 'webgl' && backend !== 'canvas')
+    throw new CliError('--backend expects webgl or canvas');
+  return {
+    ...(flags.legacy === true && { legacy: true }),
+    ...(backend !== undefined && { backend }),
+  };
 }
 
 /** @param {string | undefined} value @param {string} flag */
@@ -166,16 +182,17 @@ const commands = {
     },
   },
   build: {
-    usage: 'build <target> [--legacy]',
+    usage: 'build <target> [--backend webgl|canvas] [--legacy]',
     summary:
-      'Build a target into targets/<target>. --legacy makes the Canvas 2D build for older browser TVs.',
+      'Build a target into targets/<target>. A browser TV or PS4 build draws with WebGL unless --backend canvas; --legacy is the Canvas 2D build for Chromium 38 TVs (webOS 3), in dist-legacy.',
     run(args, flags, ctx) {
       arity(args, 1, 1, this);
       if (flags.targets || flags['android-kind'])
         throw new CliError('Usage: solid-platform ' + this.usage);
+      const options = buildFlags(flags);
       const target = resolveTarget(args[0], 'build');
       configured(ctx, target);
-      return target.build(ctx, { legacy: flags.legacy === true });
+      return target.build(ctx, options);
     },
   },
   dev: {
@@ -192,9 +209,9 @@ const commands = {
         );
       configured(ctx, target);
       return target.build(ctx, {
+        ...buildFlags(flags),
         dev: true,
         device: flags.device,
-        legacy: flags.legacy === true,
       });
     },
   },
@@ -242,14 +259,15 @@ const commands = {
     },
   },
   package: {
-    usage: 'package <target> [--legacy]',
+    usage: 'package <target> [--backend webgl|canvas] [--legacy]',
     summary:
       'Make the distributable: desktop archive, Tizen and webOS packages, signed Android release.',
     run(args, flags, ctx) {
       arity(args, 1, 1, this);
+      const options = buildFlags(flags);
       const target = resolveTarget(args[0], 'package');
       configured(ctx, target);
-      return target.package?.(ctx, { legacy: flags.legacy === true });
+      return target.package?.(ctx, options);
     },
   },
   check: {

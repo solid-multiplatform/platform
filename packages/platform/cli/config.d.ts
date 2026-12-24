@@ -42,7 +42,11 @@ export interface AppFont {
    * target that draws with WebGL.
    */
   atlas?: string;
-  /** A font file in `targets/roku/fonts`. Roku draws text from font files. */
+  /**
+   * A font file (TTF, OTF, WOFF or WOFF2). Roku draws text from the file of
+   * this name in `targets/roku/fonts`, a Canvas 2D build (`--backend canvas`,
+   * `--legacy`) from the one in `assets/fonts`.
+   */
   file?: string;
 }
 
@@ -52,9 +56,10 @@ export interface AppFont {
  */
 export interface AppConfig {
   /**
-   * The fonts to load. When omitted: every atlas in `assets/fonts` (and on
-   * Roku every font file in `targets/roku/fonts`), the family being the file
-   * name up to its first hyphen or dot.
+   * The fonts to load. When omitted: every atlas in `assets/fonts` (on Roku
+   * every font file in `targets/roku/fonts`, in a Canvas 2D build every font
+   * file in `assets/fonts`), the family being the file name up to its first
+   * hyphen or dot.
    */
   fonts?: AppFont[];
   /**
@@ -101,12 +106,24 @@ export interface TizenConfig {
    * remote-key privileges are always declared.
    */
   privileges?: string[];
+  /**
+   * The oldest Tizen the default build runs on. The bundle is built for its
+   * web engine (3.0: Chromium 47, 4.0: 56, 5.0: 63, 5.5: 69, 6.0: 76, 6.5:
+   * 85) and `config.xml` requires it. Default `6.5` (2022 TVs).
+   */
+  minVersion?: '3.0' | '4.0' | '5.0' | '5.5' | '6.0' | '6.5';
 }
 
 /** What the webOS package declares besides the app. */
 export interface WebosConfig {
   /** The app's owner, shown in the launcher and the app info dialog. */
   vendor?: string;
+  /**
+   * The oldest webOS the default build runs on. The bundle is built for its
+   * web engine (3: Chromium 38, 4: 53, 5: 68, 6: 79, 22: 87). Without it
+   * the floor is Chromium 85.
+   */
+  minVersion?: '3' | '4' | '5' | '6' | '22';
 }
 
 export interface SolidPlatformConfig {
@@ -162,9 +179,9 @@ export interface SolidPlatformConfig {
   video?: VideoConfig;
   /** Signing settings by target. Passwords are named by environment variable, never stored. */
   signing?: Partial<Record<TargetName, SigningSettings>>;
-  /** The Tizen package's ids, network origins and privileges. */
+  /** The Tizen package's ids, network origins, privileges and oldest Tizen. */
   tizen?: TizenConfig;
-  /** The webOS package's vendor. */
+  /** The webOS package's vendor and oldest webOS. */
   webos?: WebosConfig;
 }
 

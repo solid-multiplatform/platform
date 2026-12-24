@@ -794,7 +794,6 @@ v.describe('package.json exports', () => {
       './nativescript',
       './nativescript/host',
       './nativescript/webpack',
-      './browser-tv',
       './browser-tv/canvas',
       './ios',
       './plugins',

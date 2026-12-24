@@ -1,5 +1,14 @@
 // Chromium 38 speaks DevTools protocol 1.1 and predates Playwright. Serve
-// the built files on loopback and press the starter's real plugin button.
+// the built files on loopback, check that the scene drew and press the
+// starter's real plugin button.
+//
+//   legacy-tv-smoke.mjs <chrome> <dir> [--webgl] [--font <family>]
+//
+// --webgl: the build draws with WebGL (a TV build at the webOS 3 floor), so
+// the GPU process is on and the check reads a screenshot. Where this Chromium
+// offers no WebGL the check proves only that the bundle parsed and its host
+// started the renderer, and says so. --font: the app's font file is loaded
+// under that family (a Canvas 2D build).
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -10,7 +19,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 
-const [, , executable, directory] = process.argv;
+const [, , executable, directory, ...flags] = process.argv;
+const webgl = flags.includes('--webgl');
+const font = flags.includes('--font')
+  ? flags[flags.indexOf('--font') + 1]
+  : undefined;
 const root = path.resolve(directory);
 const profile = await mkdtemp(path.join(os.tmpdir(), 'solid-tv38-'));
 const app = http.createServer(async (request, response) => {
@@ -30,6 +43,7 @@ const app = http.createServer(async (request, response) => {
       '.js': 'text/javascript',
       '.json': 'application/json',
       '.png': 'image/png',
+      '.ttf': 'font/ttf',
     }[path.extname(file)];
     const bytes = await readFile(file);
     response
@@ -48,7 +62,8 @@ const browser = spawn(
   executable,
   [
     '--no-sandbox',
-    '--disable-gpu',
+    // Chromium 38 lists the X server's software GL; WebGL needs it.
+    ...(webgl ? ['--ignore-gpu-blacklist'] : ['--disable-gpu']),
     '--disable-background-networking',
     '--disable-component-update',
     '--disable-extensions',
@@ -94,8 +109,15 @@ try {
     if (
       message.method === 'Console.messageAdded' &&
       message.params.message.level === 'error'
-    )
-      errors.push(message.params.message.text);
+    ) {
+      // An uncaught error's text is generic; its value says what it was.
+      const { text, parameters = [] } = message.params.message;
+      errors.push(
+        [text, ...parameters.slice(1).map((p) => p.description ?? p.value)].join(
+          ' ',
+        ),
+      );
+    }
   };
   const send = (method, params = {}) =>
     new Promise((resolve, reject) => {
@@ -120,37 +142,79 @@ try {
   await send('Page.navigate', {
     url: 'http://127.0.0.1:' + app.address().port + '/',
   });
-  const rect = await until(
-    () =>
-      evaluate(
-        '(function(){var c=document.querySelector("canvas");if(!c||!c.width)return null;var p=c.getContext("2d");if(!p||!p.getImageData(c.width/2,c.height/2,1,1).data[3])return null;var r=c.getBoundingClientRect();return {x:r.left,y:r.top,w:r.width,h:r.height};}())',
-      ),
-    'a painted Canvas 2D scene',
-  );
-  await until(async () => {
-    const position = {
-      x: rect.x + (80 * rect.w) / 1920,
-      y: rect.y + (200 * rect.h) / 1080,
-      button: 'left',
-      clickCount: 1,
-    };
-    await send('Input.dispatchMouseEvent', {
-      type: 'mousePressed',
-      ...position,
-    });
-    await send('Input.dispatchMouseEvent', {
-      type: 'mouseReleased',
-      ...position,
-    });
-    return (
-      (await evaluate('document.documentElement.dataset.pluginResult')) ===
-      'greeting'
+  // The canvas's box once its 2D context shows a drawn pixel.
+  const paintedCanvas = () =>
+    evaluate(
+      '(function(){var c=document.querySelector("canvas");if(!c||!c.width)return null;var p=c.getContext("2d");if(!p||!p.getImageData(c.width/2,c.height/2,1,1).data[3])return null;var r=c.getBoundingClientRect();return {x:r.left,y:r.top,w:r.width,h:r.height};}())',
     );
-  }, 'the rendered plugin button to activate');
-  assert.deepEqual(errors, []);
-  console.log(
-    'Chromium 38.0.2125.0 painted the legacy canvas and activated the greeting plugin.',
+  // A WebGL canvas keeps no frame to read back: a screenshot is read
+  // instead, and the canvas's box returned once it shows more than the
+  // colour of its corner (the stage): the starter's buttons and text.
+  const paintedWebGL = async () => {
+    if (!(await evaluate('!!document.querySelector("canvas")'))) return null;
+    const { data } = await send('Page.captureScreenshot');
+    await evaluate(
+      `(function(){window.__lit=null;var r=document.querySelector("canvas").getBoundingClientRect();var i=new Image();i.onload=function(){var s=document.createElement("canvas");s.width=i.width;s.height=i.height;var g=s.getContext("2d");g.drawImage(i,0,0);var d=g.getImageData(Math.round(r.left),Math.round(r.top),Math.round(r.width),Math.round(r.height)).data;var n=0;for(var k=0;k<d.length;k+=4)if(Math.abs(d[k]-d[0])>32||Math.abs(d[k+1]-d[1])>32||Math.abs(d[k+2]-d[2])>32)n++;window.__lit={n:n,x:r.left,y:r.top,w:r.width,h:r.height};};i.src="data:image/png;base64,${data}";}())`,
+    );
+    const lit = await until(() => evaluate('window.__lit'), 'the screenshot');
+    return lit.n > 1000 ? lit : null;
+  };
+  const noContext = /Unable to create WebGL context/;
+  const hasWebGL = await evaluate(
+    '(function(){var c=document.createElement("canvas");return !!(c.getContext("webgl")||c.getContext("experimental-webgl"));}())',
   );
+  if (webgl && !hasWebGL) {
+    // The bundle ran as far as the renderer: the host asked for a context.
+    await until(
+      () => errors.some((error) => noContext.test(error)),
+      'the host to start the WebGL renderer',
+    );
+    assert.deepEqual(
+      errors.filter((error) => !noContext.test(error)),
+      [],
+    );
+    console.log(
+      'Chromium 38.0.2125.0 parsed the WebGL build and its host started the renderer. This Chromium offers no WebGL here: nothing was drawn or pressed.',
+    );
+  } else {
+    const rect = await until(
+      webgl ? paintedWebGL : paintedCanvas,
+      webgl ? 'a painted WebGL scene' : 'a painted Canvas 2D scene',
+    );
+    await until(async () => {
+      const position = {
+        x: rect.x + (80 * rect.w) / 1920,
+        y: rect.y + (200 * rect.h) / 1080,
+        button: 'left',
+        clickCount: 1,
+      };
+      await send('Input.dispatchMouseEvent', {
+        type: 'mousePressed',
+        ...position,
+      });
+      await send('Input.dispatchMouseEvent', {
+        type: 'mouseReleased',
+        ...position,
+      });
+      return (
+        (await evaluate('document.documentElement.dataset.pluginResult')) ===
+        'greeting'
+      );
+    }, 'the rendered plugin button to activate');
+    if (font)
+      // A face of that family has loaded, and text in it needs no other.
+      await until(
+        () =>
+          evaluate(
+            `(function(){var loaded=false;document.fonts.forEach(function(face){if(face.family.replace(/["']/g,'')===${JSON.stringify(font)}&&face.status==='loaded')loaded=true;});return loaded&&document.fonts.check(${JSON.stringify('20px ' + font)});}())`,
+          ),
+        `the ${font} font to load`,
+      );
+    assert.deepEqual(errors, []);
+    console.log(
+      `Chromium 38.0.2125.0 painted the ${webgl ? 'WebGL' : 'Canvas 2D'} scene${font ? ` in ${font}` : ''} and activated the greeting plugin.`,
+    );
+  }
 } finally {
   socket?.close();
   browser.kill('SIGTERM');
