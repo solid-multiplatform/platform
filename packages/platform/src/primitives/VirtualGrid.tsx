@@ -9,6 +9,7 @@ import * as utils from '../utils.js';
 // VirtualGrid).
 import { withScrolling } from './utils/withScrolling.js';
 import { followingFocus } from '../core/focusManager.js';
+import { queueInTransitionScope } from '../core/transitionScope.js';
 import {
   keyIndex,
   registerFocusKey,
@@ -52,17 +53,22 @@ export function VirtualGrid<T>(props: VirtualGridProps<T>): s.JSX.Element {
   const numberOfRows = () => props.rows ?? 1;
   const totalVisibleItems = () => itemsPerRow() * numberOfRows();
 
+  // The row the window is built around: the cursor's, except after a click,
+  // a hover or Tab moved the cursor without scrolling (followingFocus
+  // 'reveal'). The window then stays where it was, so the rows on screen
+  // above the new cursor stay mounted, until the next window change.
+  const [pinnedRow, setPinnedRow] = s.createSignal<number | undefined>();
+  const windowRow = () => pinnedRow() ?? Math.floor(cursor() / itemsPerRow());
+
   const start = s.createMemo(() => {
     const perRow = itemsPerRow();
-    const newRowIndex = Math.floor(cursor() / perRow);
-    const rawStart = newRowIndex * perRow - bufferSize() * perRow;
+    const rawStart = windowRow() * perRow - bufferSize() * perRow;
     return Math.max(0, rawStart);
   });
 
   const end = s.createMemo(() => {
     const perRow = itemsPerRow();
-    const newRowIndex = Math.floor(cursor() / perRow);
-    const rawEnd = (newRowIndex + bufferSize()) * perRow + totalVisibleItems();
+    const rawEnd = (windowRow() + bufferSize()) * perRow + totalVisibleItems();
     return Math.min(items().length, rawEnd);
   });
 
@@ -143,11 +149,20 @@ export function VirtualGrid<T>(props: VirtualGridProps<T>): s.JSX.Element {
     const newRowIndex = Math.floor(idx / perRow);
     const prevRowIndex = Math.floor((lastIdx || 0) / perRow);
     const prevStart = start();
+    // A click, a hover or Tab in the grid: the cell keeps its place on screen
+    // rather than scrolling to the top under the pointer, and the window
+    // stays where it is (it holds every row on screen).
+    const reveal = followingFocus() === 'reveal';
+    if (reveal && s.untrack(pinnedRow) === undefined)
+      setPinnedRow(s.untrack(windowRow));
 
     setCursor(prevStart + idx);
     if (newRowIndex === prevRowIndex) return;
 
-    setSlice(items().slice(start(), end()));
+    if (!reveal) {
+      setPinnedRow(undefined);
+      setSlice(items().slice(start(), end()));
+    }
 
     // this.selected is relative to the slice
     // and it doesn't get corrected automatically after children change
@@ -162,16 +177,15 @@ export function VirtualGrid<T>(props: VirtualGridProps<T>): s.JSX.Element {
     ) {
       props.onEndReached?.();
     }
+    if (reveal) return;
 
     // `elm` is the grid (`this`): navigation calls it on itself.
     shiftView = elm;
     shiftActive = active;
     shiftIdx = idx;
     shiftLastIdx = lastIdx;
-    // A click, Tab or setFocus in the grid: the cell keeps its place on
-    // screen rather than scrolling to the top under the pointer.
-    shiftReveal = followingFocus() === 'reveal';
-    queueMicrotask(applyShift);
+    // A restore's shift lands at once, as the rest of the restore does.
+    queueInTransitionScope(applyShift);
   };
 
   // The scroll after a row change, run in a microtask once the new window is
@@ -181,7 +195,6 @@ export function VirtualGrid<T>(props: VirtualGridProps<T>): s.JSX.Element {
   let shiftActive!: lng.ElementNode;
   let shiftIdx = 0;
   let shiftLastIdx: number | undefined;
-  let shiftReveal = false;
   function applyShift() {
     const view = shiftView;
     const active = shiftActive;
@@ -190,7 +203,7 @@ export function VirtualGrid<T>(props: VirtualGridProps<T>): s.JSX.Element {
     // layout has not already run since the window changed.
     if (layoutPending) view.updateLayout();
     view.setImmediate('y', prevRowY - active.y);
-    if (!shiftReveal) columnScroll(shiftIdx, view, active, shiftLastIdx);
+    columnScroll(shiftIdx, view, active, shiftLastIdx);
   }
 
   const chainedOnSelectedChanged = lngp.chainFunctions(
@@ -242,10 +255,11 @@ export function VirtualGrid<T>(props: VirtualGridProps<T>): s.JSX.Element {
       }
       applySelected(active, lastSelected);
     } else {
+      setPinnedRow(undefined);
       setCursor(selected);
       setSlice(items().slice(start(), end()));
 
-      queueMicrotask(() => {
+      queueInTransitionScope(() => {
         if (layoutPending) viewRef.updateLayout();
         active = viewRef.children.find((x) => x.item === item);
         if (active instanceof lng.ElementNode) {
@@ -278,6 +292,7 @@ export function VirtualGrid<T>(props: VirtualGridProps<T>): s.JSX.Element {
         }
 
         if (gridItems.length === 0) {
+          setPinnedRow(undefined);
           setCursor(0);
           cachedSelected = undefined;
           setSlice([]);

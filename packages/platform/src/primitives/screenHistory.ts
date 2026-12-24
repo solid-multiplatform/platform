@@ -17,7 +17,8 @@ import { HostScope } from '../app/context.js';
 import type { HistorySource } from '../core/history.js';
 import { isElementNode } from '../core/utils.js';
 import { focusPath, followFocus } from '../core/focusManager.js';
-import { withoutTransitions, type ElementNode } from '../core/elementNode.js';
+import type { ElementNode } from '../core/elementNode.js';
+import { withoutTransitions } from '../core/transitionScope.js';
 import { isDev } from '../core/config.js';
 import type { BackDispatcher } from '../sdk/shortcuts.js';
 

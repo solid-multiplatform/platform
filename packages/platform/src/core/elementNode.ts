@@ -67,6 +67,9 @@ import {
   semanticsHook,
   type AccessibilityProps,
 } from './accessibility.js';
+import { transitionsSuspended } from './transitionScope.js';
+
+export { withoutTransitions } from './transitionScope.js';
 
 // Unified post-mutation scheduler.
 //
@@ -533,24 +536,6 @@ type ImmediateProp =
 // Setters run synchronously. Keep the scope local to the element, including
 // any related props written by the same setter, such as an aspect ratio.
 let immediateNode: ElementNode | undefined;
-// withoutTransitions() depth: while above zero no write starts a transition.
-let transitionsSuspended = 0;
-
-/**
- * Runs `fn` with every transition off: a prop it writes, on any node, takes
- * its value at once, as UIKit's `performWithoutAnimation`. Screen-history
- * restore puts a returning screen's lists in place with it, before their first
- * frame. An animation already running on a prop continues; `animate()` calls
- * are not affected. Returns what `fn` returns.
- */
-export function withoutTransitions<T>(fn: () => T): T {
-  transitionsSuspended++;
-  try {
-    return fn();
-  } finally {
-    transitionsSuspended--;
-  }
-}
 
 const LightningRendererNonAnimatingProps = [
   'absX',
@@ -1504,7 +1489,7 @@ export class ElementNode {
       this.rendered &&
       this.transition &&
       immediateNode !== this &&
-      transitionsSuspended === 0 &&
+      !transitionsSuspended() &&
       Config.animationsEnabled &&
       (this.transition === true ||
         this.transition[name] ||

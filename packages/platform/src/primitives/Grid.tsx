@@ -18,7 +18,7 @@ import {
 } from '@solid-multiplatform/platform';
 import { activeElement } from '../core/activeElement.js';
 import type { ForwardFocusHandler } from '../core/focusKeyTypes.js';
-import { focusPath } from '../core/focusManager.js';
+import { focusPath, followingFocus } from '../core/focusManager.js';
 import { viewport } from '../sdk/viewport.js';
 import { chainFunctions, chainRefs } from './utils/chainFunctions.js';
 import { applyNavigationTransition } from './utils/handleNavigation.js';
@@ -171,6 +171,21 @@ export function Grid<T>(props: GridProps<T>): JSX.Element {
     });
   };
 
+  // Focus reached a cell without the grid's own keys: a tap, a hover, Tab,
+  // setFocus() or a restore. The cell becomes the cursor and is reported, as
+  // a Row reports it. A restore (followingFocus 'land') scrolls its row to
+  // the top, where the arrows would have left it; anything else keeps the
+  // scroll, so the grid does not move under the pointer.
+  function onChildFocused(child: ElementNode) {
+    const children = gridRef.children;
+    if (children[gridRef.selected ?? 0] === child) return;
+    const index = children.indexOf(child);
+    if (index === -1 || index >= count()) return;
+    gridRef.selected = index;
+    if (followingFocus() === 'land') setAnchor(index);
+    props.onSelectedChanged?.call(gridRef, index, gridRef, child);
+  }
+
   function moveFocus(delta: number) {
     const total = count();
     if (total === 0) return false;
@@ -297,6 +312,7 @@ export function Grid<T>(props: GridProps<T>): JSX.Element {
       })}
       selected={/* @once */ props.selected ?? 0}
       forwardFocus={enter}
+      onChildFocused={/* @once */ onChildFocused}
       transition={/* @once */ { y: true }}
       height={totalHeight() * rows()}
       scrollToIndex={/* @once */ scrollToIndex}

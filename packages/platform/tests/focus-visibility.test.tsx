@@ -322,7 +322,13 @@ v.describe('focusVisibility', () => {
         useFocusManager(undefined, key);
         return (
           <view ref={app} width={800} height={600}>
-            <Grid ref={grid} items={[0, 1, 2, 3, 4, 5]} columns={3} itemWidth={100} itemHeight={100}>
+            <Grid
+              ref={grid}
+              items={[0, 1, 2, 3, 4, 5]}
+              columns={3}
+              itemWidth={100}
+              itemHeight={100}
+            >
               {(p) => (
                 <view
                   id={`h${p.index}`}
@@ -353,58 +359,76 @@ v.describe('focusVisibility', () => {
       dispose();
     });
 
-    v.it('a Grid whose items arrive after autofocus focuses its first item', async () => {
-      lng.setCapabilities('web');
-      hideFocusVisible();
-      const [items, setItems] = createSignal<number[]>([]);
-      const key = new KeyTarget();
-      const dispose = renderer.render(() => {
-        useFocusManager(undefined, key);
-        return (
-          <Grid id="late" autofocus items={items()} columns={3}>
-            {(p) => <view id={`late${p.index}`} x={p.x} y={p.y} width={p.width} height={p.height} />}
-          </Grid>
-        );
-      });
-      await flush();
-      v.expect(lng.activeElement()?.id).toBe('late');
-      setItems([0, 1, 2]);
-      await flush();
-      v.expect(lng.activeElement()?.id).toBe('late0');
-      dispose();
-    });
+    v.it(
+      'a Grid whose items arrive after autofocus focuses its first item',
+      async () => {
+        lng.setCapabilities('web');
+        hideFocusVisible();
+        const [items, setItems] = createSignal<number[]>([]);
+        const key = new KeyTarget();
+        const dispose = renderer.render(() => {
+          useFocusManager(undefined, key);
+          return (
+            <Grid id="late" autofocus items={items()} columns={3}>
+              {(p) => (
+                <view
+                  id={`late${p.index}`}
+                  x={p.x}
+                  y={p.y}
+                  width={p.width}
+                  height={p.height}
+                />
+              )}
+            </Grid>
+          );
+        });
+        await flush();
+        v.expect(lng.activeElement()?.id).toBe('late');
+        setItems([0, 1, 2]);
+        await flush();
+        v.expect(lng.activeElement()?.id).toBe('late0');
+        dispose();
+      },
+    );
 
-    v.it('a LazyRow refocuses when its items shrink past the focused one', async () => {
-      lng.setCapabilities('web');
-      hideFocusVisible();
-      const [items, setItems] = createSignal(Array.from({ length: 10 }, (_, i) => i));
-      const nodes = new Map<number, lng.ElementNode>();
-      const key = new KeyTarget();
-      const dispose = renderer.render(() => {
-        useFocusManager(undefined, key);
-        return (
-          <LazyRow autofocus each={items()} upCount={10} sync>
-            {(item) => (
-              <view
-                id={`lz${item()}`}
-                ref={(n: lng.ElementNode) => nodes.set(item(), n)}
-                width={100}
-                height={100}
-              />
-            )}
-          </LazyRow>
+    v.it(
+      'a LazyRow refocuses when its items shrink past the focused one',
+      async () => {
+        lng.setCapabilities('web');
+        hideFocusVisible();
+        const [items, setItems] = createSignal(
+          Array.from({ length: 10 }, (_, i) => i),
         );
-      });
-      await flush();
-      nodes.get(7)!.setFocus();
-      await flush();
-      v.expect(lng.activeElement()?.id).toBe('lz7');
-      v.expect(nodes.get(7)!.states.has(lng.Config.focusStateKey)).toBe(false);
-      setItems([0, 1, 2]);
-      await flush();
-      await flush();
-      v.expect(lng.activeElement()?.id).toBe('lz2');
-      dispose();
-    });
+        const nodes = new Map<number, lng.ElementNode>();
+        const key = new KeyTarget();
+        const dispose = renderer.render(() => {
+          useFocusManager(undefined, key);
+          return (
+            <LazyRow autofocus each={items()} upCount={10} sync>
+              {(item) => (
+                <view
+                  id={`lz${item()}`}
+                  ref={(n: lng.ElementNode) => nodes.set(item(), n)}
+                  width={100}
+                  height={100}
+                />
+              )}
+            </LazyRow>
+          );
+        });
+        await flush();
+        nodes.get(7)!.setFocus();
+        await flush();
+        v.expect(lng.activeElement()?.id).toBe('lz7');
+        v.expect(nodes.get(7)!.states.has(lng.Config.focusStateKey)).toBe(
+          false,
+        );
+        setItems([0, 1, 2]);
+        await flush();
+        await flush();
+        v.expect(lng.activeElement()?.id).toBe('lz2');
+        dispose();
+      },
+    );
   });
 });
