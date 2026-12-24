@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1287 cells: 99 features on 13 targets.
+1300 cells: 100 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
 | tested      | 222   |
 | device      | 28    |
-| preview     | 558   |
+| preview     | 560   |
 | in progress | 12    |
-| no          | 467   |
+| no          | 478   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 42     | 0      | 35      | 0           | 22  |
-| `tizen`           | 5      | 0      | 61      | 0           | 33  |
-| `webos`           | 6      | 0      | 60      | 0           | 33  |
-| `vizio`           | 5      | 0      | 60      | 0           | 34  |
-| `ps4`             | 6      | 0      | 60      | 0           | 33  |
-| `roku`            | 6      | 17     | 20      | 0           | 56  |
-| `android`         | 43     | 6      | 31      | 0           | 19  |
-| `android-tv`      | 26     | 5      | 33      | 0           | 35  |
-| `ios`             | 30     | 0      | 39      | 0           | 30  |
-| `apple-tv`        | 19     | 0      | 32      | 0           | 48  |
-| `desktop-linux`   | 34     | 0      | 23      | 4           | 38  |
-| `desktop-windows` | 0      | 0      | 52      | 4           | 43  |
-| `desktop-macos`   | 0      | 0      | 52      | 4           | 43  |
+| `web`             | 42     | 0      | 35      | 0           | 23  |
+| `tizen`           | 5      | 0      | 61      | 0           | 34  |
+| `webos`           | 6      | 0      | 60      | 0           | 34  |
+| `vizio`           | 5      | 0      | 60      | 0           | 35  |
+| `ps4`             | 6      | 0      | 60      | 0           | 34  |
+| `roku`            | 6      | 17     | 20      | 0           | 57  |
+| `android`         | 43     | 6      | 31      | 0           | 20  |
+| `android-tv`      | 26     | 5      | 33      | 0           | 36  |
+| `ios`             | 30     | 0      | 40      | 0           | 30  |
+| `apple-tv`        | 19     | 0      | 33      | 0           | 48  |
+| `desktop-linux`   | 34     | 0      | 23      | 4           | 39  |
+| `desktop-windows` | 0      | 0      | 52      | 4           | 44  |
+| `desktop-macos`   | 0      | 0      | 52      | 4           | 44  |
 
 ## Rendering backends
 
@@ -80,6 +80,7 @@ Notes:
 | Animation (`animateProp`, transitions)                                                                                               | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Spring animations (`spring` in the animation settings)                                                                               | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving) | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
+| System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`)                                               | no      | no      | no      | no      | no      | no      | no      | no         | preview | preview  | no            | no              | no            |
 
 Notes:
 
@@ -133,6 +134,9 @@ Notes:
 - Animation (`animateProp`, transitions), roku: x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and an easing with no SceneGraph curve near it fall back to the JavaScript clock. Frame pacing during animation has not been measured. Since that run the JavaScript clock's `repeat`, `repeatDelay` (the prop rests at the end value), the `delay` before each lap of a loop, `stopMethod`, `restore`, `start()` on a finished animation (it plays again; on the render thread the request now says where from) and easing names were changed to match the other backends, and `ease` maps to `outQuad` on the render thread; those are tested on a fake of the Roku SDK and have not run on a device.
 - Spring animations (`spring` in the animation settings), roku: Runs on the JavaScript clock, not on the render thread. Tested on a fake of the Roku SDK only (`packages/platform/tests/webgl/conformance-roku.test.tsx`); it has not run on a device.
 - Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving), web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: One policy in core (`core/motion/policy.ts`): props that move land, alpha and colours fade with the `reducedFade` token (0 on Android phones), runs with role `scroll` or `gesture` run, `Marquee` shows ellipsized text. Covered by `packages/platform/tests/contract-reduced-motion.test.tsx` and `contract-motion-policy.test.tsx` in jsdom; no test turns the preference on on a target.
+- System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`), web, tizen, webos, vizio, ps4, roku, android, android-tv, desktop-linux, desktop-windows, desktop-macos: No host reads the system's text size or contrast setting; an app can call `setTextScale` and `setHighContrast` itself.
+- System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`), ios: Dynamic Type (UIKit's own scale for body text) and Increase Contrast, applied at launch and on every change (`hosts/nativescript/providers/apple/accessibility.ts`). The services probe's `textScale` and `highContrast` checks (`packages/platform/tests/cli/apple-smoke.sh`) have not run in CI yet. Bold Text is read but has no SDK signal.
+- System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`), apple-tv: The same provider as iOS. On tvOS the services probe only reports whether the text size and contrast settings are followed (a simulator may not honour them), and fails unless the default text size gives a scale of 1. It has not run in CI yet. Bold Text is read but has no SDK signal.
 
 ## App authoring surface
 
@@ -235,6 +239,7 @@ Notes:
 - `deviceInfo` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `battery` (`src/sdk/device.ts`), android-tv: Offered on a TV only with `preview: true` (`ANDROID_TV_PREVIEW_SERVICES` in `providers/android/manifest.ts`); the TV emulator could not check it.
 - `battery` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
+- `memory` (`src/sdk/device.ts`), ios, apple-tv: `subscribe` reports UIKit's memory warning as `critical`. The services probe's `memoryWarning` check has not run in CI yet, and nothing in the SDK frees memory on it yet.
 - `memory` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `display` (`src/sdk/display.ts`), android, android-tv: Android provider: `getMode().getRefreshRate()`, every mode's rate, and a `DisplayManager.DisplayListener` for changes; the host asks the window for the panel's highest mode at start-up, again after a mode switch, and again when the SurfaceView (re)creates its Surface, and pins the exact mode through `preferredDisplayModeId` at the current resolution. Unit tests: packages/platform/tests/display-service.test.ts and packages/renderer/tests/frame-loop.test.mjs (unit job). Measured on a phone emulator with the guest vsync at 120 Hz: 8.33 ms p50 frame deltas; at 60 Hz: 16.67 ms; an idle scene drew 0 frames. A multi-mode panel switch was not reproduced: the emulator exposes one mode. On a Pixel 7 Pro the start-up-only request left the app at 60 fps while the panel touch-boosted to 120 Hz; the surface and mode requests above are the fix, and the FPS meter now reports the display rate and the frame's own cost so the next device run distinguishes a rate request from a slow frame.
 - `keepAwake` (`src/sdk/device.ts`), web: Installed only where the Screen Wake Lock API exists. `tests/web-keep-awake.test.ts` checks against a fake API that the lock is asked for again after the browser releases it on hide; headless Chromium refuses a real lock.
@@ -557,7 +562,7 @@ Notes:
 - Playback adapter (`packages/video`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium and Firefox the browser engine plays a generated VP9 clip and passes the player conformance suite, the idle-timer case included)
 - Playback adapter (`packages/video`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; runs player conformance on Media3 in a generated app, including the idle timer check)
 - Playback adapter (`packages/video`), ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; AVPlayer opens a clip, plays until time advances, pauses and seeks in a simulator, not on a physical device)
-- HLS streaming through the player (master playlists, alternate audio, subtitles, live), web: packages/platform/tests/webgl/video-stream.test.tsx (test.yml: browser; in Chromium and Firefox hls.js plays the repository's HLS fixtures from a local server: the player conformance suite over two audio renditions, subtitles and the idle-timer case, a master whose playlists sit in sibling directories behind a redirect, an extensionless URL by its type, request headers, audio-only HLS and file, and a paused live stream that requests and schedules nothing)
+- HLS streaming through the player (master playlists, alternate audio, subtitles, live), web: packages/platform/tests/webgl/video-stream.test.tsx (test.yml: browser; in Chromium and Firefox hls.js plays the repository's HLS fixtures from a local server: the player conformance suite over two audio renditions, subtitles and the idle-timer case, a master whose playlists sit in sibling directories behind a redirect, an extensionless URL by its type, request headers, audio-only HLS and file, a paused live stream that requests and schedules nothing, a live window that moves with seeks held in it, the live edge and a resume after a pause longer than the window, typed 404, 403 and 503 failures with their status, a segment outage that playback survives or that `retry` recovers from with its audio track, and a load that opens playing)
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; the surface is under the canvas at the node, the scene is cut over it on WebGL and Canvas 2D, and in Chromium and Firefox the page shows the clip through the cut while the position advances)
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; a screenshot checks that a playing clip fills the cutout at the `<Video>` node's size and position)
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium a real click enters picture-in-picture on the engine's element, the browser's own exit reaches the snapshot, and a call outside a gesture is refused as `not-allowed`)
