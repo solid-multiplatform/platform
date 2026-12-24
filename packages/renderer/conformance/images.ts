@@ -256,5 +256,34 @@ export function imageConformance(h: ConformanceHarness): ConformanceCase[] {
     },
   );
 
+  // R4, R6: the alt images report nothing, and the node's own src reports
+  // once. Run whether or not the backend draws them (the flags say that).
+  add('fallbackSrc and placeholderSrc emit no events', async (r) => {
+    const { heard } = image(r, fixtures.missing, {
+      placeholderSrc: fixtures.pixel,
+      fallbackSrc: fixtures.wide,
+    });
+    await until(() => heard.failed.length > 0, 'failed of a missing image');
+    // The fallback loads after the failure: wait for it where the backend
+    // counts what is on its way.
+    await until(
+      () => (r.memoryInfo?.().pending ?? 0) === 0,
+      'the fallback loading',
+    );
+    await linger();
+    const error = failedOnce(heard, 'a missing image with a fallback');
+    equal(error.reason, 'http', 'error.reason of a 404');
+  });
+
+  // R3: a placeholder is drawn while src loads, never instead of it.
+  add('placeholderSrc does not delay src', async (r) => {
+    const { heard } = image(r, fixtures.pixel, {
+      placeholderSrc: fixtures.wide,
+    });
+    await until(() => heard.loaded.length > 0, 'loaded of src');
+    await linger();
+    loadedOnce(heard, 1, 1, 'an image with a placeholder');
+  });
+
   return cases;
 }

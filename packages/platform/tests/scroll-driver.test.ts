@@ -34,6 +34,7 @@ interface Run {
   from: number;
   to: number;
   duration: number;
+  role: string;
   began: number;
   stopped: boolean;
   /** The offset the animation shows `ms` after it began. */
@@ -47,7 +48,7 @@ function fakeDriver(clock: ReturnType<typeof fakeClock>) {
   const runs: Run[] = [];
   const state = { position: 0, runs };
   const driver: ScrollDriver = {
-    animate(to, duration, easing) {
+    animate(to, duration, easing, role) {
       const from = state.position;
       let resolve!: () => void;
       const done = new Promise<void>((r) => (resolve = r));
@@ -55,6 +56,7 @@ function fakeDriver(clock: ReturnType<typeof fakeClock>) {
         from,
         to,
         duration,
+        role,
         began: clock.now(),
         stopped: false,
         at: (ms) => from + (to - from) * easing(Math.min(1, ms / duration)),
@@ -140,6 +142,9 @@ describe('scroll engine with a driver', () => {
     const requested = p.clock.requested();
     expect(p.state.runs).toHaveLength(1);
     const run = p.state.runs[0]!;
+    // The fling continues the user's gesture: it keeps its motion under
+    // Reduced Motion.
+    expect(run.role).toBe('gesture');
     expect(p.driven.settled()).toBe(false);
 
     // Frame by frame, the animation is where the stepped engine is.
@@ -226,6 +231,7 @@ describe('scroll engine with a driver', () => {
     const back = p.state.runs[2]!;
     expect(back.from).toBe(outward.to);
     expect(back.to).toBe(200);
+    expect([outward.role, back.role]).toEqual(['gesture', 'gesture']);
     expect(p.driven.velocity()).toBeCloseTo(speedAtPeak, 6);
     await back.finish();
     expect(p.driven.offset()).toBe(200);
@@ -306,6 +312,8 @@ describe('scroll engine with a driver', () => {
     expect(p.state.runs).toHaveLength(1);
     const run = p.state.runs[0]!;
     expect(run.to).toBe(600);
+    // A programmatic scroll follows the motion policy.
+    expect(run.role).toBe('scroll');
     expect(p.clock.pending()).toBe(0);
     let frames = 0;
     while (p.twinClock.pending() > 0 && frames++ < 1000) {
@@ -392,5 +400,21 @@ describe('scroll engine with a driver', () => {
     expect(run.stopped).toBe(true);
     expect(p.driven.offset()).toBeLessThanOrEqual(20);
     expect(p.driven.settled()).toBe(true);
+  });
+
+  test('a slot glide after a release is part of the gesture', async () => {
+    const p = pair(10_000, 1_000, 220);
+    for (const engine of [p.driven, p.twin]) {
+      engine.dragAxis('start', 0, 0);
+      engine.dragAxis('move', -100, 16);
+      // Held still for 100 ms: no fling, a glide into the slot at 220.
+      engine.dragAxis('end', -100, 116);
+    }
+    expect(p.state.runs).toHaveLength(1);
+    const glide = p.state.runs[0]!;
+    expect(glide.to).toBe(0);
+    expect(glide.role).toBe('gesture');
+    await glide.finish();
+    expect(p.driven.offset()).toBe(0);
   });
 });

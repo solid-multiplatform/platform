@@ -10,6 +10,7 @@ import {
   type KeyEventTarget,
 } from '@solid-multiplatform/platform/primitives';
 import { createScenePointer, type ScenePointer } from '../src/sdk/input.js';
+import { rubberBandDistance } from '../src/sdk/scroll.js';
 import { renderer } from './setup.js';
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -280,4 +281,316 @@ v.describe('touch scrolling on Row and Column', () => {
       lng.resetCapabilities();
     }
   });
+});
+
+/**
+ * Fake clocks for every timer, frame and `performance.now`. A frame the DOM
+ * backend asked for on the real clock (an earlier test's animation) runs
+ * first: the backend asks for one frame at a time.
+ */
+async function fakeTime() {
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  v.vi.useFakeTimers({
+    toFake: [
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'performance',
+    ],
+  });
+}
+const tick = (ms: number) => v.vi.advanceTimersByTimeAsync(ms);
+
+/** Runs frames until nothing is scheduled: the scrollers are at rest. */
+async function untilRest() {
+  for (let i = 0; i < 500 && v.vi.getTimerCount() > 0; i++) await tick(16);
+  v.expect(v.vi.getTimerCount(), 'a timer or frame left at rest').toBe(0);
+}
+
+/**
+ * Plays a press: `[x, y, ms after the previous event]`, the last one the up.
+ * Event times and the clock advance together, so the release is the same
+ * whichever clock measures it.
+ */
+async function gesture(m: Mounted, id: number, steps: number[][]) {
+  for (let i = 0; i < steps.length; i++) {
+    const [x, y, wait] = steps[i]!;
+    if (wait) await tick(wait);
+    const point = { x: x!, y: y!, time: performance.now() };
+    if (i === 0) m.pointer.down(id, point);
+    else if (i === steps.length - 1) m.pointer.up(id, point);
+    else m.pointer.move(id, point);
+  }
+}
+
+/** A fast horizontal flick on the rail: 2.5 units/ms. */
+const flickRail = (m: Mounted) =>
+  gesture(m, 1, [
+    [300, 150, 0],
+    [280, 150, 16],
+    [240, 150, 16],
+    [200, 150, 16],
+    [200, 150, 0],
+  ]);
+
+v.describe('a touch on moving content catches it', () => {
+  v.beforeEach(() => lng.setCapabilities('android'));
+  v.afterEach(() => {
+    v.vi.useRealTimers();
+    lng.resetCapabilities();
+  });
+
+  v.test(
+    'a tap on a flinging rail stops it where it is drawn: no onEnter, no pressed state, no hold',
+    async () => {
+      const enter = v.vi.fn();
+      const hold = v.vi.fn();
+      const m = await mount({
+        onEnter: enter,
+        onPointerHold: hold,
+        $pressed: { alpha: 0.5 },
+      });
+      await fakeTime();
+      try {
+        await flickRail(m);
+        await tick(80);
+        const drawn = m.row.x;
+        // Moving, and still well inside the rail.
+        v.expect(drawn).toBeLessThan(-150);
+        v.expect(drawn).toBeGreaterThan(-1100);
+
+        const item = m.row.children[2] as lng.ElementNode;
+        m.pointer.down(2, { x: 100, y: 150, time: performance.now() });
+        v.expect(m.row.x).toBe(drawn);
+        v.expect(item.states.has('$pressed')).toBe(false);
+        // Held under the finger, past the hold time: nothing moves or holds.
+        await tick(700);
+        v.expect(m.row.x).toBe(drawn);
+        v.expect(hold).not.toHaveBeenCalled();
+        m.pointer.up(2, { x: 100, y: 150, time: performance.now() });
+        await untilRest();
+        v.expect(enter).not.toHaveBeenCalled();
+        // Let go, the rail settles into the slot nearest where it stopped.
+        v.expect(-m.row.x).toBe(Math.round(-drawn / 150) * 150);
+      } finally {
+        v.vi.useRealTimers();
+        m.dispose();
+      }
+    },
+  );
+
+  v.test(
+    'a rail flinging inside a flinging page: one touch stops both',
+    async () => {
+      const m = await mount();
+      await fakeTime();
+      try {
+        await flickRail(m);
+        // Then a gentle flick of the page, below the rail: 0.5 units/ms.
+        await gesture(m, 3, [
+          [100, 290, 0],
+          [100, 278, 16],
+          [100, 270, 16],
+          [100, 262, 16],
+          [100, 262, 0],
+        ]);
+        await tick(16);
+        const rail = m.row.x;
+        const page = m.column.y;
+        await tick(16);
+        v.expect(m.row.x).not.toBe(rail);
+        v.expect(m.column.y).not.toBe(page);
+
+        const clip = m.row.parent!;
+        const y = (clip.absY || 0) + 60;
+        const atRail = m.row.x;
+        const atPage = m.column.y;
+        m.pointer.down(4, { x: 100, y, time: performance.now() });
+        await tick(300);
+        v.expect(m.row.x).toBe(atRail);
+        v.expect(m.column.y).toBe(atPage);
+        m.pointer.up(4, { x: 100, y, time: performance.now() });
+        await untilRest();
+      } finally {
+        v.vi.useRealTimers();
+        m.dispose();
+      }
+    },
+  );
+
+  v.test(
+    'a bounce caught at -30 stays there, then the drag follows the rubber band (jumped 28 units on overhaul)',
+    async () => {
+      const m = await mount();
+      await fakeTime();
+      try {
+        // Pull the page 140 units past its start; the platform takes the
+        // touch away, and the page returns to its edge.
+        m.pointer.down(1, { x: 100, y: 260, time: performance.now() });
+        await tick(16);
+        m.pointer.move(1, { x: 100, y: 280, time: performance.now() });
+        await tick(16);
+        m.pointer.move(1, { x: 100, y: 420, time: performance.now() });
+        const pulled = m.column.y;
+        v.expect(pulled).toBeCloseTo(rubberBandDistance(140, 300), 6);
+        m.pointer.cancel(1);
+        // The return is under way: catch it near 30 past the edge.
+        for (let i = 0; i < 200 && m.column.y > 30; i++) await tick(4);
+        const drawn = m.column.y;
+        v.expect(drawn).toBeGreaterThan(20);
+        v.expect(drawn).toBeLessThanOrEqual(30);
+
+        m.pointer.down(2, { x: 100, y: 200, time: performance.now() });
+        v.expect(Math.abs(m.column.y - drawn)).toBeLessThanOrEqual(0.5);
+        await tick(100);
+        v.expect(Math.abs(m.column.y - drawn)).toBeLessThanOrEqual(0.5);
+        // Past the slop the drag takes it from there: nothing jumps.
+        m.pointer.move(2, { x: 100, y: 210, time: performance.now() });
+        v.expect(Math.abs(m.column.y - drawn)).toBeLessThanOrEqual(0.5);
+        // 20 more units down stretch it along the same rubber band.
+        await tick(16);
+        m.pointer.move(2, { x: 100, y: 230, time: performance.now() });
+        const raw = (drawn * 300) / (0.55 * (300 - drawn));
+        v.expect(m.column.y).toBeCloseTo(rubberBandDistance(raw + 20, 300), 6);
+        await tick(200);
+        m.pointer.up(2, { x: 100, y: 230, time: performance.now() });
+        await untilRest();
+        v.expect(m.column.y).toBe(0);
+      } finally {
+        v.vi.useRealTimers();
+        m.dispose();
+      }
+    },
+  );
+
+  v.test(
+    'a caught rail that the finger drags along the page is let go into a slot at the lift, and the next tap is a tap',
+    async () => {
+      const enter = v.vi.fn();
+      const m = await mount({ onEnter: enter });
+      await fakeTime();
+      try {
+        await flickRail(m);
+        await tick(80);
+        const drawn = m.row.x;
+        v.expect(drawn).toBeLessThan(-150);
+        // The press catches the rail; the drag is vertical, so the page
+        // takes it and the rail stays where it was caught.
+        await gesture(m, 2, [
+          [100, 190, 0],
+          [100, 170, 16],
+          [100, 150, 16],
+          [100, 130, 16],
+          [100, 130, 100],
+        ]);
+        // From the slop crossing at 170 to 130.
+        v.expect(m.column.y).toBe(-40);
+        await untilRest();
+        v.expect(m.row.x % 150 === 0 || m.row.x === -1100).toBe(true);
+        v.expect(Math.abs(m.row.x - drawn)).toBeLessThanOrEqual(75);
+        v.expect(enter).not.toHaveBeenCalled();
+
+        // Nothing is held any more: a tap on the resting rail activates.
+        const y = (m.row.absY || 0) + 60;
+        await gesture(m, 3, [
+          [100, y, 0],
+          [100, y, 30],
+        ]);
+        await tick(16);
+        v.expect(enter).toHaveBeenCalledTimes(1);
+        await untilRest();
+      } finally {
+        v.vi.useRealTimers();
+        m.dispose();
+      }
+    },
+  );
+
+  v.test('a caught press the platform cancels lets the rail settle', async () => {
+    const m = await mount();
+    await fakeTime();
+    try {
+      await flickRail(m);
+      await tick(80);
+      m.pointer.down(2, { x: 100, y: 150, time: performance.now() });
+      const drawn = m.row.x;
+      await tick(50);
+      v.expect(m.row.x).toBe(drawn);
+      m.pointer.cancel(2);
+      await untilRest();
+      v.expect(-m.row.x).toBe(Math.round(-drawn / 150) * 150);
+    } finally {
+      v.vi.useRealTimers();
+      m.dispose();
+    }
+  });
+
+  v.test(
+    'a bounce caught past the edge and lifted without a drag returns to the edge',
+    async () => {
+      const m = await mount();
+      await fakeTime();
+      try {
+        m.pointer.down(1, { x: 100, y: 260, time: performance.now() });
+        await tick(16);
+        m.pointer.move(1, { x: 100, y: 280, time: performance.now() });
+        await tick(16);
+        m.pointer.move(1, { x: 100, y: 420, time: performance.now() });
+        m.pointer.cancel(1);
+        await tick(32);
+        const drawn = m.column.y;
+        v.expect(drawn).toBeGreaterThan(20);
+        m.pointer.down(2, { x: 100, y: 200, time: performance.now() });
+        await tick(300);
+        v.expect(m.column.y).toBe(drawn);
+        m.pointer.up(2, { x: 100, y: 200, time: performance.now() });
+        await untilRest();
+        v.expect(m.column.y).toBe(0);
+      } finally {
+        v.vi.useRealTimers();
+        m.dispose();
+      }
+    },
+  );
+});
+
+v.describe('a release that does not fling', () => {
+  v.beforeEach(() => lng.setCapabilities('android'));
+  v.afterEach(() => {
+    v.vi.useRealTimers();
+    lng.resetCapabilities();
+  });
+
+  v.test(
+    'a rail released with a slow last sample settles into the slot nearest the finger, however fast the drag was',
+    async () => {
+      const m = await mount();
+      await fakeTime();
+      try {
+        // 2 units/ms, then 3 units in the last 16 ms (0.19 units/ms): the
+        // blend still reads about 1.9, the last sample says no fling.
+        await gesture(m, 1, [
+          [300, 150, 0],
+          [268, 150, 16],
+          [236, 150, 16],
+          [204, 150, 16],
+          [172, 150, 16],
+          [169, 150, 16],
+          [169, 150, 0],
+        ]);
+        const left = -m.row.x;
+        v.expect(left).toBeCloseTo(99, 0);
+        await untilRest();
+        // Without slots the same release stays where it is; with them it
+        // goes to the nearest one, not to one ten slots away.
+        v.expect(-m.row.x).toBe(150);
+      } finally {
+        v.vi.useRealTimers();
+        m.dispose();
+      }
+    },
+  );
 });
