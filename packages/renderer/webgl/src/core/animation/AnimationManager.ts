@@ -17,10 +17,10 @@ export class AnimationManager {
    */
   maxFirstStep = Infinity;
   /**
-   * The current time for `adaptiveDuration`, in the same ms as `now`. `now`
-   * stands still while the loop sleeps, so a press, an idle pause and a
-   * second press would measure no time between the presses; the Renderer
-   * points this at `platform.now()`. The headless default reads `now`.
+   * The current time, in the same ms as `now`: where `start()` and `pause()`
+   * read the time a wait begins or is left at. `now` stands still while the
+   * loop sleeps through a delay; the Renderer points this at
+   * `platform.now()`. The headless default reads `now`.
    */
   clock: () => number = () => this.now;
   /**

@@ -240,10 +240,12 @@ export function sceneRect(node: ElementNode): Rect {
 }
 
 /**
- * Checks if the element has focus.\
- * ({@link ElementNode.states} contains the {@link Config.focusStateKey} focus state)
+ * Whether the element is on the focus path: focused itself, or containing the
+ * focused element. True whether or not the focus is drawn: a pointer-first
+ * host hides the ring (the `$focus` state) after a click, and the element
+ * still has focus.
  */
 export function isFocused(el: ElementNode | ElementText): boolean {
-  return el?.states?.has(Config.focusStateKey);
+  return el?._inFocusPath === true;
 }
 export const hasFocus = isFocused;

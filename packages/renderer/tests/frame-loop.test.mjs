@@ -317,8 +317,10 @@ test('a loop sleeps through the delay of every lap', () => {
 });
 
 test('a delayed animation started beside a running one does not end the burst', () => {
-  const { platform, animate, wakes } = animated();
-  animate({}).start();
+  const { platform, animate, wakes, other } = animated();
+  // On another node: a prop has one run, so a run of the same prop would
+  // take it over and stop this one.
+  animate({}, other).start();
   const delayed = animate({ delay: 50 }).start();
   let time = 1000;
   for (; delayed.state !== 'running'; time += NOMINAL_60) {

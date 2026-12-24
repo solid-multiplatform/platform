@@ -129,13 +129,13 @@ export function destroySubtree(owner: DestroyOwner, root: number): void {
     if (owner.releaseNode !== undefined) {
       owner.releaseNode(id);
     }
-    const anims = s.animations[id] as Record<
-      string,
-      { controller: { stop(): unknown } }
-    > | null;
-    if (anims !== null) {
-      for (const key in anims) {
-        anims[key]!.controller.stop();
+    // The node's runs (Animation.ts NodeMotion): animateProp's are stopped.
+    const motion = s.animations[id] as {
+      slots: Map<string, { stop(): unknown }> | null;
+    } | null;
+    if (motion !== null && motion.slots !== null) {
+      for (const run of motion.slots.values()) {
+        run.stop();
       }
     }
     s.free(id);
