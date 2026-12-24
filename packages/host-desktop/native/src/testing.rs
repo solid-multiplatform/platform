@@ -119,7 +119,9 @@ unsafe extern "C" fn finger(env: napi_env, info: napi_callback_info) -> napi_val
     undefined(env)
 }
 
-/// `test.window(kind)`: an event of the window or the system, by name.
+/// `test.window(kind)`: an event of the window or the system, by name. Only
+/// the event: the window's flags in SDL stay as they are, so what follows
+/// from it is what the runtime makes of the event.
 unsafe extern "C" fn window_event(env: napi_env, info: napi_callback_info) -> napi_value {
     let [kind] = arguments::<1>(env, info);
     let kind = match string_argument(env, kind).unwrap_or_default().as_str() {
@@ -130,6 +132,11 @@ unsafe extern "C" fn window_event(env: napi_env, info: napi_callback_info) -> na
         "leave" => SDL_EVENT_WINDOW_MOUSE_LEAVE,
         "minimized" => SDL_EVENT_WINDOW_MINIMIZED,
         "restored" => SDL_EVENT_WINDOW_RESTORED,
+        "hidden" => SDL_EVENT_WINDOW_HIDDEN,
+        "shown" => SDL_EVENT_WINDOW_SHOWN,
+        "occluded" => SDL_EVENT_WINDOW_OCCLUDED,
+        "exposed" => SDL_EVENT_WINDOW_EXPOSED,
+        "display-changed" => SDL_EVENT_WINDOW_DISPLAY_CHANGED,
         "theme" => SDL_EVENT_SYSTEM_THEME_CHANGED,
         "locale" => SDL_EVENT_LOCALE_CHANGED,
         _ => return throw(env, "test.window: unknown kind"),

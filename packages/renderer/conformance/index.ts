@@ -34,6 +34,13 @@ export interface ConformanceHarness {
    */
   scheduled?(): number;
   /**
+   * The backend's known gaps: a case name to the id of the finding that
+   * tracks it. Such a case is returned with its `gap` set, and the runner
+   * expects it to fail, so the gap stays visible and the run turns red the
+   * day it is fixed. A name that is no case throws.
+   */
+  gaps?: Record<string, string>;
+  /**
    * Image URLs the backend can load, for the image cases (images.ts): a
    * 64 x 32 PNG, a 1 x 1 PNG, a .png that answers 404, and a .png of bytes
    * that are no image. Without them only the capability case runs.
@@ -44,6 +51,8 @@ export interface ConformanceHarness {
 export interface ConformanceCase {
   name: string;
   run(): Promise<void>;
+  /** The finding id of a known gap (`ConformanceHarness.gaps`): it fails. */
+  gap?: string;
 }
 
 function fail(message: string): never {
@@ -820,6 +829,25 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
     equal(node.x, 100, 'x at the end');
   });
 
+  // pause() measures what is left of the delay on real time: a clock that
+  // stood still while the scene slept through the delay would leave all of
+  // it to wait again.
+  add('a run paused inside its delay waits only the rest of it', async (r) => {
+    const node = box(r, r.root, 20);
+    const controller = node
+      .animate({ x: 100 }, { duration: 50, delay: 1000 })
+      .start();
+    await sleep(800);
+    controller.pause();
+    const t0 = Date.now();
+    controller.start();
+    await within(controller.waitUntilStopped(), PATIENCE, 'the end');
+    const took = Date.now() - t0;
+    equal(node.x, 100, 'x at the end');
+    if (took < 200 - MARGIN || took > 200 + 50 + 300)
+      fail(`the run ended ${took} ms after start(), 200 ms of delay were left`);
+  });
+
   add('repeatDelay holds the next play back', async (r) => {
     let node!: SceneNode;
     let controller!: SceneAnimationController;
@@ -1446,7 +1474,192 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
       node.animate({ x: 1000 }, { duration: LONG });
       await quiet('for an animation that was never started');
     });
+
+    // A delay is a wait with an end, not a reason to draw: a backend sleeps
+    // through it and wakes once near its end. The cases below count what is
+    // scheduled inside a delay, by the wall clock. A timer that ran late can
+    // push the count out of the delay, so such a count is taken again (three
+    // times at most): it never fails a case.
+    /** How late a count may open or close and still be taken, in ms. */
+    const SLACK = 30;
+    /**
+     * Sleeps until `from` ms after `t0` (a `Date.now()`), runs `opened`,
+     * then counts what is scheduled until `to` ms after `t0`, less the
+     * count's own timer. Null when a timer came too late for the count.
+     */
+    const countBetween = async (
+      t0: number,
+      from: number,
+      to: number,
+      opened: () => void = () => {},
+    ): Promise<number | null> => {
+      const lead = t0 + from - Date.now();
+      if (lead > 0) await sleep(lead);
+      opened();
+      const before = scheduled();
+      const open = Date.now() - t0;
+      await sleep(Math.max(0, t0 + to - Date.now()));
+      const added = scheduled() - before - 1;
+      const close = Date.now() - t0;
+      return open > from + SLACK || close > to + SLACK ? null : added;
+    };
+
+    add('a delayed animation schedules no frames while it waits', async (r) => {
+      const node = box(r, r.root, 20);
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await quiet('before the animation started');
+        const controller = node.animate(
+          { x: 100 },
+          { duration: 50, delay: 500 },
+        );
+        const t0 = Date.now();
+        controller.start();
+        const added = await countBetween(t0, 50, 350);
+        if (added === null) {
+          controller.stop();
+          node.x = 20;
+          continue;
+        }
+        if (added > 2)
+          fail(`${added} callbacks were scheduled 50 to 350 ms into a delay`);
+        equal(node.x, 20, 'x 350 ms into a 500 ms delay');
+        await within(controller.waitUntilStopped(), PATIENCE, 'the end');
+        equal(node.x, 100, 'x at the end');
+        return;
+      }
+      fail('three counts in a row came late');
+    });
+
+    add(
+      'a looping animation sleeps through the delay of every lap',
+      async (r) => {
+        const node = box(r, r.root, 0);
+        for (let attempt = 0; attempt < 3; attempt++) {
+          await quiet('before the animation started');
+          let steps = 0;
+          const easing = (progress: number) => {
+            steps++;
+            return progress;
+          };
+          node.x = 0;
+          const controller = node.animate(
+            { x: 100 },
+            { duration: 50, delay: 300, loop: true, easing },
+          );
+          const t0 = Date.now();
+          controller.start();
+          // The first lap plays from 300 to 350 ms, the second waits from 350
+          // to 650 ms: the count is well inside that wait, clear of the
+          // frames that end the lap and of the wake before the next.
+          let ran = 0;
+          let held = 0;
+          const added = await countBetween(t0, 420, 560, () => {
+            ran = steps;
+            held = node.x;
+          });
+          if (added === null || ran === 0) {
+            controller.stop();
+            continue;
+          }
+          if (added > 2)
+            fail(`${added} callbacks were scheduled in the second lap's delay`);
+          equal(node.x, held, "x through the second lap's delay");
+          const before = steps;
+          await until(() => steps > before, 'the second lap');
+          controller.stop();
+          return;
+        }
+        fail('three counts in a row came late or before the first lap ended');
+      },
+    );
+
+    add(
+      'stopping an animation inside its delay leaves nothing scheduled',
+      async (r) => {
+        const node = box(r, r.root, 20);
+        const stopped = node
+          .animate({ x: 100 }, { duration: 50, delay: 200 })
+          .start();
+        await h.settle();
+        stopped.stop();
+        await quiet('after stop() inside the delay');
+        equal(node.x, 20, 'x after stop() inside the delay');
+        // A pause inside the delay schedules nothing either, and the run
+        // goes on with the rest of the delay when it is started again.
+        const paused = node
+          .animate({ x: 100 }, { duration: 50, delay: 200 })
+          .start();
+        await h.settle();
+        paused.pause();
+        await quiet('while paused inside the delay');
+        equal(node.x, 20, 'x while paused inside the delay');
+        await within(paused.start().waitUntilStopped(), PATIENCE, 'the end');
+        equal(node.x, 100, 'x at the end of the resumed run');
+      },
+    );
+
+    // A timer holds at most 2^31 - 1 ms (about 24.8 days) and runs a longer
+    // one at once: a wake armed for such a delay as it is would run every
+    // frame.
+    add('a delay longer than a timer can hold schedules nothing', async (r) => {
+      const node = box(r, r.root, 20);
+      const controller = node
+        .animate({ x: 100 }, { duration: 50, delay: 30 * 24 * 3600 * 1000 })
+        .start();
+      await quiet('inside a delay past the timer range');
+      equal(node.x, 20, 'x inside the delay');
+      controller.stop();
+      await quiet('after stop() inside that delay');
+    });
   }
 
-  return cases.concat(imageConformance(h));
+  add('a delay stands still while the renderer is paused', async (r) => {
+    if (r.pause === undefined || r.resume === undefined) return;
+    const node = box(r, r.root, 20);
+    const controller = node
+      .animate({ x: 100 }, { duration: 50, delay: 1000 })
+      .start();
+    await h.settle();
+    r.pause({ immediate: true });
+    await sleep(1200);
+    r.resume();
+    // A delay that ran on through the pause would be over by now.
+    await h.settle();
+    equal(node.x, 20, 'x after a pause longer than the delay');
+    await within(controller.waitUntilStopped(), PATIENCE, 'the end');
+    equal(node.x, 100, 'x at the end');
+  });
+
+  add(
+    'a run paused and started again while the renderer is paused keeps the rest of its delay',
+    async (r) => {
+      if (r.pause === undefined || r.resume === undefined) return;
+      const node = box(r, r.root, 20);
+      const controller = node
+        .animate({ x: 100 }, { duration: 50, delay: 600 })
+        .start();
+      await h.settle();
+      r.pause({ immediate: true });
+      // Longer than the delay: a run that measured its pause on a clock
+      // that went on through the renderer's would have none of it left.
+      await sleep(800);
+      controller.pause();
+      r.resume();
+      controller.start();
+      await h.settle();
+      equal(node.x, 20, 'x after the run came back inside a renderer pause');
+      await within(controller.waitUntilStopped(), PATIENCE, 'the end');
+      equal(node.x, 100, 'x at the end');
+    },
+  );
+
+  const all = cases.concat(imageConformance(h));
+  const gaps = h.gaps;
+  if (gaps !== undefined) {
+    for (const c of all) c.gap = gaps[c.name];
+    for (const name in gaps)
+      if (!all.some((c) => c.name === name))
+        throw new Error(`scene conformance: the gap "${name}" is no case`);
+  }
+  return all;
 }

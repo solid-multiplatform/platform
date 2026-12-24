@@ -1,0 +1,37 @@
+{
+  "id": "dev.solidapp.showreel",
+  "name": "showreel",
+  "displayName": "Showreel",
+  "version": "0.1.0",
+  "targets": [
+    "web",
+    "tizen",
+    "webos",
+    "vizio",
+    "ps4",
+    "android",
+    "roku",
+    "android-tv",
+    "apple-tv",
+    "ios",
+    "desktop"
+  ],
+  "app": {
+    "fonts": [
+      {
+        "family": "Roboto",
+        "atlas": "Roboto-Regular.msdf",
+        "file": "Roboto-Regular.ttf"
+      },
+      {
+        "family": "Roboto700",
+        "atlas": "Roboto-Bold.msdf",
+        "file": "Roboto-Bold.ttf"
+      }
+    ],
+    "designSize": { "width": 1920, "height": 1080 },
+    "theme": "system"
+  },
+  "deepLinks": { "schemes": ["showreel"] },
+  "video": { "pictureInPicture": true, "backgroundPlayback": true }
+}
