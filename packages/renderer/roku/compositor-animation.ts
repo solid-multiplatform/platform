@@ -191,7 +191,8 @@ export class CompositorAnimation extends Events implements FlightRun {
   }
   private begin(target: number, duration: number, from?: number): this {
     this.target = target;this.state = 'running';this.sink.prepare?.();
-    if (duration <= 0) {
+    // NaN too, as on the JavaScript clock: a run with no end would hold idle.
+    if (!(duration > 0)) {
       // An immediate run is over before the render thread can report it; write
       // the value now so callers observe it synchronously, and let the sink
       // apply the same value on the render thread.

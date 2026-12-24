@@ -85,7 +85,7 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
    * The native runs the render thread is playing, and the one timer that
    * ends a run whose end report is lost.
    */
-  private readonly flight = new Flight(nowMs, () => this.unsettle(), () => this.maybeIdle());
+  private readonly flight = new Flight(nowMs, () => this.unsettle(), () => this.landed());
   animator = new Animator(this.flight);
   stage = this;
   /**
@@ -271,10 +271,20 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
   }
 
   /**
+   * A run left flight. Whether that settles the scene is for a flush to
+   * decide, not this call: the run may have been stopped to start the next
+   * in the same turn (animateProp, animate, stop() then start), and the scene
+   * is not settled between the two.
+   */
+  private landed() {
+    this.scheduleFlush();
+  }
+
+  /**
    * Emits 'idle' once per settle: when no node is dirty, no flush is
    * scheduled (a flush split by the budget is not settled), no JavaScript
    * clock run is going and no native run is in flight. Called at the end of
-   * a flush, when the ticker stops and when a run leaves flight.
+   * a flush (one follows a run leaving flight) and when the ticker stops.
    */
   private maybeIdle() {
     if (this.settled || this.destroyed) return;

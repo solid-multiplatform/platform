@@ -18,6 +18,12 @@ export interface FlightRun {
 /** A native run's end report may come this long after its last frame before the run is called lost. */
 export const LOST_REPORT_MARGIN_MS = 250;
 
+/**
+ * The longest delay a timer takes (2^31 - 1 ms). A longer one fires at once,
+ * so a deadline further away is armed for this and armed again when it fires.
+ */
+const MAX_TIMER_MS = 0x7fffffff;
+
 export const nowMs = (): number =>
   typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
 
@@ -28,8 +34,9 @@ export class Flight {
   private armedFor = Infinity;
 
   /**
-   * `started` runs when a run enters flight, `landed` after a run leaves it
-   * (the renderer unsettles and checks whether it is idle).
+   * `started` runs when a run enters flight (the renderer unsettles),
+   * `landed` after a run leaves it (the renderer flushes, and the flush checks
+   * whether it is idle).
    */
   constructor(
     private now: () => number,
@@ -80,7 +87,7 @@ export class Flight {
     this.disarm();
     if (endsAt === Infinity) return;
     this.armedFor = endsAt;
-    this.timer = setTimeout(() => this.fire(), Math.max(0, endsAt - this.now()));
+    this.timer = setTimeout(() => this.fire(), Math.min(MAX_TIMER_MS, Math.max(0, endsAt - this.now())));
   }
 
   private disarm(): void {

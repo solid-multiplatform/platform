@@ -384,6 +384,10 @@ export class Animator {
 
   /** `carried` is the speed of the animation this one replaces, for a spring to go on at. */
   create(node: any, props: any, settings: AnimationSettings, wake: () => void, carried = 0): AnimationController {
+    // A node that is gone draws nothing, and its runs were stopped with it: a
+    // run started on it now (the next step of a chain) ends at once, as
+    // WebGL's does at its next frame, instead of holding idle.
+    if (node.destroyed) return new AnimationController([]);
     const map = this.tracks.get(node) || new Map<string, Track>();
     this.tracks.set(node, map);
     const entries: AnimationEntry[] = [];
