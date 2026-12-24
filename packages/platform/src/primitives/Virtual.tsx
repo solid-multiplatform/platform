@@ -578,6 +578,33 @@ function createVirtual<T>(
     queueMicrotask(applyShift);
   };
 
+  // Focus reached a mounted item without this list's own navigation (a
+  // click, Tab, setFocus): the cursor moves to that item's data index and
+  // the window stays, so the next arrow steps on from the focused item.
+  function onChildFocused(child: lng.ElementNode) {
+    const children = viewRef.children;
+    const last = viewRef.selected;
+    if (children[last] === child) return;
+    const index = children.indexOf(child);
+    const total = itemCount();
+    if (index === -1 || total === 0) return;
+    const at = slice.start + index;
+    const c = effectiveWrap()
+      ? utils.mod(at, total)
+      : utils.clamp(at, 0, total - 1);
+    slice.selected = index;
+    slice.cursor = c;
+    setCursor(c);
+    viewRef.selected = index;
+    props.onSelectedChanged?.call(viewRef, index, viewRef, child, last);
+    if (
+      props.onEndReachedThreshold !== undefined &&
+      c >= total - props.onEndReachedThreshold
+    ) {
+      props.onEndReached?.();
+    }
+  }
+
   const updateSelected = ([sel, _items]: [number?, any?]) => {
     if (!viewRef || sel === undefined || itemCount() === 0) return;
     const safeSel = utils.clamp(sel, 0, itemCount() - 1);
@@ -667,6 +694,7 @@ function createVirtual<T>(
       forwardFocus={/* @once */ lngp.navigableForwardFocus}
       scrollToIndex={/* @once */ scrollToIndex}
       onSelectedChanged={/* @once */ onSelectedChanged}
+      onChildFocused={/* @once */ onChildFocused}
       onLayout={/* @once */ onLayout}
       style={
         /* @once */ lng.combineStyles(
