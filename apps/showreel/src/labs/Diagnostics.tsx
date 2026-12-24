@@ -238,19 +238,13 @@ function Poster(props: { width: number; base: string }): JSX.Element {
           src={props.base + '/' + artPath(spec, props.width)}
           width={theme().spacing(30)}
           height={theme().spacing(45)}
-          onEvent={{
-            loaded: (_node, data) => {
-              if (!live) return;
-              const dimensions = (
-                data as { dimensions?: { w: number; h: number } } | undefined
-              )?.dimensions;
-              if (dimensions !== undefined)
-                setSize(dimensions.w + ' x ' + dimensions.h + ' px');
-              setStatus('loaded');
-            },
-            failed: () => {
-              if (live) setStatus('failed');
-            },
+          onLoad={(_node, { dimensions }) => {
+            if (!live) return;
+            setSize(dimensions.w + ' x ' + dimensions.h + ' px');
+            setStatus('loaded');
+          }}
+          onError={() => {
+            if (live) setStatus('failed');
           }}
         />
       </view>
