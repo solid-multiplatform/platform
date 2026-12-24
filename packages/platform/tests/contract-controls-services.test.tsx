@@ -71,29 +71,30 @@ v.describe('Select', () => {
       </view>
     ));
     await waitForUpdate();
+    // Enter, or a tap (which focuses the control and presses Enter), runs
+    // the trigger and the rows.
+    const isTrigger = (node: lng.ElementNode) =>
+      node.ariaExpanded !== undefined;
     const trigger = find(
       renderer.rootNode,
-      (node) =>
-        typeof node.onMouseClick === 'function' &&
-        texts(node).includes('Alpha'),
+      (node) => isTrigger(node) && texts(node).includes('Alpha'),
     )!;
-    trigger.onMouseClick?.(new MouseEvent('click'), trigger);
+    trigger.onEnter?.call(trigger, new KeyboardEvent('keydown'), trigger);
     await waitForUpdate();
+    v.expect(trigger.ariaExpanded).toBe(true);
 
     const gamma = findAll(
       renderer.rootNode,
-      (node) =>
-        typeof node.onMouseClick === 'function' &&
-        texts(node).includes('Gamma'),
+      (node) => node.role === 'menuitem' && texts(node).includes('Gamma'),
     ).at(-1)!;
-    gamma.onMouseClick?.(new MouseEvent('click'), gamma);
+    gamma.onEnter?.call(gamma, new KeyboardEvent('keydown'), gamma);
     v.expect(value()).toBe('c');
     await waitForUpdate();
     v.expect(
       find(
         renderer.rootNode,
         (node) =>
-          typeof node.onMouseClick === 'function' &&
+          isTrigger(node) &&
           texts(node).includes('Gamma') &&
           !texts(node).includes('Alpha'),
       ),

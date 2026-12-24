@@ -162,6 +162,8 @@ function tone(): Uint8Array {
 }
 
 let sceneMounts = 0;
+/** Idle events of every scene this process mounted, for the idle markers. */
+let sceneIdles = 0;
 
 export function mount(
   _plugins: unknown,
@@ -737,7 +739,19 @@ export function mount(
     ]).catch((error: unknown) => console.error(error));
     Config.fontSettings = { fontFamily: 'Lato', fontSize: 32 };
   }
-  const { render } = createRenderer();
+  const { render, renderer } = createRenderer();
+  // The idle gate's markers (../android-idle.mjs): the first frame, for the
+  // cold start, and each time the scene goes idle, which opens its window.
+  const scene = renderer as unknown as {
+    on(event: string, listener: () => void): void;
+    once(event: string, listener: () => void): void;
+  };
+  scene.once('frameTick', () =>
+    android.util.Log.i('SolidScene', 'first frame'),
+  );
+  scene.on('idle', () =>
+    android.util.Log.i('SolidScene', 'idle ' + ++sceneIdles),
+  );
   // The window in one colour, edge to edge, and the safe area in another:
   // the driver finds both in a screenshot. Numbers, not "#rrggbbaa": the
   // generated webpack configuration does not convert colour strings.

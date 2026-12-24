@@ -114,6 +114,9 @@ vi.mock('../../hosts/nativescript/back.android.ts', () => ({
 vi.mock('../../hosts/android-tv/platform.android.ts', () => ({
   bindAndroidCanvas: () => () => {},
 }));
+vi.mock('../../hosts/apple/platform.ts', () => ({
+  bindAppleCanvas: () => () => {},
+}));
 vi.mock('../../hosts/android-tv/input.android.ts', () => ({
   bindAndroidInput: () => () => {},
 }));

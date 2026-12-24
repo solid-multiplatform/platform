@@ -20,6 +20,7 @@ import {
   androidServiceSupported,
 } from '../../hosts/nativescript/providers/android/requirements.mjs';
 import { mediaSessionRecords } from './android-media-session.mjs';
+import { idleCheck } from './android-idle.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -1317,6 +1318,8 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       ...(form === 'phone' && { mobileScene }),
       viewport: form === 'tv' ? tvViewport : viewportCheck,
       activityRecreation: recreationCheck,
+      // CLAUDE.md rule 5 on the probe's own idle scene; a cold start too.
+      sceneIdle: idleCheck,
     };
     for (const [service, check] of Object.entries(hostChecks)) {
       if (only && !only.includes(service)) continue;

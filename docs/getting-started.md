@@ -128,8 +128,9 @@ corepack pnpm platform explain roku app
 Run `corepack pnpm build <target>` from the app directory. The target must be listed in `solid-platform.config.json`.
 
 - `web` runs `vite build` in `targets/web`. Output: `targets/web/dist`.
-- `tizen`, `webos`, `vizio` run the same Vite build, then package it. Tizen gets a `config.xml`; when `TIZEN_SECURITY_PROFILE` names a signing profile, the Tizen CLI produces a signed WGT. webOS gets an `appinfo.json` and `ares-package` writes an IPK to `dist-package`. Vizio output is the web assets in `dist`.
-- `build <tizen|webos|vizio> --legacy` builds the Canvas 2D variant for old browser engines into `dist-legacy`. `--legacy` is rejected for every other target.
+- `tizen`, `webos`, `vizio` run the same Vite build. Output: the app directory `targets/<target>/dist`. Vizio's is the web assets it serves.
+- `corepack pnpm platform package tizen` and `package webos` build, then package. Tizen gets a `config.xml`; when `signing.tizen.profile` (or `TIZEN_SECURITY_PROFILE`) names a signing profile, the Tizen CLI produces a signed WGT. webOS gets an `appinfo.json` and `ares-package` writes an IPK to `dist-package`. The manifests take `id`, `displayName`, `version`, `icons` and the `tizen` and `webos` settings from `solid-platform.config.json`; see [Browser TVs](/targets/browser-tv.md#what-the-manifests-declare).
+- `build <tizen|webos|vizio> --legacy` (and `package <tizen|webos> --legacy`) builds the Canvas 2D variant for old browser engines into `dist-legacy`. `--legacy` is rejected for every other target.
 - `roku` runs the Roku SDK build and zips it. Output: `targets/roku/dist-roku/solid-multiplatform.zip`. It needs `python3`.
 - `android` and `android-tv` run `ns build android`. They need JDK 21 and the Android SDK.
 - `ios` and `apple-tv` run `ns build ios` or `ns build tvos` for the simulator. They need macOS and Xcode.
