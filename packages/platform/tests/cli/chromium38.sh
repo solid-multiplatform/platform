@@ -18,7 +18,14 @@ fetch https://deb.debian.org/debian/pool/main/g/gconf/libgconf-2-4_3.2.6-8_amd64
 fetch https://deb.debian.org/debian/pool/main/g/gtk+2.0/libgtk2.0-0_2.24.33-2+deb12u1_amd64.deb d1e9a26a5961748f220c5989c89516fead2a5054b80914f94c71c3fee6fdebe3
 fetch https://archive.debian.org/debian/pool/main/u/udev/libudev0_175-7.2_amd64.deb a5391417fcb8e4ed3e89d82c4b60898beafd95e6a30085f66a6a4de75a239a4b
 unzip -oq "$root/chrome-linux.zip" -d "$root"
-for lib in "$root"/*.deb; do dpkg-deb -x "$lib" "$root/compat"; done
+# A .deb is an ar archive whose files are in data.tar.*: unpack it with
+# binutils and tar rather than dpkg-deb, which only Debian-based systems have.
+for lib in "$root"/*.deb; do
+  members=$(mktemp -d)
+  (cd "$members" && ar x "$lib")
+  tar -xf "$members"/data.tar.* -C "$root/compat"
+  rm -rf "$members"
+done
 export LD_LIBRARY_PATH="$root/compat/usr/lib/x86_64-linux-gnu:$root/compat/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 [[ "$("$root/chrome-linux/chrome" --version)" == 'Chromium 38.0.2125.0 '* ]]
 xvfb-run -a node "$(dirname "$0")/legacy-tv-smoke.mjs" "$root/chrome-linux/chrome" "$dist"

@@ -8,9 +8,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-# A newer push to the same branch or pull request supersedes the older run.
+# A newer push to a pull request supersedes its older run. Every commit
+# pushed to main keeps its own run, so each merged commit gets a result.
 concurrency:
-  group: foundation-${{ github.event.pull_request.number || github.ref }}
+  group: foundation-${{ github.event.pull_request.number || format('{0}@{1}', github.ref, github.sha) }}
   cancel-in-progress: true
 jobs:
   lint:
@@ -63,6 +64,7 @@ jobs:
           npm test
           npm run typecheck:native
           npm run typecheck:apple
+          npm run typecheck:cli
           node --test tests/cli/variants.test.mjs
           python tests/performance/test_frame_timeline.py
           node --test tests/performance/test_roku_pacing.mjs
@@ -258,3 +260,25 @@ jobs:
           name: gallery-ios-viewport
           path: ${{ runner.temp }}/gallery-ios
           if-no-files-found: ignore
+  # GitHub cancels a macOS job it finds no runner for, with no step run
+  # ('not acquired by Runner'), and the run is red without any Apple result.
+  # Say so on the run, so it is not read as an Apple failure; the run stays
+  # red, because nothing proved Apple for this commit.
+  apple-runner:
+    needs: apple
+    if: ${{ !cancelled() && needs.apple.result != 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    steps:
+      - name: Name the Apple jobs that never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --paginate \
+            --jq '.jobs[] | select((.name | startswith("apple (")) and .conclusion == "cancelled" and (.steps | length) == 0) | .name' |
+            while read -r job; do
+              echo "::warning title=No macOS runner::$job never got a macOS runner, so this run has no $job result; rerun it"
+              echo "- $job: no macOS runner was acquired, so there is no result for this commit (not a code failure)" >> "$GITHUB_STEP_SUMMARY"
+            done
