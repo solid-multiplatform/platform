@@ -74,6 +74,8 @@ execFileSync(
 // ---- console markers -------------------------------------------------------
 
 const notes = [];
+/** Native runs the renderer ended at their deadline: their stopped report never came. */
+const lost = [];
 const seen = new Map();
 const waiters = [];
 let fresh = false;
@@ -112,6 +114,8 @@ const shots = {};
 const reading = readConsole(
   device,
   (line) => {
+    const at = line.indexOf('ROKU_MOTION_LOST');
+    if (fresh && at !== -1) lost.push(line.slice(at).trim());
     mark(line);
     return line.includes('MOTION DONE');
   },
@@ -211,6 +215,18 @@ else pass(`restored colour: [${restored.map(Math.round)}]`);
 
 const chained = leftEdge(image('chain'));
 expectNear('chain land x', chained, MOVE.x1, 14);
+
+// The run that replaced another mid-flight reported its end: it did not end
+// at the renderer's deadline for a lost report.
+const interruptDone = notes.find((line) => line.startsWith('INTERRUPT_DONE '));
+if (!/\bstate=stopped\b/.test(interruptDone ?? ''))
+  fail(
+    `the interrupt replacement is not stopped: ${interruptDone ?? 'no INTERRUPT_DONE line'}`,
+  );
+else pass('the interrupt replacement stopped');
+if (lost.length > 0)
+  fail(`native runs lost their stopped report: ${lost.join('; ')}`);
+else pass('no ROKU_MOTION_LOST on the console');
 
 // Timer accounting: a native animation must not arm a per-frame timer.
 const idle = notes.find((line) => line.startsWith('IDLE '));

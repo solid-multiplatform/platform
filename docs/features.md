@@ -93,7 +93,7 @@ Notes:
 - Text selection and copy (`<Text selectable>`), roku: No pointer, and the Roku backend draws no selection highlight yet; `selectable` is a no-op.
 - Text selection and copy (`<Text selectable>`), desktop-linux: The same WebGL backend and pointer sink as web, but no desktop-runtime test drives a selection.
 - Focus and key handling, tizen: `tests/cli/browser-smoke.mjs --tv` (test.yml: projects) presses Enter on the focused row of the generated Tizen build, but in desktop Chromium. No test runs on a Tizen TV or with its remote.
-- Focus and key handling, roku: The host test also checks that a held key is one press and that the keyEvents service raises the key.
+- Focus and key handling, roku: The host test also checks that the keyEvents service raises the key. Held arrows repeat from the host (`tests/host-roku/keys.test.ts`, fake timers); no TV run has checked that yet, as the recorded run predates it.
 - Focus and key handling, android: Hardware keys (keyboard, D-pad, gamepad) reach the scene through the canvas's key listener (`hosts/android-tv/input.mjs`, shared with Android TV), with Android's own repeats and modifiers; the canvas takes view focus with the first navigation key. `tests/native/input.test.mjs` checks it in Node with fakes; no device run yet.
 - Focus and key handling, ios: Keys are injected from JavaScript (`host.keys.tap`); no hardware key path yet (input track).
 - Focus visibility policy (`focusVisibility`), tizen, webos, vizio, roku, android-tv, apple-tv: The policy is `always`: the ring is drawn for every focus, as the existing TV focus tests assert.

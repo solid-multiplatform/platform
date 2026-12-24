@@ -64,9 +64,10 @@ async function sequence(move: ElementNode, fade: ElementNode): Promise<void> {
   log(`INTERRUPT_START x=${xOf(move)} state=${replacement.state}`);
   await interrupted.waitUntilStopped();
   log('INTERRUPT_OLD_STOPPED');
-  // Do not block the sequence on the replacement's completion: a replaced
-  // SceneGraph Animation can drop its stopped event, which is recorded here
-  // rather than allowed to stall the remaining cases.
+  // Do not block the sequence on the replacement's completion. Its state is
+  // probed: a replaced SceneGraph Animation that dropped its stopped event is
+  // ended by the renderer's deadline (300 + 250 ms) and logs ROKU_MOTION_LOST,
+  // which run-motion.mjs fails on.
   await sleep(1200);
   log(`INTERRUPT_DONE x=${xOf(move)} state=${replacement.state}`);
   await sleep(1500);
