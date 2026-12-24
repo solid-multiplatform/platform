@@ -6,7 +6,6 @@ export interface ThemeOverrides {
   colors?: Partial<Theme['colors']>;
   radius?: Partial<Theme['radius']>;
   typography?: Partial<Theme['typography']>;
-  motion?: Partial<Theme['motion']>;
   spacing?: Theme['spacing'];
 }
 
@@ -23,7 +22,6 @@ export function defineTheme(
     colors: { ...base.colors, ...overrides.colors },
     radius: { ...base.radius, ...overrides.radius },
     typography: { ...base.typography, ...overrides.typography },
-    motion: { ...base.motion, ...overrides.motion },
     spacing: (step) =>
       overrides.spacing ? overrides.spacing(step) : base.spacing(step),
   };

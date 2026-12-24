@@ -13,6 +13,16 @@ import type {
   TextStyles,
 } from '@solid-multiplatform/platform';
 import { useFocusManager } from '@solid-multiplatform/platform/primitives';
+import {
+  motion,
+  setMotion,
+  SPRINGS,
+  type MotionFamily,
+  type MotionOverrides,
+  type MotionRole,
+  type MotionSpec,
+  type MotionTokens,
+} from '@solid-multiplatform/platform/motion';
 import type { KeyMap as PrimitivesKeyMap } from '@solid-multiplatform/platform/primitives';
 
 // --- Types: augmentable with `declare module "@solid-multiplatform/platform"` -------------
@@ -77,6 +87,33 @@ export function springSettings(element: ElementNode) {
   const controller = element.animate({ x: 40 }, { spring: {} });
   const inJsx = <view transition={{ y: { spring: { damping: 20 } } }} />;
   return [spring, standard, swiftUI, response, bad, controller, inJsx];
+}
+
+// --- Motion tokens and roles --------------------------------------------------
+
+export function motionTokens(element: ElementNode) {
+  const tokens: MotionTokens = motion();
+  // A token is an AnimationSettings: it goes straight into animate() and
+  // `transition`.
+  const fade: AnimationSettings = tokens.fade;
+  element.animate({ alpha: 0 }, tokens.standard);
+  const inJsx = <view transition={{ x: tokens.scroll }} />;
+  // The role is the policy's, on any settings.
+  const fling: AnimationSettings = { duration: 600, role: 'gesture' };
+  // @ts-expect-error -- a role is ui, scroll or gesture
+  const wrongRole: AnimationSettings = { duration: 600, role: 'decor' };
+  const family: MotionFamily = tokens.family;
+  const role: MotionRole | undefined = tokens.scroll.role;
+  const spec: MotionSpec = { spring: SPRINGS.snappy, role: 'gesture' };
+  const overrides: MotionOverrides = {
+    standard: { duration: 180, easing: 'ease-out' },
+    marquee: { cycles: 1 },
+  };
+  setMotion(overrides);
+  setMotion('tv');
+  // @ts-expect-error -- the families are apple, material, tv and desktop
+  setMotion('watch');
+  return [fade, inJsx, fling, wrongRole, family, role, spec];
 }
 
 export function immediateProps(element: ElementNode) {

@@ -18,6 +18,7 @@ import {
   type KeyEventTarget,
 } from '@solid-multiplatform/platform/primitives';
 import { renderer } from './setup.js';
+import { motion } from '../src/sdk/motion.js';
 
 // Real KeyboardEvents on the target the focus manager listens to. A private
 // target (instead of `document`) keeps listeners other files leave on
@@ -481,10 +482,8 @@ v.describe('VirtualRow: window and scroll modes', () => {
       const settle = async () => {
         for (let i = 0; i < 4; i++) await flush();
       };
-      v.vi.stubGlobal(
-        'requestAnimationFrame',
-        (cb: (time: number) => void) =>
-          setTimeout(() => cb(performance.now() + 1e6), 0),
+      v.vi.stubGlobal('requestAnimationFrame', (cb: (time: number) => void) =>
+        setTimeout(() => cb(performance.now() + 1e6), 0),
       );
       lng.Config.animationsEnabled = true;
       try {
@@ -913,7 +912,7 @@ v.describe('VirtualRow: work per press (1.7)', () => {
     'with animations on, each window shift animates the row to the same x the non-animated shift sets',
     async () => {
       let now = 0;
-      // Presses far apart: the adaptive duration is the full duration.
+      // Presses far apart: each is a fresh press, not a held key's repeat.
       const spy = v.vi
         .spyOn(performance, 'now')
         .mockImplementation(() => (now += 1000));
@@ -933,26 +932,23 @@ v.describe('VirtualRow: work per press (1.7)', () => {
             </VirtualRow>
           </view>
         ));
+        // A shift is the row's transition, as any other step: what reaches
+        // the backend's animateProp for x.
         const targets: unknown[] = [];
-        row.animate = (props, settings) => {
-          // Copied at the call, as the renderers do.
-          targets.push([props.x, settings?.duration]);
-          return {
-            state: 'stopped',
-            start() {
-              return this;
-            },
-            stop() {},
-          } as unknown as lng.IAnimationController;
+        const node = row.lng as lng.DOMNode;
+        const animateProp = node.animateProp;
+        node.animateProp = function (name, value, settings) {
+          if (name === 'x') targets.push([value, settings]);
+          return animateProp.call(this, name, value, settings);
         };
         await press('ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft');
-        const duration = row.animationSettings?.duration;
+        const scroll = motion().scroll;
         // The auto case's x after each press (-180), the left press included.
         v.expect(targets).toEqual([
-          [-180, duration],
-          [-180, duration],
-          [-180, duration],
-          [-180, duration],
+          [-180, scroll],
+          [-180, scroll],
+          [-180, scroll],
+          [-180, scroll],
         ]);
         v.expect(row.cursor).toBe(2);
       } finally {
@@ -969,35 +965,38 @@ v.describe('VirtualRow: work per press (1.7)', () => {
     edge: [0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 1],
   };
   for (const mode of ['auto', 'always', 'edge'] as const) {
-    v.it(`scroll="${mode}": a press lays the row out at most once`, async () => {
-      let row!: lng.ElementNode;
-      dispose = await mount(() => (
-        <view width={1920} height={1080}>
-          <VirtualRow
-            ref={row}
-            autofocus
-            x={50}
-            each={twelve}
-            displaySize={4}
-            scroll={mode}
-          >
-            {(item) => <Item item={item()} />}
-          </VirtualRow>
-        </view>
-      ));
-      const counter = countLayouts(row);
-      const passes: number[] = [];
-      for (const key of [
-        ...Array.from({ length: 8 }, () => 'ArrowRight'),
-        ...Array.from({ length: 4 }, () => 'ArrowLeft'),
-      ]) {
-        counter.n = 0;
-        await press(key);
-        passes.push(counter.n);
-      }
-      // One pass for a press that changes the window, none for a press that
-      // only moves the row or the focus (it was two and one).
-      v.expect(passes).toEqual(expected[mode]);
-    });
+    v.it(
+      `scroll="${mode}": a press lays the row out at most once`,
+      async () => {
+        let row!: lng.ElementNode;
+        dispose = await mount(() => (
+          <view width={1920} height={1080}>
+            <VirtualRow
+              ref={row}
+              autofocus
+              x={50}
+              each={twelve}
+              displaySize={4}
+              scroll={mode}
+            >
+              {(item) => <Item item={item()} />}
+            </VirtualRow>
+          </view>
+        ));
+        const counter = countLayouts(row);
+        const passes: number[] = [];
+        for (const key of [
+          ...Array.from({ length: 8 }, () => 'ArrowRight'),
+          ...Array.from({ length: 4 }, () => 'ArrowLeft'),
+        ]) {
+          counter.n = 0;
+          await press(key);
+          passes.push(counter.n);
+        }
+        // One pass for a press that changes the window, none for a press that
+        // only moves the row or the focus (it was two and one).
+        v.expect(passes).toEqual(expected[mode]);
+      },
+    );
   }
 });

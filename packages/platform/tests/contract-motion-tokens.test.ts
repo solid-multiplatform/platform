@@ -1,0 +1,199 @@
+// Contract tests: the motion tokens (core/motion/tokens.ts).
+//
+// The family each host gets; that tokens are data a backend can run (no
+// functions); that every value says where it came from; that the tv family
+// runs on Roku's compositor without the JS clock; Apple's spring presets;
+// and what `setMotion` changes.
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, test } from 'vitest';
+import { compositorEasing } from '../../renderer/roku/compositor-animation.js';
+import { springPhysics } from '../../renderer/common/spring.js';
+import { createRokuMotionHost } from '../hosts/roku/native-motion.js';
+import {
+  MOTION_FAMILIES,
+  motion,
+  resetMotion,
+  setMotion,
+  SPRINGS,
+  type MotionFamily,
+  type MotionSpec,
+} from '../src/core/motion/tokens.js';
+import {
+  setCapabilities,
+  type PlatformTarget,
+} from '../src/sdk/capabilities.js';
+import * as sdk from '../src/sdk/motion.js';
+
+afterEach(() => {
+  resetMotion();
+  setCapabilities('web');
+});
+
+const SPEC_KEYS = [
+  'fade',
+  'standard',
+  'emphasized',
+  'scroll',
+  'release',
+  'reducedFade',
+] as const;
+
+describe('family per host', () => {
+  test.each([
+    ['ios', 'apple'],
+    ['android', 'material'],
+    ['roku', 'tv'],
+    ['android-tv', 'tv'],
+    ['apple-tv', 'tv'],
+    ['tizen', 'tv'],
+    ['webos', 'tv'],
+    ['vizio', 'tv'],
+    ['ps4', 'tv'],
+    ['web', 'desktop'],
+    ['desktop', 'desktop'],
+  ] satisfies [PlatformTarget, MotionFamily][])('%s: %s', (target, family) => {
+    setCapabilities(target);
+    expect(motion().family).toBe(family);
+    expect(motion()).toBe(MOTION_FAMILIES[family]);
+  });
+
+  test('a remote-first web host is tv', () => {
+    setCapabilities('web', { inputs: ['remote'] });
+    expect(motion().family).toBe('tv');
+  });
+
+  test('resolved once: the same object until the host or the app changes it', () => {
+    const first = motion();
+    expect(motion()).toBe(first);
+    expect(motion().scroll).toBe(first.scroll);
+    setCapabilities('ios');
+    expect(motion()).not.toBe(first);
+  });
+});
+
+describe('tokens are data', () => {
+  test.each(Object.keys(MOTION_FAMILIES) as MotionFamily[])(
+    '%s has no functions and every spec is eased or a spring',
+    (family) => {
+      const tokens = MOTION_FAMILIES[family];
+      const walk = (value: unknown, path: string) => {
+        expect(typeof value, path).not.toBe('function');
+        if (value && typeof value === 'object')
+          for (const [key, inner] of Object.entries(value))
+            walk(inner, `${path}.${key}`);
+      };
+      walk(tokens, family);
+      for (const key of SPEC_KEYS) {
+        const spec: MotionSpec = tokens[key];
+        if (spec.spring !== undefined) continue;
+        expect(spec.duration, `${family}.${key}`).toBeGreaterThanOrEqual(0);
+        expect(typeof spec.easing, `${family}.${key}`).toBe('string');
+      }
+      expect(tokens.scroll.role).toBe('scroll');
+      expect(tokens.release.role).toBe('gesture');
+      expect(tokens.marquee.cycles).toBeGreaterThan(0);
+      expect(tokens.marquee.hold).toBeGreaterThan(0);
+    },
+  );
+
+  test('every value says where it came from', () => {
+    const source = readFileSync(
+      resolve(
+        dirname(fileURLToPath(import.meta.url)),
+        '../src/core/motion/tokens.ts',
+      ),
+      'utf8',
+    ).split('\n');
+    const keys = new RegExp(
+      `^\\s+(${[...SPEC_KEYS, 'marquee', 'smooth', 'snappy', 'bouncy', 'easing', 'lead'].join('|')}):`,
+    );
+    let checked = 0;
+    source.forEach((line, i) => {
+      if (!keys.test(line) || /^\s+readonly /.test(source[i]!)) return;
+      // A property of a token table, not of a type or a nested spec.
+      if (/^\s{4,}/.test(line)) return;
+      const above = source[i - 1]!.trim();
+      expect(above, `tokens.ts:${i + 1} ${line.trim()}`).toMatch(/^\/\/ \S/);
+      checked++;
+    });
+    // 4 families x 7 tokens, the 3 springs and the 2 tracking constants.
+    expect(checked).toBe(4 * 7 + 3 + 2);
+  });
+});
+
+describe('the tv family runs on the Roku compositor', () => {
+  const tv = MOTION_FAMILIES.tv;
+
+  test.each(SPEC_KEYS)('tv.%s: no spring, delay, loop or repeat', (key) => {
+    const spec = tv[key] as Record<string, unknown>;
+    expect(spec.spring).toBeUndefined();
+    expect(spec.delay ?? 0).toBe(0);
+    expect(spec.loop).toBeUndefined();
+    expect(spec.repeat).toBeUndefined();
+    // An easing the device has a curve for, or nothing to run (a 0 ms fade).
+    if ((spec.duration as number) > 0)
+      expect(compositorEasing(spec as never), key).toBeTruthy();
+  });
+
+  test('the props tv tokens move are ones the Roku host runs natively', () => {
+    // fade and reducedFade move alpha; scroll moves x and y.
+    const props = createRokuMotionHost().compositorProps;
+    for (const prop of ['alpha', 'x', 'y']) expect(props).toContain(prop);
+  });
+
+  test('the scroll token is SceneGraph outCubic, the same both ways', () => {
+    expect(compositorEasing(tv.scroll as never)).toBe('outCubic');
+  });
+});
+
+describe('springs', () => {
+  test('SPRINGS are SwiftUI presets and convert to the physics the renderer checks', () => {
+    const physics = (spec: typeof SPRINGS.smooth) => {
+      const p = springPhysics(spec);
+      return [+p.stiffness.toFixed(2), +p.damping.toFixed(2)];
+    };
+    expect(physics(SPRINGS.smooth)).toEqual([157.91, 25.13]);
+    expect(physics(SPRINGS.snappy)).toEqual([157.91, 21.36]);
+    expect(physics(SPRINGS.bouncy)).toEqual([157.91, 17.59]);
+  });
+
+  test('Apple standard and emphasized are .smooth and .snappy', () => {
+    expect(MOTION_FAMILIES.apple.standard.spring).toBe(SPRINGS.smooth);
+    expect(MOTION_FAMILIES.apple.emphasized.spring).toBe(SPRINGS.snappy);
+  });
+});
+
+describe('setMotion', () => {
+  test('chooses a family over the host', () => {
+    setCapabilities('ios');
+    setMotion('tv');
+    expect(motion().family).toBe('tv');
+  });
+
+  test('a spec replaces the family spec, keeps the slot role, and adds up', () => {
+    const scroll = { duration: 300, easing: 'ease-out' };
+    setMotion({ scroll });
+    setMotion({ marquee: { cycles: 1 } });
+    const tokens = motion();
+    expect(tokens.scroll).toEqual({ ...scroll, role: 'scroll' });
+    expect(tokens.marquee).toEqual({
+      cycles: 1,
+      hold: MOTION_FAMILIES.desktop.marquee.hold,
+    });
+    // Untouched tokens are the family's own objects.
+    expect(tokens.fade).toBe(MOTION_FAMILIES.desktop.fade);
+    expect(motion()).toBe(tokens);
+    // A family choice keeps the overrides.
+    setMotion('apple');
+    expect(motion().scroll).toEqual({ ...scroll, role: 'scroll' });
+    expect(motion().standard).toBe(MOTION_FAMILIES.apple.standard);
+  });
+
+  test('is the public API of @solid-multiplatform/platform/motion', () => {
+    expect(sdk.motion).toBe(motion);
+    expect(sdk.setMotion).toBe(setMotion);
+    expect(sdk.SPRINGS).toBe(SPRINGS);
+  });
+});

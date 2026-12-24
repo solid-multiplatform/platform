@@ -24,6 +24,7 @@ import * as services from '@solid-multiplatform/platform/services';
 import * as webServices from '@solid-multiplatform/platform/services/web';
 import * as app from '@solid-multiplatform/platform/app';
 import * as appEntryModule from '@solid-multiplatform/platform/app/entry';
+import * as motionEntry from '@solid-multiplatform/platform/motion';
 
 const names = (mod: object) => Object.keys(mod).sort();
 
@@ -652,6 +653,19 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'writeClipboard',
     ]);
     v.expect(names(appEntryModule)).toEqual(['AppShell', 'appEntry']);
+  });
+
+  // The motion vocabulary (src/sdk/motion.ts): the tokens, the app's override
+  // and Apple's spring presets. `transition()` was removed (one mechanism:
+  // `animate()` and the `transition` prop); `motionDefaults` goes with
+  // ScreenTransition's rebuild.
+  v.test('@solid-multiplatform/platform/motion: 4 names', () => {
+    v.expect(names(motionEntry)).toEqual([
+      'SPRINGS',
+      'motion',
+      'motionDefaults',
+      'setMotion',
+    ]);
   });
 
   v.test(

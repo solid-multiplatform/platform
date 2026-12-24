@@ -1,42 +1,61 @@
 // Contract tests: the user's reduced-motion preference.
 //
-// One place decides: `ElementNode.animate()` for a direct animation (and so
-// `chain()`, `FadeInOut`, `Marquee` and `transition()` from `/motion`), and
-// `Config.animationsEnabled` for the `transition` prop. With the preference
-// on, nothing reaches the backend's animation engine.
+// The HIG (Accessibility, "Motion"): replace movement with fades, and keep
+// motion that tracks people's gestures. One gate decides
+// (core/motion/policy.ts) for `ElementNode.animate()` (and so `chain()`,
+// `FadeInOut`, `Marquee`) and the `transition` prop: props that move land,
+// alpha and colours fade with the reducedFade token, focus scrolling (role
+// `scroll`) and gesture runs (role `gesture`) run as they would.
 import * as v from 'vitest';
 import * as lng from '@solid-multiplatform/platform';
-import { FadeInOut, Marquee } from '@solid-multiplatform/platform/primitives';
+import {
+  Column,
+  FadeInOut,
+  Marquee,
+  Row,
+} from '@solid-multiplatform/platform/primitives';
 import { createSignal } from 'solid-js';
 import { renderer } from './setup.js';
-import { transition } from '../src/sdk/motion.js';
 import { updateViewport, viewport } from '../src/sdk/viewport.js';
+import { motion, resetMotion, setMotion } from '../src/core/motion/tokens.js';
 
 /** What the backend was asked to animate, by either of its two entries. */
 let animateProp: v.MockInstance<lng.DOMNode['animateProp']>;
-let animated: number;
+let animated: Parameters<lng.DOMNode['animate']>[];
 const countAnimate = (el: lng.ElementNode) => {
   const node = el.lng as lng.DOMNode;
   const animate = node.animate;
   node.animate = function (...args) {
-    animated++;
+    animated.push(args);
     return animate.apply(this, args);
   };
 };
 
+const reducedFade = () => {
+  const fade = motion().reducedFade;
+  return { duration: fade.duration, easing: fade.easing };
+};
+
 v.beforeEach(() => {
-  animated = 0;
+  animated = [];
   animateProp = v.vi.spyOn(lng.DOMNode.prototype, 'animateProp');
   updateViewport({ ...viewport(), reducedMotion: true });
 });
 v.afterEach(() => {
   updateViewport({ ...viewport(), reducedMotion: false });
+  resetMotion();
   v.vi.restoreAllMocks();
 });
 
 v.describe('reduced motion', () => {
+  v.it('the app switch stays the app switch', () => {
+    // Reduced Motion is the policy's other input; it does not turn
+    // Config.animationsEnabled off.
+    v.expect(lng.Config.animationsEnabled).toBe(true);
+  });
+
   v.it(
-    'animate() lands at start(), not before, and counts as stopped',
+    'animate(): what moves lands at start(), alpha fades, the run counts until the fade ends',
     async () => {
       let el!: lng.ElementNode;
       const dispose = renderer.render(() => (
@@ -47,28 +66,47 @@ v.describe('reduced motion', () => {
       const controller = el.animate({ x: 100, alpha: 0.5 }, { duration: 500 });
       v.expect(el.x).toBe(10);
       controller.start();
-      v.expect([el.x, el.alpha]).toEqual([100, 0.5]);
-      v.expect(controller.state).toBe('stopped');
-      v.expect(controller.velocity).toBe(0);
+      v.expect(el.lng.x).toBe(100);
+      v.expect(animated).toHaveLength(1);
+      v.expect(animated[0]![0]).toEqual({ alpha: 0.5 });
+      v.expect(animated[0]![1]).toMatchObject(reducedFade());
       await controller.waitUntilStopped();
-      controller.start();
+      v.expect(el.lng.alpha).toBe(0.5);
       controller.restore();
-      v.expect([el.x, el.alpha]).toEqual([10, 1]);
-      v.expect(animated).toBe(0);
+      v.expect([el.lng.x, el.lng.alpha]).toEqual([10, 1]);
       dispose();
     },
   );
 
-  v.it('a loop and a reversing animation move nothing', () => {
+  v.it('a move with no fade lands and counts as stopped', async () => {
     let el!: lng.ElementNode;
     const dispose = renderer.render(() => (
       <view ref={el} x={10} width={10} height={10} />
     ));
     countAnimate(el);
-    el.animate({ x: 100 }, { duration: 500, loop: true }).start();
-    el.animate({ x: 100 }, { duration: 500, stopMethod: 'reverse' }).start();
-    v.expect(el.x).toBe(10);
-    v.expect(animated).toBe(0);
+    const controller = el.animate({ x: 100, scale: 2 }, { duration: 500 });
+    controller.start();
+    v.expect([el.lng.x, el.lng.scale]).toEqual([100, 2]);
+    v.expect(controller.state).toBe('stopped');
+    v.expect(controller.velocity).toBe(0);
+    await controller.waitUntilStopped();
+    v.expect(animated).toHaveLength(0);
+    dispose();
+  });
+
+  v.it('a loop and a reversing animation move nothing', () => {
+    let el!: lng.ElementNode;
+    const dispose = renderer.render(() => (
+      <view ref={el} x={10} alpha={1} width={10} height={10} />
+    ));
+    countAnimate(el);
+    el.animate({ x: 100, alpha: 0 }, { duration: 500, loop: true }).start();
+    el.animate(
+      { x: 100, alpha: 0 },
+      { duration: 500, stopMethod: 'reverse' },
+    ).start();
+    v.expect([el.x, el.alpha]).toEqual([10, 1]);
+    v.expect(animated).toHaveLength(0);
     dispose();
   });
 
@@ -83,34 +121,87 @@ v.describe('reduced motion', () => {
       .chain({ x: 250 })
       .start();
     v.expect([el.x, el.y]).toEqual([250, 100]);
-    v.expect(animated).toBe(0);
+    v.expect(animated).toHaveLength(0);
     dispose();
   });
 
-  v.it('the transition prop writes at once', () => {
+  v.it('the transition prop: x lands at once, alpha fades', () => {
     let el!: lng.ElementNode;
     const dispose = renderer.render(() => (
-      <view ref={el} x={0} width={10} height={10} transition={{ x: true }} />
+      <view
+        ref={el}
+        x={0}
+        alpha={1}
+        width={10}
+        height={10}
+        transition={{ x: true, alpha: true }}
+      />
     ));
     el.x = 80;
-    v.expect(el.x).toBe(80);
-    v.expect(animateProp).not.toHaveBeenCalled();
+    el.alpha = 0.4;
+    v.expect(el.lng.x).toBe(80);
+    v.expect(animateProp).toHaveBeenCalledTimes(1);
+    v.expect(animateProp.mock.calls[0]![0]).toBe('alpha');
+    v.expect(animateProp.mock.calls[0]![2]).toMatchObject(reducedFade());
     dispose();
   });
 
-  v.it('transition() from /motion lands', () => {
+  v.it('scroll and gesture runs keep moving', () => {
     let el!: lng.ElementNode;
     const dispose = renderer.render(() => (
-      <view ref={el} x={0} alpha={1} width={10} height={10} />
+      <view
+        ref={el}
+        x={0}
+        y={0}
+        width={10}
+        height={10}
+        transition={{ x: motion().scroll }}
+      />
     ));
     countAnimate(el);
-    transition(el, { x: 40, alpha: 0.25 }, { duration: 300 });
-    v.expect([el.x, el.alpha]).toEqual([40, 0.25]);
-    v.expect(animated).toBe(0);
+    el.x = 300;
+    v.expect(animateProp).toHaveBeenCalledTimes(1);
+    v.expect(animateProp.mock.calls[0]![2]).toBe(motion().scroll);
+    const fling = el
+      .animate({ y: -900 }, { duration: 800, role: 'gesture' })
+      .start();
+    v.expect(animated).toHaveLength(1);
+    v.expect(fling.state).not.toBe('stopped');
+    fling.stop();
     dispose();
   });
 
-  v.it('FadeInOut shows and hides without a fade', async () => {
+  v.it('a Row and a Column still scroll to focus', async () => {
+    let row!: lng.ElementNode;
+    let column!: lng.ElementNode;
+    const dispose = renderer.render(() => (
+      <view>
+        <Row ref={row} width={400} height={100} scroll="always">
+          {Array.from({ length: 6 }, () => (
+            <view width={200} height={100} />
+          ))}
+        </Row>
+        <Column ref={column} y={200} width={100} height={300} scroll="always">
+          {Array.from({ length: 6 }, () => (
+            <view width={100} height={150} />
+          ))}
+        </Column>
+      </view>
+    ));
+    row.setFocus();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    animateProp.mockClear();
+    v.expect((row.onRight as () => boolean).call(row)).toBe(true);
+    v.expect(animateProp.mock.calls.map((call) => call[0])).toContain('x');
+    column.setFocus();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    animateProp.mockClear();
+    v.expect((column.onDown as () => boolean).call(column)).toBe(true);
+    v.expect(animateProp.mock.calls.map((call) => call[0])).toContain('y');
+    dispose();
+  });
+
+  v.it('FadeInOut fades in and out instead of moving', async () => {
     const [shown, setShown] = createSignal(false);
     let parent!: lng.ElementNode;
     const dispose = renderer.render(() => (
@@ -121,14 +212,27 @@ v.describe('reduced motion', () => {
     setShown(true);
     await v.vi.waitFor(() => v.expect(parent.children.length).toBe(1));
     const child = parent.children[0] as lng.ElementNode;
-    // There at once: a fade would still be near 0.
-    v.expect(child.alpha).toBe(1);
+    // A fade, not a jump: alpha starts below 1 and arrives.
+    v.expect(child.lng.alpha).toBeLessThan(1);
+    await v.vi.waitFor(() => v.expect(child.lng.alpha).toBe(1));
     setShown(false);
     await v.vi.waitFor(() => v.expect(parent.children.length).toBe(0));
     dispose();
   });
 
-  v.it('Marquee does not scroll', async () => {
+  v.it('on the material family, fades land too (animator scale 0)', () => {
+    setMotion('material');
+    let el!: lng.ElementNode;
+    const dispose = renderer.render(() => (
+      <view ref={el} alpha={1} width={10} height={10} transition />
+    ));
+    el.alpha = 0.3;
+    v.expect(el.lng.alpha).toBe(0.3);
+    v.expect(animateProp).not.toHaveBeenCalled();
+    dispose();
+  });
+
+  v.it('Marquee shows its ellipsized text and does not scroll', async () => {
     const dispose = renderer.render(() => (
       <Marquee width={100} marquee textProps={{ fontSize: 28 }}>
         A text far too long for a hundred units of width, which would scroll.
@@ -138,7 +242,7 @@ v.describe('reduced motion', () => {
       (lng.rootNode.children.at(-1) as lng.ElementNode).children.filter(
         (child): child is lng.ElementNode => lng.isElementNode(child),
       );
-    await v.vi.waitFor(() => v.expect(texts().length).toBeGreaterThan(0));
+    await v.vi.waitFor(() => v.expect(texts().length).toBe(3));
     // Report a width, as a loaded text does: that is what starts the scroll.
     for (const text of texts()) {
       countAnimate(text);
@@ -148,8 +252,13 @@ v.describe('reduced motion', () => {
       )?.loaded?.(text);
     }
     await new Promise((resolve) => setTimeout(resolve, 20));
-    v.expect(animated).toBe(0);
-    for (const text of texts()) v.expect(text.x ?? 0).toBeLessThanOrEqual(1000);
+    v.expect(animated).toHaveLength(0);
+    const [first, second, contained] = texts();
+    v.expect(first!.hidden).toBe(true);
+    v.expect(second!.hidden).toBe(true);
+    // The text that fits, with its ellipsis, is what shows.
+    v.expect(contained!.hidden).toBeFalsy();
+    v.expect(contained!.contain).toBe('width');
     dispose();
   });
 });
@@ -159,19 +268,25 @@ v.describe('without the preference, the same calls animate', () => {
     updateViewport({ ...viewport(), reducedMotion: false });
   });
 
-  v.it('animate() and transition() reach the backend', () => {
+  v.it('animate() and the transition prop reach the backend', () => {
     let el!: lng.ElementNode;
     const dispose = renderer.render(() => (
-      <view ref={el} x={10} alpha={1} width={10} height={10} />
+      <view
+        ref={el}
+        x={10}
+        alpha={1}
+        width={10}
+        height={10}
+        transition={{ x: true }}
+      />
     ));
     countAnimate(el);
     const controller = el.animate({ x: 100 }, { duration: 500 }).start();
-    v.expect(el.x).toBe(10);
-    v.expect(animated).toBe(1);
+    v.expect(el.lng.x).toBe(10);
+    v.expect(animated).toHaveLength(1);
     controller.stop();
-    const stop = transition(el, { alpha: 0.25 }, { duration: 300 });
-    v.expect(animated).toBe(2);
-    stop();
+    el.x = 40;
+    v.expect(animateProp).toHaveBeenCalledTimes(1);
     dispose();
   });
 });

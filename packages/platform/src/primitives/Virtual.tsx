@@ -84,7 +84,6 @@ function createVirtual<T>(
 
   let cachedScaledSize: number | undefined;
   let targetPosition: number | undefined;
-  let cachedAnimationController: lng.IAnimationController | undefined;
   const uniformSize = s.createMemo(() => {
     return props.uniformSize !== false;
   });
@@ -435,7 +434,6 @@ function createVirtual<T>(
     s.untrack(() => {
       if (itemCount() === 0) return;
 
-      lastNavTime = performance.now();
       if (originalPosition !== undefined) {
         viewRef.setImmediate(axis, originalPosition);
         targetPosition = originalPosition;
@@ -450,8 +448,6 @@ function createVirtual<T>(
     });
   }
 
-  let lastNavTime = 0;
-
   let originalPosition: number | undefined;
 
   // The window shift after a press, run in a microtask once the new window
@@ -459,14 +455,9 @@ function createVirtual<T>(
   // press stores what it needs here.
   let shiftView!: lng.ElementNode;
   let shiftActive!: lng.ElementNode;
+  // The row's scroll target and the focused item's place before the press.
+  let shiftPrevTarget = 0;
   let shiftPrevChildPos = 0;
-  // The shift animation's props and settings, reused: renderer v2 and the
-  // DOM renderer copy both when they create the animation. The settings are
-  // copied again from the row's animationSettings on every shift, into a
-  // new object only when the row's settings object changes.
-  const shiftProps: Partial<lng.AnimateProps> = isRow ? { x: 0 } : { y: 0 };
-  let shiftSettings: lng.AnimationSettings = {};
-  let shiftSettingsFrom: lng.AnimationSettings | undefined;
   function applyShift() {
     const view = shiftView;
     const active = shiftActive;
@@ -474,46 +465,16 @@ function createVirtual<T>(
     // layout has not already run since the window changed.
     if (layoutPending) view.updateLayout();
     const childSize = computeSize(slice.selected);
-
-    if (
-      cachedAnimationController &&
-      cachedAnimationController.state === 'running'
-    ) {
-      cachedAnimationController.stop();
-    }
-
-    if (lng.Config.animationsEnabled) {
-      view.setImmediate(axis, shiftPrevChildPos - active[axis]);
-      targetPosition = view[axis] + childSize * slice.shiftBy;
-      const settings = view.animationSettings;
-      if (settings !== shiftSettingsFrom) {
-        shiftSettings = {};
-        shiftSettingsFrom = settings;
-      }
-      for (const key in settings) {
-        (shiftSettings as Record<string, unknown>)[key] =
-          settings[key as keyof lng.AnimationSettings];
-      }
-      // The time since the last shift, up to the row's duration (250 by
-      // default). Inline, as the wrap delta below: a helper with one call
-      // site would be a closure per press under terser's default
-      // reduce_funcs.
-      const now = performance.now();
-      const sinceLast = now - lastNavTime;
-      lastNavTime = now;
-      const settingsDuration = settings?.duration;
-      const duration = settingsDuration === undefined ? 250 : settingsDuration;
-      shiftSettings.duration = sinceLast < duration ? sinceLast : duration;
-      shiftProps[axis] = targetPosition;
-      cachedAnimationController = view
-        .animate(shiftProps, shiftSettings)
-        .start();
-    } else {
-      view.setImmediate(
-        axis,
-        shiftPrevChildPos - active[axis] + childSize * slice.shiftBy,
-      );
-    }
+    // The new window moved the items by `moved`: the row moves back as far
+    // from where it is drawn, mid-run or not, so nothing jumps on screen.
+    // Then it steps on through its transition, which the press set: the
+    // scroll token, or a held key's tracking leg. A shift while the row
+    // still moves takes that run over at its speed; with animations off it
+    // lands.
+    const moved = shiftPrevChildPos - active[axis];
+    view.setImmediate(axis, view[axis] + moved);
+    targetPosition = shiftPrevTarget + moved + childSize * slice.shiftBy;
+    view[axis] = targetPosition;
   }
 
   const onSelectedChanged: lngp.OnSelectedChanged = function (
@@ -574,7 +535,8 @@ function createVirtual<T>(
     // `elm` is the row (`this`): navigation calls it on itself.
     shiftView = elm;
     shiftActive = active;
-    shiftPrevChildPos = (targetPosition ?? this[axis]) + active[axis];
+    shiftPrevTarget = targetPosition ?? this[axis];
+    shiftPrevChildPos = active[axis];
     queueMicrotask(applyShift);
   };
 

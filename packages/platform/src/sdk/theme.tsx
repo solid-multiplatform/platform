@@ -46,14 +46,12 @@ export interface Theme {
     title: number;
     headline: number;
   };
-  motion: { fast: number; normal: number; slow: number };
 }
 
 const shared = {
   spacing: (step: number) => step * 4,
   radius: { small: 4, medium: 8, large: 16 },
   typography: { body: 24, label: 20, title: 34, headline: 48 },
-  motion: { fast: 120, normal: 220, slow: 400 },
 };
 
 /** Light palette. Colours are 0xRRGGBBAA, matching Solid node props. */
