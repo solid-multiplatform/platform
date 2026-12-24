@@ -58,6 +58,8 @@ The procedure is in `packages/platform/tests/performance`. It needs a physical d
 
 `test_frame_timeline.py` tests the trace parser and does run in CI (`unit` job).
 
+The idle check needs no trace and runs on an emulator too: `tests/native-device/android-idle.mjs` measures a running app's main-thread wakes and the scene buffers presented while its scene is idle, and records its cold start (see [Android](/targets/android.md#the-idle-gate)). `android-probe.mjs verify` runs it as the `sceneIdle` row on both forms. It has not yet run on a device.
+
 Results that were recorded with these scripts are in `docs/beta`, with a [README](/beta/README.md) that says what each directory holds and what the numbers are. Read it before quoting any of them.
 
 ### Where the Android TV gate stands
@@ -68,7 +70,7 @@ Measured on 2026-11-19 on a physical Android TV at 60 Hz with the SurfaceView de
 - The analysers now count the SurfaceView layer from SurfaceFlinger's `BufferTX` pulses, because FrameTimeline has no rows for it. Under the rule that a two-refresh interval inside a move is a failure, the passes have 6, 6 and 1 such intervals (14, 11 and 2 refreshes missing from the cadence). Each is a late latch of a buffer the GL thread had rendered: the intervals sit at the trace start or within 30 ms of the gallery-return transition. No rendered frame was lost; some were presented late.
 - GL frame time (`eglSwapBuffers`, one per rendered buffer): p50 1.06–1.08 ms, p99 4.29–4.65 ms, worst 7.76–9.69 ms.
 - The SurfaceView scene has no FrameTimeline app frames, so "late/dropped" and "no display present time" are 0 of 0. The display HAL's missing present times no longer hide app lateness because there is no app window frame to time.
-- The scene is still not idle when still: the canvas plugin's native frame callback wakes the main thread 60 times a second while nothing is drawn. That callback is in `libcanvasnative.so`, not in the host. Idle segments produced 0 scene frames.
+- The scene was not idle when still: the canvas plugin's native frame callback woke the main thread 60 times a second while nothing was drawn. Idle segments produced 0 scene frames. The host now stops that callback while the scene is idle (demand-driven presentation, see [Android](/targets/android.md#refresh-rate-and-frame-pacing)); the TV has not been measured since.
 - What changed: `runAndroidTV` now creates the scene canvas as a SurfaceView by default; `surface: 'texture-view'` selects the old path. The mixed fixture also seeks to 0 when it enters the player, so a delayed Select cannot run into the 8 s clip's end and restart playback instead of pausing.
 
 ## Measure on Roku
