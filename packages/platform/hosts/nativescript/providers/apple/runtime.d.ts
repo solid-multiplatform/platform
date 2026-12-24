@@ -20,3 +20,15 @@ declare namespace NSObject {
     },
   ): { new (): NSObject & T };
 }
+
+declare namespace UIView {
+  /**
+   * Defines an Objective-C subclass of UIView. A method named like one of
+   * UIView's overrides it, and must take as many parameters; it calls the
+   * original through `UIView.prototype`. `new` makes a view with a zero frame.
+   */
+  function extend<T extends object>(
+    methods: T & ThisType<UIView & T>,
+    options?: { name?: string },
+  ): { new (): UIView & T };
+}

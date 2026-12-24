@@ -211,10 +211,12 @@ v.describe('Select', () => {
 
       await press(target, 'Enter');
       v.expect(focused()).toBe('French');
-      // The trigger is at (300 + 40, 120 + 30 + 50 + 10) and 48 high: the
-      // menu is 8 below it, not at the scene's top-left corner.
+      // The trigger is at (300 + 40, 120 + 30 + 50 + 10) and a control high:
+      // the menu is 8 below it, not at the scene's top-left corner.
       const menu = find(renderer.rootNode, (node) => node.role === 'menu')!;
-      v.expect([menu.x, menu.y]).toEqual([340, 210 + 48 + 8]);
+      const control = lng.useTheme().metrics.controlHeight;
+      v.expect(trigger.height).toBe(control);
+      v.expect([menu.x, menu.y]).toEqual([340, 210 + control + 8]);
 
       await press(target, 'ArrowDown');
       v.expect(focused()).toBe('Japanese');
@@ -494,10 +496,13 @@ v.describe('RadioGroup', () => {
         .filter((radio) => (radio as lng.ElementNode).ariaChecked === true)
         .map((radio) => (radio as lng.ElementNode).ariaLabel);
 
-    // Sized by its three 48-high rows and two 4-wide gaps, and laid out.
-    v.expect(group.height).toBe(152);
+    // Sized by its three rows, a control high, and two gaps of spacing(1),
+    // and laid out.
+    const theme = lng.useTheme();
+    const height = 3 * theme.metrics.controlHeight + 2 * theme.spacing(1);
+    v.expect(group.height).toBe(height);
     v.expect(group.y).toBe(60);
-    v.expect((column.children[2] as lng.ElementNode).y).toBe(60 + 152 + 10);
+    v.expect((column.children[2] as lng.ElementNode).y).toBe(60 + height + 10);
 
     v.expect(focused()).toBe('Above');
     await press(target, 'ArrowDown');
