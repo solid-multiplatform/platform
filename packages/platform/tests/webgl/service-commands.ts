@@ -67,7 +67,8 @@ const route: BrowserCommand<[url: string, response: RoutedResponse]> = (
 ) =>
   context.page.route(url, async (request) => {
     if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
-    await request.fulfill(response);
+    // The page may have given up on the request (a deadline, an abort).
+    await request.fulfill(response).catch(() => {});
   });
 
 const unroute: BrowserCommand<[url: string]> = (context, url) =>

@@ -529,13 +529,24 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       let detail = 'shared device: wifi and data left alone';
       const network = tryShell('dumpsys connectivity');
       const active = /Active default network: (\d+)/.exec(network)?.[1];
-      const ethernet = active && network.split('\n').some(line =>
-        line.includes('network{' + active + '}') && line.includes('Ethernet CONNECTED'));
+      const ethernet =
+        active &&
+        network
+          .split('\n')
+          .some(
+            (line) =>
+              line.includes('network{' + active + '}') &&
+              line.includes('Ethernet CONNECTED'),
+          );
       if (ethernet) {
         // The TV emulator has wired Ethernet and no telephony service.
         // Turning off Wi-Fi and mobile data cannot disconnect its eth0.
-        expect(await app.step('connectivity'), 'Ethernet online in the system but offline in the app');
-        detail = 'online on the active Ethernet network; callback registered and removed';
+        expect(
+          await app.step('connectivity'),
+          'Ethernet online in the system but offline in the app',
+        );
+        detail =
+          'online on the active Ethernet network; callback registered and removed';
       } else if (!shared) {
         const online = () => {
           shell('svc wifi enable');
@@ -846,6 +857,88 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
         }
       }
       return 'save() to Downloads; saveUrl() fetched from a host server over adb reverse';
+    },
+    async request() {
+      // A server on this machine over adb reverse: one path never answers,
+      // the others answer once with a response the HTTP cache may keep.
+      const seen = { cached: 0, poster: 0 };
+      const sockets = new Set();
+      const server = createServer((request, response) => {
+        const name = request.url.slice(1).split('?')[0];
+        if (name === 'stall') return;
+        if (!(name in seen)) {
+          response.writeHead(404);
+          response.end();
+          return;
+        }
+        seen[name]++;
+        response.writeHead(200, {
+          'content-type': 'text/plain',
+          'cache-control': 'max-age=600',
+        });
+        response.end(`${name} ${seen[name]}`);
+      });
+      server.on('connection', (socket) => {
+        sockets.add(socket);
+        socket.on('close', () => sockets.delete(socket));
+      });
+      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const port = server.address().port;
+      // Unique per run: the HTTP cache outlives the app.
+      const at = (name) => `http://127.0.0.1:${port}/${name}?run=${Date.now()}`;
+      try {
+        adb('reverse', `tcp:${port}`, `tcp:${port}`);
+        const timeout = await app.step('request', {
+          url: at('stall'),
+          timeoutMs: '2000',
+        });
+        expect(
+          timeout.name === 'TimeoutError' && near(timeout.ms, 2000, 200),
+          `timeoutMs 2000 on a server that never answers: ${JSON.stringify(timeout)}`,
+        );
+        const aborted = await app.step('request', {
+          url: at('stall'),
+          abortMs: '300',
+        });
+        expect(
+          aborted.name === 'AbortError' && aborted.sinceAbort < 100,
+          `an abort did not reject at once: ${JSON.stringify(aborted)}`,
+        );
+        const url = at('cached');
+        const first = await app.step('request', { url });
+        const second = await app.step('request', { url });
+        expect(
+          first.status === 200 && second.body === first.body,
+          `the cached response differs: ${JSON.stringify([first, second])}`,
+        );
+        expect(
+          seen.cached === 1 && second.hits > first.hits,
+          `two requests for a response kept 600 s: the server saw ${seen.cached}, cache hits ${first.hits} then ${second.hits}`,
+        );
+        // The renderer's loads share the cache, which outlives the process.
+        const poster = at('poster');
+        await app.step('platform-fetch', { url: poster });
+        await app.restart();
+        const again = await app.step('platform-fetch', { url: poster });
+        const shared = await app.step('request', { url: poster });
+        expect(
+          seen.poster === 1 && again.bytes > 0 && shared.body === 'poster 1',
+          `a poster loaded, the app restarted, loaded again and requested: the server saw ${seen.poster}`,
+        );
+        return (
+          `TimeoutError after ${timeout.ms} ms (timeoutMs 2000); AbortError ${aborted.sinceAbort} ms after the abort; ` +
+          `a response kept 600 s reached the server once for two requests (${second.source}), ` +
+          'and a poster once for two renderer loads across a restart and a request'
+        );
+      } finally {
+        try {
+          adb('reverse', '--remove', `tcp:${port}`);
+        } catch {
+          // already gone
+        }
+        for (const socket of sockets) socket.destroy();
+        await new Promise((resolve) => server.close(resolve));
+      }
     },
     async geolocation() {
       if (shared)
@@ -1163,12 +1256,23 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
     // A system Back at the root returns to the preceding task. Arrange for
     // that task to be Home before asserting TYPE_RETURN_TO_HOME; an earlier
     // share or Settings probe can otherwise legitimately yield TYPE_CROSS_TASK.
-    const homeComponent = shell('cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME').trim().split('\n').at(-1);
+    const homeComponent = shell(
+      'cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME',
+    )
+      .trim()
+      .split('\n')
+      .at(-1);
     const homePackage = homeComponent.split('/')[0];
-    expect(homeComponent.includes('/'), 'could not resolve the launcher activity');
+    expect(
+      homeComponent.includes('/'),
+      'could not resolve the launcher activity',
+    );
     shell(`am force-stop ${id}`);
     shell('input keyevent KEYCODE_HOME');
-    await until('launcher foreground before the Back check', () => topActivity()[1] === homePackage);
+    await until(
+      'launcher foreground before the Back check',
+      () => topActivity()[1] === homePackage,
+    );
     await app.restart();
     const predictive = boot.sdk >= 33;
     const held = await record('back-hold');
@@ -1304,12 +1408,27 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       shell(`am force-stop ${id}`);
       shell(`run-as ${id} rm -f files/mobile-scene.json`);
       try {
-        shell(`am start -W -n ${id}/com.tns.NativeScriptActivity --ez solidLayoutProbe true`);
-        const report = await until('mobile scene layout and focus', () => {
-          const raw = tryShell(`run-as ${id} cat files/mobile-scene.json 2>/dev/null`);
-          try { return JSON.parse(raw); } catch { return false; }
-        }, 45000);
-        return checkMobileScene(report, Buffer.from(shell('screencap -p | base64'), 'base64'));
+        shell(
+          `am start -W -n ${id}/com.tns.NativeScriptActivity --ez solidLayoutProbe true`,
+        );
+        const report = await until(
+          'mobile scene layout and focus',
+          () => {
+            const raw = tryShell(
+              `run-as ${id} cat files/mobile-scene.json 2>/dev/null`,
+            );
+            try {
+              return JSON.parse(raw);
+            } catch {
+              return false;
+            }
+          },
+          45000,
+        );
+        return checkMobileScene(
+          report,
+          Buffer.from(shell('screencap -p | base64'), 'base64'),
+        );
       } finally {
         await app.restart();
       }

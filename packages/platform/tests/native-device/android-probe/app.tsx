@@ -41,6 +41,7 @@ import {
   enterFullscreen,
   exitFullscreen,
 } from '@solid-multiplatform/platform/media';
+import { request } from '@solid-multiplatform/platform/network';
 import { createPermissions } from '@solid-multiplatform/platform/permissions';
 import { SafeArea } from '@solid-multiplatform/platform/primitives';
 import {
@@ -69,6 +70,7 @@ import {
   useColorScheme,
 } from '@solid-multiplatform/platform/theme';
 import { viewport } from '@solid-multiplatform/platform/viewport';
+import { getDefaultPlatform } from '@solid-multiplatform/renderer/platform';
 
 declare const android: any;
 declare const java: any;
@@ -171,7 +173,12 @@ export function mount(
   _input?: unknown,
   host?: { target?: string; keys?: EventTarget; back?: BackDispatcher },
 ) {
-  if (host?.target === 'android' && Application.android.startActivity?.getIntent().getBooleanExtra('solidLayoutProbe', false))
+  if (
+    host?.target === 'android' &&
+    Application.android.startActivity
+      ?.getIntent()
+      .getBooleanExtra('solidLayoutProbe', false)
+  )
     return mountMobileScene(fontRoot, host);
   const form = host?.target === 'android-tv' ? 'tv' : 'phone';
   const mount = ++sceneMounts;
@@ -494,6 +501,56 @@ export function mount(
     'download-url': (args) => {
       downloadUrl(args.url!, args.name);
       return args.name;
+    },
+    // A request through the service: its answer or its failure, how long it
+    // took (after the abort, with `abortMs`), and the HTTP cache's hits.
+    request: async (args) => {
+      const controller = new AbortController();
+      const started = Date.now();
+      let abortedAt: number | undefined;
+      const timer =
+        args.abortMs === undefined
+          ? undefined
+          : setTimeout(() => {
+              abortedAt = Date.now();
+              controller.abort();
+            }, Number(args.abortMs));
+      try {
+        const response = await request(args.url!, {
+          signal: controller.signal,
+          ...(args.timeoutMs === undefined
+            ? {}
+            : { timeoutMs: Number(args.timeoutMs) }),
+        });
+        return {
+          status: response.status,
+          body: await response.text(),
+          source: response.headers.get('x-android-response-source'),
+          ms: Date.now() - started,
+          hits: android.net.http.HttpResponseCache.getInstalled()?.getHitCount(),
+        };
+      } catch (error) {
+        return {
+          name: (error as Error).name,
+          message: (error as Error).message,
+          ms: Date.now() - started,
+          sinceAbort: abortedAt === undefined ? null : Date.now() - abortedAt,
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    // The renderer's own load of an image or data URL (AndroidPlatform).
+    'platform-fetch': async (args) => {
+      const Platform = getDefaultPlatform()!;
+      const bytes = (await new Platform().fetch(
+        args.url!,
+        'arraybuffer',
+      )) as ArrayBuffer;
+      return {
+        bytes: bytes.byteLength,
+        hits: android.net.http.HttpResponseCache.getInstalled()?.getHitCount(),
+      };
     },
     geo: (args) =>
       getCurrentPosition({

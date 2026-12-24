@@ -110,6 +110,15 @@ export default defineConfig(() => ({
         replacement: new URL('./tests/stubs/roku-solid.mjs', import.meta.url)
           .pathname,
       },
+      // The Roku host's services import the SDK's runtime; a test mocks what
+      // it uses of it.
+      {
+        find: '@roku-sdk/rsg-ts/runtime',
+        replacement: new URL(
+          './tests/webgl/scenegraph-sdk/runtime.ts',
+          import.meta.url,
+        ).pathname,
+      },
     ],
   },
 }));

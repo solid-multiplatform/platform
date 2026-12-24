@@ -16,11 +16,11 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 219   |
+| tested      | 220   |
 | device      | 27    |
-| preview     | 548   |
+| preview     | 549   |
 | in progress | 12    |
-| no          | 468   |
+| no          | 466   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
@@ -30,8 +30,8 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `vizio`           | 5      | 0      | 59      | 0           | 34  |
 | `ps4`             | 6      | 0      | 59      | 0           | 33  |
 | `roku`            | 5      | 16     | 21      | 0           | 56  |
-| `android`         | 42     | 6      | 30      | 0           | 20  |
-| `android-tv`      | 25     | 5      | 33      | 0           | 35  |
+| `android`         | 42     | 6      | 31      | 0           | 19  |
+| `android-tv`      | 26     | 5      | 33      | 0           | 34  |
 | `ios`             | 30     | 0      | 38      | 0           | 30  |
 | `apple-tv`        | 19     | 0      | 31      | 0           | 48  |
 | `desktop-linux`   | 34     | 0      | 22      | 4           | 38  |
@@ -165,7 +165,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlaye
 | `notifications` (`src/sdk/services.ts`)            | preview | preview | preview | preview | preview | no      | tested  | no         | tested  | no       | tested        | no              | no            |
 | `push` (`src/sdk/services.ts`)                     | preview | preview | preview | preview | preview | no      | no      | no         | preview | no       | no            | no              | no            |
 | `jobs` (`src/sdk/services.ts`)                     | preview | preview | preview | preview | preview | no      | tested  | tested     | preview | no       | no            | no              | no            |
-| `request` (`src/sdk/services.ts`)                  | tested  | preview | preview | preview | preview | device  | no      | no         | no      | no       | tested        | preview         | preview       |
+| `request` (`src/sdk/services.ts`)                  | tested  | preview | preview | preview | preview | device  | preview | tested     | no      | no       | tested        | preview         | preview       |
 | `clipboard` (`src/sdk/device.ts`)                  | tested  | preview | preview | preview | preview | no      | tested  | tested     | tested  | no       | tested        | preview         | preview       |
 | `share` (`src/sdk/device.ts`)                      | preview | preview | preview | preview | preview | no      | tested  | tested     | preview | no       | no            | no              | no            |
 | `haptics` (`src/sdk/device.ts`)                    | preview | no      | no      | no      | no      | no      | tested  | no         | tested  | no       | no            | no              | no            |
@@ -223,6 +223,10 @@ Notes:
 - `jobs` (`src/sdk/services.ts`), tizen, webos, vizio, ps4: Only with the app's own service worker registration, installed through `webAppServices`; whether the TV's browser runs one is unverified.
 - `jobs` (`src/sdk/services.ts`), android, android-tv: Only when the app passes `jobs` to the host (`services: { jobs }`), as the probe does.
 - `jobs` (`src/sdk/services.ts`), ios: The app installs `appleJobs` with its background task identifiers. Not probed on the simulator.
+- `request` (`src/sdk/services.ts`), web: The deadline, abort, redirect and header rules are also tested on every host's provider with its platform faked: packages/platform/tests/request-conformance.test.ts.
+- `request` (`src/sdk/services.ts`), roku: The firmware's request cannot be cancelled: after a deadline or an abort its answer is dropped. It has no redirect option, so `redirect: 'manual'` and `'error'` reject with TypeError. Also tested on a faked firmware: packages/platform/tests/request-conformance.test.ts.
+- `request` (`src/sdk/services.ts`), android: HttpURLConnection on NativeScript's pool with the shared HTTP cache (`HttpResponseCache`, 64 MiB). Tested with NativeScript and the Java classes faked (packages/platform/tests/request-conformance.test.ts) and on a TV emulator (the android-tv cell); the phone job runs the same check, not yet run on a phone emulator.
+- `request` (`src/sdk/services.ts`), android-tv: HttpURLConnection on NativeScript's pool with the shared HTTP cache (`HttpResponseCache`, 64 MiB). First run on 2026-12-24: TimeoutError after 2004 ms for timeoutMs 2000, AbortError 1 ms after the abort. Also tested with the Java classes faked: packages/platform/tests/request-conformance.test.ts.
 - `clipboard` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `share` (`src/sdk/device.ts`), web: No automated test: it opens the system share sheet.
 - `share` (`src/sdk/device.ts`), android, android-tv: Only when the app lists it in `services` (solid-platform.config.json), which declares the package query for the share sheet in its manifest (Android 11 and later hide other apps without it); the probe lists every service.
@@ -465,8 +469,9 @@ Notes:
 - `notifications` (`src/sdk/services.ts`), desktop-linux: packages/host-desktop/tests/services/run.mjs (desktop-runtime.yml: linux; three notifications through a stand-in on a test session bus, one replacing another by id)
 - `jobs` (`src/sdk/services.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: scheduled an hour out, ran when forced)
 - `jobs` (`src/sdk/services.ts`), android-tv: packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks jobs on an API 36 TV emulator)
-- `request` (`src/sdk/services.ts`), web: packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; a routed GET gives its status, headers and body; a 404 resolves)
-- `request` (`src/sdk/services.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a fetch over the host's request service)
+- `request` (`src/sdk/services.ts`), web: packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; a routed GET gives its status, headers and body; a 404 resolves; a response held 3 s rejects with TimeoutError at timeoutMs 300 and with AbortError at once on abort)
+- `request` (`src/sdk/services.ts`), android-tv: packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks request on an API 36 TV emulator: TimeoutError at its deadline, AbortError at once, a response kept 600 s reaches the server once for two requests, and a poster once for two renderer loads across a restart)
+- `request` (`src/sdk/services.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a fetch over the host's request service, including its deadline and abort)
 - `clipboard` (`src/sdk/device.ts`), web: packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; text written is read back with the clipboard permissions granted, in Chromium)
 - `clipboard` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a round trip)
 - `clipboard` (`src/sdk/device.ts`), android-tv: packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks clipboard on an API 36 TV emulator)
@@ -606,7 +611,7 @@ Notes:
 - `secureStorage` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; cipher text in the registry, plaintext absent, survives a relaunch; HOST RESULT passed=48 failed=0)
 - `lifecycle` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; active on start and a suspend/resume pair; HOST RESULT passed=48 failed=0)
 - `links` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; launch and running deep links reach the service; HOST RESULT passed=48 failed=0)
-- `request` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a public HTTPS page returns 200 and a missing host fails; HOST RESULT passed=48 failed=0)
+- `request` (`src/sdk/services.ts`), roku: docs/evidence/2026-12-24-roku-request.md (TCL 50S435, Roku OS 16.1.4; a page returns 200 with its headers read in any case, a 404 resolves, a missing host rejects with TypeError, timeoutMs 2000 rejects with TimeoutError at 1989 ms, an abort rejects with AbortError at once, a redirect is followed)
 - `deviceInfo` (`src/sdk/device.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; platform, model, OS and app version from the device; HOST RESULT passed=48 failed=0)
 - `memory` (`src/sdk/device.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; lowMemory and levels; HOST RESULT passed=48 failed=0)
 - `locale` (`src/sdk/i18n.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a BCP 47 tag from the device; HOST RESULT passed=48 failed=0)

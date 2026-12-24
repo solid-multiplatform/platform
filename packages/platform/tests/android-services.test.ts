@@ -42,6 +42,7 @@ const PERMISSION = 'android.permission.';
 const everything: AndroidFeatures = {
   sdk: 36,
   permissions: [
+    'INTERNET',
     'ACCESS_NETWORK_STATE',
     'VIBRATE',
     'POST_NOTIFICATIONS',
@@ -166,7 +167,7 @@ describe('androidManifestRequirements', () => {
   });
 
   test('services without an Android provider are reported', () => {
-    const absent = ['push', 'microphone', 'thumbnails', 'request'] as const;
+    const absent = ['push', 'microphone', 'thumbnails'] as const;
     expect(androidManifestRequirements(absent, 'phone').unavailable).toEqual(
       absent,
     );
@@ -365,6 +366,7 @@ describe('androidServices', () => {
       features: { ...everything, permissions: [] },
     });
     for (const name of [
+      'request',
       'connectivity',
       'geolocation',
       'contacts',

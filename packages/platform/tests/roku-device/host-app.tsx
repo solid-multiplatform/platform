@@ -46,7 +46,15 @@ import {
 } from '@solid-multiplatform/platform/services';
 import { getRegistry } from '@roku-sdk/rsg-ts/runtime';
 import robotoRegular from './fonts/Roboto-Regular.ttf';
-import { BG, BUTTONS, FOCUSED, IDLE, MODAL, RAIL, SCREEN } from './host-cases.mjs';
+import {
+  BG,
+  BUTTONS,
+  FOCUSED,
+  IDLE,
+  MODAL,
+  RAIL,
+  SCREEN,
+} from './host-cases.mjs';
 
 // Every timer armed from here on, for the idle count. `timeout` is the
 // test's own clock and is not counted.
@@ -155,8 +163,8 @@ async function report(): Promise<void> {
     lifecycle.subscribe((active) => log('LIFECYCLE event active=' + active));
   }
 
-  // The firmware's fetch: a public HTTPS page, with a header, and a host
-  // that does not exist.
+  // The request service over the firmware's fetch: a public HTTPS page, with
+  // a header, and a host that does not exist.
   const { fetch: request } = await loadService('request');
   try {
     const response = await request('https://example.com/', {
@@ -175,6 +183,25 @@ async function report(): Promise<void> {
   } catch (error) {
     log('FETCH missing rejected ' + String(error).slice(0, 120));
   }
+  // The deadline and an abort, against a server that answers after 5 s.
+  const slow = async (
+    name: string,
+    init: RequestInit & { timeoutMs?: number },
+  ) => {
+    const started = Date.now();
+    try {
+      const response = await request('https://httpbin.org/delay/5', init);
+      log(`FETCH ${name} status=${response.status}`);
+    } catch (error) {
+      log(
+        `FETCH ${name} rejected ${(error as Error)?.name} ms=${Date.now() - started}`,
+      );
+    }
+  };
+  await slow('deadline', { timeoutMs: 2000 });
+  const controller = new AbortController();
+  void sleep(300).then(() => controller.abort());
+  await slow('abort', { signal: controller.signal });
 }
 
 function Modal(props: { close: () => void }): JSXElement {

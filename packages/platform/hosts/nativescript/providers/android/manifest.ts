@@ -13,12 +13,7 @@
  * A service the device, the form or the app's manifest cannot support is left
  * out, so the SDK reports it `unavailable`. Not provided on Android at all:
  * `push` (it needs Firebase, which is the app's to add), `microphone` (the
- * SDK's port returns a browser `MediaStream`), `thumbnails`, and `request`.
- * The runtime's `fetch` (OkHttp, off the UI thread) answers over HTTPS and,
- * where the app's network security configuration allows the host, over
- * cleartext; it rejects a host the configuration blocks. Against an HTTP/1.0
- * server it neither resolved nor rejected on the emulator, and it has no
- * timeout of its own, so there is no `request` provider until one bounds it.
+ * SDK's port returns a browser `MediaStream`) and `thumbnails`.
  *
  * The services in `ANDROID_PREVIEW_SERVICES` are written but have no device
  * evidence yet; those in `ANDROID_TV_PREVIEW_SERVICES` have it on a phone
@@ -149,6 +144,8 @@ function everyService(options: AndroidServicesOptions): Providers {
 
   if (has.battery)
     map.battery = () => import('./battery.js').then((m) => m.battery(app));
+  if (declares('INTERNET'))
+    map.request = () => import('./request.js').then((m) => m.request(app));
   if (declares('ACCESS_NETWORK_STATE'))
     map.connectivity = () =>
       import('./connectivity.js').then((m) => m.connectivity(app));

@@ -286,6 +286,22 @@ try {
     /^HOST FETCH missing (rejected|status=(0|[45]\d\d) ok=false)/.test(missing),
     missing,
   );
+  const deadline = line(/^HOST FETCH deadline /);
+  const deadlineMs = Number(/ms=(\d+)$/.exec(deadline)?.[1]);
+  check(
+    'fetch rejects with TimeoutError at its deadline (2000 ms)',
+    /^HOST FETCH deadline rejected TimeoutError /.test(deadline) &&
+      deadlineMs >= 1800 &&
+      deadlineMs < 2600,
+    deadline,
+  );
+  const aborted = line(/^HOST FETCH abort /);
+  check(
+    'an aborted fetch rejects with AbortError at once (abort at 300 ms)',
+    /^HOST FETCH abort rejected AbortError /.test(aborted) &&
+      Number(/ms=(\d+)$/.exec(aborted)?.[1]) < 1000,
+    aborted,
+  );
   const beacon = await waitFor(/AppLaunchComplete/, 5000);
   check(
     'AppLaunchComplete beacon',
@@ -652,11 +668,7 @@ try {
     contentId: 'screen-idle',
     mediaType: 'movie',
   });
-  const idleReport = await waitFor(
-    /^HOST SH IDLE timers=/,
-    10_000,
-    idleMark,
-  );
+  const idleReport = await waitFor(/^HOST SH IDLE timers=/, 10_000, idleMark);
   check(
     'nothing is scheduled while the screen is idle',
     /timers=0$/.test(idleReport ?? ''),

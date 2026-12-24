@@ -59,8 +59,24 @@ export interface PushPort {
 export interface JobsPort {
   schedule(id: string): Promise<void>;
 }
+/** `fetch`'s options, and the request's deadline. */
+export interface RequestOptions extends RequestInit {
+  /**
+   * The most the whole request may take, body included, in milliseconds.
+   * Default 30 000. Past it the request rejects with an error named
+   * `TimeoutError`.
+   */
+  timeoutMs?: number;
+}
+
+/**
+ * HTTP requests with the same behaviour on every host (`request` in
+ * `./network.ts`, and docs/services.md "Network requests"): a deadline,
+ * cancellation through `signal`, the redirect and cache modes, a response
+ * that arrives whole. Hosts make the port with `boundedFetch`.
+ */
 export interface RequestPort {
-  fetch: typeof fetch;
+  fetch(input: RequestInfo | URL, init?: RequestOptions): Promise<Response>;
 }
 
 declare module './registry.js' {

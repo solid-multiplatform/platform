@@ -81,6 +81,7 @@ const SERVICES = {
     ],
   },
   download: { permissions: [permission('INTERNET')] },
+  request: { permissions: [permission('INTERNET')] },
   geolocation: {
     permissions: [
       permission('ACCESS_COARSE_LOCATION'),
