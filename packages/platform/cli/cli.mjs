@@ -266,6 +266,15 @@ const commands = {
       arity(args, 1, 1, this);
       const options = buildFlags(flags);
       const target = resolveTarget(args[0], 'package');
+      // Only the Tizen and webOS packages pass them on to their build.
+      if (
+        (options.legacy || options.backend) &&
+        target.name !== 'tizen' &&
+        target.name !== 'webos'
+      )
+        throw new CliError(
+          `--legacy and --backend choose a browser TV's build; package ${target.name} takes neither`,
+        );
       configured(ctx, target);
       return target.package?.(ctx, options);
     },

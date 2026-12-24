@@ -165,6 +165,20 @@ test('--backend is webgl or canvas; anything else is a usage error before the bu
     assert.deepEqual(m.err, ['--backend expects webgl or canvas']);
     assert.deepEqual(m.calls, []);
   }
+  // A package that is not a browser TV's would drop them: refused before
+  // anything is built.
+  for (const [target, flag] of [
+    ['android', ['--backend', 'canvas']],
+    ['roku', ['--legacy']],
+    ['desktop', ['--backend', 'webgl']],
+  ]) {
+    const m = machine();
+    assert.equal(await m.cli('package', target, ...flag), 1, target);
+    assert.deepEqual(m.err, [
+      `--legacy and --backend choose a browser TV's build; package ${target} takes neither`,
+    ]);
+    assert.deepEqual(m.calls, []);
+  }
 });
 
 test('build makes a TV app directory only; package builds it, then packages it', async () => {

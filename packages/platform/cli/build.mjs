@@ -169,8 +169,11 @@ ${tv ? '' : "if (import.meta.env.PROD && 'serviceWorker' in navigator) void regi
 
 // assets/fonts holds the MSDF atlases WebGL draws text from and the font
 // files Canvas 2D draws it from (and Roku, from targets/roku/fonts). A build
-// stages the font files only where they are loaded.
+// stages the font files only where they are loaded. `dest` is the build's
+// own: what an earlier build staged there (a Canvas build's font file, a
+// font since removed from assets/fonts) does not ship.
 function stageFonts(root, dest, canvas) {
+  rmSync(dest, { recursive: true, force: true });
   const source = path.join(root, 'assets/fonts');
   if (!existsSync(source)) return;
   mkdirSync(path.dirname(dest), { recursive: true });

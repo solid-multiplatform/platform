@@ -177,14 +177,32 @@ try {
       'Chromium 38.0.2125.0 parsed the WebGL build and its host started the renderer. This Chromium offers no WebGL here: nothing was drawn or pressed.',
     );
   } else {
-    const rect = await until(
+    await until(
       webgl ? paintedWebGL : paintedCanvas,
       webgl ? 'a painted WebGL scene' : 'a painted Canvas 2D scene',
     );
+    // The plugin's button, found as browser-smoke.mjs finds it: the lowest
+    // band of drawn pixels in a screenshot's column 40 stage units into the
+    // canvas, once three bands (title, counter, plugin) hold still. In page
+    // pixels.
+    let previous;
+    const button = await until(async () => {
+      const { data } = await send('Page.captureScreenshot');
+      await evaluate(
+        `(function(){window.__bands=null;var r=document.querySelector("canvas").getBoundingClientRect();var i=new Image();i.onload=function(){var s=document.createElement("canvas");s.width=i.width;s.height=i.height;var g=s.getContext("2d");g.drawImage(i,0,0);var ratio=i.width/innerWidth;var x=Math.round((r.left+40*r.width/1920)*ratio);var top=Math.ceil(r.top*ratio);var h=Math.floor(r.height*ratio);var d=g.getImageData(x,top,1,h).data;var b=[];var start=-1;for(var y=0;y<=h;y++){var on=y<h&&(Math.abs(d[y*4]-d[0])>12||Math.abs(d[y*4+1]-d[1])>12||Math.abs(d[y*4+2]-d[2])>12);if(on){if(start<0)start=y;}else if(start>=0){b.push([start,y]);start=-1;}}var last=b[b.length-1];window.__bands={n:b.length,x:x/ratio,y:last?(top+(last[0]+last[1])/2)/ratio:null};};i.src="data:image/png;base64,${data}";}())`,
+      );
+      const found = await until(
+        () => evaluate('window.__bands'),
+        'the screenshot',
+      );
+      const still = found.n >= 3 && previous?.y === found.y;
+      previous = found;
+      return still && found;
+    }, "the starter's plugin button");
     await until(async () => {
       const position = {
-        x: rect.x + (80 * rect.w) / 1920,
-        y: rect.y + (200 * rect.h) / 1080,
+        x: button.x,
+        y: button.y,
         button: 'left',
         clickCount: 1,
       };

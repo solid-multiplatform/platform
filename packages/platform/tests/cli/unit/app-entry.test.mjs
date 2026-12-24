@@ -142,6 +142,11 @@ test('only a Canvas 2D build ships the font files; every build ships the atlases
     'Lato-Regular.msdf.json',
     'Lato-Regular.ttf',
   ]);
+  // The next WebGL build of the same target leaves out the Canvas build's
+  // font file, and a font removed from assets/fonts is gone too.
+  rmSync(path.join(app.root, 'assets/fonts/Lato-OFL.txt'));
+  assert.equal(app.run('build', 'webos').status, 0);
+  assert.deepEqual(staged('webos'), ['Lato-Regular.msdf.json']);
 });
 
 test('the design size reaches TV targets only', (t) => {
