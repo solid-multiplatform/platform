@@ -99,6 +99,10 @@ Set these before you start the app.
 - `stateOrder`: see [States](/essentials/states.md).
 - `throttleInput`: minimum time between handled key presses, in ms.
 - `inferKeyRepeat`: for devices that never set `KeyboardEvent.repeat`.
+- `repeatingKeys`: the mapped key names whose auto-repeats reach handlers.
+  Default the four arrows; other mapped keys act once per press.
+- `keyUpReliable`: whether every key-down gets its key-up. Default `true`; the
+  webOS host sets `false`.
 - `preventDefaultOnHandledKeys`: calls `preventDefault()` on key events the app
   consumed. Default `false`.
 - `taskDelay`: delay between scheduled tasks, in ms. See

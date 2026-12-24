@@ -142,48 +142,170 @@ export const navigableForwardFocus: lng.ForwardFocusHandler = function () {
   return selectChild(navigable, selected);
 };
 
-type NavWithTransitionCache = lngp.NavigableElement & {
-  _navBaseTransition?: object;
-  _navLastMerged?: object;
-};
+type Transition = Record<string, unknown>;
+
+/** The settings of one tracking leg. Never changed once made. */
+type TrackingLeg = { easing: 'linear'; duration: number };
+
+/**
+ * One leg per whole millisecond, shared: a backend keeps a running animation
+ * and retargets it while it is handed the same settings object, so a leg is
+ * never edited, and a held arrow's steady repeats reuse one.
+ */
+const trackingLegs = new Map<number, TrackingLeg>();
+
+function trackingLeg(duration: number): TrackingLeg {
+  let leg = trackingLegs.get(duration);
+  if (leg === undefined) {
+    leg = { easing: 'linear', duration };
+    trackingLegs.set(duration, leg);
+  }
+  return leg;
+}
+
+/** A list's navigation motion, kept out of the node. */
+interface NavMotion {
+  /** The transition the app set, which every step goes on top of. */
+  base: Transition | undefined;
+  /** What the list's `transition` is set to: one object for every step. */
+  applied: Transition;
+  /** The step transition `applied` carries the keys of. */
+  step: Transition | undefined;
+  /** When the previous step ran, on the `performance.now()` clock. */
+  last: number;
+}
+
+const navMotion = new WeakMap<lng.ElementNode, NavMotion>();
+
+/**
+ * Sets a list's `transition` for one navigation step, before the step moves
+ * it. A press animates with `step` (the list's `transitionUp`, `Down`,
+ * `Left` or `Right`) under the transition the app set, which wins for a prop
+ * both name. A held arrow's repeats (`repeat`) track instead: each leg is
+ * linear and lasts the time since the previous step, at most the configured
+ * duration, so consecutive legs join at a constant speed rather than starting
+ * an eased curve from rest on every repeat. Roku runs a linear leg natively.
+ * A spring is left as it is: retargeted, it goes on at the speed it has.
+ *
+ * The list keeps one transition object; a repeat allocates nothing.
+ */
+export function applyNavigationTransition(
+  el: lng.ElementNode,
+  step: lng.NodeStyles['transition'] | undefined,
+  repeat: boolean,
+): void {
+  const now = performance.now();
+  let motion = navMotion.get(el);
+  if (motion === undefined) {
+    motion = { base: undefined, applied: {}, step: undefined, last: -Infinity };
+    navMotion.set(el, motion);
+  }
+  const since = now - motion.last;
+  motion.last = now;
+  if (typeof step !== 'object' || step === null) return;
+
+  const applied = motion.applied;
+  const current = el.transition;
+  if (current !== applied) {
+    // Set from outside, at the first step or by the app since: the new base.
+    for (const key in applied) applied[key] = undefined;
+    const base =
+      typeof current === 'object' && current !== null
+        ? (current as Transition)
+        : undefined;
+    if (base !== undefined) for (const key in base) applied[key] = base[key];
+    motion.base = base;
+    motion.step = undefined;
+  }
+  const base = motion.base;
+  const previous = motion.step;
+  if (previous !== undefined && previous !== step) {
+    for (const key in previous)
+      applied[key] = base === undefined ? undefined : base[key];
+  }
+  motion.step = step as Transition;
+
+  const elapsed = since > 0 ? since : 0;
+  for (const key in step) {
+    const setting =
+      base !== undefined && key in base ? base[key] : (step as Transition)[key];
+    // `true` animates with the node's settings.
+    const settings =
+      setting === true
+        ? el.animationSettings
+        : (setting as lng.AnimationSettings | undefined | false);
+    // A spring already tracks: retargeted, it goes on at the speed it has.
+    if (repeat && setting && (!settings || settings.spring === undefined)) {
+      const duration = settings ? settings.duration : undefined;
+      const configured =
+        typeof duration === 'number'
+          ? duration
+          : (el.animationSettings?.duration ?? 250);
+      applied[key] = trackingLeg(
+        Math.round(elapsed < configured ? elapsed : configured),
+      );
+    } else {
+      applied[key] = setting;
+    }
+  }
+  el.transition = applied as lng.ElementNode['transition'];
+}
 
 export function handleNavigation(
   direction: 'up' | 'right' | 'down' | 'left',
 ): lng.KeyHandler {
-  return function () {
-    const el = this as NavWithTransitionCache;
-    const directional =
+  return function (e) {
+    const el = this as lngp.NavigableElement;
+    applyNavigationTransition(
+      el,
       direction === 'up'
         ? el.transitionUp
         : direction === 'down'
           ? el.transitionDown
           : direction === 'left'
             ? el.transitionLeft
-            : el.transitionRight;
-
-    if (directional) {
-      const current =
-        typeof el.transition === 'object' && el.transition !== null
-          ? el.transition
-          : {};
-
-      // Re-snapshot the developer-supplied transition whenever el.transition
-      // doesn't match our last merge — that means it was set externally
-      // (initial render or a reactive update), not by this handler.
-      if (current !== el._navLastMerged) {
-        el._navBaseTransition = current;
-      }
-
-      const merged = { ...(directional as object), ...el._navBaseTransition };
-      el.transition = merged;
-      el._navLastMerged = merged;
-    }
+            : el.transitionRight,
+      e !== undefined && e.repeat === true,
+    );
 
     return moveSelection(
-      this as lngp.NavigableElement,
+      el,
       direction === 'up' || direction === 'left' ? -1 : 1,
     );
   };
+}
+
+/**
+ * Which arrow a press is: the key map name the handler was given (`Left`,
+ * `Right`, `Up`, `Down`), else the browser's key name. A key the app mapped
+ * to an arrow reaches handlers only as the former.
+ */
+function arrowOf(
+  e: KeyboardEvent | undefined,
+  mapped: string | undefined,
+): 'Left' | 'Right' | 'Up' | 'Down' | undefined {
+  const name =
+    mapped === 'Left' ||
+    mapped === 'Right' ||
+    mapped === 'Up' ||
+    mapped === 'Down'
+      ? mapped
+      : e?.key;
+  switch (name) {
+    case 'Left':
+    case 'ArrowLeft':
+      return 'Left';
+    case 'Right':
+    case 'ArrowRight':
+      return 'Right';
+    case 'Up':
+    case 'ArrowUp':
+      return 'Up';
+    case 'Down':
+    case 'ArrowDown':
+      return 'Down';
+  }
+  return undefined;
 }
 
 /**
@@ -202,10 +324,16 @@ export function handleNavigation(
  * >
  * ```
  */
-export const navigableHandleNavigation: lng.KeyHandler = function (e) {
+export const navigableHandleNavigation: lng.KeyHandler = function (
+  e,
+  _handlerElm,
+  _focusedElm,
+  mappedEvent,
+) {
+  const arrow = arrowOf(e, mappedEvent);
   return moveSelection(
     this as lngp.NavigableElement,
-    e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1,
+    arrow === 'Up' || arrow === 'Left' ? -1 : 1,
   );
 };
 
@@ -437,7 +565,12 @@ export const spatialForwardFocus: lng.ForwardFocusHandler = function () {
  * >
  * ```
  */
-export const spatialHandleNavigation: lng.KeyHandler = function (e) {
+export const spatialHandleNavigation: lng.KeyHandler = function (
+  e,
+  _handlerElm,
+  _focusedElm,
+  mappedEvent,
+) {
   let selected = this.selected;
 
   if (typeof selected !== 'number' || !idxInArray(selected, this.children)) {
@@ -448,17 +581,17 @@ export const spatialHandleNavigation: lng.KeyHandler = function (e) {
   const prevChild = this.children[selected]!;
 
   const move = { x: 0, y: 0 };
-  switch (e.key) {
-    case 'ArrowLeft':
+  switch (arrowOf(e, mappedEvent)) {
+    case 'Left':
       move.x = -1;
       break;
-    case 'ArrowRight':
+    case 'Right':
       move.x = 1;
       break;
-    case 'ArrowUp':
+    case 'Up':
       move.y = -1;
       break;
-    case 'ArrowDown':
+    case 'Down':
       move.y = 1;
       break;
     default:
