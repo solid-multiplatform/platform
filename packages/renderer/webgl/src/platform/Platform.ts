@@ -1,4 +1,8 @@
 import type { RendererSettings } from '../settings.js';
+import type {
+  SceneImageError,
+  SceneImageFailure,
+} from '../../../contracts.js';
 
 /**
  * What `Platform.fetch` resolves with: a Blob, an ArrayBuffer, or parsed
@@ -7,6 +11,43 @@ import type { RendererSettings } from '../settings.js';
  * loader parses).
  */
 export type FetchResponseType = 'blob' | 'arraybuffer' | 'json';
+
+/**
+ * A cancellation token for `Platform.fetch`, with no dependency on
+ * AbortController (Hermes, old TV engines lack it).
+ */
+export interface LoadSignal {
+  /** True once the renderer cancelled the request. */
+  readonly aborted: boolean;
+  /**
+   * Set by the platform when it starts the request; the renderer calls it
+   * once when it cancels.
+   */
+  onabort: (() => void) | null;
+}
+
+/** What `Platform.fetch` takes besides the URL. */
+export interface FetchInit {
+  signal?: LoadSignal;
+}
+
+/**
+ * The error a host rejects a fetch with: the scene contract's image error,
+ * with `reason` (and `status` for 'http'). `Platform.fetch` rejects with
+ * these, and so may a host's `createImageBitmap` ('decode', 'unsupported').
+ */
+export function imageError(
+  reason: SceneImageFailure,
+  message: string,
+  status?: number,
+): SceneImageError {
+  const error = new Error(message) as SceneImageError;
+  error.reason = reason;
+  if (status !== undefined) {
+    error.status = status;
+  }
+  return error;
+}
 
 /**
  * ms an image request may take, its whole transfer included, before it
@@ -118,6 +159,12 @@ export abstract class Platform {
    * `createImageBitmap(source, sx, sy, sw, sh, options)`. Rejects where the
    * host has none (Chrome 38 to 49): the startup probe then picks the
    * `<img>` path.
+   *
+   * The options the renderer passes are `premultiplyAlpha`,
+   * `colorSpaceConversion: 'none'` and `imageOrientation: 'none'`; it never
+   * sends `'from-image'`, an enum value old TV Chromium rejects with a
+   * TypeError. A host decoder that is not createImageBitmap (ImageIO,
+   * BitmapFactory, a native decoder) is implemented here.
    */
   abstract createImageBitmap(
     source: ImageBitmapSource,
@@ -134,13 +181,27 @@ export abstract class Platform {
   /**
    * GET `url` (XMLHttpRequest on the web). Resolves with the response on
    * any 2xx, and on status 0 with a response (a `file://` load on WebOS and
-   * Tizen); rejects on anything else, and when the request, transfer
-   * included, has not completed within REQUEST_TIMEOUT ms (a stalled
-   * request would hold a loader slot).
+   * Tizen). Rejects with an {@link imageError}: reason `'http'` and the
+   * `status` for any other status, `'network'` when no response came,
+   * `'timeout'` when the request, transfer included, has not completed
+   * within REQUEST_TIMEOUT ms (a stalled request would hold a loader slot),
+   * through the transport's own timeout, never a JavaScript timer left
+   * armed.
+   *
+   * `init.signal`: the host sets `signal.onabort` to stop the transfer and
+   * free what it holds; the renderer calls it once when nobody wants the
+   * image any more. After that the host may reject with anything (an
+   * AbortError is fine) or never settle: the renderer ignores the outcome.
+   *
+   * The host owns HTTP caching here: Cache-Control, ETag/If-None-Match
+   * revalidation and a disk cache (the browser cache on the web,
+   * HttpResponseCache on Android, URLCache on Apple, a byte cache on
+   * desktop). The renderer keeps decoded images only, on the GPU.
    */
   abstract fetch(
     url: string,
     responseType: FetchResponseType,
+    init?: FetchInit,
   ): Promise<unknown>;
 
   /**
