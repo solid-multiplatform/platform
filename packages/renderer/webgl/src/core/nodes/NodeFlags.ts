@@ -72,6 +72,11 @@ export const ST_RTL = 1 << 28; // derived: the resolved layout direction, the no
 // (a glyph that overhangs its advance by more than a pixel), so the scene pass
 // scissors it to the node's box. Kept apart from ST_CLIPS, the app's prop.
 export const ST_TEXT_CLIP = 1 << 29; // derived: the text's painted ink is clipped to its box
+// Images (scene contract R4): TextureNodes sets it when the node's image
+// reports `loaded` and clears it when the node's source changes, so that a
+// texture evicted while the node was away and uploaded again when it
+// returns does not report a second time.
+export const ST_LOADED_REPORTED = 1 << 30; // derived: `loaded` was reported for the source the node resolved to
 
 export const VIS_INIT = 0;
 export const VIS_OUT = 1;

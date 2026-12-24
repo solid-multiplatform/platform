@@ -8,8 +8,9 @@
  * for the gallery's (Roboto regular and bold), and builds there:
  *
  *   node apps/gallery/build.mjs [--arm64|--tv|--ios|--roku]
- * Android output: build/gallery-<arch>.apk. The iOS simulator build stays
- * in the generated project.
+ * Android output: build/gallery-<arch>.apk (GALLERY_OUT moves build/, its
+ * signing keystore included, out of the checkout). The iOS simulator build
+ * stays in the generated project.
  */
 import { execFileSync } from 'node:child_process';
 import {
@@ -41,6 +42,8 @@ const scratch =
     : ios
       ? '/var/tmp/smp-gallery-ios'
       : `/var/tmp/smp-gallery-${tv ? 'tv-' : ''}${arch === 'x86_64' ? 'x86' : arch}`);
+// The APK, the Roku package and the release keystore.
+const out = process.env.GALLERY_OUT ?? path.join(here, 'build');
 const javaHome = process.env.JAVA_HOME ?? '/usr/lib/jvm/java-21-openjdk';
 const env = {
   ...process.env,
@@ -221,7 +224,6 @@ if (roku) {
   };
   walk(path.join(scratch, 'targets/roku'));
   if (candidates.length === 0) throw new Error('No Roku package produced');
-  const out = path.join(here, 'build');
   mkdirSync(out, { recursive: true });
   const destination = path.join(out, 'gallery-roku.pkg');
   cpSync(candidates[0], destination);
@@ -230,9 +232,9 @@ if (roku) {
 }
 
 step('Signing a release build');
-const keystore = path.join(here, 'build', 'gallery.keystore');
+const keystore = path.join(out, 'gallery.keystore');
 const password = 'gallery-pass';
-mkdirSync(path.join(here, 'build'), { recursive: true });
+mkdirSync(out, { recursive: true });
 if (!existsSync(keystore)) {
   const keytool = path.join(javaHome, 'bin', 'keytool');
   run(
@@ -289,8 +291,6 @@ const built = path.join(
   scratch,
   `targets/${targetName}/platforms/android/app/build/outputs/apk/release/app-release.apk`,
 );
-const out = path.join(here, 'build');
-mkdirSync(out, { recursive: true });
 const destination = path.join(out, `gallery${tv ? '-tv' : ''}-${arch}.apk`);
 cpSync(built, destination);
 const size = (readFileSync(destination).length / (1024 * 1024)).toFixed(1);

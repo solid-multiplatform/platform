@@ -22,7 +22,6 @@ packages/platform/examples/**/platforms
 packages/platform/examples/**/dist-*
 packages/platform/examples/**/hooks
 
-packages/video/upstream
 packages/video/core
 packages/video/core.mjs
 
