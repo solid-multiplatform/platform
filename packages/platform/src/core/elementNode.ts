@@ -67,6 +67,7 @@ import {
   semanticsHook,
   type AccessibilityProps,
 } from './accessibility.js';
+import { runDevOverflowAudit } from './overflowAudit.js';
 
 // Unified post-mutation scheduler.
 //
@@ -81,6 +82,13 @@ let postMutationQueued = false;
 let nextActiveElement: ElementNode | null = null;
 let deferredFocusElement: ElementNode | null = null;
 const layoutQueue = new Set<ElementNode>();
+/**
+ * Development builds: the nodes laid out since the last flush, for the
+ * overflow audit. updateLayout records them, so the layouts a text's
+ * `loaded` event and Virtual run outside phase 2 are audited at the next
+ * flush too.
+ */
+const laidOut: ElementNode[] = [];
 
 /**
  * What `animate()` returns for a node that is not rendered: nothing animates,
@@ -199,6 +207,14 @@ function runPostMutation() {
       const node = queue[i] as ElementNode;
       node.updateLayout();
     }
+  }
+  // Development builds report what this layout left outside its clip or
+  // panel (core/overflowAudit.ts). The guard is spelled out, not isDev:
+  // Vite 8 does not fold isDev across modules, so with isDev here the
+  // audit would ship in production bundles (checks/prod-strip.mjs).
+  if (import.meta.env && import.meta.env.DEV && laidOut.length > 0) {
+    if (Config.overflowAudit) runDevOverflowAudit(laidOut);
+    laidOut.length = 0;
   }
 
   // Phase 3: focus.  setFocus() may have evaluated forwardFocus pre-render
@@ -1877,6 +1893,8 @@ export class ElementNode {
       // its parent is cut to that room instead of painting over the edge.
       const textConstrained = constrainTextChildren(this);
       layoutQueue.delete(this);
+      if (isDev && Config.overflowAudit && laidOut[laidOut.length - 1] !== this)
+        laidOut.push(this);
       const onLayoutChanged =
         isFunction(this.onLayout) && this.onLayout.call(this, this);
 
