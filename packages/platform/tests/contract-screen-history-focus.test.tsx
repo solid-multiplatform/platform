@@ -5,13 +5,21 @@
 // item keys against their current data, so reordering never moves focus to
 // the same index. No test asserts or persists an index.
 import * as v from 'vitest';
-import { createSignal, Show } from 'solid-js';
-import { activeElement, type ElementNode } from '@solid-multiplatform/platform';
+import { createSignal, For, Show } from 'solid-js';
+import {
+  activeElement,
+  Config,
+  ElementNode,
+} from '@solid-multiplatform/platform';
 import {
   Column,
+  Grid,
   Modal,
   Row,
+  VirtualColumn,
+  VirtualGrid,
   VirtualRow,
+  type GridItemProps,
 } from '@solid-multiplatform/platform/primitives';
 import { List } from '@solid-multiplatform/platform/app';
 import { AppShell } from '../src/app/ExitConfirm.jsx';
@@ -396,4 +404,420 @@ v.describe('keyed focus restore', () => {
     v.expect(screen.current().path).toBe('/away');
     scene.dispose();
   });
+});
+
+v.describe('restore lands in place', () => {
+  interface WallRefs {
+    column?: ElementNode;
+    rows: ElementNode[];
+    /** `<node>.<prop>` for every transition that started. */
+    animated: string[];
+  }
+  const tens = Array.from({ length: 10 }, (_, i) => i);
+
+  /** A poster wall: 10 rows of 10 cards, keyed rail > r<row> > c<card>. */
+  const Wall = (props: { refs: WallRefs }) => (
+    <Column
+      focusKey="rail"
+      autofocus
+      ref={(n: ElementNode) => (props.refs.column = n)}
+      transition={{ y: { duration: 300 } }}
+      onAnimation={{
+        animating: (name: string) => props.refs.animated.push(`rail.${name}`),
+      }}
+    >
+      <For each={tens}>
+        {(r) => (
+          <Row
+            focusKey={`r${r}`}
+            height={200}
+            ref={(n: ElementNode) => (props.refs.rows[r] = n)}
+            transition={{ x: { duration: 300 } }}
+            onAnimation={{
+              animating: (name: string) =>
+                props.refs.animated.push(`r${r}.${name}`),
+            }}
+          >
+            <For each={tens}>
+              {(c) => (
+                <view
+                  id={`r${r}c${c}`}
+                  focusKey={`c${c}`}
+                  width={300}
+                  height={200}
+                  onEnter={() => {}}
+                />
+              )}
+            </For>
+          </Row>
+        )}
+      </For>
+    </Column>
+  );
+
+  const animations = Config.animationsEnabled;
+  v.afterEach(() => {
+    Config.animationsEnabled = animations;
+  });
+
+  v.it(
+    'a Row/Column path restores selection and scroll where a D-pad walk leaves them, with no transition',
+    async () => {
+      // The walk: Down to row 8, Right to card 5. Transitions off, so the
+      // positions are final at once.
+      Config.animationsEnabled = false;
+      const walked: WallRefs = { rows: [], animated: [] };
+      const walk = await mount(() => <Wall refs={walked} />);
+      for (let i = 0; i < 8; i++) {
+        walk.target.down('ArrowDown');
+        await flush();
+      }
+      for (let i = 0; i < 5; i++) {
+        walk.target.down('ArrowRight');
+        await flush();
+      }
+      v.expect(activeElement()?.id).toBe('r8c5');
+      const keys = captureFocusKeys();
+      v.expect(keys).toEqual(['rail', 'r8', 'c5']);
+      const walkedY = walked.column!.y;
+      const walkedX = walked.rows[8]!.x;
+      // Both lists scrolled, so landing is more than staying at the top.
+      v.expect(walkedY).toBeLessThan(0);
+      v.expect(walkedX).toBeLessThan(0);
+      walk.dispose();
+
+      // The screen comes back with transitions on: restore must not use them.
+      Config.animationsEnabled = true;
+      const refs: WallRefs = { rows: [], animated: [] };
+      const back = await mount(() => <Wall refs={refs} />);
+      v.expect(activeElement()?.id).toBe('r0c0');
+      v.expect(restoreFocusKeys(keys!)).toBe(true);
+      // In place before focus applies, so before the screen's first frame.
+      v.expect(refs.column!.selected).toBe(8);
+      v.expect(refs.rows[8]!.selected).toBe(5);
+      v.expect(refs.column!.y).toBe(walkedY);
+      v.expect(refs.rows[8]!.x).toBe(walkedX);
+      await flush();
+      v.expect(activeElement()?.id).toBe('r8c5');
+      v.expect(refs.column!.y).toBe(walkedY);
+      v.expect(refs.rows[8]!.x).toBe(walkedX);
+      v.expect(refs.animated).toEqual([]);
+
+      // The first arrows move on from the restored card, and a step that
+      // scrolls animates (the row is at its end: Right does not scroll).
+      back.target.down('ArrowRight');
+      await flush();
+      v.expect(activeElement()?.id).toBe('r8c6');
+      back.target.down('ArrowUp');
+      await flush();
+      v.expect(activeElement()?.parent).toBe(refs.rows[7]);
+      v.expect(refs.column!.selected).toBe(7);
+      v.expect(refs.animated).toEqual(['rail.y']);
+      back.dispose();
+    },
+  );
+
+  v.it('a touch list is revealed at once, not with a glide', async () => {
+    const tall = Array.from({ length: 12 }, (_, i) => i);
+    let feed!: ElementNode;
+    const screen = await mount(() => (
+      <view width={800} height={600} clipping>
+        <Column
+          focusKey="feed"
+          scroll="touch"
+          autofocus
+          ref={(n: ElementNode) => (feed = n)}
+        >
+          <For each={tall}>
+            {(r) => (
+              <view
+                id={`t${r}`}
+                focusKey={`t${r}`}
+                width={800}
+                height={200}
+                onEnter={() => {}}
+              />
+            )}
+          </For>
+        </Column>
+      </view>
+    ));
+    v.expect(feed.y).toBe(0);
+    v.expect(restoreFocusKeys(['feed', 't8'])).toBe(true);
+    const landed = feed.y;
+    // Row 8 ends at 8 * 230 + 200 = 2040: the least scroll that shows it.
+    v.expect(landed).toBe(-(2040 - 600));
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    v.expect(activeElement()?.id).toBe('t8');
+    v.expect(feed.y).toBe(landed);
+    screen.dispose();
+  });
+
+  v.it('a restore near the top lands unclamped, as the walk does', async () => {
+    Config.animationsEnabled = false;
+    const walked: WallRefs = { rows: [], animated: [] };
+    const walk = await mount(() => <Wall refs={walked} />);
+    for (let i = 0; i < 2; i++) {
+      walk.target.down('ArrowDown');
+      await flush();
+    }
+    walk.target.down('ArrowRight');
+    await flush();
+    const walkedY = walked.column!.y;
+    const walkedX = walked.rows[2]!.x;
+    walk.dispose();
+
+    const refs: WallRefs = { rows: [], animated: [] };
+    const back = await mount(() => <Wall refs={refs} />);
+    v.expect(restoreFocusKeys(['rail', 'r2', 'c1'])).toBe(true);
+    await flush();
+    v.expect(activeElement()?.id).toBe('r2c1');
+    v.expect(refs.column!.y).toBe(walkedY);
+    v.expect(refs.rows[2]!.x).toBe(walkedX);
+    back.dispose();
+  });
+});
+
+v.describe('restore lands in place: scroll modes and other lists', () => {
+  const animations = Config.animationsEnabled;
+  v.afterEach(() => {
+    Config.animationsEnabled = animations;
+  });
+  const twelve = Array.from({ length: 12 }, (_, i) => i);
+
+  /** A Column of 12 items of 200 (gap 30) on a 1080 screen. */
+  const Feed = (props: {
+    scroll?: 'auto' | 'center' | 'always';
+    scrollIndex?: number;
+  }) => (
+    <Column
+      id="feed"
+      focusKey="feed"
+      autofocus
+      scroll={props.scroll}
+      scrollIndex={props.scrollIndex}
+      transition={{ y: { duration: 300 } }}
+    >
+      <For each={twelve}>
+        {(i) => (
+          <view
+            id={`f${i}`}
+            focusKey={`f${i}`}
+            width={400}
+            height={200}
+            onEnter={() => {}}
+          />
+        )}
+      </For>
+    </Column>
+  );
+  const feedNode = () => activeElement()!.parent!;
+
+  // 'edge' is left out: its walk scrolls when the next item is off screen,
+  // which a restore before the first frame cannot know; it shows the item.
+  for (const [label, props, target] of [
+    ['auto, to the last item', {}, 11],
+    ['auto, to the one before it', {}, 10],
+    ['auto with scrollIndex 2', { scrollIndex: 2 }, 6],
+    ['center', { scroll: 'center' as const }, 6],
+    ['always', { scroll: 'always' as const }, 7],
+  ] as const) {
+    v.it(`${label}: the Column lands where the walk left it`, async () => {
+      Config.animationsEnabled = false;
+      const walk = await mount(() => <Feed {...props} />);
+      for (let i = 0; i < target; i++) {
+        walk.target.down('ArrowDown');
+        await flush();
+      }
+      v.expect(activeElement()?.id).toBe(`f${target}`);
+      const walked = feedNode().y;
+      walk.dispose();
+
+      Config.animationsEnabled = true;
+      const back = await mount(() => <Feed {...props} />);
+      v.expect(restoreFocusKeys(['feed', `f${target}`])).toBe(true);
+      await flush();
+      v.expect(activeElement()?.id).toBe(`f${target}`);
+      v.expect(feedNode().selected).toBe(target);
+      v.expect(feedNode().y).toBe(walked);
+      back.dispose();
+    });
+  }
+
+  v.it('a Grid cell keyed by focusKey is restored on screen', async () => {
+    const Cell = (p: GridItemProps<number>) => (
+      <view
+        id={`g${p.index}`}
+        focusKey={`g${p.index}`}
+        x={p.x}
+        y={p.y}
+        width={p.width}
+        height={p.height}
+        onEnter={() => {}}
+      />
+    );
+    let grid!: ElementNode;
+    const changes: number[] = [];
+    const screen = await mount(() => (
+      <Grid
+        ref={grid}
+        focusKey="grid"
+        autofocus
+        items={Array.from({ length: 60 }, (_, i) => i)}
+        columns={4}
+        itemWidth={150}
+        itemHeight={300}
+        onSelectedChanged={(index) => changes.push(index)}
+      >
+        {Cell}
+      </Grid>
+    ));
+    changes.length = 0;
+    v.expect(restoreFocusKeys(['grid', 'g41'])).toBe(true);
+    await flush();
+    const cell = activeElement()!;
+    v.expect(cell.id).toBe('g41');
+    v.expect(grid.selected).toBe(41);
+    v.expect(changes).toEqual([41]);
+    // Its row is at the top, as Down x10 would have left it.
+    v.expect(cell.absY).toBe(0);
+    screen.target.down('ArrowRight');
+    await flush();
+    v.expect(activeElement()?.id).toBe('g42');
+    screen.dispose();
+  });
+
+  const keyed = Array.from({ length: 40 }, (_, i) => ({ id: `k${i}` }));
+  const Keyed = (props: { started: string[] }) => (
+    <VirtualColumn
+      focusKey="vc"
+      each={keyed}
+      itemKey={(it) => it.id}
+      displaySize={4}
+      autofocus
+      onAnimation={{ animating: (name: string) => props.started.push(name) }}
+    >
+      {(item) => (
+        <view id={item().id} width={400} height={200} onEnter={() => {}} />
+      )}
+    </VirtualColumn>
+  );
+
+  v.it('a VirtualColumn restore runs no animation', async () => {
+    Config.animationsEnabled = true;
+    const started: string[] = [];
+    const screen = await mount(() => <Keyed started={started} />);
+    const animate = ElementNode.prototype.animate;
+    const animated: string[] = [];
+    ElementNode.prototype.animate = function (
+      this: ElementNode,
+      ...args: Parameters<typeof animate>
+    ) {
+      animated.push(String(this.id));
+      return animate.apply(this, args);
+    };
+    try {
+      v.expect(restoreFocusKeys(['vc', 'k20'])).toBe(true);
+      await flush();
+      await flush();
+      v.expect(activeElement()?.id).toBe('k20');
+      v.expect(animated).toEqual([]);
+      v.expect(started).toEqual([]);
+    } finally {
+      ElementNode.prototype.animate = animate;
+      screen.dispose();
+    }
+  });
+
+  v.it(
+    'a VirtualColumn item inside the first window: the cursor follows',
+    async () => {
+      Config.animationsEnabled = false;
+      const screen = await mount(() => <Keyed started={[]} />);
+      v.expect(restoreFocusKeys(['vc', 'k2'])).toBe(true);
+      await flush();
+      await flush();
+      v.expect(activeElement()?.id).toBe('k2');
+      v.expect(activeElement()?.parent?.cursor).toBe(2);
+      screen.target.down('ArrowDown');
+      await flush();
+      v.expect(activeElement()?.id).toBe('k3');
+      v.expect(activeElement()?.parent?.cursor).toBe(3);
+      screen.dispose();
+    },
+  );
+
+  const posters = Array.from({ length: 100 }, (_, i) => ({ id: `p${i}` }));
+  const Wall = (props: {
+    started: string[];
+    grid: (n: ElementNode) => void;
+  }) => (
+    <VirtualGrid
+      ref={props.grid}
+      focusKey="wall"
+      each={posters}
+      itemKey={(it) => it.id}
+      columns={5}
+      rows={2}
+      width={1500}
+      autofocus
+      onAnimation={{ animating: (name: string) => props.started.push(name) }}
+    >
+      {(item) => (
+        <view
+          id={item().id}
+          item={item()}
+          width={300}
+          height={400}
+          onEnter={() => {}}
+        />
+      )}
+    </VirtualGrid>
+  );
+
+  v.it(
+    'a VirtualGrid lands where the walk left it, with no transition',
+    async () => {
+      Config.animationsEnabled = false;
+      let walked!: ElementNode;
+      const walk = await mount(() => (
+        <Wall started={[]} grid={(n) => (walked = n)} />
+      ));
+      for (const key of [
+        ...Array(8).fill('ArrowDown'),
+        'ArrowRight',
+        'ArrowRight',
+      ]) {
+        walk.target.down(key);
+        await flush();
+      }
+      v.expect(activeElement()?.id).toBe('p42');
+      const walkedY = walked.y;
+      v.expect(walkedY).toBeLessThan(0);
+      v.expect(activeElement()!.absY).toBe(0);
+      walk.dispose();
+
+      Config.animationsEnabled = true;
+      const started: string[] = [];
+      let grid!: ElementNode;
+      const back = await mount(() => (
+        <Wall started={started} grid={(n) => (grid = n)} />
+      ));
+      v.expect(restoreFocusKeys(['wall', 'p42'])).toBe(true);
+      await flush();
+      await flush();
+      v.expect(activeElement()?.id).toBe('p42');
+      v.expect(grid.cursor).toBe(42);
+      v.expect(grid.y).toBe(walkedY);
+      v.expect(activeElement()!.absY).toBe(0);
+      v.expect(started).toEqual([]);
+      back.target.down('ArrowRight');
+      await flush();
+      v.expect(activeElement()?.id).toBe('p43');
+      back.target.down('ArrowDown');
+      await flush();
+      v.expect(activeElement()?.id).toBe('p48');
+      back.dispose();
+    },
+  );
 });

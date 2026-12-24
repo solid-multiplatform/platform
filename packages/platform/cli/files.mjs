@@ -97,7 +97,18 @@ export function command(bin, args, cwd, env = process.env) {
   const p = spawnSync(bin, args, { cwd, env, stdio: 'inherit', shell: false });
   if (p.error) throw p.error;
   if (p.status !== 0)
-    throw new Error(bin + ' failed (' + (p.status ?? p.signal) + ')');
+    throw Object.assign(
+      new Error(bin + ' failed (' + (p.status ?? p.signal) + ')'),
+      // Stopped by Ctrl+C or a SIGTERM; 130 is a shell's code for SIGINT.
+      {
+        signal:
+          p.signal === 'SIGINT' || p.signal === 'SIGTERM'
+            ? p.signal
+            : p.status === 130
+              ? 'SIGINT'
+              : undefined,
+      },
+    );
 }
 // The project's settings: solid-platform.config.{mjs,js,json}, or
 // solid-platform.json in apps created before the config file.

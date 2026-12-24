@@ -11,13 +11,18 @@ export interface PropValues {
   start: number;
   target: number;
   isColor: boolean;
+  /** The prop's key among the node's runs: its name, or `shader.` and one. */
+  key: string;
+  /** The speed the leg began with, in units per second. */
+  velocity: number;
+  /** Still this run's: no other run has taken the prop. */
+  live: boolean;
 }
 
 export interface AnimationConfig extends IAnimationController {
   manager: AnimationManager;
   node: CoreNode;
   duration: number;
-  lastRunTime: number;
   delayFor: number;
   delay: number;
   progress: number;
@@ -32,15 +37,16 @@ export interface AnimationConfig extends IAnimationController {
   timingFunction: TimingFunction;
   /** The spring of a `spring` animation, which then eases by it; else null. */
   spring: Spring | null;
-  /** The starting velocity of a spring, in units per second. */
-  springVelocity: number;
   /**
-   * The eased progress of the last frame and of the one before, and the ms
-   * the last frame advanced: the slope `velocity` reads for an eased run.
+   * `1 - a` and `b` of the sampling form (contracts.ts) as of the last
+   * frame: the eased progress less a carried leg's Hermite term, and what a
+   * prop's starting speed adds per unit.
    */
   eased: number;
-  easedBefore: number;
-  lastStep: number;
+  basis: number;
+  /** A carried leg (common/carry.ts), and its `c`. */
+  carrying: boolean;
+  carryC: number;
   state: AnimationControllerState;
   props: Record<string, PropValues> | null;
   shaderProps: Record<string, PropValues> | null;
@@ -58,6 +64,8 @@ export interface AnimationConfig extends IAnimationController {
   shaderPropList: PropValues[] | null;
   stoppedResolve: (() => void) | null;
   stoppedPromise: Promise<void> | null;
+  /** animateProp with the same settings object: a new leg to `target`. */
+  retarget(target: number): AnimationConfig;
 }
 
 export class AnimationManager {
@@ -131,7 +139,6 @@ export class AnimationManager {
         }
       }
 
-      anim.lastStep = remainingDt;
       this.applyValues(anim);
 
       if (isFinished) {
@@ -158,18 +165,24 @@ export class AnimationManager {
   private applyValues(anim: AnimationConfig) {
     const progress = anim.progress;
     let easedProgress: number;
-    // What a spring's starting velocity adds to every prop.
-    let kick = 0;
+    // What a prop's starting speed adds, per unit of it.
+    let basis = 0;
     const spring = anim.spring;
     if (spring !== null) {
       spring.sample(progress * anim.duration);
       easedProgress = 1 - spring.a;
-      kick = spring.b * anim.springVelocity;
+      basis = spring.b;
     } else {
       easedProgress = anim.timingFunction(progress);
+      if (anim.carrying === true) {
+        // The carried leg's Hermite term (common/carry.ts).
+        const h = progress * (1 - progress) * (1 - progress);
+        easedProgress -= anim.carryC * h;
+        basis = (anim.duration / 1000) * h;
+      }
     }
-    anim.easedBefore = anim.eased;
     anim.eased = easedProgress;
+    anim.basis = basis;
 
     const propKeys = anim.propKeys;
     if (propKeys !== null) {
@@ -179,7 +192,7 @@ export class AnimationManager {
         anim.propList!,
         progress,
         easedProgress,
-        kick,
+        basis,
       );
     }
 
@@ -194,7 +207,7 @@ export class AnimationManager {
         anim.shaderPropList!,
         progress,
         easedProgress,
-        kick,
+        basis,
       );
     }
   }
@@ -216,26 +229,28 @@ export class AnimationManager {
     values: PropValues[],
     progress: number,
     easedProgress: number,
-    kick: number,
+    basis: number,
   ) {
     const len = keys.length;
 
     if (progress === 1) {
       for (let i = 0; i < len; i++) {
-        target[keys[i]!] = values[i]!.target;
+        if (values[i]!.live === true) target[keys[i]!] = values[i]!.target;
       }
       return;
     }
 
     if (progress === 0) {
       for (let i = 0; i < len; i++) {
-        target[keys[i]!] = values[i]!.start;
+        if (values[i]!.live === true) target[keys[i]!] = values[i]!.start;
       }
       return;
     }
 
     for (let i = 0; i < len; i++) {
       const value = values[i]!;
+      // Another run took the prop.
+      if (value.live === false) continue;
       const start = value.start;
       if (value.isColor === true) {
         target[keys[i]!] = mergeColorProgress(
@@ -245,7 +260,8 @@ export class AnimationManager {
         );
       } else {
         target[keys[i]!] =
-          start + (value.target - start) * easedProgress + kick;
+          start + (value.target - start) * easedProgress +
+          value.velocity * basis;
       }
     }
   }

@@ -1,11 +1,11 @@
-// What `init` writes for a device target (cli/init.mjs), read back from a
-// scratch project.
+// What `init` writes for a device target (cli/scaffold.mjs), read back from
+// a scratch project.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { device } from '../../../cli/init.mjs';
+import { scaffoldTarget } from '../../../cli/scaffold.mjs';
 
 test('a phone keeps its status bar; a television is fullscreen', (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'solid-init-'));
@@ -18,8 +18,18 @@ test('a phone keeps its status bar; a television is fullscreen', (t) => {
       targets: ['android', 'android-tv'],
     }),
   );
+  writeFileSync(
+    path.join(root, 'package.json'),
+    JSON.stringify({
+      dependencies: {
+        '@solid-multiplatform/platform': 'file:vendor/p.tgz',
+        '@solid-multiplatform/renderer': 'file:vendor/r.tgz',
+        'solid-js': '1.9.17',
+      },
+    }),
+  );
   const theme = (target) => {
-    device(root, target, {});
+    scaffoldTarget(root, target);
     return readFileSync(
       path.join(
         root,

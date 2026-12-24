@@ -347,7 +347,7 @@
             },
             "ios": {
               "status": "preview",
-              "note": "The safe area and the keyboard through UIKit (`hosts/nativescript/viewport.mjs`); `systemBars` and `displayCutout` are zero. No test reads them on a simulator."
+              "note": "The safe area, its kinds (status bar, home indicator, sensor housing) and the keyboard with UIKit's duration and curve (`hosts/nativescript/ios-insets.mjs`; `tests/native/ios-viewport.test.mjs` with UIKit faked). No test reads them on a simulator."
             },
             "tizen,webos,vizio,ps4": {
               "status": "unavailable",
@@ -604,7 +604,7 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; five springs, under-, critically and over-damped, with and without a starting velocity, are compared on each sampled frame with a numerical integration of the spring equation, and land on their targets)"
+              "evidence": "packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; eight springs, the default, the SwiftUI forms (`duration` and `bounce`, `response` and `dampingFraction`), and under-, critically and over-damped physics with and without a starting velocity, are compared on each sampled frame with a numerical integration of the spring equation, and land on their targets)"
             },
             "roku": {
               "status": "preview",
@@ -721,8 +721,8 @@
           },
           "cells": {
             "web": {
-              "status": "preview",
-              "note": "The showcase probe round-trips a value in headless Chromium, but `apps/showcase` (the app track's) carries no `feature-matrix verifies` line. Behaviour test in services-u02."
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; a value round-trips and sits under `app:<key>` in localStorage)"
             },
             "roku": {
               "status": "device",
@@ -788,7 +788,7 @@
           "cells": {
             "web": {
               "status": "preview",
-              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
+              "note": "Not driven by a test: a headless browser's page cannot be hidden from outside (`tests/webgl/services-web.test.tsx` says why)."
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -832,8 +832,8 @@
           },
           "cells": {
             "web": {
-              "status": "preview",
-              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; offline then online in Chromium and Firefox: one call per change, and `online()` agrees at each)"
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -872,8 +872,8 @@
           },
           "cells": {
             "web": {
-              "status": "preview",
-              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; `initial()` is the page URL; a hash navigation and its Back give one link each)"
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -918,7 +918,7 @@
           "cells": {
             "web": {
               "status": "preview",
-              "note": "The showcase probe reports unverified: a permission prompt is required."
+              "note": "No automated test: a permission prompt is required."
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -999,15 +999,16 @@
           },
           "cells": {
             "web": {
-              "status": "preview",
-              "note": "The showcase probe reads back a `data:` URL in headless Chromium, but `apps/showcase` (the app track's) carries no `feature-matrix verifies` line. Behaviour test in services-u02."
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; a routed GET gives its status, headers and body; a 404 resolves)"
             },
             "tizen,webos,vizio,ps4,desktop-windows,desktop-macos": {
               "status": "preview"
             },
             "roku": {
               "status": "device",
-              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a public HTTPS page returns 200 and a missing host fails; HOST RESULT passed=48 failed=0)"
+              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a public HTTPS page returns 200 and a missing host fails; HOST RESULT passed=48 failed=0)",
+              "note": "Since that run, an abort or a `timeoutMs` deadline rejects at once and the firmware's later answer is dropped (the firmware's fetch takes no signal), headers may be a `Headers` object or pairs, and the input may be a `URL` object (sent as its address) or the firmware's own `Request` (sent as is when the call adds nothing to it). An abort while the firmware's fetch was on its way rejected with `AbortError` on the TV (docs/evidence/2026-12-24-roku-host-capabilities.md); the deadline, the input and header forms are unit-tested only."
             },
             "desktop-linux": {
               "status": "tested",
@@ -1023,8 +1024,8 @@
           },
           "cells": {
             "web": {
-              "status": "preview",
-              "note": "The showcase probe round-trips a value in headless Chromium, but `apps/showcase` (the app track's) carries no `feature-matrix verifies` line. Behaviour test in services-u02."
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; text written is read back with the clipboard permissions granted, in Chromium)"
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -1060,7 +1061,7 @@
           "cells": {
             "web": {
               "status": "preview",
-              "note": "The showcase probe reports unverified: it opens the system share sheet."
+              "note": "No automated test: it opens the system share sheet."
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -1090,7 +1091,7 @@
           "cells": {
             "web": {
               "status": "preview",
-              "note": "The showcase probe reports unverified: only a person can feel a vibration."
+              "note": "Installed only where `navigator.vibrate` exists on a touch screen (`(pointer: coarse)`); elsewhere `unavailable` (`tests/host/web-tv-services.test.ts`). No test can feel a vibration."
             },
             "tizen,webos,vizio": {
               "status": "unavailable",
@@ -1115,8 +1116,8 @@
           },
           "cells": {
             "web": {
-              "status": "preview",
-              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; `deviceInfo()` reports the browser and its user agent)"
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -1159,8 +1160,8 @@
           },
           "cells": {
             "web": {
-              "status": "preview",
-              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; `batteryState()` matches `navigator.getBattery()`, in Chromium)"
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -1195,8 +1196,8 @@
           },
           "cells": {
             "web": {
-              "status": "preview",
-              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; `deviceMemory()` reports `navigator.deviceMemory` and its low-memory threshold, in Chromium)"
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -1258,10 +1259,11 @@
           "cells": {
             "web": {
               "status": "preview",
-              "note": "The showcase probe reports denied: headless Chromium refuses the screen wake lock."
+              "note": "Installed only where the Screen Wake Lock API exists. `tests/web-keep-awake.test.ts` checks against a fake API that the lock is asked for again after the browser releases it on hide; headless Chromium refuses a real lock."
             },
             "tizen,webos,vizio,ps4": {
-              "status": "preview"
+              "status": "preview",
+              "note": "Installed only where the Screen Wake Lock API exists or, on Tizen, Samsung's `webapis.appcommon` (the app loads `$WEBAPIS/webapis/webapis.js`), which turns the TV's screen saver off; elsewhere `unavailable` (`tests/host/web-tv-services.test.ts`). Not run on a TV."
             },
             "android": {
               "status": "tested",
@@ -1298,7 +1300,7 @@
           "cells": {
             "web": {
               "status": "preview",
-              "note": "The showcase probe reports unverified: it opens another application."
+              "note": "No automated test: it opens another application."
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -1340,7 +1342,7 @@
           "cells": {
             "web": {
               "status": "preview",
-              "note": "The showcase probe reports unverified: it rotates the screen."
+              "note": "No automated test: it rotates the screen."
             },
             "tizen,webos,vizio": {
               "status": "unavailable",
@@ -1364,8 +1366,8 @@
           },
           "cells": {
             "web": {
-              "status": "preview",
-              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; the status bar colour becomes `meta[name=theme-color]`; withdrawing it removes the tag or restores the page's own)"
             },
             "tizen,webos,vizio": {
               "status": "unavailable",
@@ -1406,8 +1408,8 @@
           },
           "cells": {
             "web": {
-              "status": "preview",
-              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; `createI18n()` starts from `navigator.language` and sets the page's `lang` and `dir`)"
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -1450,8 +1452,8 @@
           },
           "cells": {
             "web": {
-              "status": "preview",
-              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; the system scheme emulated dark then light in Chromium and Firefox: `current()` and one call per change)"
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -1491,8 +1493,8 @@
           },
           "cells": {
             "web": {
-              "status": "preview",
-              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; Control+K (Command+K on Apple) reaches `createShortcuts` on the default target)"
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -1536,7 +1538,7 @@
           "cells": {
             "web": {
               "status": "preview",
-              "note": "The showcase probe reports unverified: it plays sound."
+              "note": "No automated test: it plays sound."
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -1560,7 +1562,7 @@
           "cells": {
             "web": {
               "status": "preview",
-              "note": "The showcase probe reports unverified: it changes the system media controls."
+              "note": "No automated test: it changes the system media controls."
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -1596,7 +1598,7 @@
           "cells": {
             "web": {
               "status": "preview",
-              "note": "The showcase probe reports unverified: it needs a user gesture."
+              "note": "No automated test: it needs a user gesture."
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -1620,7 +1622,7 @@
           "cells": {
             "web": {
               "status": "preview",
-              "note": "The showcase probe reports unverified: it needs a video to decode."
+              "note": "No automated test: it needs a video to decode."
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -1681,15 +1683,16 @@
           },
           "cells": {
             "web": {
-              "status": "preview",
-              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; every codec listed is one Media Source takes, and H.264 or VP9 where taken is listed)"
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "roku": {
-              "status": "preview",
-              "note": "`rokuServices` installs it (`packages/platform/hosts/roku/services.ts`); it reports FairPlay, which a Roku does not play (services-u06). No device run has checked it."
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-roku-host-capabilities.md (TCL 50S435, Roku OS 16.1.4; PlayReady, Widevine, HEVC, VP9, AC-3, E-AC-3 and HDR as roDeviceInfo reports them, no FairPlay, answered in 25 ms)",
+              "note": "`rokuServices` installs it (`packages/platform/hosts/roku/services.ts`). The first `get()` asks `roDeviceInfo` once on the Task thread (`CanDecodeVideo`, `CanDecodeAudio`, `GetDrmInfoEx`, `GetDisplayProperties`); when that fails it reports the documented baseline (PlayReady, Widevine, H.264, AAC, no HEVC, no HDR). It never reports FairPlay."
             },
             "android": {
               "status": "tested",
@@ -1710,7 +1713,7 @@
           "cells": {
             "web": {
               "status": "preview",
-              "note": "The showcase probe reports unverified: it asks for the camera."
+              "note": "No automated test: it asks for the camera."
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -1730,7 +1733,7 @@
           "cells": {
             "web": {
               "status": "preview",
-              "note": "The showcase probe reports unverified: it asks for the microphone."
+              "note": "No automated test: it asks for the microphone."
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -1746,7 +1749,7 @@
           "cells": {
             "web": {
               "status": "preview",
-              "note": "The showcase probe reports unverified: it saves a file."
+              "note": "No automated test: it saves a file."
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -1778,7 +1781,7 @@
           "cells": {
             "web": {
               "status": "preview",
-              "note": "The showcase probe reports unverified: it opens the file picker."
+              "note": "No automated test: it opens the file picker."
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -1839,7 +1842,7 @@
           "cells": {
             "web": {
               "status": "preview",
-              "note": "The showcase probe reports unverified: it asks for the location permission."
+              "note": "No automated test: it asks for the location permission."
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -1868,7 +1871,7 @@
           "cells": {
             "web": {
               "status": "preview",
-              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
+              "note": "Not driven by a test: DevTools' sensor overrides do not reach the test frame's `devicemotion` (`tests/webgl/services-web.test.tsx`)."
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
@@ -2398,6 +2401,20 @@
             "desktop-windows,desktop-macos": {
               "status": "preview",
               "note": "Resolution is unit-tested (`tests/cli/unit/add-desktop.test.mjs`); no CI job adds the host to an app on Windows or macOS."
+            }
+          }
+        },
+        {
+          "id": "cli-add-target",
+          "feature": "`solid-platform add target <target>`",
+          "default": {
+            "status": "preview",
+            "note": "Lists the target in a JSON config and writes the project `init` writes for it (`tests/cli/unit/scaffold.test.mjs`, `dispatch.test.mjs`); no CI job builds this target after adding it."
+          },
+          "cells": {
+            "roku": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/workspace-smoke.sh (test.yml: projects; an app that links the checkout adds roku, builds it and gets the channel zip)"
             }
           }
         }

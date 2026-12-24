@@ -219,7 +219,8 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
     expect(near(v.scale, scale, 1e-6), `scale ${v.scale}, display ${scale}`);
     for (const edge of Object.keys(px)) {
       const expected = px[edge] / scale;
-      for (const kind of ['safeArea', 'systemBars'])
+      // What the TV measures is also its overscan kind.
+      for (const kind of ['safeArea', 'systemBars', 'overscan'])
         expect(
           near(v.insets[kind][edge], expected, 0.5),
           `${kind}.${edge} ${v.insets[kind][edge]}, the window reports ${expected}`,
