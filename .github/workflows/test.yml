@@ -281,6 +281,21 @@ jobs:
           name: gallery-ios-viewport
           path: ${{ runner.temp }}/gallery-ios
           if-no-files-found: ignore
+      # An idle scene leaves the app asleep: under 1% CPU over 20 s, and no
+      # display link firing on the main thread. Prints idle-probe.json (what
+      # the renderer draws at), the CPU time and the main thread's sample.
+      # Last, and after a failed step too, so it neither hides nor loses the
+      # other checks' results.
+      - name: Check that an idle scene wakes nothing
+        if: ${{ !cancelled() }}
+        timeout-minutes: 12
+        run: bash tests/cli/apple-smoke.sh ${{ matrix.target }} idle
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: idle-sample-${{ matrix.target }}
+          path: ${{ runner.temp }}/solid-swift-${{ matrix.target }}/idle
+          if-no-files-found: ignore
   # GitHub cancels a macOS job it finds no runner for, with no step run
   # ('not acquired by Runner'), and the run is red without any Apple result.
   # Say so on the run, so it is not read as an Apple failure; the run stays
