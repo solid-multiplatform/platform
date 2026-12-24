@@ -1,4 +1,7 @@
-import { Html5FallbackAdapter } from './upstream/index.js';
+/**
+ * Encrypted Media Extensions for the web engine's media files: which key
+ * systems the browser has, and the licence exchange for one source.
+ */
 import { PlayerError } from './contract.mjs';
 
 const KEY_SYSTEMS = {
@@ -18,6 +21,7 @@ const KEY_CONFIGURATIONS = [
   sessionTypes: ['temporary'],
 }));
 
+/** The key systems the browser grants, by the contract's names. */
 export async function browserKeySystems() {
   const environment = globalThis.navigator;
   if (!environment?.requestMediaKeySystemAccess) return new Map();
@@ -37,7 +41,12 @@ export async function browserKeySystems() {
   return new Map(supported.filter(Boolean));
 }
 
-function protect(video, keys, license, onError) {
+/**
+ * Answers the licence requests of `video` with `keys` from `license`, until
+ * the returned function is called: it closes the sessions. A failure goes to
+ * `onError`, once per request.
+ */
+export function protect(video, keys, license, onError) {
   const abort = new AbortController();
   const sessions = new Map();
   const headers = new Headers(license.headers);
@@ -118,95 +127,4 @@ function protect(video, keys, license, onError) {
     sessions.clear();
     return Promise.all(closing);
   };
-}
-
-/** Adds EME to the native media path while keeping the clear playback path. */
-export class ProtectedBrowserEngine extends Html5FallbackAdapter {
-  #video;
-  #systems;
-  #sourceError;
-  #generation = 0;
-  #closeSource;
-  #hasKeys = false;
-  #writes = Promise.resolve();
-
-  constructor(video, keySystems, sourceError) {
-    super(video);
-    this.#video = video;
-    this.#systems = keySystems;
-    this.#sourceError = sourceError;
-  }
-
-  #setKeys(keys) {
-    const write = this.#writes.then(() => this.#video.setMediaKeys(keys));
-    this.#writes = write.catch(() => {});
-    return write;
-  }
-
-  #assertCurrent(generation) {
-    if (this.#generation !== generation)
-      throw new PlayerError('aborted', 'The DRM source was replaced');
-  }
-
-  async open(request) {
-    const generation = ++this.#generation;
-    const drm = request.drm;
-    if (!drm && !this.#hasKeys) return super.open(request);
-    await this.#release(generation);
-    this.#assertCurrent(generation);
-    if (!drm) return super.open(request);
-    if (
-      (request.deliveryFormat &&
-        !['mp4', 'fmp4', 'video/webm'].includes(request.deliveryFormat)) ||
-      /\.(?:m3u8|mpd)(?:[?#]|$)/i.test(request.url)
-    )
-      throw new PlayerError(
-        'unsupported',
-        'Encrypted browser playback requires a direct MP4 or WebM file',
-      );
-
-    try {
-      const keys = await this.#systems.get(drm.system).createMediaKeys();
-      this.#assertCurrent(generation);
-      this.#hasKeys = true;
-      await this.#setKeys(keys);
-      this.#assertCurrent(generation);
-
-      let opening = true;
-      let reported = false;
-      const failure = new Promise((_, reject) => {
-        this.#closeSource = protect(this.#video, keys, drm.license, (error) => {
-          if (generation !== this.#generation || reported) return;
-          reported = true;
-          if (opening) reject(error);
-          else this.#sourceError(error);
-        });
-      });
-      // The vendored adapter uses only the native media path for this mode.
-      await Promise.race([
-        super.open({ ...request, deliveryFormat: 'fmp4' }),
-        failure,
-      ]);
-      opening = false;
-      this.#assertCurrent(generation);
-    } catch (error) {
-      if (generation === this.#generation)
-        await this.#release(generation).catch(() => {});
-      throw error;
-    }
-  }
-
-  async #release(generation) {
-    const closing = this.#closeSource?.();
-    this.#closeSource = undefined;
-    if (closing) this.#writes = Promise.all([this.#writes, closing]);
-    await super.stop();
-    if (generation !== this.#generation || !this.#hasKeys) return;
-    await this.#setKeys(null);
-    if (generation === this.#generation) this.#hasKeys = false;
-  }
-
-  stop() {
-    return this.#release(++this.#generation);
-  }
 }

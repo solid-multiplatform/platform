@@ -103,9 +103,10 @@ export const I_UV_Y2 = 13;
 export const I_SHADER = 14;
 /**
  * i32: the texture record whose pixels the node draws (the op texture id).
- * A SubTexture draws its parent's record, and a node switching to a new
- * image keeps drawing the old one until the new one is uploaded (spec 9.4).
- * NULL without a texture.
+ * A SubTexture draws its parent's record. A node switching to a new image
+ * draws the new record from the switch (its placeholder until it is
+ * uploaded), or, with textureOptions.keepPrevious, the old one until the
+ * new one is uploaded (spec 9.4). NULL without a texture.
  */
 export const I_TEXTURE = 15;
 /** i32: the first child, NULL-terminated (see I_PARENT). */

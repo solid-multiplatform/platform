@@ -18,6 +18,10 @@
       "types": "./adapt.d.mts",
       "default": "./adapt.mjs"
     },
+    "./player": {
+      "types": "./player.d.mts",
+      "default": "./player.mjs"
+    },
     "./conformance": {
       "types": "./conformance.d.mts",
       "default": "./conformance.mjs"
@@ -33,10 +37,6 @@
     "./web": {
       "types": "./web.d.mts",
       "default": "./web.mjs"
-    },
-    "./delivery": {
-      "types": "./delivery.d.mts",
-      "default": "./delivery.mjs"
     },
     "./native": {
       "types": "./native.d.mts",
@@ -54,20 +54,10 @@
       "types": "./roku.d.mts",
       "default": "./roku.mjs"
     },
-    "./desktop": {
-      "types": "./desktop.d.mts",
-      "default": "./desktop.mjs"
-    },
     "./swift": "./swift/SolidPlayback.swift"
   },
   "dependencies": {
-    "@mediabunny/ac3": "1.57.0",
-    "@mediabunny/dts": "1.57.0",
-    "@mediabunny/prores": "1.57.0",
-    "@tauri-apps/api": "2.11.1",
-    "@tauri-apps/plugin-http": "2.6.1",
-    "hls.js": "1.7.3",
-    "mediabunny": "1.56.2"
+    "hls.js": "1.7.3"
   },
   "files": [
     "index.mjs",
@@ -79,18 +69,17 @@
     "core.mjs",
     "contract.mjs",
     "adapt.mjs",
+    "player.mjs",
     "conformance.mjs",
     "fake.mjs",
     "scene.mjs",
     "web.mjs",
+    "web-hls.mjs",
     "browser-drm.mjs",
-    "delivery.mjs",
     "native.mjs",
     "android.mjs",
     "apple.mjs",
-    "upstream",
     "roku.mjs",
-    "desktop.mjs",
     "*.d.mts",
     "swift",
     "PROVENANCE.md",
