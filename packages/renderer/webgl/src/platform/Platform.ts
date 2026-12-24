@@ -141,9 +141,9 @@ export abstract class Platform {
    * Put the last frame drawn into `canvas` on screen, for an engine that
    * shows a WebGL frame drawn outside its refresh cycle (an animation
    * frame that wakes the loop from idle, on Xumo's WPE WebKit 601) only
-   * once something makes it repaint. Called once per idle period, after
-   * the frame that went idle, with `presentOnIdle` on. Does nothing by
-   * default.
+   * once something makes it repaint. Called with `presentOnIdle` on each
+   * time the loop stops drawing: once per idle period, after the frame that
+   * went idle, and when a pause takes effect. Does nothing by default.
    */
   present(_canvas: HTMLCanvasElement): void {}
 
