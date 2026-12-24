@@ -1,6 +1,5 @@
 import { insets, keyboard, windowSize, type Insets } from './viewport.js';
 import type { Rect } from './input.js';
-import { scrollAxis } from './scroll.js';
 
 export interface KeyboardState {
   /** The software keyboard currently covers part of the window. */
@@ -27,14 +26,17 @@ export function useKeyboard(): KeyboardState {
   };
 }
 
-type Scroll = ReturnType<typeof scrollAxis>;
+/** Anything that reveals a range only as far as needed: a scroll engine. */
+interface Scroll {
+  reveal(start: number, end: number, visible: number, duration?: number): void;
+}
 
 /**
  * Keep a focused field above the keyboard. Mirrors Flutter's
  * `Scrollable.ensureVisible` and Android's `adjustResize`: the scroll offset
  * changes, not the field's layout position.
  *
- * @param scroll  the scroll axis that owns the field
+ * @param scroll  what scrolls the field, such as a `createScrollEngine`
  * @param start   field top in content coordinates
  * @param end     field bottom in content coordinates
  * @param visible visible content height (before the keyboard)

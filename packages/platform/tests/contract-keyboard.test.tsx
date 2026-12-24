@@ -18,7 +18,7 @@ import {
   keyboardAwareBounds,
 } from '@solid-multiplatform/platform';
 import { updateViewport, viewport, zeroInsets } from '../src/sdk/viewport.js';
-import { scrollAxis } from '../src/sdk/scroll.js';
+import { createScrollEngine } from '../src/sdk/scroll.js';
 import { renderer, waitForUpdate } from './setup.js';
 
 const reset = () =>
@@ -219,7 +219,7 @@ v.describe('SafeArea', () => {
 });
 
 v.describe('keyboard and theme helpers', () => {
-  v.it('reveals a field above the keyboard through the scroll axis', () => {
+  v.it('reveals a field above the keyboard through a scroll engine', () => {
     updateViewport({
       width: 800,
       height: 600,
@@ -228,11 +228,12 @@ v.describe('keyboard and theme helpers', () => {
       keyboardInset: 200,
       reducedMotion: false,
     });
-    const scroll = scrollAxis();
+    const scroll = createScrollEngine({ axis: 'y' });
     scroll.layout(2000, 600);
     v.expect(useKeyboard().height()).toBe(200);
     revealAboveKeyboard(scroll, 700, 760, 600);
     v.expect(scroll.offset()).toBe(360);
+    v.expect(scroll.settled()).toBe(true);
   });
 
   v.it(
