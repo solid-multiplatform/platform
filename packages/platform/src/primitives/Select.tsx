@@ -3,6 +3,7 @@ import type { ElementNode } from '../core/elementNode.js';
 import { sceneRect } from '../core/utils.js';
 import { focusRing, useThemeAccessor } from '../sdk/theme.jsx';
 import { Menu } from './Menu.jsx';
+import { controlWidth } from './utils/controlWidth.js';
 
 const valueOf = <T,>(value: T | (() => T)): T =>
   typeof value === 'function' ? (value as () => T)() : value;
@@ -16,7 +17,10 @@ export interface SelectOption<T> {
 export interface SelectProps<T> {
   x?: number;
   y?: number;
-  /** The trigger's width. A menu's width when omitted. */
+  /**
+   * The trigger's width. When omitted, a menu's width, never wider than the
+   * safe room less its gutters.
+   */
   width?: number;
   /** The trigger's height. The UI family's control height when omitted. */
   height?: number;
@@ -37,7 +41,7 @@ export interface SelectProps<T> {
 export function Select<T>(props: SelectProps<T>): JSX.Element {
   const theme = useThemeAccessor();
   const [open, setOpen] = createSignal(false);
-  const width = () => props.width ?? theme().metrics.menuWidth;
+  const width = () => props.width ?? controlWidth(theme());
   const height = () => props.height ?? theme().metrics.controlHeight;
   const fontSize = () => theme().typography.body;
   const inset = () => theme().spacing(4);

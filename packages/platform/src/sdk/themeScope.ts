@@ -31,9 +31,21 @@ export const ThemeContext = createContext<ThemeScope>({ window: false });
  * the drawing, so a portal says so itself.
  */
 export function WindowUnits(props: { children?: JSX.Element }): JSX.Element {
+  return units(true, props);
+}
+
+/**
+ * Marks a subtree drawn in the app's design units again: a `Screen` scales
+ * its content by the design size wherever it is, inside a portal too.
+ */
+export function DesignUnits(props: { children?: JSX.Element }): JSX.Element {
+  return units(false, props);
+}
+
+function units(inWindow: boolean, props: { children?: JSX.Element }) {
   const parent = useContext(ThemeContext);
   return createComponent(ThemeContext.Provider, {
-    value: { theme: parent.theme, window: true },
+    value: { theme: parent.theme, window: inWindow },
     get children() {
       return props.children;
     },

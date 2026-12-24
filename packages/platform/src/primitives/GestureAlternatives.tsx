@@ -4,6 +4,7 @@ import type { GestureAlternative } from '../sdk/gestures.js';
 import { focusRing, useThemeAccessor } from '../sdk/theme.jsx';
 import { Column } from './Column.jsx';
 import { Row } from './Row.jsx';
+import { controlWidth } from './utils/controlWidth.js';
 
 export interface GestureAlternativesProps {
   actions: readonly GestureAlternative[];
@@ -12,8 +13,8 @@ export interface GestureAlternativesProps {
   /** Row direction. Defaults to vertical. Read once. */
   direction?: 'row' | 'column';
   /**
-   * Button width. Defaults to a menu's width in a column and half of it in
-   * a row.
+   * Button width. Defaults to a menu's width (never wider than the safe
+   * room less its gutters) in a column and half of it in a row.
    */
   width?: number;
   /** Button height. The UI family's control height when omitted. */
@@ -36,9 +37,7 @@ export function GestureAlternatives(
   const row = props.direction === 'row';
   const width = () =>
     props.width ??
-    (row
-      ? Math.round(theme().metrics.menuWidth / 2)
-      : theme().metrics.menuWidth);
+    (row ? Math.round(controlWidth(theme()) / 2) : controlWidth(theme()));
   const height = () => props.height ?? theme().metrics.controlHeight;
   const gap = () => props.gap ?? theme().spacing(2);
   const disabled = (action: GestureAlternative) =>

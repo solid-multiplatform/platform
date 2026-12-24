@@ -11,6 +11,7 @@ import {
   Alert,
   Checkbox,
   Menu,
+  Modal,
   Select,
   Sheet,
   Toast,
@@ -374,6 +375,33 @@ v.describe('primitives take the family sizes', () => {
     },
   );
 
+  v.it(
+    'a control without a width stays inside the safe room at a large text size',
+    async () => {
+      // iPhone SE at the largest text size: a menu's width is 750, the
+      // screen 320 with 16-unit gutters.
+      setCapabilities('ios');
+      setViewport(320, 568);
+      setTextScale(3);
+      const id = ++mounts;
+      const dispose = renderer.render(() => <Everything id={id} />);
+      try {
+        await waitForUpdate();
+        v.expect(themeOutside().metrics.menuWidth).toBe(750);
+        const room = 320 - 2 * 16;
+        v.expect(byLabel(`Letter ${id}`).width).toBe(room);
+        v.expect(byLabel(`Agree ${id}`).width).toBe(room);
+        // Where the room has it, the width is still a menu's.
+        setTextScale(1);
+        await waitForUpdate();
+        v.expect(byLabel(`Letter ${id}`).width).toBe(250);
+        v.expect(byLabel(`Agree ${id}`).width).toBe(250);
+      } finally {
+        dispose();
+      }
+    },
+  );
+
   v.it('a theme that sets a size keeps it on every family', async () => {
     const brand = defineTheme({ typography: { title: 40 } });
     setCapabilities('roku');
@@ -457,49 +485,46 @@ v.describe('the theme is read live', () => {
     },
   );
 
-  v.it(
-    'a family or text-scale change resizes mounted primitives',
-    async () => {
-      const [family, setFamily] = createSignal<UiFamily>('desktop');
-      const id = ++mounts;
-      const dispose = renderer.render(() => (
-        <ThemeProvider family={family()}>
-          <Everything id={id} />
-        </ThemeProvider>
-      ));
-      try {
-        await waitForUpdate();
-        v.expect(measure(id)).toMatchObject({
-          button: 32,
-          buttonFont: 14,
-          menuRow: 32,
-          alertTitle: 20,
-        });
-        setFamily('tv');
-        await waitForUpdate();
-        v.expect(measure(id)).toMatchObject({
-          button: 72,
-          buttonFont: 29,
-          menuRow: 72,
-          alertTitle: 38,
-        });
-        setTextScale(2);
-        await waitForUpdate();
-        v.expect(measure(id)).toMatchObject({
-          buttonFont: 58,
-          menuFont: 58,
-          alertTitle: 76,
-        });
-      } finally {
-        dispose();
-      }
-    },
-  );
+  v.it('a family or text-scale change resizes mounted primitives', async () => {
+    const [family, setFamily] = createSignal<UiFamily>('desktop');
+    const id = ++mounts;
+    const dispose = renderer.render(() => (
+      <ThemeProvider family={family()}>
+        <Everything id={id} />
+      </ThemeProvider>
+    ));
+    try {
+      await waitForUpdate();
+      v.expect(measure(id)).toMatchObject({
+        button: 32,
+        buttonFont: 14,
+        menuRow: 32,
+        alertTitle: 20,
+      });
+      setFamily('tv');
+      await waitForUpdate();
+      v.expect(measure(id)).toMatchObject({
+        button: 72,
+        buttonFont: 29,
+        menuRow: 72,
+        alertTitle: 38,
+      });
+      setTextScale(2);
+      await waitForUpdate();
+      v.expect(measure(id)).toMatchObject({
+        buttonFont: 58,
+        menuFont: 58,
+        alertTitle: 76,
+      });
+    } finally {
+      dispose();
+    }
+  });
 
   // Styles are write-once (Config.lockStyles): a control's resting and
   // $focus colours live in its `style` and keep the first theme's values.
   v.it.todo(
-    '$focus colours follow a theme change: needs layout core-engine-11',
+    "a Button's resting and $focus colours follow a theme change: needs layout core-engine-11",
   );
 });
 
@@ -514,39 +539,65 @@ v.describe('overlays under an app design size', () => {
     );
   }
 
+  v.it('draw in window units; a Screen draws in design units', async () => {
+    // A 720p TV: the 1920x1080 design is drawn at two thirds.
+    setCapabilities('roku');
+    setViewport(1280, 720);
+    const id = ++mounts;
+    const dispose = renderer.render(() => (
+      <Designed>
+        <Screen>
+          <Button>{`Inside the screen ${id}`}</Button>
+        </Screen>
+        <Menu visible anchor={anchor} items={[{ label: `Row ${id}` }]} />
+        <Sheet visible label={`Sheet ${id}`}>
+          <Text>{`In the sheet ${id}`}</Text>
+        </Sheet>
+      </Designed>
+    ));
+    try {
+      await waitForUpdate();
+      const third = (value: number) => Math.round((value * 2) / 3);
+      // The screen's button is in design units and scaled with the column.
+      const button = textNode(`Inside the screen ${id}`).parent!;
+      v.expect(button.height).toBe(72);
+      v.expect(textNode(`Inside the screen ${id}`).fontSize).toBe(29);
+      v.expect(button.parent!.scale).toBeCloseTo(2 / 3);
+      // The menu draws at the window's origin: its sizes are two thirds,
+      // so it reads as large as the screen it covers.
+      v.expect(textNode(`Row ${id}`).fontSize).toBe(third(29));
+      v.expect(textNode(`Row ${id}`).parent!.height).toBe(third(72));
+      // So does what an app puts in a sheet.
+      v.expect(textNode(`In the sheet ${id}`).fontSize).toBe(third(29));
+      v.expect(textNode(`Sheet ${id}`).fontSize).toBe(third(38));
+    } finally {
+      dispose();
+    }
+  });
+
   v.it(
-    'draw in window units; a Screen draws in design units',
+    'a Screen inside a portal draws in design units, not twice scaled',
     async () => {
-      // A 720p TV: the 1920x1080 design is drawn at two thirds.
       setCapabilities('roku');
       setViewport(1280, 720);
       const id = ++mounts;
       const dispose = renderer.render(() => (
         <Designed>
-          <Screen>
-            <Button>{`Inside the screen ${id}`}</Button>
-          </Screen>
-          <Menu visible anchor={anchor} items={[{ label: `Row ${id}` }]} />
-          <Sheet visible label={`Sheet ${id}`}>
-            <Text>{`In the sheet ${id}`}</Text>
-          </Sheet>
+          <Modal visible label={`Modal ${id}`}>
+            <Screen>
+              <Button>{`In a modal screen ${id}`}</Button>
+            </Screen>
+          </Modal>
         </Designed>
       ));
       try {
         await waitForUpdate();
-        const third = (value: number) => Math.round((value * 2) / 3);
-        // The screen's button is in design units and scaled with the column.
-        const button = textNode(`Inside the screen ${id}`).parent!;
-        v.expect(button.height).toBe(72);
-        v.expect(textNode(`Inside the screen ${id}`).fontSize).toBe(29);
-        v.expect(button.parent!.scale).toBeCloseTo(2 / 3);
-        // The menu draws at the window's origin: its sizes are two thirds,
-        // so it reads as large as the screen it covers.
-        v.expect(textNode(`Row ${id}`).fontSize).toBe(third(29));
-        v.expect(textNode(`Row ${id}`).parent!.height).toBe(third(72));
-        // So does what an app puts in a sheet.
-        v.expect(textNode(`In the sheet ${id}`).fontSize).toBe(third(29));
-        v.expect(textNode(`Sheet ${id}`).fontSize).toBe(third(38));
+        // The modal's Screen scales its column by two thirds, as the app's
+        // does: what is in it is in design units.
+        const label = textNode(`In a modal screen ${id}`);
+        v.expect(label.parent!.parent!.scale).toBeCloseTo(2 / 3);
+        v.expect(label.fontSize).toBe(29);
+        v.expect(label.parent!.height).toBe(72);
       } finally {
         dispose();
       }

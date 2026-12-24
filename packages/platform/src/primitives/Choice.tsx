@@ -5,6 +5,7 @@ import {
   handleNavigation,
   navigableForwardFocus,
 } from './utils/handleNavigation.js';
+import { controlWidth } from './utils/controlWidth.js';
 
 const onUp = handleNavigation('up');
 const onDown = handleNavigation('down');
@@ -25,7 +26,10 @@ const markSize = (theme: Theme) => Math.round(theme.typography.body * 1.25);
 export interface CheckboxProps {
   x?: number;
   y?: number;
-  /** Hit area width, including the label. A menu's width when omitted. */
+  /**
+   * Hit area width, including the label. When omitted, a menu's width,
+   * never wider than the safe room less its gutters.
+   */
   width?: number;
   /** Hit area height. The UI family's control height when omitted. */
   height?: number;
@@ -42,7 +46,7 @@ export interface CheckboxProps {
 export function Checkbox(props: CheckboxProps): JSX.Element {
   const theme = useThemeAccessor();
   const checked = () => valueOf(props.checked);
-  const width = () => props.width ?? theme().metrics.menuWidth;
+  const width = () => props.width ?? controlWidth(theme());
   const height = () => props.height ?? theme().metrics.controlHeight;
   const box = () => markSize(theme());
   // The check mark's strokes, drawn for a 26-unit box and scaled to this one.
@@ -135,7 +139,7 @@ export interface RadioProps {
 export function Radio(props: RadioProps): JSX.Element {
   const theme = useThemeAccessor();
   const selected = () => valueOf(props.selected);
-  const width = () => props.width ?? theme().metrics.menuWidth;
+  const width = () => props.width ?? controlWidth(theme());
   const height = () => props.height ?? theme().metrics.controlHeight;
   const size = () => markSize(theme());
   // The dot inside a chosen radio.
@@ -227,7 +231,7 @@ export function RadioGroup<T>(props: RadioGroupProps<T>): JSX.Element {
   const theme = useThemeAccessor();
   const rowHeight = () => props.rowHeight ?? theme().metrics.controlHeight;
   const gap = () => props.gap ?? theme().spacing(1);
-  const width = () => props.width ?? theme().metrics.menuWidth;
+  const width = () => props.width ?? controlWidth(theme());
   const count = () => props.options.length;
   return (
     // Sized by its rows, so that it is a row of a `Column` like any other,
