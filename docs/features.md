@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1261 cells: 97 features on 13 targets.
+1274 cells: 98 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 218   |
+| tested      | 219   |
 | device      | 27    |
-| preview     | 539   |
+| preview     | 548   |
 | in progress | 12    |
-| no          | 465   |
+| no          | 468   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 41     | 0      | 34      | 0           | 22  |
-| `tizen`           | 5      | 0      | 59      | 0           | 33  |
-| `webos`           | 6      | 0      | 58      | 0           | 33  |
-| `vizio`           | 5      | 0      | 58      | 0           | 34  |
-| `ps4`             | 6      | 0      | 58      | 0           | 33  |
-| `roku`            | 5      | 16     | 20      | 0           | 56  |
-| `android`         | 42     | 6      | 29      | 0           | 20  |
-| `android-tv`      | 25     | 5      | 32      | 0           | 35  |
-| `ios`             | 30     | 0      | 37      | 0           | 30  |
-| `apple-tv`        | 19     | 0      | 30      | 0           | 48  |
-| `desktop-linux`   | 34     | 0      | 22      | 4           | 37  |
-| `desktop-windows` | 0      | 0      | 51      | 4           | 42  |
-| `desktop-macos`   | 0      | 0      | 51      | 4           | 42  |
+| `web`             | 42     | 0      | 34      | 0           | 22  |
+| `tizen`           | 5      | 0      | 60      | 0           | 33  |
+| `webos`           | 6      | 0      | 59      | 0           | 33  |
+| `vizio`           | 5      | 0      | 59      | 0           | 34  |
+| `ps4`             | 6      | 0      | 59      | 0           | 33  |
+| `roku`            | 5      | 16     | 21      | 0           | 56  |
+| `android`         | 42     | 6      | 30      | 0           | 20  |
+| `android-tv`      | 25     | 5      | 33      | 0           | 35  |
+| `ios`             | 30     | 0      | 38      | 0           | 30  |
+| `apple-tv`        | 19     | 0      | 31      | 0           | 48  |
+| `desktop-linux`   | 34     | 0      | 22      | 4           | 38  |
+| `desktop-windows` | 0      | 0      | 51      | 4           | 43  |
+| `desktop-macos`   | 0      | 0      | 51      | 4           | 43  |
 
 ## Rendering backends
 
@@ -296,13 +296,14 @@ Notes:
 
 ## Video
 
-| Feature                                                            | web     | tizen   | webos   | vizio   | ps4     | roku   | android | android-tv | ios     | apple-tv | desktop-linux | desktop-windows | desktop-macos |
-| ------------------------------------------------------------------ | ------- | ------- | ------- | ------- | ------- | ------ | ------- | ---------- | ------- | -------- | ------------- | --------------- | ------------- |
-| Encrypted playback through the player (`Source.drm`)               | tested  | no      | no      | no      | no      | no     | preview | preview    | preview | preview  | no            | no              | no            |
-| Background audio through the player (`setBackgroundAudio`)         | preview | no      | no      | no      | no      | no     | device  | preview    | preview | no       | no            | no              | no            |
-| Playback adapter (`packages/video`)                                | tested  | preview | preview | preview | preview | device | tested  | device     | tested  | tested   | in progress   | in progress     | in progress   |
-| `<Video>` scene component (`@solid-multiplatform/video/scene`)     | tested  | preview | preview | preview | preview | no     | tested  | device     | preview | preview  | in progress   | in progress     | in progress   |
-| Picture-in-picture through the player (`enterPip`, `snapshot.pip`) | tested  | no      | no      | no      | no      | no     | tested  | no         | preview | no       | no            | no              | no            |
+| Feature                                                                               | web     | tizen   | webos   | vizio   | ps4     | roku    | android | android-tv | ios     | apple-tv | desktop-linux | desktop-windows | desktop-macos |
+| ------------------------------------------------------------------------------------- | ------- | ------- | ------- | ------- | ------- | ------- | ------- | ---------- | ------- | -------- | ------------- | --------------- | ------------- |
+| Encrypted playback through the player (`Source.drm`)                                  | tested  | no      | no      | no      | no      | no      | preview | preview    | preview | preview  | no            | no              | no            |
+| Background audio through the player (`setBackgroundAudio`)                            | preview | no      | no      | no      | no      | no      | device  | preview    | preview | no       | no            | no              | no            |
+| Playback adapter (`packages/video`)                                                   | tested  | preview | preview | preview | preview | device  | tested  | device     | tested  | tested   | in progress   | in progress     | in progress   |
+| HLS streaming through the player (master playlists, alternate audio, subtitles, live) | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | no            | no              | no            |
+| `<Video>` scene component (`@solid-multiplatform/video/scene`)                        | tested  | preview | preview | preview | preview | no      | tested  | device     | preview | preview  | in progress   | in progress     | in progress   |
+| Picture-in-picture through the player (`enterPip`, `snapshot.pip`)                    | tested  | no      | no      | no      | no      | no      | tested  | no         | preview | no       | no            | no              | no            |
 
 Notes:
 
@@ -314,7 +315,9 @@ Notes:
 - Playback adapter (`packages/video`), web: Chromium and Firefox. Playwright's WebKit is not asked to decode the clip.
 - Playback adapter (`packages/video`), roku: The adapter owns a SceneGraph Video node beneath the app surface; the player is never stacked above the UI. DRM was not exercised (no licence server); per-player volume is not available (mute only).
 - Playback adapter (`packages/video`), android: Rate, volume, audio and text tracks, video quality selection, picture-in-picture, and opt-in background audio.
-- Playback adapter (`packages/video`), desktop-linux, desktop-windows, desktop-macos: PR #154 embeds libmpv in the Rust desktop runtime and plays through `<Video>`. Until it lands, `packages/video/desktop.mjs` needs `node:net`, `node:child_process` and `host.window.nativeVideoId`, which the Rust + Hermes desktop runtime does not have.
+- Playback adapter (`packages/video`), desktop-linux, desktop-windows, desktop-macos: PR #154 embeds libmpv in the Rust desktop runtime and plays through `<Video>`. Until it lands the desktop runtime has no playback engine; the old Node mpv adapter is removed.
+- HLS streaming through the player (master playlists, alternate audio, subtitles, live), web: Through hls.js. Safari, iOS, Tizen and webOS use their own HLS, which no test runs here.
+- HLS streaming through the player (master playlists, alternate audio, subtitles, live), desktop-linux, desktop-windows, desktop-macos: No playback engine in the desktop runtime until PR #154 lands; no HLS stream is tested on its libmpv engine.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), tizen, webos: The generated TV projects play the clip in Chromium, including legacy Canvas 2D on Tizen. TV hardware playback awaits a device run.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), vizio, ps4: The generated entry installs the same browser video engine as web. Device playback awaits a run.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), ios, apple-tv: The host places an AVPlayerLayer under the scene.
@@ -549,6 +552,7 @@ Notes:
 - Playback adapter (`packages/video`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium and Firefox the browser engine plays a generated VP9 clip and passes the player conformance suite, the idle-timer case included)
 - Playback adapter (`packages/video`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; runs player conformance on Media3 in a generated app, including the idle timer check)
 - Playback adapter (`packages/video`), ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; AVPlayer opens a clip, plays until time advances, pauses and seeks in a simulator, not on a physical device)
+- HLS streaming through the player (master playlists, alternate audio, subtitles, live), web: packages/platform/tests/webgl/video-stream.test.tsx (test.yml: browser; in Chromium and Firefox hls.js plays the repository's HLS fixtures from a local server: the player conformance suite over two audio renditions, subtitles and the idle-timer case, a master whose playlists sit in sibling directories behind a redirect, an extensionless URL by its type, request headers, audio-only HLS and file, and a paused live stream that requests and schedules nothing)
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; the surface is under the canvas at the node, the scene is cut over it on WebGL and Canvas 2D, and in Chromium and Firefox the page shows the clip through the cut while the position advances)
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; a screenshot checks that a playing clip fills the cutout at the `<Video>` node's size and position)
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium a real click enters picture-in-picture on the engine's element, the browser's own exit reaches the snapshot, and a call outside a gesture is refused as `not-allowed`)

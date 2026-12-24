@@ -315,7 +315,8 @@ export class FontRegistry {
     const onLoaded = (): void => {
       this.atlasArrived(font);
     };
-    // The handle hears `failed` on every attempt: only the last one counts.
+    // The handle hears `failed` once, when the load failed for good; a
+    // record failed earlier is taken above.
     const onFailed = (_target: unknown, error: Error): void => {
       if (store.failedForGood(rec) === true) {
         this.atlasFailed(font, error);
