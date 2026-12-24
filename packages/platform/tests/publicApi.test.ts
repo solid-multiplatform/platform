@@ -775,6 +775,7 @@ v.describe('package.json exports', () => {
       './roku/preset',
       './roku/storage',
       './roku/tasks',
+      './web-standard',
       './apple-tv',
       './android-tv',
       './nativescript',
