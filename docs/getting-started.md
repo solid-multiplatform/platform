@@ -33,7 +33,7 @@ corepack pnpm install
 
 - The directory must not exist. Its name becomes the app name: lowercase letters, digits and hyphens, starting with a letter, at most 50 characters.
 - `--targets` is a comma-separated list of `web`, `tizen`, `webos`, `vizio`, `ps4`, `roku`, `android-tv`, `android`, `apple-tv`, `ios`, `desktop`. The default is `web`. A `desktop` app additionally needs its host and runtime: run `solid-platform add desktop <release.tgz>` (or `add desktop none` for the runtime only) and then `corepack pnpm install`.
-- `init` packs the platform and renderer packages into the app's `vendor/` directory and depends on them by file path. The app builds without a registry.
+- `init` packs the platform and renderer packages into the app's `vendor/` directory and depends on them by file path. The app builds without a registry. From a source checkout it packs both packages again on every run, so a new app always has the checkout's current renderer.
 
 Inside the app, the CLI is the `platform` script. `build`, `dev` and `check` have their own scripts:
 
@@ -99,7 +99,7 @@ living-room/
     app.tsx                   the app: a default-exported component
   assets/fonts/               the Lato MSDF font; every atlas here is loaded
   plugins/                    created by "plugin new"
-  vendor/                     the packed platform and renderer archives
+  vendor/                     the packed platform and renderer archives (init)
   targets/
     web/                      package.json, index.html, vite.config.mjs, public/
     <target>/work/            generated on every build; do not edit
@@ -125,7 +125,7 @@ corepack pnpm platform explain roku app
 
 ## Build a target
 
-Run `corepack pnpm build <target>` from the app directory. The target must be listed in `solid-platform.config.json`.
+Run `corepack pnpm build <target>` from the app directory. The target must be listed in `solid-platform.config.json`. A listed target without a project in `targets/<target>` gets one on its first build, which prints one line saying so.
 
 - `web` runs `vite build` in `targets/web`. Output: `targets/web/dist`.
 - `tizen`, `webos`, `vizio` run the same Vite build. Output: the app directory `targets/<target>/dist`. Vizio's is the web assets it serves.
@@ -136,9 +136,33 @@ Run `corepack pnpm build <target>` from the app directory. The target must be li
 - `ios` and `apple-tv` run `ns build ios` or `ns build tvos` for the simulator. They need macOS and Xcode.
 - `desktop` builds `targets/desktop/work/bundle/app.hbc` with the desktop host's CLI, then runs it in the native Hermes runtime. Install the host first with `solid-platform add desktop`; see [Desktop](/targets/desktop.md).
 
-Run `corepack pnpm dev android --device emulator-5554` or `corepack pnpm dev ios --device <simulator-udid>` from the app directory. The CLI stages the selected platform and family variants, starts NativeScript on that device, and reloads the app when files in `src/` change. Stop the session with Ctrl-C. Restart it after changing plugins or the project configuration. The web target serves through Vite and desktop builds and opens its runtime.
+Run `corepack pnpm dev android --device emulator-5554` or `corepack pnpm dev ios --device <simulator-udid>` from the app directory. The CLI stages the selected platform and family variants, starts NativeScript on that device, and reloads the app when files in `src/` change. Stop the session with Ctrl-C. Restart it after changing plugins or the project configuration. The web target serves through Vite and desktop builds and opens its runtime. `dev` runs on `web`, `desktop`, `android` and `ios`; for any other target it exits with code 2 and names these.
 
-Only one build per target runs at a time. If a build was interrupted, the CLI tells you which `targets/<target>/.solid-build.lock` directory to remove.
+Only one build or dev session per target runs at a time. It holds `targets/<target>/.solid-build.lock`, which records its process id. Ctrl-C stops it, removes the lock and exits with code 130. A lock whose process is no longer running (a killed or crashed build) is removed by the next build, which prints one line saying so. A lock whose process is still running stops the next build with its process id.
+
+## Add a target
+
+```sh
+corepack pnpm platform add target webos
+```
+
+`add target` lists the target in `solid-platform.config.json` and creates `targets/<target>`, the same project `init` writes for it, with the framework packages the app depends on. A config written as a module (`solid-platform.config.mjs` or `.js`) is not edited: the command prints the `targets` value to put in it, and once it is there, the next `add target` or build of that target creates the project. A target that is already listed and has a project is left as it is.
+
+## An app in a source checkout
+
+An app does not have to come from `init`. One that depends on a checkout's packages builds the same way:
+
+```json
+{
+  "dependencies": {
+    "@solid-multiplatform/platform": "link:../platform/packages/platform",
+    "@solid-multiplatform/renderer": "link:../platform/packages/renderer",
+    "solid-js": "1.9.17"
+  }
+}
+```
+
+`link:` and `workspace:*` (an app inside the repository's pnpm workspace; install the workspace first) both work. The app needs `src/app.tsx`, `solid-platform.config.json` and, for text, the fonts in `assets/fonts`; the first build of each target creates its project. A target's project installs each of these packages from its directory as pnpm installs a `file:` directory: the packed files, refreshed by the install every build starts with, so a rebuilt package is picked up by the next build. The app's `@solid-multiplatform/video`, `solid-js` and `@solidjs/router` versions are the targets' too. `packages/platform/tests/cli/workspace-smoke.sh` builds such an app for web and Roku, and for Android TV where the SDK is installed.
 
 ## Run the web target
 
