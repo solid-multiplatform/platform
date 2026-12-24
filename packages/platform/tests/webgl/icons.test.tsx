@@ -9,7 +9,11 @@ import { describe, expect, test, vi } from 'vitest';
 import { createComponent } from 'solid-js';
 import { startApp } from '@solid-multiplatform/platform/host';
 import { webHost } from '@solid-multiplatform/platform/host/web';
-import { CloseIcon, IconImage } from '@solid-multiplatform/platform/primitives';
+import {
+  CloseIcon,
+  IconImage,
+  Svg,
+} from '@solid-multiplatform/platform/primitives';
 import { AppScope } from '../../src/app/context';
 import { canvasHost } from '../../src/hosts/canvas';
 
@@ -35,7 +39,79 @@ HTMLCanvasElement.prototype.getContext = function (
   );
 } as typeof getContext;
 
+/** A pixel reader for the canvas of the app in `root`, in scene units. */
+function pixels(root: HTMLElement, backend: 'webgl' | 'canvas') {
+  const canvas = root.querySelector('canvas')!;
+  const scale = canvas.width / 400;
+  if (backend === 'webgl') {
+    const gl = (canvas.getContext('webgl2') ??
+      canvas.getContext('webgl')) as WebGLRenderingContext;
+    return (x: number, y: number) => {
+      const out = new Uint8Array(4);
+      gl.readPixels(
+        Math.round(x * scale),
+        canvas.height - 1 - Math.round(y * scale),
+        1,
+        1,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        out,
+      );
+      return [...out];
+    };
+  }
+  const context = canvas.getContext('2d')!;
+  return (x: number, y: number) => [
+    ...context.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1)
+      .data,
+  ];
+}
+
 describe.each(['webgl', 'canvas'] as const)('%s backend', (backend) => {
+  // An inline document reaches the renderer as a percent-encoded data: URL
+  // (svgDataUrl), which WebGL used to decode with atob, and fail.
+  test('an inline SVG document is drawn', async () => {
+    const root = document.createElement('div');
+    root.style.cssText = 'width:400px;height:200px';
+    document.body.appendChild(root);
+    const options = { root, semantics: false, pointer: false };
+    const square =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">' +
+      '<rect width="16" height="16" fill="#00ff00"/></svg>';
+    const stop = startApp(
+      backend === 'webgl'
+        ? webHost(options)
+        : canvasHost(options, { numImageWorkers: 0 }),
+      () => (
+        <view width={400} height={200}>
+          <Svg source={square} x={100} y={50} width={64} height={64} />
+        </view>
+      ),
+      {
+        renderer: {
+          appWidth: 400,
+          appHeight: 200,
+          devicePhysicalPixelRatio: 1,
+        } as never,
+      },
+    );
+    try {
+      const pixel = pixels(root, backend);
+      await vi.waitFor(
+        () => {
+          const centre = pixel(132, 82);
+          expect(centre[3]).toBeGreaterThan(200);
+          expect(centre[1]).toBeGreaterThan(200);
+          expect(centre[0]).toBeLessThan(60);
+        },
+        { timeout: 10_000, interval: 50 },
+      );
+    } finally {
+      if (typeof stop === 'function') stop();
+      root.remove();
+    }
+  });
+
   test('an icon is loaded from the settings base, sized and tinted', async () => {
     const root = document.createElement('div');
     root.style.cssText = 'width:400px;height:200px';

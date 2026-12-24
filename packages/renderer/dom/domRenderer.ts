@@ -1409,6 +1409,8 @@ function resolveNodeDefaults(
     pivotY: props.pivotY ?? props.pivot ?? 0.5,
     rotation: props.rotation ?? 0,
     placeholderColor: props.placeholderColor ?? 0,
+    placeholderSrc: props.placeholderSrc || null,
+    fallbackSrc: props.fallbackSrc || null,
     data: {},
     imageType: props.imageType,
     rtl: props.rtl ?? null,
@@ -2005,6 +2007,21 @@ export class DOMNode extends EventEmitter implements IRendererNode {
   set placeholderColor(v: number) {
     this.props.placeholderColor = v;
     updateNodeStyles(this);
+  }
+
+  // Stored only, so that tests read them: jsdom loads no image, so this
+  // backend draws neither (capabilities.images says so).
+  get placeholderSrc(): string | null {
+    return this.props.placeholderSrc ?? null;
+  }
+  set placeholderSrc(v: string | null | undefined) {
+    this.props.placeholderSrc = v || null;
+  }
+  get fallbackSrc(): string | null {
+    return this.props.fallbackSrc ?? null;
+  }
+  set fallbackSrc(v: string | null | undefined) {
+    this.props.fallbackSrc = v || null;
   }
 
   get absX(): number {

@@ -112,6 +112,10 @@ export interface NodeExtras {
   srcWidth: number | undefined;
   srcHeight: number | undefined;
   imageType: ImageType | undefined;
+  /** `placeholderSrc`: drawn while the source loads (TextureNodes' alt). */
+  placeholderSrc: string | null;
+  /** `fallbackSrc`: drawn once the source failed for good. */
+  fallbackSrc: string | null;
   componentName: string | undefined;
   componentLocation: string | undefined;
   atlasGroup: string | undefined;
@@ -166,6 +170,19 @@ export interface INodeProps {
   srcWidth?: number;
   srcHeight?: number;
   imageType?: ImageType;
+  /**
+   * An image drawn while `src` (or `texture`) loads, fitted by its own size
+   * (scene contract R3, R7): a URL. Shared by many nodes, it loads once and
+   * is queued before their sources. It never sizes the node and never
+   * reports `loaded` or `failed`. '' is null.
+   */
+  placeholderSrc?: string | null;
+  /**
+   * An image drawn once `src` failed for good, in place of the placeholder
+   * (R6); without one the placeholder stays. A later load of `src` (a
+   * re-arm) replaces it. No events. '' is null.
+   */
+  fallbackSrc?: string | null;
   textureOptions: TextureOptions;
   texture: Texture | null;
   shader: object | null;
@@ -280,6 +297,8 @@ function extrasOf(n: Node, create: boolean): NodeExtras | null {
       srcWidth: undefined,
       srcHeight: undefined,
       imageType: undefined,
+      placeholderSrc: null,
+      fallbackSrc: null,
       componentName: undefined,
       componentLocation: undefined,
       atlasGroup: undefined,
@@ -287,6 +306,39 @@ function extrasOf(n: Node, create: boolean): NodeExtras | null {
     s.extras[id] = e;
   }
   return e;
+}
+
+/**
+ * Store `placeholderSrc` (`placeholder`) or `fallbackSrc` and let the node
+ * resolve its alt again (TextureNodes.resolveTexture). Undefined (Solid
+ * undoing a style) and '' are null.
+ */
+function setAlt(
+  n: Node,
+  v: string | null | undefined,
+  placeholder: boolean,
+): void {
+  const id = n.id;
+  if (id === NULL) {
+    return;
+  }
+  const url = v === undefined || v === '' ? null : v;
+  const e = extrasOf(n, url !== null);
+  if (e === null) {
+    return;
+  }
+  if (placeholder === true) {
+    if (e.placeholderSrc === url) {
+      return;
+    }
+    e.placeholderSrc = url;
+  } else {
+    if (e.fallbackSrc === url) {
+      return;
+    }
+    e.fallbackSrc = url;
+  }
+  n.renderer.nodes.markDirty(id, DIRTY_TEXTURE);
 }
 
 /**
@@ -848,6 +900,20 @@ export class Node extends EventEmitter {
       this.renderer.textureNodes.release(id);
     }
     textureDirty(this, id, DIRTY_TEXTURE);
+  }
+  get placeholderSrc(): string | null {
+    const e = extrasOf(this, false);
+    return e === null ? null : e.placeholderSrc;
+  }
+  set placeholderSrc(v: string | null | undefined) {
+    setAlt(this, v, true);
+  }
+  get fallbackSrc(): string | null {
+    const e = extrasOf(this, false);
+    return e === null ? null : e.fallbackSrc;
+  }
+  set fallbackSrc(v: string | null | undefined) {
+    setAlt(this, v, false);
   }
   get textureOptions(): TextureOptions {
     const id = this.id;

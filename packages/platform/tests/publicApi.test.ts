@@ -28,7 +28,7 @@ import * as appEntryModule from '@solid-multiplatform/platform/app/entry';
 const names = (mod: object) => Object.keys(mod).sort();
 
 v.describe('Exports: runtime export names of every entry point', () => {
-  v.test('@solid-multiplatform/platform (src/index.ts): 305 names', () => {
+  v.test('@solid-multiplatform/platform (src/index.ts): 306 names', () => {
     v.expect(names(main)).toEqual([
       'Config',
       'DOMNode',
@@ -176,6 +176,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'highContrastLightTheme',
       'iconDataUrl',
       'iconSvg',
+      'imageStats',
       'impact',
       'insert',
       'insertNode',
