@@ -71,6 +71,8 @@ class CoreAnimation implements AnimationConfig {
   duration: number;
   delay: number;
   delayFor: number;
+  waitEnd = -Infinity;
+  anchorWait = false;
   progress = 0;
   loop: boolean;
   repeat: number;
@@ -194,10 +196,23 @@ class CoreAnimation implements AnimationConfig {
         // later one plays again from the values it began at.
         this.begin(this.played === false, false, 0);
       }
-      this.manager.registerAnimation(this);
-      this.state = 'scheduled';
+      this.arm();
     }
     return this;
+  }
+
+  /** Registers the run: the wait left (`delayFor`) begins now. */
+  private arm(): void {
+    // A wait under way goes on (a retarget inside the delay). Before the
+    // registration, which wakes the loop: its tick reads it.
+    if (this.state !== 'running' && this.state !== 'scheduled') {
+      const delayFor = this.delayFor;
+      this.waitEnd =
+        delayFor > 0 ? this.manager.waitClock() + delayFor : -Infinity;
+      this.anchorWait = delayFor > 0;
+    }
+    this.manager.registerAnimation(this);
+    this.state = 'scheduled';
   }
 
   stop() {
@@ -212,6 +227,8 @@ class CoreAnimation implements AnimationConfig {
     this.eased = 0;
     this.basis = 0;
     this.delayFor = this.delay;
+    this.waitEnd = -Infinity;
+    this.anchorWait = false;
     this.repeatsLeft = Math.max(1, this.repeat) - 1;
     this.state = 'stopped';
     if (resolve) {
@@ -221,6 +238,15 @@ class CoreAnimation implements AnimationConfig {
   }
 
   pause() {
+    // Inside a wait, what is left of it is what start() waits.
+    if (
+      this.waitEnd > -Infinity &&
+      (this.state === 'running' || this.state === 'scheduled')
+    ) {
+      const left = this.waitEnd - this.manager.waitClock();
+      this.delayFor = left > 0 ? left : 0;
+    }
+    this.waitEnd = -Infinity;
     this.manager.unregisterAnimation(this);
     this.state = 'paused';
     return this;
@@ -281,8 +307,7 @@ class CoreAnimation implements AnimationConfig {
    */
   retarget(target: number) {
     this.begin(true, true, target);
-    this.manager.registerAnimation(this);
-    this.state = 'scheduled';
+    this.arm();
     return this;
   }
 
