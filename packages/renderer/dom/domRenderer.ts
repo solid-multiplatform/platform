@@ -8,7 +8,13 @@ import * as lng from '../webgl/exports/index.js';
 
 import { EventEmitter } from '../webgl/exports/utils.js';
 import { easingFunction, type Easing } from '../common/easing.js';
-import { Spring } from '../common/spring.js';
+import { Spring, restDelta } from '../common/spring.js';
+import {
+  carriedSpeed,
+  carryCurve,
+  hermiteSlope,
+  type CarryCurve,
+} from '../common/carry.js';
 import { EFFECT_KINDS, NO_COMPOSITOR_PROPS } from '../common/effects.js';
 import type {
   SceneCapabilities,
@@ -97,9 +103,8 @@ function updateAnimations(time: number) {
     const active = time - task.timeStart - task.wait;
     // Still in the delay before this lap.
     if (active < 0) continue;
+    task.waiting = false;
 
-    task.lastStep = time - task.lastTime;
-    task.lastTime = time;
     if (active >= task.settings.duration) {
       task.progress = 1;
       task.write(1);
@@ -113,20 +118,31 @@ function updateAnimations(time: number) {
     }
 
     task.progress = active / task.settings.duration;
-    task.easedBefore = task.eased;
     const spring = task.spring;
     if (spring !== null) {
       spring.sample(active);
-      task.eased = 1 - spring.a;
-      task.write(task.eased, spring.b * task.springVelocity);
+      task.write(1 - spring.a, spring.b);
+    } else if (task.carrying) {
+      // The carried leg's Hermite term (common/carry.ts).
+      const p = task.progress;
+      const h = p * (1 - p) * (1 - p);
+      task.write(
+        task.easing(p) - task.carryC * h,
+        (task.settings.duration / 1000) * h,
+      );
     } else {
-      task.eased = task.easing(task.progress);
-      task.write(task.eased);
+      task.write(task.easing(task.progress));
     }
   }
 
   requestAnimationUpdate();
 }
+
+/**
+ * The run that drives each prop of a node (contracts.ts: a prop has one
+ * run), by the prop's name.
+ */
+const owners = new WeakMap<DOMNode, Map<string, AnimationController>>();
 
 class AnimationController implements lng.IAnimationController {
   state: lng.AnimationControllerState = 'stopped';
@@ -136,54 +152,55 @@ class AnimationController implements lng.IAnimationController {
 
   propsStart: Record<string, number> = {};
   propsEnd: Record<string, number> = {};
+  /** Per prop, the speed the leg began with, in units per second. */
+  propsSpeed: Record<string, number> = {};
+  /** The props another run has taken from this one. */
+  taken: Set<string> | null = null;
   /** When the current lap's wait began. */
   timeStart = 0;
   /** The delay before the current lap. */
   wait = 0;
+  /** Waiting out the delay before the current lap. */
+  waiting = false;
   /** On the way back of a `stopMethod: 'reverse'` run. */
   backward = false;
   /** Plays still to come after the current one. */
   playsLeft = 0;
-  settings: Required<lng.AnimationSettings>;
+  settings: Required<Omit<lng.AnimationSettings, 'spring'>> & {
+    spring: lng.AnimationSettings['spring'] | null;
+  };
   easing: Easing;
   /** The spring of a `spring` animation, which then eases by it; else null. */
   spring: Spring | null;
-  springVelocity: number;
+  /** A spring's starting speed for a prop at rest. */
+  restVelocity: number;
+  /** A carried leg (common/carry.ts), and its `c`. */
+  carrying = false;
+  carryC = 0;
+  curve: CarryCurve | null = null;
+  /** Has played: a later `start()` plays again from the values it began at. */
+  played = false;
   /** How much of the current play has run; 0 when stopped. */
   progress = 0;
-  /**
-   * The eased progress of the last frame and of the one before, the time of
-   * the last frame and the ms since the one before: the slope `velocity`
-   * reads for an eased run.
-   */
-  eased = 0;
-  easedBefore = 0;
-  lastTime = 0;
-  lastStep = 0;
   pausedTime: number | null = null;
 
   constructor(
     public node: DOMNode,
     props: Partial<lng.AnimateProps>,
-    rawSettings: Partial<lng.AnimationSettings>,
+    public rawSettings: Partial<lng.AnimationSettings>,
   ) {
     const spring = rawSettings.spring;
-    this.spring = spring
-      ? new Spring(spring.stiffness, spring.damping, spring.mass)
-      : null;
-    this.springVelocity = spring?.velocity ?? 0;
+    this.spring = spring ? Spring.from(spring) : null;
+    this.restVelocity = spring?.velocity ?? 0;
     this.settings = {
-      duration: this.spring
-        ? this.spring.duration
-        : (rawSettings.duration ?? 300),
+      duration: this.spring ? 0 : (rawSettings.duration ?? 300),
       delay: rawSettings.delay ?? 0,
       easing: rawSettings.easing ?? 'linear',
       loop: rawSettings.loop ?? false,
       repeat: rawSettings.repeat ?? 1,
       repeatDelay: rawSettings.repeatDelay ?? 0,
       stopMethod: rawSettings.stopMethod ?? false,
-      adaptiveDuration: rawSettings.adaptiveDuration ?? false,
-      spring: spring ?? {},
+      spring: spring ?? null,
     };
     this.easing = easingFunction(this.settings.easing);
 
@@ -191,18 +208,21 @@ class AnimationController implements lng.IAnimationController {
       if (value != null && typeof value === 'number') {
         this.propsStart[prop] = (node.props as any)[prop];
         this.propsEnd[prop] = value;
+        this.propsSpeed[prop] = 0;
       }
     }
   }
 
   /**
-   * Writes the props at eased progress `t` of the current leg; `kick` is
-   * what a spring's starting velocity adds to each.
+   * Writes the props at `t`, `1 - a` of the sampling form (contracts.ts);
+   * `basis` is its `b`, what each prop's starting speed adds per unit.
    */
-  write(t: number, kick = 0) {
+  write(t: number, basis = 0) {
     if (this.backward) t = 1 - t;
     const props = this.node.props as any;
+    const taken = this.taken;
     for (const prop in this.propsEnd) {
+      if (taken !== null && taken.has(prop)) continue;
       const start = this.propsStart[prop]!;
       const end = this.propsEnd[prop]!;
       props[prop] =
@@ -211,7 +231,9 @@ class AnimationController implements lng.IAnimationController {
           : t === 0
             ? start
             : interpolateProp(prop, start, end, t)) +
-        (prop.startsWith('color') ? 0 : kick);
+        (prop.startsWith('color') || basis === 0
+          ? 0
+          : this.propsSpeed[prop]! * basis);
     }
     updateNodeStyles(this.node);
   }
@@ -234,6 +256,7 @@ class AnimationController implements lng.IAnimationController {
     } else {
       return false;
     }
+    this.waiting = this.wait > 0;
     this.timeStart = time;
     return true;
   }
@@ -245,13 +268,10 @@ class AnimationController implements lng.IAnimationController {
       this.timeStart += now - this.pausedTime;
       this.pausedTime = null;
     } else {
+      // A new leg. The first play goes on from where a moving prop is; a
+      // later one plays again from the values it began at.
+      this.begin(!this.played, false, 0);
       this.timeStart = now;
-      this.lastTime = now;
-      this.eased = 0;
-      this.spring?.sample(0);
-      this.wait = this.settings.delay;
-      this.backward = false;
-      this.playsLeft = Math.max(1, this.settings.repeat) - 1;
     }
     this.state = 'running';
     animationTasks.push(this);
@@ -267,6 +287,7 @@ class AnimationController implements lng.IAnimationController {
   }
   stop() {
     this.leaveTasks();
+    this.release();
     this.pausedTime = null;
     this.progress = 0;
     this.state = 'stopped';
@@ -284,22 +305,14 @@ class AnimationController implements lng.IAnimationController {
     return this;
   }
   /**
-   * The speed of the first prop now, in its units per second: a spring's
-   * from its solver as of the last frame, an eased run's from its last
-   * step. 0 unless the run is under way.
+   * The speed of the first prop this run still drives, in its units per
+   * second, at the run's progress: 0 unless the run is under way (not
+   * stopped, paused or waiting out a delay).
    */
   get velocity(): number {
-    if (this.state !== 'running') return 0;
     for (const prop in this.propsEnd) {
-      const distance =
-        (this.propsEnd[prop]! - this.propsStart[prop]!) *
-        (this.backward ? -1 : 1);
-      if (this.spring !== null)
-        return this.spring.velocityOf(-distance, this.springVelocity);
-      const slope = this.eased - this.easedBefore;
-      return this.lastStep > 0 && slope > 0
-        ? (distance * slope * 1000) / this.lastStep
-        : 0;
+      if (this.taken !== null && this.taken.has(prop)) continue;
+      return this.speedOf(prop);
     }
     return 0;
   }
@@ -310,6 +323,166 @@ class AnimationController implements lng.IAnimationController {
     });
     return this.stopPromise;
   }
+
+  /** Under way: running, and past its delay. */
+  private moving(): boolean {
+    return this.state === 'running' && !this.waiting;
+  }
+
+  /** The speed of `prop` now, in units per second. */
+  private speedOf(prop: string): number {
+    if (!this.moving() || prop.startsWith('color')) return 0;
+    const sign = this.backward ? -1 : 1;
+    const d = (this.propsStart[prop]! - this.propsEnd[prop]!) * sign;
+    const v = this.propsSpeed[prop]!;
+    if (this.spring !== null) return this.spring.velocityOf(d, v);
+    const duration = this.settings.duration;
+    if (duration <= 0) return 0;
+    const curve = this.curveOf();
+    if (curve === null) return 0;
+    // value = target + d * a + v * b, with a = 1 - E + c H and
+    // b = (T / 1000) H (common/carry.ts).
+    const p = this.progress;
+    let da = -curve.slope(p);
+    let db = 0;
+    if (this.carrying) {
+      const h = hermiteSlope(p);
+      da += this.carryC * h;
+      db = h;
+    }
+    return (d * da * 1000) / duration + v * db;
+  }
+
+  /** The easing's carry record (null for a step); found once per run. */
+  private curveOf(): CarryCurve | null {
+    this.curve ??= carryCurve(this.settings.easing);
+    return this.curve;
+  }
+
+  /** Another run took `prop`: a run left with none stops. */
+  private drop(prop: string): void {
+    (this.taken ??= new Set()).add(prop);
+    for (const own in this.propsEnd) if (!this.taken.has(own)) return;
+    this.stop();
+  }
+
+  /** Gives up the props this run drives, at its end. */
+  private release(): void {
+    const map = owners.get(this.node);
+    if (map === undefined) return;
+    for (const prop in this.propsEnd)
+      if (map.get(prop) === this && !this.taken?.has(prop)) map.delete(prop);
+  }
+
+  /**
+   * Begins a leg: every prop becomes this run's, taken from the run that
+   * drives it. With `fromHere`, a prop another run (or this one) moves goes
+   * on from its value and at its speed (a carried leg); without, the leg
+   * starts from the values it began at and carries nothing. With
+   * `retarget`, every prop starts from its value now and heads for
+   * `target`.
+   */
+  begin(fromHere: boolean, retarget: boolean, target: number): void {
+    let map = owners.get(this.node);
+    if (map === undefined)
+      owners.set(this.node, (map = new Map<string, AnimationController>()));
+    const { loop, repeat, stopMethod, delay, duration } = this.settings;
+    // A leg that loops, repeats, turns round or waits carries nothing: the
+    // speed would come back on a later lap, or after the wait.
+    const mayCarry =
+      fromHere &&
+      !loop &&
+      repeat <= 1 &&
+      stopMethod !== 'reverse' &&
+      delay <= 0 &&
+      (this.spring !== null || (duration > 0 && this.curveOf() !== null));
+    const speeds: Record<string, number> = {};
+    let carried = false;
+    for (const prop in this.propsEnd) {
+      const owner = map.get(prop);
+      let v = NaN;
+      if (
+        owner !== undefined &&
+        (owner === this || owner.taken === null || !owner.taken.has(prop))
+      ) {
+        if (mayCarry && owner.moving()) v = owner.speedOf(prop);
+        if (owner !== this) owner.drop(prop);
+      }
+      if (v === v) carried = true;
+      speeds[prop] = v;
+      map.set(prop, this);
+    }
+    this.taken = null;
+    const props = this.node.props as unknown as Record<string, number>;
+    for (const prop in this.propsEnd) {
+      if (retarget) {
+        this.propsStart[prop] = props[prop];
+        this.propsEnd[prop] = target;
+      } else if (speeds[prop] === speeds[prop]) {
+        // A carried prop goes on from where it is.
+        this.propsStart[prop] = props[prop];
+      }
+    }
+    this.progress = 0;
+    this.wait = delay;
+    this.waiting = delay > 0;
+    this.backward = false;
+    this.playsLeft = Math.max(1, repeat) - 1;
+    this.played = true;
+    const spring = this.spring;
+    if (spring !== null) {
+      // Each prop starts at its carried speed or, at rest, at the spring's
+      // `velocity` (a colour at none), and the run lasts until every prop
+      // is within its rest delta of its target (common/spring.ts).
+      let longest = 0;
+      for (const prop in this.propsEnd) {
+        const color = prop.startsWith('color');
+        let v = speeds[prop]!;
+        if (v !== v) v = this.restVelocity;
+        if (color) v = 0;
+        this.propsSpeed[prop] = v;
+        let d = this.propsStart[prop]! - this.propsEnd[prop]!;
+        if (color) d = d === 0 ? 0 : 1;
+        const ms = spring.restTime(d, v, restDelta(prop));
+        if (ms > longest) longest = ms;
+      }
+      this.settings.duration = longest;
+      spring.sample(0);
+      return;
+    }
+    this.carrying = carried && mayCarry;
+    if (this.carrying) this.carryC = this.curve!.c;
+    for (const prop in this.propsEnd) {
+      const v = speeds[prop]!;
+      // The carried speeds, capped toward each target (common/carry.ts).
+      this.propsSpeed[prop] =
+        !this.carrying || v !== v || prop.startsWith('color')
+          ? 0
+          : carriedSpeed(
+              v,
+              this.propsStart[prop]!,
+              this.propsEnd[prop]!,
+              duration,
+              this.curve!,
+            );
+    }
+  }
+
+  /**
+   * animateProp on a moving prop: a new leg from where it is to `target`,
+   * at the speed it has.
+   */
+  retarget(target: number) {
+    this.leaveTasks();
+    this.pausedTime = null;
+    this.begin(true, true, target);
+    this.timeStart = turnNow();
+    this.state = 'running';
+    animationTasks.push(this);
+    requestAnimationUpdate();
+    return this;
+  }
+
   private leaveTasks() {
     const index = animationTasks.indexOf(this);
     if (index !== -1) {
@@ -1563,24 +1736,27 @@ export class DOMNode extends EventEmitter implements IRendererNode {
 
   animate = animate;
 
-  /** One prop, started at once: what the platform's transitions call. */
+  /**
+   * One prop, started at once: what the platform's transitions call. The
+   * controller is kept per prop name and reused, on a new leg, while the
+   * same settings object is passed; a new one takes the prop from the run
+   * that drives it.
+   */
   animateProp(
     name: string,
     value: number,
     settings: Partial<lng.AnimationSettings> = {},
   ): lng.IAnimationController {
-    const running = (this.propAnimations ??= {});
-    // A prop has one animation: the new one goes on from where the old got,
-    // and a spring at the speed it had.
-    const carried = running[name]?.velocity ?? 0;
-    running[name]?.stop();
+    const slots = (this.propAnimations ??= {});
+    const slot = slots[name];
+    if (slot !== undefined && slot.rawSettings === settings)
+      return slot.retarget(value);
     const controller = new AnimationController(
       this,
       { [name]: value },
       settings,
     );
-    if (carried !== 0) controller.springVelocity = carried;
-    return (running[name] = controller.start());
+    return (slots[name] = controller.start());
   }
   private propAnimations?: Record<string, AnimationController>;
 
