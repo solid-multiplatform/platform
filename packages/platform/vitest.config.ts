@@ -121,10 +121,6 @@ export default defineConfig(() => ({
               './tests/stubs/nativescript.ts',
               import.meta.url,
             ).pathname,
-            '@roku-sdk/rsg-ts/runtime': new URL(
-              './tests/webgl/scenegraph-sdk/runtime.ts',
-              import.meta.url,
-            ).pathname,
           },
         },
       },
@@ -147,6 +143,15 @@ export default defineConfig(() => ({
         find: '@roku-sdk/solid',
         replacement: new URL('./tests/stubs/roku-solid.mjs', import.meta.url)
           .pathname,
+      },
+      // The Roku host's services (tests/host, tests/host-roku) read the
+      // firmware through it; each test mocks what it uses.
+      {
+        find: '@roku-sdk/rsg-ts/runtime',
+        replacement: new URL(
+          './tests/webgl/scenegraph-sdk/runtime.ts',
+          import.meta.url,
+        ).pathname,
       },
     ],
   },

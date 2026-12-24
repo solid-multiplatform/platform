@@ -94,32 +94,46 @@ settling. It needs no duration, because the spring decides how long it takes.
   width={312}
   height={132}
   color={0x253040ff}
-  transition={{ y: { spring: {} }, scale: { spring: { damping: 20 } } }}
+  transition={{
+    y: { spring: {} },
+    scale: { spring: { duration: 400, bounce: 0.2 } },
+  }}
 />
 ```
 
-| Setting     | Default | Meaning                                                  |
-| ----------- | ------- | -------------------------------------------------------- |
-| `stiffness` | `170`   | How hard the spring pulls. Higher is faster.             |
-| `damping`   | `26`    | How much it is slowed. Lower bounces more.               |
-| `mass`      | `1`     | Higher is slower and bounces more.                       |
-| `velocity`  | `0`     | The speed the prop starts with, in its units per second. |
+A spring takes one of three forms. Times are in ms.
 
-`spring: {}` is the default spring. It takes about 0.8 s and does not go past
-its target. Lower `damping` to make it bounce: `{ damping: 20 }` goes about 2%
-past the target, `{ damping: 14 }` about 14%.
+| Form                            | Meaning                                                                                                  |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `{ duration, bounce }`          | SwiftUI's `Spring(duration:bounce:)`. `bounce` 0 (the default) does not overshoot; up to 1 bounces more. |
+| `{ response, dampingFraction }` | SwiftUI's `.spring(response:dampingFraction:)`. `dampingFraction` defaults to 0.825; below 1 it bounces. |
+| `{ stiffness, damping, mass }`  | The physics. A field left out takes the default spring's: stiffness `157.91`, damping `25.13`, mass `1`. |
+
+`spring: {}` is the default spring, SwiftUI's `.smooth`: `{ duration: 500,
+bounce: 0 }`. It does not go past its target. `{ duration: 500, bounce: 0.2 }`
+goes about 1.5% past it, `{ duration: 500, bounce: 0.3 }` about 5%.
+
+A spring ends when the prop is within half a unit of its target (a
+five-hundredth for `alpha` and colours, a two-thousandth for `scale` and
+`rotation`) and stays there. So a short move ends sooner than a long one: with
+the default spring, 24 units take about 0.46 s, 200 units about 0.65 s and
+1000 units about 0.8 s. No spring runs longer than 10 s.
 
 With `spring`, `duration` and `easing` are not used. `delay`, `loop`, `repeat`
-and `stopMethod` work as they do without it.
+and `stopMethod` work as they do without it. Every form also takes
+`velocity`: the speed, in units per second, of a prop that starts at rest.
 
 A spring is the same curve on every target. On Roku it runs from JavaScript,
 not on the device's render thread.
 
-A spring takes over smoothly. When a prop with a spring transition is written
-while it is still moving, the new spring starts at the speed the prop has, so
-focus that moves again before an element has settled does not make it stop
-and start. `velocity` in the settings is for a prop at rest: the speed a
-finger had when it let go, for example.
+A prop has one animation at a time, and a new one takes over smoothly. When a
+prop is written while it is still moving, the new spring starts at the speed
+the prop has, so focus that moves again before an element has settled does
+not make it stop and start. An eased transition does the same: it starts at
+the prop's speed, eases into its curve, and never passes its new target. (On
+Roku, a leg that runs on the device's render thread starts from rest.)
+`velocity` in the settings is for a prop at rest: the speed a finger had when
+it let go, for example.
 
 ```ts
 // `speed` is what your gesture measured on release, in units per second.

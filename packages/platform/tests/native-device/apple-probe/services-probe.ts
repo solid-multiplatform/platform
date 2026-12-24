@@ -78,6 +78,24 @@ export async function runServicesProbe(
   ).filter((name) => serviceAvailable(name) === 'unavailable');
   write();
 
+  // The scene life cycle, which Info.plist's UIApplicationSceneManifest
+  // turns on (the build writes it): one connected scene, NativeScript's
+  // window in it, and the scene's delegate.
+  await check('scene', () => {
+    const application = UIApplication.sharedApplication;
+    const scene = application.connectedScenes.anyObject();
+    return {
+      manifest: !!NSBundle.mainBundle.objectForInfoDictionaryKey(
+        'UIApplicationSceneManifest',
+      ),
+      connectedScenes: application.connectedScenes.count,
+      windowHasScene: !!application.delegate?.window?.windowScene,
+      delegate: scene?.delegate
+        ? NSStringFromClass(scene.delegate.class())
+        : null,
+    };
+  });
+
   await check('settings', async () => {
     const store = await loadService('settings');
     await store.set('probe', 'value');

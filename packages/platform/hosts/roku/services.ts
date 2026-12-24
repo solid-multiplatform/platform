@@ -13,9 +13,20 @@ import type {
   ProviderMap,
   Store,
 } from '@solid-multiplatform/platform/services';
-import type { MediaCapabilities } from '../../src/sdk/drm.js';
 import type { RokuKeySource } from './keys';
+import {
+  rokuMediaCapabilities,
+  rokuVideoFeatures,
+  type RokuMediaAnswers,
+} from './media-capabilities';
 import { reportError } from './report';
+import { postRokuTask } from './worker-task';
+
+export {
+  rokuMediaCapabilities,
+  rokuVideoFeatures,
+  type RokuMediaAnswers,
+} from './media-capabilities';
 
 /** The host's media session actions, the shape `src/sdk/media.ts` declares. */
 type RokuMediaAction =
@@ -72,6 +83,16 @@ interface FirmwareRequestInit {
   method?: string;
   headers?: Record<string, string>;
   body?: string;
+}
+/** What the `request` service takes: the firmware's fields, a signal and a deadline. */
+interface RokuRequestInit {
+  method?: string;
+  /** A plain record, header pairs, or a `Headers` object. */
+  headers?: unknown;
+  body?: string;
+  signal?: AbortSignal | null;
+  /** Rejects with a `TimeoutError` after this many milliseconds; not finite, never. */
+  timeoutMs?: number;
 }
 interface RokuRuntime {
   getRuntimeSingletonSync<T>(name: string): T;
@@ -166,6 +187,140 @@ function unseal(hex: string): string {
 }
 
 /**
+ * Headers as the plain record the firmware's `Request` takes (it throws on
+ * pairs and its own `Headers` cannot be iterated: `fetch-spec-deviations.md`
+ * H2, H8). Pairs that repeat a name are joined as `Headers` joins them.
+ */
+function headerRecord(headers: unknown): Record<string, string> {
+  const record: Record<string, string> = {};
+  if (Array.isArray(headers)) {
+    for (const [name, value] of headers as [string, unknown][])
+      record[name] = Object.prototype.hasOwnProperty.call(record, name)
+        ? record[name] + ', ' + String(value)
+        : String(value);
+    return record;
+  }
+  const list = headers as {
+    keys?(): Iterable<string>;
+    get?(name: string): string | null | undefined;
+  };
+  if (typeof list.keys === 'function' && typeof list.get === 'function') {
+    // The firmware's `keys()` is an array, the standard's an iterator.
+    for (const name of Array.from(list.keys())) {
+      const value = list.get(name);
+      if (value != null) record[name] = value;
+    }
+    return record;
+  }
+  for (const name of Object.keys(headers as object))
+    record[name] = String((headers as Record<string, unknown>)[name]);
+  return record;
+}
+
+/**
+ * The firmware's `fetch`, which takes no signal (RQ2): an abort or the
+ * deadline rejects at once and the firmware's later answer is dropped (the
+ * transfer itself runs to its end). Nothing is left listening once the
+ * request settles.
+ */
+function rokuFetch(
+  input: string | URL | { url: string },
+  given?: RokuRequestInit | null,
+): Promise<unknown> {
+  const init = given ?? {};
+  const { signal, timeoutMs } = init;
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    // A firmware Request carries its address; a URL object is one.
+    const made =
+      typeof input === 'object' &&
+      typeof (input as { url?: unknown }).url === 'string';
+    const url = made ? (input as { url: string }).url : String(input);
+    const scope = globalThis as unknown as {
+      fetch(request: unknown): Promise<unknown>;
+      Request(url: string, init: FirmwareRequestInit): unknown;
+    };
+    // Only what the firmware's Request reads, and only what was given.
+    const request: FirmwareRequestInit = {};
+    if (init.method) request.method = init.method;
+    if (init.headers) request.headers = headerRecord(init.headers);
+    if (init.body !== undefined) request.body = init.body;
+    const answer = Object.keys(request).length
+      ? scope.fetch(scope.Request(url, request))
+      : scope.fetch(made ? input : url);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const settle = () => {
+      signal?.removeEventListener('abort', abort);
+      if (timer !== undefined) clearTimeout(timer);
+    };
+    const abort = () => {
+      settle();
+      reject(signal!.reason);
+    };
+    signal?.addEventListener('abort', abort);
+    if (Number.isFinite(timeoutMs))
+      timer = setTimeout(() => {
+        settle();
+        reject(new DOMException('The operation timed out', 'TimeoutError'));
+      }, timeoutMs);
+    answer.then(
+      (response) => {
+        settle();
+        resolve(response);
+      },
+      (error: unknown) => {
+        settle();
+        reject(error);
+      },
+    );
+  });
+}
+
+/**
+ * The device's media answers, asked once per session on the Task thread
+ * (WorkerTask `media-capabilities`). The `mediaCapabilities` service and the
+ * video adapter's `features()` share one.
+ */
+export interface RokuMediaQuery {
+  /** Asks on the first call; the same promise after. Undefined: the query failed. */
+  answers(): Promise<RokuMediaAnswers | undefined>;
+  /**
+   * The video adapter's feature record, every key true or false. Undefined
+   * until the answers are in; the first call asks.
+   */
+  videoFeatures(): Record<string, boolean> | undefined;
+}
+
+export function createRokuMediaQuery(): RokuMediaQuery {
+  let asked: Promise<RokuMediaAnswers | undefined> | undefined;
+  let features: Record<string, boolean> | undefined;
+  const answers = () =>
+    (asked ??= postRokuTask<RokuMediaAnswers | null>(
+      { op: 'media-capabilities' },
+      { timeoutMs: 2500 },
+    ).result.then(
+      (given) => {
+        const known =
+          given !== null && typeof given === 'object' ? given : undefined;
+        features = rokuVideoFeatures(known);
+        return known;
+      },
+      (error: unknown) => {
+        reportError('ROKU_MEDIA_CAPABILITIES query failed', error);
+        features = rokuVideoFeatures(undefined);
+        return undefined;
+      },
+    ));
+  return {
+    answers,
+    videoFeatures() {
+      if (!features) void answers();
+      return features;
+    },
+  };
+}
+
+/**
  * The W3C Media Session port, backed by the remote's transport keys. No
  * handler is installed until an app (the video adapter) registers one, so an
  * app that does not play media pays no listener. `src/sdk/media.ts` declares
@@ -237,6 +392,7 @@ function rokuMediaSession(keys: RokuKeySource): RokuMediaSessionPort {
 export function rokuServices(
   namespace: string,
   keys: RokuKeySource,
+  media: RokuMediaQuery = createRokuMediaQuery(),
 ): ProviderMap {
   const linkListeners = new Set<(link: string) => void>();
   const emitLink = (params: Params | undefined) => {
@@ -342,67 +498,15 @@ export function rokuServices(
       };
     },
     // The firmware's fetch takes one argument, a URL or a Request.
-    request: () => ({
-      fetch: ((input: string | { url: string }, init?: FirmwareRequestInit) => {
-        const url = typeof input === 'string' ? input : input.url;
-        const scope = globalThis as unknown as {
-          fetch(request: unknown): Promise<unknown>;
-          Request(url: string, init: FirmwareRequestInit): unknown;
-        };
-        if (!init) return scope.fetch(url);
-        // Only what the firmware's Request reads, and only what was given.
-        const request: FirmwareRequestInit = {};
-        if (init.method) request.method = init.method;
-        if (init.headers) request.headers = init.headers;
-        if (init.body !== undefined) request.body = init.body;
-        return scope.fetch(scope.Request(url, request));
-      }) as unknown as typeof fetch,
-    }),
+    request: () => ({ fetch: rokuFetch as unknown as typeof fetch }),
     keyEvents: () => ({
       target: () => keys as unknown as EventTarget,
     }),
-    // What the device decodes and protects. `roku.hasFeature` is the firmware
-    // query; without it, the documented Roku playback set, with HDR and DRM
-    // reported only when the firmware confirms them.
-    mediaCapabilities: () => {
-      let known: MediaCapabilities | undefined;
-      return {
-        async get() {
-          if (known) return known;
-          const runtime = (
-            globalThis as {
-              roku?: { hasFeature?(key: string): boolean };
-            }
-          ).roku;
-          const query =
-            typeof runtime?.hasFeature === 'function'
-              ? (key: string) => runtime.hasFeature!(key)
-              : undefined;
-          const codecs = [
-            'video/mp4; codecs="avc1.42E01E"',
-            'audio/mp4; codecs="mp4a.40.2"',
-            'application/vnd.apple.mpegurl',
-            'application/dash+xml',
-          ];
-          if (query?.('hevc') ?? true)
-            codecs.push('video/mp4; codecs="hvc1.1.6.L93.B0"');
-          const drm = [
-            'com.microsoft.playready',
-            'com.widevine.alpha',
-            'com.apple.fps',
-          ].filter((_scheme, index) => {
-            if (!query) return true;
-            return query(
-              ['playready', 'widevine', 'fairplay'][index] as string,
-            );
-          });
-          const hdr =
-            (query?.('hdr10') ?? false) || (query?.('dolby_vision') ?? false);
-          known = { drm, codecs, hdr };
-          return known;
-        },
-      };
-    },
+    // What the device decodes and protects, as `roDeviceInfo` answers on the
+    // Task thread, asked once; the documented baseline when it cannot answer.
+    mediaCapabilities: () => ({
+      get: () => media.answers().then(rokuMediaCapabilities),
+    }),
   };
   // `mediaSession` is a port `src/sdk/media.ts` also declares. It is added
   // here rather than in the literal because this host build must not pull that

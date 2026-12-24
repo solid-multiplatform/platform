@@ -787,7 +787,6 @@ v.describe('package.json exports', () => {
       './package.json',
       './roku',
       './roku/preset',
-      './roku/storage',
       './roku/tasks',
       './web-standard',
       './apple-tv',
