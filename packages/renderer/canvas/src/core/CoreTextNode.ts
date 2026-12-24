@@ -437,6 +437,16 @@ export class CoreTextNode extends CoreNode implements CoreTextNodeProps {
     return this.props.h;
   }
 
+  /**
+   * The stage's pixel ratio changed. Canvas text is a bitmap rasterized at
+   * the old ratio, so draw it again; SDF text scales with the stage.
+   */
+  pixelRatioChanged(): void {
+    if (this._type === 'canvas') {
+      this.invalidateLayout();
+    }
+  }
+
   /** A layout input changed: regenerate the layout on the next update. */
   private invalidateLayout(): void {
     this._layoutGenerated = false;

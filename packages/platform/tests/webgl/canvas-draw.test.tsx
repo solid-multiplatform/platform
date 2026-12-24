@@ -48,6 +48,7 @@ type Node = {
   alpha: number;
   color: number;
   w: number;
+  h: number;
   texture: {
     state: string;
     ctxTexture?: { image?: unknown };
@@ -94,7 +95,7 @@ function start(settings: Record<string, unknown> = {}) {
     } as never) as unknown as Node;
   // An opaque black backdrop, so that a pixel read is the colour drawn over
   // black (getImageData un-premultiplies a translucent pixel).
-  node({ w: appWidth, h: appHeight, color: 0x000000ff });
+  const backdrop = node({ w: appWidth, h: appHeight, color: 0x000000ff });
   const text = (props: Record<string, unknown>) =>
     renderer.createTextNode({
       parent: renderer.root,
@@ -102,7 +103,7 @@ function start(settings: Record<string, unknown> = {}) {
       fontSize: 40,
       ...props,
     } as never) as unknown as Node;
-  return { renderer, context, pixel, node, text };
+  return { renderer, context, pixel, node, text, backdrop };
 }
 
 const loaded = (...nodes: Node[]) =>
@@ -291,4 +292,232 @@ test('text is rasterized at device pixels into the canvas the texture draws', as
   const next = label.texture!;
   expect(next.ctxTexture!.image).not.toBe(image);
   expect(next.state).toBe('loaded');
+});
+
+test('interleaved clip runs keep every clip: nested, rotated, rounded and unclipped quads', async () => {
+  const { renderer, node, pixel } = start();
+  const stage = renderer.stage as unknown as {
+    shManager: { registerShaderType(name: string, type: unknown): void };
+  };
+  stage.shManager.registerShaderType('rounded', shaders.Rounded);
+  const railA = node({ x: 0, y: 0, w: 200, h: 100, color: 0, clipping: true });
+  node({ parent: railA, x: -50, y: 10, w: 300, h: 20, color: GREEN });
+  // Its own transform: a save/restore nested inside the run.
+  node({
+    parent: railA,
+    x: 150,
+    y: 40,
+    w: 200,
+    h: 20,
+    color: GREEN,
+    rotation: 0.01,
+  });
+  // A narrower nested clip, then back to A's rect.
+  const inner = node({
+    parent: railA,
+    x: 20,
+    y: 70,
+    w: 40,
+    h: 30,
+    color: 0,
+    clipping: true,
+  });
+  node({ parent: inner, x: -20, y: 0, w: 200, h: 10, color: BLUE });
+  node({ parent: railA, x: -50, y: 85, w: 300, h: 10, color: GREEN });
+  // A shader that clips (rounded corners) inside the run.
+  node({
+    parent: railA,
+    x: 120,
+    y: 60,
+    w: 200,
+    h: 20,
+    color: RED,
+    shader: renderer.createShader('rounded' as never, { radius: 4 } as never),
+  });
+  // Unclipped, after the run.
+  const free = node({ x: 300, y: 10, w: 20, h: 20, color: RED });
+  const railB = node({
+    x: 0,
+    y: 150,
+    w: 200,
+    h: 100,
+    color: 0,
+    clipping: true,
+  });
+  node({ parent: railB, x: -50, y: 10, w: 300, h: 20, color: BLUE });
+  await frames(3);
+
+  const inside = (x: number, y: number, channel: number) =>
+    expect(pixel(x, y)[channel]).toBeGreaterThan(200);
+  const outside = (x: number, y: number, channel: number) =>
+    expect(pixel(x, y)[channel]).toBeLessThan(10);
+  for (let i = 0; i < 2; i++) {
+    inside(100, 20, 1);
+    outside(220, 20, 1);
+    inside(180, 50, 1);
+    outside(230, 50, 1);
+    inside(40, 75, 2);
+    outside(80, 75, 2);
+    inside(100, 90, 1);
+    outside(210, 90, 1);
+    inside(150, 70, 0);
+    outside(250, 70, 0);
+    inside(100, 170, 2);
+    outside(220, 170, 2);
+    free.x += 10;
+    await frames(2);
+  }
+});
+
+test('a frame that ends inside a clip run still clears the whole canvas next frame', async () => {
+  const { node, pixel, backdrop } = start();
+  // No opaque backdrop: only the clear removes what the last frame drew.
+  backdrop.alpha = 0;
+  const free = node({ x: 300, y: 10, w: 20, h: 20, color: RED });
+  // Drawn last, so every frame ends inside its clip run.
+  const rail = node({ x: 0, y: 150, w: 100, h: 100, color: 0, clipping: true });
+  node({ parent: rail, x: -50, y: 10, w: 300, h: 20, color: BLUE });
+  await frames(3);
+  expect(pixel(310, 20)[0]).toBeGreaterThan(200);
+  free.x = 400;
+  await frames(2);
+  expect(pixel(410, 20)[0]).toBeGreaterThan(200);
+  expect(pixel(310, 20)[0]).toBeLessThan(10);
+});
+
+test('more tints of one texture than the pool holds each draw their own colour', async () => {
+  const { node, pixel } = start();
+  const src = whiteImage();
+  const colors = [RED, GREEN, BLUE, 0xffff00ff, 0x00ffffff, 0xff00ffff];
+  const nodes = colors.map((color, i) =>
+    node({ x: 20 + i * 80, y: 20, w: 64, h: 64, src, color }),
+  );
+  await loaded(...nodes);
+  // One texture, so six colours share its pool of four.
+  expect(new Set(nodes.map((n) => n.texture)).size).toBe(1);
+  for (let round = 0; round < 3; round++) {
+    nodes[0]!.x = 20 + round;
+    await frame();
+    for (let i = 0; i < colors.length; i++) {
+      const color = colors[i]!;
+      const drawn = pixel(52 + i * 80, 52);
+      for (let channel = 0; channel < 3; channel++) {
+        const expected = (color >>> (24 - channel * 8)) & 0xff;
+        expect(Math.abs(drawn[channel]! - expected)).toBeLessThan(10);
+      }
+    }
+  }
+});
+
+test('a corner gradient fades with its parent and rotates without being built again', async () => {
+  const { node, pixel, context } = start();
+  const gradients = vi.spyOn(context, 'createLinearGradient');
+  const parent = node({ x: 0, y: 0, w: 640, h: 360, color: 0 });
+  node({
+    parent,
+    x: 20,
+    y: 20,
+    w: 100,
+    h: 100,
+    colorTop: RED,
+    colorBottom: BLUE,
+  });
+  // A quarter turn about its centre puts the left (red) edge at the top.
+  node({
+    parent,
+    x: 200,
+    y: 20,
+    w: 100,
+    h: 100,
+    colorLeft: RED,
+    colorRight: BLUE,
+    rotation: Math.PI / 2,
+  });
+  await frames(3);
+  expect(pixel(250, 23)[0]).toBeGreaterThan(200);
+  expect(pixel(250, 117)[2]).toBeGreaterThan(200);
+  for (let i = 0; i <= 10; i++) {
+    parent.alpha = 1 - i / 20;
+    await frame();
+  }
+  // Half alpha over black: half red.
+  const [r] = pixel(70, 22);
+  expect(r).toBeGreaterThan(118);
+  expect(r).toBeLessThan(136);
+  expect(gradients).toHaveBeenCalledTimes(2);
+});
+
+test('one linearGradient shader on nodes of two sizes draws each size', async () => {
+  const { renderer, node, pixel } = start();
+  const stage = renderer.stage as unknown as {
+    shManager: { registerShaderType(name: string, type: unknown): void };
+  };
+  stage.shManager.registerShaderType('linearGradient', shaders.LinearGradient);
+  const gradient = () =>
+    renderer.createShader(
+      'linearGradient' as never,
+      { colors: [GREEN, BLUE], stops: [0, 1], angle: 0 } as never,
+    );
+  node({ x: 20, y: 20, w: 100, h: 100, shader: gradient() });
+  node({ x: 200, y: 20, w: 100, h: 300, shader: gradient() });
+  await frames(3);
+  // Each runs green at its top to blue at its bottom.
+  expect(pixel(70, 22)[1]).toBeGreaterThan(200);
+  expect(pixel(70, 118)[2]).toBeGreaterThan(200);
+  expect(pixel(250, 22)[1]).toBeGreaterThan(200);
+  expect(pixel(250, 318)[2]).toBeGreaterThan(200);
+  expect(pixel(250, 118)[1]).toBeGreaterThan(100);
+});
+
+test('a new pixel ratio rasterizes text again at that ratio', async () => {
+  const { renderer, text } = start({ devicePhysicalPixelRatio: 0.5 });
+  const label = text({ text: 'Resize me', x: 10, y: 10 });
+  await loaded(label);
+  await frames(2);
+  const width = () =>
+    (label.texture!.ctxTexture!.image as HTMLCanvasElement).width;
+  expect(width()).toBe(Math.ceil(label.w * 0.5));
+  renderer.resize(640, 360, 2);
+  await frames(3);
+  expect(width()).toBe(Math.ceil(label.w * 2));
+  expect(label.texture!.state).toBe('loaded');
+});
+
+test('text ink lands in the same logical box at any pixel ratio', async () => {
+  const inkBox = async (ratio: number) => {
+    const { renderer, context, text } = start({
+      devicePhysicalPixelRatio: ratio,
+    });
+    const label = text({ text: 'Hello World', x: 50, y: 40 });
+    await loaded(label);
+    await frames(2);
+    const { width, height } = renderer.canvas;
+    const data = context.getImageData(0, 0, width, height).data;
+    let x0 = width;
+    let y0 = height;
+    let x1 = -1;
+    let y1 = -1;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (data[(y * width + x) * 4]! > 128) {
+          x0 = Math.min(x0, x);
+          x1 = Math.max(x1, x);
+          y0 = Math.min(y0, y);
+          y1 = Math.max(y1, y);
+        }
+      }
+    }
+    for (const cleanup of cleanups.splice(0)) cleanup();
+    return [x0, y0, x1 + 1, y1 + 1].map((v) => v / ratio);
+  };
+  const reference = await inkBox(1);
+  for (const ratio of [0.6667, 0.5, 2]) {
+    const box = await inkBox(ratio);
+    for (let i = 0; i < 4; i++) {
+      // Within two device pixels of where it is at ratio 1.
+      expect(Math.abs(box[i]! - reference[i]!)).toBeLessThanOrEqual(
+        2 / ratio + 1,
+      );
+    }
+  }
 });
