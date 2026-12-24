@@ -169,9 +169,11 @@ export function Video(props) {
     }
     const source = typeof src === 'string' ? { src } : src;
     const metadata = source.metadata ?? untrack(() => own.mediaSession);
+    // With autoplay the engine opens the source playing: one command.
     current
-      .load(metadata ? { ...source, metadata } : source)
-      .then(() => (own.autoplay ? current.play() : undefined))
+      .load(metadata ? { ...source, metadata } : source, {
+        play: untrack(() => !!own.autoplay),
+      })
       .catch(report);
   });
 

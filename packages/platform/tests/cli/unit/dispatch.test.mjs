@@ -74,7 +74,6 @@ test('a command a target does not implement exits 2 with one line naming both', 
   const unsupported = [
     ['logs', 'web'],
     ['screenshot', 'desktop', 'shot.png'],
-    ['package', 'roku'],
     ['package', 'vizio'],
     ['run', 'tizen'],
     ['devices', 'web'],
