@@ -109,8 +109,20 @@ export interface SolidPlatformConfig {
   };
   /** Names of the platform services the app uses. */
   services?: string[];
+  /**
+   * What the video package may do beyond playing. The build writes each one
+   * into the app's Android manifest or iOS Info.plist.
+   */
+  video?: VideoConfig;
   /** Signing settings by target. Passwords are named by environment variable, never stored. */
   signing?: Partial<Record<TargetName, SigningSettings>>;
+}
+
+export interface VideoConfig {
+  /** Declare picture-in-picture support. */
+  pictureInPicture?: boolean;
+  /** Keep playing audio while the app is in the background. */
+  backgroundPlayback?: boolean;
 }
 
 /** What targets receive as `ctx.config`: validated, with the optional lists filled in. */
@@ -119,6 +131,7 @@ export interface ResolvedConfig extends SolidPlatformConfig {
   desktop: DesktopConfig;
   deepLinks: { schemes: string[]; hosts: string[] };
   services: string[];
+  video: Required<VideoConfig>;
   signing: Partial<Record<TargetName, SigningSettings>>;
   /** The file the settings came from. */
   source: string;
