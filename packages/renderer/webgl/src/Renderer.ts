@@ -97,8 +97,6 @@ export class Renderer extends RendererCore {
   private readonly stopFramePeriod: () => void;
   /** Turns frame deltas into animation steps (animationSnapRate). */
   private readonly snapper = new FrameSnapper();
-  /** platform.now() when the loop last paused: resume() moves delays by the time since. */
-  private pausedAt = 0;
   /** The renderer created the canvas (destroy detaches only that one). */
   private readonly ownsCanvas: boolean;
   /** destroy() ran: a frame still in progress must not touch the backend. */
@@ -309,7 +307,8 @@ export class Renderer extends RendererCore {
         this.emit('idle');
       },
       paused: () => {
-        this.pausedAt = platform.now();
+        // Delays stand still while paused, as running animations do.
+        animations.hold(platform.now());
         this.snapper.reset();
         // Asleep, the telemetry would go on closing samples on its timer:
         // nothing is sampled until resume() (1.10).
@@ -858,8 +857,7 @@ export class Renderer extends RendererCore {
   /** Restart a paused loop with a fresh frame, or cancel a pause still waiting on animations. */
   resume(): void {
     if (this.loop.resume() === true) {
-      // Delays stood still while paused, as running animations did.
-      this.animationManager.shift(this.platform.now() - this.pausedAt);
+      this.animationManager.release(this.platform.now());
       // The telemetry starts a new burst, so the first frame after the
       // pause is not paired with a delta, and its timer again (the pause
       // halted it).

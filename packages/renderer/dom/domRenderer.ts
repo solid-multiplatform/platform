@@ -68,6 +68,11 @@ let animationWake: ReturnType<typeof setTimeout> | null = null;
 let animationWakeAt = Infinity;
 /** One 60 fps frame, in ms: how early the wake comes before a wait ends. */
 const ANIMATION_FRAME = 1000 / 60;
+/**
+ * The longest wait a timer keeps (2^31 - 1 ms): a longer one runs at once.
+ * A wait past it wakes early, steps nothing and arms the next timer.
+ */
+const MAX_TIMER = 2147483647;
 /** `updateAnimations` is stepping the tasks: it asks for what they need at its end. */
 let steppingAnimations = false;
 
@@ -130,7 +135,7 @@ function requestAnimationUpdate() {
   cancelAnimationWake();
   if (waitsUntil === Infinity) return;
   animationWakeAt = waitsUntil;
-  animationWake = setTimeout(wakeAnimations, ms);
+  animationWake = setTimeout(wakeAnimations, ms < MAX_TIMER ? ms : MAX_TIMER);
 }
 
 /**

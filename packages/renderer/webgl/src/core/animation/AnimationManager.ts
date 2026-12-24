@@ -44,6 +44,9 @@ export class AnimationManager {
    * not visited yet without stepping it a second time this frame.
    */
   private frame = 0;
+  /** A renderer pause holds the waits (`hold`), at `heldAt` on the clock. */
+  private held = false;
+  private heldAt = 0;
 
   get hasActive(): boolean {
     return this.active.length > 0;
@@ -81,10 +84,27 @@ export class AnimationManager {
   }
 
   /**
-   * Move every delay `ms` later: the time a paused loop stood still, which
-   * delays do not count, as the steps of running animations do not.
+   * The time waits are measured against (`Animation.start`, `pause`): the
+   * clock, or the time a renderer pause holds them at (`hold`).
    */
-  shift(ms: number): void {
+  waitClock(): number {
+    return this.held === true ? this.heldAt : this.clock();
+  }
+
+  /**
+   * The loop paused at `now`: delays stand still from here until `release`,
+   * as the steps of running animations do. A run paused or started in the
+   * meantime measures its wait from `now` too.
+   */
+  hold(now: number): void {
+    this.held = true;
+    this.heldAt = now;
+  }
+
+  /** The loop resumed at `now`: every delay moves on by the time it was held. */
+  release(now: number): void {
+    this.held = false;
+    const ms = now - this.heldAt;
     const active = this.active;
     for (let i = 0; i < active.length; i++) {
       active[i]!.waitEnd += ms;

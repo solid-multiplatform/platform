@@ -204,9 +204,6 @@ export class Stage {
    */
   loopRearm: (() => void) | null = null;
 
-  /** `platform.getTimeStamp()` when the loop last paused: delays stand still while it is. */
-  private loopPausedAt = 0;
-
   /**
    * True while the platform loop is asleep: its last tick found nothing to
    * do, so it requested no frame and no timer, and nothing runs until
@@ -1413,7 +1410,7 @@ export class Stage {
    */
   markLoopPaused() {
     this.isLoopPaused = true;
-    this.loopPausedAt = this.platform.getTimeStamp();
+    this.animationManager.hold(this.platform.getTimeStamp());
   }
 
   /**
@@ -1426,9 +1423,7 @@ export class Stage {
       return;
     }
     this.isLoopPaused = false;
-    this.animationManager.shift(
-      this.platform.getTimeStamp() - this.loopPausedAt,
-    );
+    this.animationManager.release(this.platform.getTimeStamp());
     // Zero the previous frame time so the first tick after resume takes the
     // nominal delta. Otherwise the whole paused gap would reach the animation
     // step (an animation started while paused would jump to its end) and the

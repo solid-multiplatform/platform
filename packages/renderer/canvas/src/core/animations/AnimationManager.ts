@@ -132,8 +132,32 @@ export class AnimationManager {
     return at;
   }
 
-  /** Move every delay `ms` later: the time a paused loop stood still. */
-  shift(ms: number) {
+  /** A loop pause holds the waits (`hold`), at `heldAt` on the clock. */
+  private held = false;
+  private heldAt = 0;
+
+  /**
+   * The time waits are measured against (`start()`, `pause()`): the clock,
+   * or the time a loop pause holds them at (`hold`).
+   */
+  waitClock(): number {
+    return this.held === true ? this.heldAt : this.clock();
+  }
+
+  /**
+   * The loop paused at `now`: delays stand still from here until `release`,
+   * as running animations do. A run paused or started in the meantime
+   * measures its wait from `now` too.
+   */
+  hold(now: number) {
+    this.held = true;
+    this.heldAt = now;
+  }
+
+  /** The loop resumed at `now`: every delay moves on by the time it was held. */
+  release(now: number) {
+    this.held = false;
+    const ms = now - this.heldAt;
     const active = this.activeAnimations;
     for (let i = 0; i < active.length; i++) {
       active[i]!.waitEnd += ms;

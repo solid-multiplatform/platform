@@ -352,3 +352,54 @@ test('delays started between the same two frames end in the same frame', () => {
   assert.equal(second.state, 'running');
   assert.equal(x(other), x(), 'the two run as one');
 });
+
+/** The longest delay a browser's setTimeout keeps; a longer one runs at once. */
+const MAX_TIMER = 2 ** 31 - 1;
+
+test('a delay longer than a timer can hold arms the longest timer, and wakes once when it comes early', () => {
+  const { platform, state, x, animate, wakes } = animated();
+  // 30 days: past the timer range, where a browser runs the timer at once.
+  const delay = 30 * 24 * 3600 * 1000;
+  const animation = animate({ delay }).start();
+  platform.runNext(1000 + NOMINAL_60);
+  assert.equal(platform.raf.length, 0, 'no frame inside the delay');
+  assert.equal(wakes().length, 1, 'one wake timer');
+  assert.ok(wakes()[0].ms <= MAX_TIMER, 'timer ms ' + wakes()[0].ms);
+  // The capped timer comes long before the end: one frame finds nothing to
+  // do, and the loop sleeps again on one timer for the rest.
+  platform.advance(wakes()[0].at);
+  assert.equal(platform.raf.length, 1, 'the early timer asks for one frame');
+  const frames = state.frames;
+  platform.runNext(platform.clock);
+  assert.equal(state.frames, frames, 'nothing is drawn for it');
+  assert.equal(platform.raf.length, 0, 'no frame after it');
+  assert.equal(wakes().length, 1, 'one timer for the rest');
+  assert.ok(wakes()[0].ms <= MAX_TIMER);
+  assert.equal(x(), 0);
+  animation.stop();
+  assert.equal(wakes().length, 0);
+});
+
+test('stopping the earliest of two delays moves the wake to the other, and the last stop takes it back', () => {
+  const { platform, loop, animate, wakes, other } = animated();
+  const soon = animate({ delay: 300 }).start();
+  const later = animate({ delay: 1000 }, other).start();
+  const first = 1000 + NOMINAL_60;
+  platform.runNext(first);
+  assert.equal(platform.raf.length, 0, 'asleep inside both delays');
+  assert.equal(wakes().length, 1, 'one wake timer for both');
+  // Both delays count from one step before the first frame (1000).
+  assert.ok(Math.abs(wakes()[0].at - (1300 - NOMINAL_60)) < 1e-9);
+  platform.advance(1100);
+  soon.stop();
+  assert.equal(platform.raf.length, 0, 'no frame for the stop');
+  assert.equal(wakes().length, 1, 'still one wake timer');
+  assert.ok(
+    Math.abs(wakes()[0].at - (2000 - NOMINAL_60)) < 1e-9,
+    'the wake moved to the later delay: ' + wakes()[0].at,
+  );
+  later.stop();
+  assert.equal(wakes().length, 0, 'no wake timer without a delay');
+  assert.equal(platform.raf.length, 0);
+  loop.stop();
+});

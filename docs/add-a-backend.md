@@ -96,7 +96,7 @@ The cases check that:
 - `waitUntilStopped` resolves once per run, also for a prop animated a second time with the same settings object;
 - `loop` runs until stopped, `repeat` is the number of plays, `stopMethod: 'reverse'` plays back to the start, and `delay` and `repeatDelay` hold the animation back; `delay` comes before every lap of a loop and before the way back, and during `repeatDelay` the prop rests at the end value;
 - `start()` on a run that is over plays it again from where it began;
-- a renderer `pause({ immediate: true })`, where the backend has one, holds a `delay` where it was;
+- a renderer `pause({ immediate: true })`, where the backend has one, holds a `delay` where it was, also for a run paused and started again while the renderer is paused;
 - a spring follows the spring equation on each sampled frame, in position and in `velocity`, with and without a starting velocity, ignores `duration` and `easing`, and lands on its target;
 - `progress` and `velocity` follow a run and are 0 when it is stopped;
 - a spring that replaces a moving animation of its prop starts at that animation's speed, and at its own `velocity` when the prop is at rest;
@@ -104,7 +104,7 @@ The cases check that:
 - `capabilities.effects` holds exactly the effect kinds `createShader` makes, and `capabilities.compositorProps` only props that animate;
 - a `rounded` shader, when declared, is created and attaches to a node;
 - listeners can be added and removed;
-- with `scheduled()`: an idle scene schedules nothing, and neither does an animation that has ended, was stopped, is paused or was never started; an animation inside its `delay`, at the start or before a lap of a loop, schedules at most two callbacks (a wake near its end), and one stopped or paused inside its delay leaves nothing scheduled.
+- with `scheduled()`: an idle scene schedules nothing, and neither does an animation that has ended, was stopped, is paused or was never started; an animation inside its `delay`, at the start or before a lap of a loop, schedules at most two callbacks (a wake near its end), one stopped or paused inside its delay leaves nothing scheduled, and a delay longer than a timer can hold (2^31 - 1 ms) schedules nothing.
 
 The easing, colour and delay cases read no wall clock: a linear animation started in the same turn gives the progress of each frame, and the others are compared with where they should be at that progress. So animations started in one turn must step together. The cases that count what a delay schedules read the wall clock only to tell whether a count fell inside the delay; one that a late timer pushed out of it is taken again, three times at most.
 

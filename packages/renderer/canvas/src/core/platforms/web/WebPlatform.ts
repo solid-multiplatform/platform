@@ -12,6 +12,12 @@ interface FontFaceSetWithAdd extends FontFaceSet {
 const pageHidden = (): boolean =>
   typeof document !== 'undefined' && document.hidden === true;
 
+/**
+ * The longest wait a timer keeps (2^31 - 1 ms, about 24.8 days): browsers
+ * hold the delay in an int32, and a longer one runs at once.
+ */
+const MAX_TIMER = 2147483647;
+
 export class WebPlatform extends Platform {
   ////////////////////////
   // Platform-specific methods
@@ -208,7 +214,9 @@ export class WebPlatform extends Platform {
         return true;
       }
       wakeTime = at;
-      wakeTimer = setTimeout(onWake, ms);
+      // A delay past the timer range wakes the loop early, and its tick
+      // finds nothing due and arms the next timer.
+      wakeTimer = setTimeout(onWake, ms < MAX_TIMER ? ms : MAX_TIMER);
       return false;
     };
 

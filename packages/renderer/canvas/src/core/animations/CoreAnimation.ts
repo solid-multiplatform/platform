@@ -135,7 +135,7 @@ export function createAnimation(
         // Before the registration, which wakes the loop: its tick reads it.
         const delayFor = this.delayFor;
         this.waitEnd =
-          delayFor > 0 ? this.manager.clock() + delayFor : -Infinity;
+          delayFor > 0 ? this.manager.waitClock() + delayFor : -Infinity;
         this.anchorWait = delayFor > 0;
         this.manager.registerAnimation(this);
         this.state = 'scheduled';
@@ -169,7 +169,7 @@ export function createAnimation(
         this.waitEnd > -Infinity &&
         (this.state === 'running' || this.state === 'scheduled')
       ) {
-        const left = this.waitEnd - this.manager.clock();
+        const left = this.waitEnd - this.manager.waitClock();
         this.delayFor = left > 0 ? left : 0;
       }
       this.waitEnd = -Infinity;

@@ -18,6 +18,8 @@ for (const c of sceneConformance({
       'roku-renderer-14',
     'a looping animation sleeps through the delay of every lap':
       'roku-renderer-14',
+    'a delay longer than a timer can hold schedules nothing':
+      'roku-renderer-14',
   },
 }))
   if (c.gap === undefined) test('SceneGraph backend: ' + c.name, c.run);

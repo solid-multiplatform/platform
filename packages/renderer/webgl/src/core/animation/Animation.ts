@@ -577,7 +577,7 @@ export class Animation implements IAnimationController {
       // the registration asks for is followed by another.
       const delayFor = this.delayFor;
       this.waitEnd =
-        delayFor > 0 ? this.manager.clock() + delayFor : -Infinity;
+        delayFor > 0 ? this.manager.waitClock() + delayFor : -Infinity;
       this.anchorWait = delayFor > 0;
       this.manager.register(this);
       this.state = 'scheduled';
@@ -621,7 +621,7 @@ export class Animation implements IAnimationController {
     // Inside a wait, what is left of it is what start() waits.
     const waitEnd = this.waitEnd;
     if (this.index !== -1 && waitEnd > -Infinity) {
-      const left = waitEnd - this.manager.clock();
+      const left = waitEnd - this.manager.waitClock();
       this.delayFor = left > 0 ? left : 0;
     }
     this.waitEnd = -Infinity;

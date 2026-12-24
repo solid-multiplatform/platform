@@ -19,6 +19,11 @@ const BUFFER = 4;
 const NOMINAL_FRAME = 100 / 6;
 /** No animation frame requested and not yet run. */
 const NO_FRAME = -1;
+/**
+ * The longest wait a timer keeps (2^31 - 1 ms, about 24.8 days): hosts hold
+ * the delay in an int32, and a longer one runs at once.
+ */
+const MAX_TIMER = 2147483647;
 
 /** What the loop asks of its owner (the Renderer). */
 export interface LoopHost {
@@ -459,16 +464,21 @@ export class FrameLoop {
     }
     this.wakeTime = at;
     const serial = this.wakeSerial;
-    // One closure per arming, which is once per sleep at most.
-    this.wakeHandle = this.platform.setTimeout(() => {
-      if (serial !== this.wakeSerial) {
-        return;
-      }
-      this.wakeSerial++;
-      this.wakeTime = Infinity;
-      this.wakeHandle = undefined;
-      this.schedule();
-    }, ms);
+    // One closure per arming, which is once per sleep at most. A delay past
+    // the timer range wakes the loop early, which finds nothing due and
+    // arms the next timer.
+    this.wakeHandle = this.platform.setTimeout(
+      () => {
+        if (serial !== this.wakeSerial) {
+          return;
+        }
+        this.wakeSerial++;
+        this.wakeTime = Infinity;
+        this.wakeHandle = undefined;
+        this.schedule();
+      },
+      ms < MAX_TIMER ? ms : MAX_TIMER,
+    );
   }
 
   /** Cancel the wake timer, if one is armed. */

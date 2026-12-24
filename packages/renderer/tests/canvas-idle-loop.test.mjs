@@ -706,6 +706,94 @@ test('a pause waits for an animation inside its delay, an immediate one does not
   await assertAsleep(stage);
 });
 
+test('a second immediate pause holds a delay from the first', async (t) => {
+  const { renderer, stage, box } = await scene(t);
+  const node = box();
+  await settle();
+  const animation = node.animate({ x: 100 }, { duration: 50, delay: 1000 });
+  await assertWakes(stage, () => animation.start());
+  step();
+  wait(200);
+  renderer.pause({ immediate: true });
+  wait(800);
+  renderer.pause({ immediate: true });
+  wait(800);
+  await assertIdle();
+  renderer.resume();
+  // About 800 ms of the delay were left at the first pause, and are left now.
+  step();
+  step();
+  assert.equal(stage.loopAsleep, true, 'asleep in the rest of the delay');
+  assert.deepEqual(pending(), [0, 1]);
+  const left = timers[0].at + FRAME - now;
+  assert.ok(left > 700 && left < 800, 'delay left after the pauses: ' + left);
+  assert.equal(node.x, 0);
+  animation.stop();
+  await assertAsleep(stage);
+});
+
+/** The longest delay a browser's setTimeout keeps; a longer one runs at once. */
+const MAX_TIMER = 2 ** 31 - 1;
+
+test('a delay longer than a timer can hold arms the longest timer, and wakes once when it comes early', async (t) => {
+  const { stage, surface, box } = await scene(t);
+  const node = box();
+  await settle();
+  // 30 days: past the timer range, where a browser runs the timer at once.
+  const animation = node.animate(
+    { x: 100 },
+    { duration: 100, delay: 30 * 24 * 3600 * 1000 },
+  );
+  await assertWakes(stage, () => animation.start());
+  step();
+  assert.equal(stage.loopAsleep, true, 'asleep inside the delay');
+  assert.deepEqual(pending(), [0, 1], 'one wake timer');
+  assert.ok(timers[0].ms <= MAX_TIMER, 'timer ms ' + timers[0].ms);
+  // The capped timer comes long before the end: one tick finds nothing to
+  // do, draws nothing, and sleeps again on one timer for the rest.
+  const draws = surface.draws;
+  wait(timers[0].at - now);
+  assert.equal(frames.length, 1, 'the early timer asks for one frame');
+  deliver();
+  assert.equal(surface.draws, draws, 'nothing is drawn for it');
+  assert.equal(stage.loopAsleep, true);
+  assert.deepEqual(pending(), [0, 1], 'one timer for the rest');
+  assert.ok(timers[0].ms <= MAX_TIMER);
+  assert.equal(node.x, 0);
+  animation.stop();
+  await assertAsleep(stage);
+});
+
+test('stopping the earliest of two delays moves the wake to the other, and the last stop takes it back', async (t) => {
+  const { stage, box } = await scene(t);
+  const node = box();
+  const other = box();
+  await settle();
+  const soon = node.animate({ x: 100 }, { duration: 100, delay: 300 });
+  const later = other.animate({ x: 100 }, { duration: 100, delay: 1000 });
+  let start = 0;
+  await assertWakes(stage, () => {
+    start = now;
+    soon.start();
+    later.start();
+  });
+  step();
+  assert.equal(stage.loopAsleep, true, 'asleep inside both delays');
+  assert.deepEqual(pending(), [0, 1], 'one wake timer for both');
+  assert.ok(timers[0].at <= start + 300, 'the wake is for the first delay');
+  wait(100);
+  soon.stop();
+  assert.equal(stage.loopAsleep, true, 'the stop wakes nothing');
+  assert.deepEqual(pending(), [0, 1], 'still one wake timer');
+  assert.ok(
+    timers[0].at > start + 300 && timers[0].at <= start + 1000,
+    'the wake moved to the later delay: ' + (timers[0].at - start),
+  );
+  later.stop();
+  await assertAsleep(stage);
+  assert.equal(other.x, 0);
+});
+
 test('a font that finishes loading wakes the loop and its text is laid out', async (t) => {
   const { renderer, root, stage } = await scene(t);
   fontLoads.length = 0;

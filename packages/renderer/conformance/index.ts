@@ -1310,6 +1310,20 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
         equal(node.x, 100, 'x at the end of the resumed run');
       },
     );
+
+    // A timer holds at most 2^31 - 1 ms (about 24.8 days) and runs a longer
+    // one at once: a wake armed for such a delay as it is would run every
+    // frame.
+    add('a delay longer than a timer can hold schedules nothing', async (r) => {
+      const node = box(r, r.root, 20);
+      const controller = node
+        .animate({ x: 100 }, { duration: 50, delay: 30 * 24 * 3600 * 1000 })
+        .start();
+      await quiet('inside a delay past the timer range');
+      equal(node.x, 20, 'x inside the delay');
+      controller.stop();
+      await quiet('after stop() inside that delay');
+    });
   }
 
   add('a delay stands still while the renderer is paused', async (r) => {
@@ -1328,6 +1342,29 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
     await within(controller.waitUntilStopped(), PATIENCE, 'the end');
     equal(node.x, 100, 'x at the end');
   });
+
+  add(
+    'a run paused and started again while the renderer is paused keeps the rest of its delay',
+    async (r) => {
+      if (r.pause === undefined || r.resume === undefined) return;
+      const node = box(r, r.root, 20);
+      const controller = node
+        .animate({ x: 100 }, { duration: 50, delay: 600 })
+        .start();
+      await h.settle();
+      r.pause({ immediate: true });
+      // Longer than the delay: a run that measured its pause on a clock
+      // that went on through the renderer's would have none of it left.
+      await sleep(800);
+      controller.pause();
+      r.resume();
+      controller.start();
+      await h.settle();
+      equal(node.x, 20, 'x after the run came back inside a renderer pause');
+      await within(controller.waitUntilStopped(), PATIENCE, 'the end');
+      equal(node.x, 100, 'x at the end');
+    },
+  );
 
   if (h.gaps !== undefined)
     for (const name in h.gaps)
