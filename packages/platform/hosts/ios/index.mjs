@@ -7,6 +7,7 @@ import { liveDelegateHook } from '../apple/delegate.mjs';
 import { captureAppleLinks } from '../apple/links.mjs';
 import { captureAppleOrientation } from '../apple/orientation.mjs';
 import { bindMobileViewport } from '../nativescript/viewport.mjs';
+import { iosSoftKeyboard } from '../nativescript/ios-insets.mjs';
 import { bindSceneTouch } from '../nativescript/touch.mjs';
 import { runNativeApp } from '../nativescript/boot.mjs';
 import { bindIOSEdgeBack } from './back.mjs';
@@ -37,6 +38,7 @@ export function runIOS(loadApp, options = {}) {
           ),
         }),
         systemBars: phoneSystemBars(root, () => viewport?.refresh()),
+        softKeyboard: () => iosSoftKeyboard(root.ios),
         videoSurface: () =>
           import('../nativescript/video-surface.mjs').then((m) =>
             m.nativeVideoSurface(root, canvas),
