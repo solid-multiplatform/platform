@@ -6,7 +6,12 @@
  *   npx vitest run --config=vitest.webgl.config.ts --project=chromium tests/webgl/verify/overflow-text.test.tsx
  */
 import * as v from 'vitest';
-import { rootNode, type ElementNode } from '@solid-multiplatform/platform';
+import {
+  Config,
+  rootNode,
+  type ElementNode,
+} from '@solid-multiplatform/platform';
+import { resetOverflowAudit } from '../../../src/core/overflowAudit.ts';
 import { render, settle } from '../setup.js';
 import { auditScreen } from '../../verify/overflow.ts';
 
@@ -65,6 +70,49 @@ v.test(
     v.expect(report.textUnmeasured).toBe(0);
 
     await unmount(dispose, panel);
+  },
+);
+
+v.test(
+  'the development audit reports the text once it is measured',
+  async () => {
+    // The text is measured in a frame after the flush that mounted it; its
+    // `loaded` event lays its flex parent out again outside phase 2, and the
+    // next flush audits that layout.
+    Config.overflowAudit = 'warn';
+    resetOverflowAudit();
+    const warn = v.vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let panel!: ElementNode;
+    const dispose = render(() => (
+      <view
+        ref={panel}
+        x={100}
+        y={100}
+        width={600}
+        height={200}
+        color={0x000000ff}
+        display="flex"
+      >
+        <text contain="width" width={200} wordBreak="overflow" fontSize={30}>
+          {'A ' + WORD}
+        </text>
+      </view>
+    ));
+    try {
+      await settle();
+      const messages = warn.mock.calls.map((call) => String(call[0]));
+      v.expect(
+        messages.filter((m) => m.includes('overflows its text box')),
+      ).toHaveLength(1);
+      v.expect(messages[0]).toMatch(
+        /^\[overflow\] text "A Pneumono.*" overflows its text box by \d+ right: box 100,100 \d+x\d+ at text$/,
+      );
+    } finally {
+      warn.mockRestore();
+      Config.overflowAudit = false;
+      resetOverflowAudit();
+      await unmount(dispose, panel);
+    }
   },
 );
 

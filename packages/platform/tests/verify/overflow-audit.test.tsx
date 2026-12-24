@@ -233,8 +233,43 @@ v.describe('overflow audit: geometry', () => {
         bottom: 10,
         left: 0,
       });
+      unmount();
+
+      // A Row that clips its own fixed box moves the clip with its content
+      // when it scrolls, so what lies past the box is never shown: its own
+      // clip bounds the scroll axis again. 5 x 100 with the Row's gap of 30
+      // in a 300-wide box: the last three are cut off by 60, 190 and 320.
+      await mount(() => (
+        <Row width={300} height={40} clipping flexBoundary="fixed">
+          {[1, 2, 3, 4, 5].map(() => (
+            <view width={100} height={40} onEnter={noop} />
+          ))}
+        </Row>
+      ));
+      v.expect(auditScreen().findings.map((f) => f.by.right)).toEqual([
+        60, 190, 320,
+      ]);
     },
   );
+
+  v.it('a 100-deep chain composes every level', async () => {
+    const nest = (n: number): JSX.Element =>
+      n === 0 ? (
+        <view x={-150} width={10} height={10} onEnter={noop} />
+      ) : (
+        <view x={1} width={1000} height={1000}>
+          {nest(n - 1)}
+        </view>
+      );
+    await mount(() => (
+      <view width={1000} height={1000} clipping>
+        {nest(100)}
+      </view>
+    ));
+    const report = auditScreen();
+    v.expect(report.visited).toBe(103);
+    v.expect(rules(report)).toEqual(['cut-off:target by 0,0,0,50']);
+  });
 
   v.it(
     '(e) clipping margins [top, right, bottom, left] grow the clip',
@@ -655,6 +690,43 @@ v.describe('overflow audit: dev hook', () => {
       }
       v.expect(devOverflowAuditStats.runs).toBeGreaterThanOrEqual(5);
       v.expect(spy).toHaveBeenCalledTimes(3);
+      spy.mockRestore();
+    },
+  );
+
+  v.it(
+    'dev hook: unnamed findings with different content are each warned once',
+    async () => {
+      Config.overflowAudit = 'warn';
+      const spy = warn();
+      const [second, setSecond] = createSignal(false);
+      const [third, setThird] = createSignal(false);
+      const card = (x: number, text: string) => (
+        <view width={300} height={40} clipping>
+          <Label x={x} width={100} text={text} />
+        </view>
+      );
+      await mount(() => (
+        <view display="flex" flexDirection="column" width={1000}>
+          {card(250, 'First')}
+          {second() && card(260, 'Second')}
+          {third() && card(0, 'Third')}
+        </view>
+      ));
+      setSecond(true);
+      await settle();
+      // Laid out again with both still cut off: no repeat.
+      setThird(true);
+      await settle();
+      v.expect(
+        spy.mock.calls
+          .map((call) => String(call[0]))
+          .filter((m) => m.includes(' cut off ')),
+      ).toEqual([
+        '[overflow] text "First" cut off by 50 right: box 250,0 100x30 at text',
+        '[overflow] text "Second" cut off by 60 right: box 260,40 100x30 at text',
+      ]);
+      v.expect(devOverflowAuditStats.runs).toBeGreaterThanOrEqual(3);
       spy.mockRestore();
     },
   );

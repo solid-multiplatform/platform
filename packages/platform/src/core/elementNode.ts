@@ -82,7 +82,12 @@ let postMutationQueued = false;
 let nextActiveElement: ElementNode | null = null;
 let deferredFocusElement: ElementNode | null = null;
 const layoutQueue = new Set<ElementNode>();
-/** Development builds: the nodes phase 2 laid out, for the overflow audit. */
+/**
+ * Development builds: the nodes laid out since the last flush, for the
+ * overflow audit. updateLayout records them, so the layouts a text's
+ * `loaded` event and Virtual run outside phase 2 are audited at the next
+ * flush too.
+ */
 const laidOut: ElementNode[] = [];
 
 /**
@@ -201,7 +206,6 @@ function runPostMutation() {
     for (let i = queue.length - 1; i >= 0; i--) {
       const node = queue[i] as ElementNode;
       node.updateLayout();
-      if (isDev && Config.overflowAudit) laidOut.push(node);
     }
   }
   // Development builds report what this layout left outside its clip or
@@ -1889,6 +1893,8 @@ export class ElementNode {
       // its parent is cut to that room instead of painting over the edge.
       const textConstrained = constrainTextChildren(this);
       layoutQueue.delete(this);
+      if (isDev && Config.overflowAudit && laidOut[laidOut.length - 1] !== this)
+        laidOut.push(this);
       const onLayoutChanged =
         isFunction(this.onLayout) && this.onLayout.call(this, this);
 

@@ -11,12 +11,12 @@ that crops decoration is doing its job and is not reported. One walk over the
 `ElementNode` tree applies scale and rotation about the pivot, clip margins,
 scroll axes and the safe area. Its rules:
 
-| Rule            | Reported when                                                                                                                                          |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `cut-off`       | text or a pointer target leaves its clip (the viewport, narrowed by each `clipping` ancestor). Content past a scroll axis is exempt on that axis only. |
-| `spill`         | content not cut off leaves the nearest panel: a non-clipping ancestor that paints an opaque color, a gradient or a border.                             |
-| `unsafe`        | text or a pointer target that is on screen leaves the safe area. Tests only; the development audit skips it.                                           |
-| `text-overflow` | a contained text's measured lines run past its `maxWidth`, or past `maxHeight` with `contain="both"`.                                                  |
+| Rule            | Reported when                                                                                                                                                                                                                       |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cut-off`       | text or a pointer target leaves its clip (the viewport, narrowed by each `clipping` ancestor). Content past a scroll axis is exempt on that axis only, unless the scroller clips its own box (it moves that clip with its content). |
+| `spill`         | content not cut off leaves the nearest panel: a non-clipping ancestor that paints an opaque color, a gradient or a border.                                                                                                          |
+| `unsafe`        | text or a pointer target that is on screen leaves the safe area. Tests only; the development audit skips it.                                                                                                                        |
+| `text-overflow` | a contained text's measured lines run past its `maxWidth`, or past `maxHeight` with `contain="both"`.                                                                                                                               |
 
 Findings print as one line each, with a path through the named ancestors
 (`id`, then `data.testId`, then `componentName`):
@@ -61,10 +61,18 @@ Findings print as one line each, with a path through the named ancestors
 
 `Config.overflowAudit` is `'warn'` in a development build: after each layout
 the audit walks only the subtrees that layout touched and logs each new finding
-once (`'error'` logs with `console.error`; `false` turns it off). It skips the
-`unsafe` rule and nodes still animating to their layout. It adds no timer,
-microtask or listener, so an idle scene costs nothing. Production builds do
-not contain it; `prod-strip` below proves that for Vite.
+once, by rule, path and label (`'error'` logs with `console.error`; `false`
+turns it off). It skips the `unsafe` rule. It adds no timer, microtask or
+listener, so an idle scene costs nothing. Production builds do not contain it;
+`prod-strip` below proves that for Vite.
+
+It sees what a layout touched: flex containers (Row, Column, `display="flex"`),
+including the layout a text's measurement starts in its flex parent, and
+Virtual's window shifts. A subtree of absolutely positioned views that no
+layout touches is not audited in development; assert it with the helper. The
+skip of nodes still animating to their layout target takes effect once
+`ElementNode` keeps layout targets (layout-u01); until then the audit judges
+what is drawn.
 
 Set `data.overflowAuditIgnore = true` on a node that overflows on purpose (its
 subtree is skipped) and name it in the change that adds it.

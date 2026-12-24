@@ -338,7 +338,11 @@ function enter(node: ElementNode, level: number): void {
   // What the children get. A clip grows by its margins [top, right, bottom,
   // left], in root units, as the renderers apply them. A clipping node with
   // a rotation in its chain does not clip: the renderers fall back to the
-  // parent's clip.
+  // parent's clip. A scroller's own clip bounds its scroll axis again: a
+  // scroller that moves itself (a Row today) moves its clip with its
+  // content, so what lies past its box is never shown. Once the content
+  // node carries the scroll axis inside a clipping viewport, the exemption
+  // above covers the viewport's clip.
   let cL = jL;
   let cT = jT;
   let cR = jR;
@@ -728,10 +732,14 @@ export function formatOverflowFinding(f: OverflowFinding): string {
 
 // ---------------------------------------------------------------------------
 // Development hook. elementNode.ts calls it at the end of the layout phase
-// behind `isDev && Config.overflowAudit`, so production builds drop it.
+// behind `import.meta.env.DEV`, so production builds drop it.
 // ---------------------------------------------------------------------------
 
-/** Keys already reported; bounded. */
+/**
+ * Findings already reported, as `rule:path:label`; bounded. The label (the
+ * text, the ariaLabel) tells apart findings whose path is the same: in an
+ * app without ids or testIds most paths are just `text` or `target`.
+ */
 const warned = new Set<string>();
 const roots = new Set<ElementNode>();
 let hinted = false;
@@ -818,7 +826,7 @@ function warnNew(out: OverflowFinding[]): void {
   const log = Config.overflowAudit === 'error' ? console.error : console.warn;
   let fresh = 0;
   for (const finding of out) {
-    const key = finding.rule + ':' + finding.path;
+    const key = finding.rule + ':' + finding.path + ':' + finding.label;
     if (warned.has(key)) continue;
     if (warned.size >= 1000) warned.clear();
     warned.add(key);
