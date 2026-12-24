@@ -49,7 +49,11 @@ export function bindBrowserViewport(root: HTMLElement) {
     }
     // The visual viewport is the page less the keyboard, divided by the
     // zoom: measured in page pixels, so a zoomed page still reports it.
-    return visual ? Math.max(0, box.height - visual.height * visual.scale) : 0;
+    // Whole pixels: height * scale misses the page by a rounding error at
+    // most zooms, which would be a keyboard that is not there.
+    return visual
+      ? Math.max(0, Math.round(box.height - visual.height * visual.scale))
+      : 0;
   };
   const publish = (animation?: KeyboardAnimation) => {
     const box = root.getBoundingClientRect();

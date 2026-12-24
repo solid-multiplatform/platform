@@ -2,6 +2,7 @@
 // API where the browser has it, else through the visual viewport, which
 // reports the keyboard at any page zoom.
 import * as v from 'vitest';
+import { createEffect, createRoot } from 'solid-js';
 import { bindBrowserViewport } from '../src/hosts/web-services/viewport.js';
 import {
   keyboard,
@@ -162,5 +163,30 @@ v.describe('web viewport', () => {
     v.expect(visual.count()).toBe(0);
     v.expect(media.reduce((n, list) => n + list.count(), 0)).toBe(0);
     v.expect(observed).toBe(0);
+  });
+
+  v.it('a pinch zoom with no keyboard publishes no keyboard', () => {
+    const visual = new VisualViewport();
+    install('visualViewport', visual);
+    const dispose = bindBrowserViewport(root);
+    let runs = 0;
+    const stop = createRoot((stop) => {
+      createEffect(() => {
+        void keyboard();
+        runs++;
+      });
+      return stop;
+    });
+    // The visual viewport is the page divided by the zoom, and the product
+    // misses the page by a rounding error at some zooms (2.3: 1e-13 px).
+    for (const scale of [1.1, 1.5, 2.3, 3, 4.7]) {
+      visual.scale = scale;
+      visual.height = 844 / scale;
+      visual.dispatch('resize');
+      v.expect(keyboard().height).toBe(0);
+    }
+    v.expect(runs).toBe(1);
+    stop();
+    dispose();
   });
 });

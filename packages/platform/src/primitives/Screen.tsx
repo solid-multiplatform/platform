@@ -113,7 +113,7 @@ export function Screen(props: ScreenProps): JSX.Element {
         gap={(local.gap as number | undefined) ?? theme().spacing(6)}
         flexBoundary="fixed"
       >
-        <InsetScope consume={edges()} scale={frame().scale}>
+        <InsetScope consume={edges()} keyboard scale={frame().scale}>
           {local.children as JSX.Element}
         </InsetScope>
       </Column>

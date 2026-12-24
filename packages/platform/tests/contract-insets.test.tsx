@@ -77,6 +77,24 @@ v.describe('narrow signals', () => {
     },
   );
 
+  v.it('a reader of the breakpoint runs when the class changes, not the width', () => {
+    updateViewport(phone);
+    let runs = 0;
+    const dispose = createRoot((dispose) => {
+      createEffect(() => {
+        void breakpoint();
+        runs++;
+      });
+      return dispose;
+    });
+    updateViewport({ ...phone, width: 400 });
+    updateViewport({ ...phone, width: 500 });
+    v.expect(runs).toBe(1);
+    updateViewport({ ...phone, width: 700 });
+    v.expect([runs, breakpoint()]).toEqual([2, 'medium']);
+    dispose();
+  });
+
   v.it('a reader of one kind does not run when another kind changes', () => {
     updateViewport(phone);
     let runs = 0;
@@ -348,6 +366,36 @@ v.describe('consumption', () => {
     },
   );
 
+  v.it(
+    'a Screen handles the keyboard for its children, a dialog opened from it does not',
+    async () => {
+      updateViewport(phone);
+      let inScreen!: () => boolean;
+      let inModal!: () => boolean;
+      let runs = 0;
+      await mount(() => (
+        <Screen padding={8} safeAreaEdges={['top']}>
+          <Probe
+            onKeyboardHandled={(value) => (inScreen = value)}
+            onRun={() => runs++}
+          />
+          <Modal visible label="Dialog">
+            <Probe onKeyboardHandled={(value) => (inModal = value)} />
+          </Modal>
+        </Screen>
+      ));
+      v.expect(useInsets().keyboardHandled()).toBe(false);
+      v.expect(inScreen()).toBe(true);
+      v.expect(inModal()).toBe(false);
+      // The Screen's frame follows the keyboard; what it passes on does not.
+      v.expect(runs).toBe(1);
+      updateViewport({ ...phone, keyboard: { height: 300 } });
+      updateViewport({ ...phone, keyboard: { height: 0 } });
+      await waitForUpdate();
+      v.expect(runs).toBe(1);
+    },
+  );
+
   v.it('an InsetScope follows the window as it changes', async () => {
     updateViewport(phone);
     let area!: () => Insets;
@@ -365,9 +413,19 @@ v.describe('consumption', () => {
 function Probe(props: {
   onInsets?(value: Insets): void;
   onEnvironment?(value: () => Insets): void;
+  onKeyboardHandled?(value: () => boolean): void;
+  onRun?(): void;
 }) {
   const environment = useInsets();
   props.onInsets?.(environment.safeArea());
   props.onEnvironment?.(environment.safeArea);
+  props.onKeyboardHandled?.(environment.keyboardHandled);
+  if (props.onRun) {
+    createEffect(() => {
+      void environment.safeArea();
+      void environment.keyboardHandled();
+      props.onRun!();
+    });
+  }
   return null;
 }
