@@ -58,13 +58,18 @@ solid-desktop --script app.js myapp://open/7   # the same, with the app's argume
 solid-desktop --headless job.js   # no window, no GL
 solid-desktop --first-frame-exit app.hbc  # prints that a frame was presented, then ends
 solid-desktop --compile app.js app.hbc
-solid-desktop --version
-solid-desktop --diagnostics       # the SDL in it, linked how, with which video drivers
+solid-desktop --version           # the version and the commit it was built from
+solid-desktop --diagnostics       # the commit, the SDL in it, linked how, with which video drivers
+SOLID_DESKTOP_STATS=1 solid-desktop app.hbc   # frame statistics on SIGUSR1 and at exit
 ```
 
 An app is one script. `../cli/bundle.mjs` makes it from an entry module (Node and esbuild at build time only) and, with `--bytecode`, compiles it with this executable. Assets are files next to the script: a relative path an app loads (`fonts/a.png`) is read from the script's directory, wherever that is. `../src` is the module the entry imports: the renderer's platform adapter over what this runtime provides.
 
 What follows the script on the command line is the app's (`__solid.args`); the `links` service gives an app the first of them that is a URL.
+
+`build.rs` records the commit (`git rev-parse --short=12 HEAD`) when the source is a checkout of this repository, and `unknown` otherwise (no git, or a packaged source tree inside another repository); `--version` prints `solid-desktop <version> <commit>` and `--diagnostics` a `commit` line.
+
+With `SOLID_DESKTOP_STATS=1` the runtime counts loop wakeups, frames, presents, missed frames (an interval of an animation over one and a half periods) and histograms of frame interval and frame work, and prints one line `SOLID_STATS {"ms":..,"wakeups":..,"frames":..,"presents":..,"missed":..,"periodMs":..,"intervalMs":{"count","p50","p90","p99","max"},"workMs":{..}}` on SIGUSR1 (Unix) and as it exits; each line covers the time since the previous one. A thread of its own waits for the signal, so asking does not wake the loop. Without the variable nothing is recorded and no thread is started (`src/stats.rs`). The device lab reads this line; `../tests/perf` checks it.
 
 ## Packaged apps
 
@@ -102,7 +107,7 @@ A script that throws while it starts ends the process with status 1. Later error
 - `__solid.notifications`: the desktop's notification service on the session bus (`org.freedesktop.Notifications`): `available()` asks the bus whether anything provides it, which the host does once as it starts so that `notifications` is absent where nothing does; `show` makes the call on a worker thread. Titles and bodies only: what the user does with a notification is not reported, because nothing listens on the bus. The `notifications` cargo feature, on by default, Linux only; 0.3 MB beside accessibility, whose D-Bus client it shares.
 - `__solid.network`: NetworkManager on the system bus: `available()` (is it running: asked once as the host starts, so that `connectivity` is absent where it is not), `state()` and `watch(callback)`. `watch` starts one thread that sleeps on the bus until NetworkManager's `StateChanged` signal; nothing asks again. Online means NetworkManager's "connected, internet reachable" (state 70). The `connectivity` cargo feature, on by default, Linux only; 0.2 MB.
 - `__solid.secrets`: the freedesktop Secret Service on the session bus (`org.freedesktop.secrets`), behind `secureStorage`: `available()` asks the bus whether anything provides it, once as the host starts, so that `secureStorage` is absent where the service is not. `get`, `set` and `remove` run on a worker thread; a plain session is opened on the first use and reused. Items carry `service=solid-platform`, `app=<namespace>` and `account=<key>`, so one app's keys cannot collide with another's. A value is passed to and from the keyring and never written to a file or logged here. A locked collection, or anything the service wants confirmed at a prompt, is an error: no keyring prompt is shown. The `secure-storage` cargo feature, on by default, Linux only; it shares the D-Bus client with accessibility.
-- `__solid.appDir`, `args`, `exit` and `stats` (the loop's counters, for tests). With `SOLID_DESKTOP_TEST` set, `__solid.test` puts made-up input on SDL's queue (`src/testing.rs`).
+- `__solid.appDir`, `args`, `exit` and `stats` (the loop's counters, for tests, with the display's `periodMs` and whether the swap is taken to wait for it, `vsync`). With `SOLID_DESKTOP_TEST` set, `__solid.test` puts made-up input and window events (minimized, hidden, occluded, shown, exposed, display changed, ...) on SDL's queue (`src/testing.rs`); SDL's own window flags do not change.
 
 `__solid` is the host module's interface, not an app's: apps use the platform's APIs, which `../src` implements over it (`desktopHost()`, the services, and the web-standard globals Hermes lacks).
 
@@ -131,15 +136,21 @@ It is the `accessibility` cargo feature, on by default; it adds 2.6 MB, most of 
 
 Nothing in the runtime polls. The loop waits in `SDL_WaitEvent`, with a timeout only while a timer or a paced frame is due; worker threads wait on their queue; a finished job wakes the loop with an SDL event. A run without a window uses no SDL at all and waits on a condition variable, because SDL's wait polls every millisecond when it has no window to wait on.
 
-One wake remains that is not the runtime's: an SDL built with D-Bus support, as distributions build it, returns from its wait every three seconds to pump D-Bus (`DBUS_POLL_INTERVAL_NS` in SDL's `SDL_events.c`). It runs no JavaScript and does not reach the loop's counters, but the process does wake. It goes away with a statically linked SDL built without D-Bus, or when SDL waits on the D-Bus socket instead.
+One wake remains that is not the runtime's: an SDL built with D-Bus support, as distributions build it, returns from its wait every three seconds to pump D-Bus (`DBUS_POLL_INTERVAL_NS` in `SDL_events_get_polling_interval`, SDL 3.4's `SDL_events.c`), whether or not there is a bus. It runs no JavaScript and does not reach the loop's counters, but the process does wake. It goes away with an SDL built without D-Bus, or when SDL waits on the D-Bus socket instead. Measured from outside on the settled gallery under Xvfb (`voluntary_ctxt_switches` of every thread in `/proc/<pid>/task`, 10 s): the main thread 4 times, 3.0 s apart, with a session bus and without one; the other 47 threads not at all.
 
-Frames are paced by the buffer swap when it waits for the display, and by the clock otherwise (a frame that drew nothing, a driver without vertical sync), so a chain of animation frames never spins.
+## Frame pacing
+
+A frame runs only when JavaScript asked for one (`requestAnimationFrame`), at most once per display refresh and only while the window can be seen (`src/pacing.rs`, unit-tested on a simulated clock):
+
+- A frame that reached the screen is paced by the buffer swap when the swap waits for the display. Every other frame (it drew nothing, the swap does not wait, no window) is paced by the clock on an ideal timeline: due a whole period after the previous one was due, so the loop's own latency does not add up (a period after the previous start, with waits rounded up to whole milliseconds, ran 57 frames a second at 60 Hz). A frame more than a period late starts the timeline again rather than catching up in a burst. Waits are SDL's whole milliseconds; a frame may start half a millisecond early, which makes its time round to the nearest millisecond, and a timer is never early.
+- Whether the swap waits starts as what the swap interval reports and is watched: four presented frames in a row under half a period apart hand pacing to the clock (a software rasterizer, sync forced off). That is decided afresh, and the display's period read again, when the window moves to another display or the display's mode changes (`SDL_EVENT_WINDOW_DISPLAY_CHANGED`, `SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED`), and when the window is restored, shown or exposed.
+- While the window is minimized, hidden or occluded (as its events say; SDL's flags are read once, at start) requested frames are held, not run and not waited for, so the loop sleeps; they run when the window is back. Timers go on. Nothing is throttled to a slower rate: there is no timer for it.
 
 ## Layout
 
 - `src/glue.cpp`: creates the Hermes VM, runs source or bytecode, compiles, drains promise jobs.
 - `src/napi.rs`: the Node-API functions the host uses.
-- `src/runtime.rs`: the event loop, timers and animation frames.
+- `src/runtime.rs`: the event loop, timers and animation frames. `src/pacing.rs`: when a frame may run. `src/stats.rs`: `SOLID_DESKTOP_STATS`.
 - `src/input.rs`, `src/keys.rs`, `src/window.rs`: input, key names, the window and clipboard.
 - `src/system.rs`, `src/storage.rs`, `src/dialog.rs`, `src/http.rs`: what the services are made of.
 - `src/a11y.rs`: the scene's semantics for assistive technology.

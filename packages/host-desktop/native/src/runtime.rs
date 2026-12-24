@@ -4,14 +4,16 @@
 //! JavaScript gets `setTimeout`, `setInterval` and their `clear` functions,
 //! `requestAnimationFrame`, `cancelAnimationFrame` and `performance.now`. A
 //! frame runs only when JavaScript asked for one, at most once per display
-//! refresh, and the window is presented only after a turn that drew.
+//! refresh and only while the window can be seen (`pacing.rs`), and the
+//! window is presented only after a turn that drew.
 //!
 //! A turn of the loop: wait; drain the system's events and hand them to
 //! JavaScript in one call (`input.rs`); run finished jobs, due timers and a
 //! frame; present.
 
 use crate::napi::*;
-use crate::{gl, input, window, worker};
+use crate::pacing::{self, Pacing, Window};
+use crate::{gl, input, stats, window, worker};
 use sdl3_sys::everything::*;
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -40,47 +42,6 @@ struct Timer {
     callback: napi_ref,
 }
 
-/// When the next frame may start. A presented frame is paced by the buffer
-/// swap, which waits for the display; a frame that drew nothing, a display
-/// without vertical sync and a loop without a window are paced by the clock,
-/// so that a chain of animation frames never spins.
-struct Pacing {
-    /// One display refresh, in nanoseconds.
-    period: u64,
-    /// The swap waits for the display. Cleared for good when it evidently
-    /// does not (a software rasterizer, a driver with sync forced off).
-    vsync: bool,
-    last_start: u64,
-    last_presented: bool,
-    /// Presented frames in a row that started under half a period apart.
-    short: u8,
-}
-
-impl Pacing {
-    fn due(&self) -> u64 {
-        if self.vsync && self.last_presented {
-            return 0;
-        }
-        self.last_start + self.period
-    }
-
-    fn started(&mut self, now: u64) {
-        if self.vsync && self.last_presented {
-            // With working sync two presented frames cannot start half a
-            // refresh apart, let alone four times running.
-            if now - self.last_start < self.period / 2 {
-                self.short += 1;
-                if self.short == 4 {
-                    self.vsync = false;
-                }
-            } else {
-                self.short = 0;
-            }
-        }
-        self.last_start = now;
-    }
-}
-
 pub struct Loop {
     next_id: u32,
     timers: Vec<Timer>,
@@ -98,7 +59,7 @@ thread_local! {
         next_id: 0,
         timers: Vec::new(),
         frames: Vec::new(),
-        pacing: Pacing { period: 1_000_000_000 / 60, vsync: false, last_start: 0, last_presented: false, short: 0 },
+        pacing: Pacing::new(),
         exit: None,
         wakeups: 0,
         frames_run: 0,
@@ -233,18 +194,54 @@ unsafe extern "C" fn exit(env: napi_env, info: napi_callback_info) -> napi_value
     undefined(env)
 }
 
-/// What the loop has done so far, for tests: `{ wakeups, frames, presents }`.
-unsafe extern "C" fn stats(env: napi_env, _info: napi_callback_info) -> napi_value {
-    let (wakeups, frames, presents) = LOOP.with(|l| {
+/// What the loop has done so far, for tests: `{ wakeups, frames, presents,
+/// periodMs, vsync }`; the last two are how frames are paced now.
+unsafe extern "C" fn loop_stats(env: napi_env, _info: napi_callback_info) -> napi_value {
+    let (wakeups, frames, presents, period, vsync) = LOOP.with(|l| {
         let l = l.borrow();
-        (l.wakeups, l.frames_run, l.presents)
+        (l.wakeups, l.frames_run, l.presents, l.pacing.period(), l.pacing.vsync())
     });
     let mut object = ptr::null_mut();
     napi_create_object(env, &mut object);
     napi_set_named_property(env, object, c"wakeups".as_ptr(), number(env, wakeups as f64));
     napi_set_named_property(env, object, c"frames".as_ptr(), number(env, frames as f64));
     napi_set_named_property(env, object, c"presents".as_ptr(), number(env, presents as f64));
+    napi_set_named_property(env, object, c"periodMs".as_ptr(), number(env, milliseconds(period)));
+    napi_set_named_property(env, object, c"vsync".as_ptr(), boolean(env, vsync));
     object
+}
+
+/// The refresh period of the display the window is on, if it says.
+unsafe fn display_period(window: *mut SDL_Window) -> Option<u64> {
+    let mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
+    let rate = if mode.is_null() { 0.0 } else { (*mode).refresh_rate };
+    (rate >= 1.0).then(|| (1_000_000_000.0 / rate as f64) as u64)
+}
+
+/// What an event of the window means to pacing, if anything. The state comes
+/// from events alone, as SDL's own flags do; they are read once, at install.
+unsafe fn observe(event: &SDL_Event, window: *mut SDL_Window) {
+    let change = match SDL_EventType(event.r#type) {
+        SDL_EVENT_WINDOW_MINIMIZED => Window::Minimized,
+        SDL_EVENT_WINDOW_RESTORED | SDL_EVENT_WINDOW_MAXIMIZED => Window::Restored,
+        SDL_EVENT_WINDOW_HIDDEN => Window::Hidden,
+        SDL_EVENT_WINDOW_SHOWN => Window::Shown,
+        SDL_EVENT_WINDOW_OCCLUDED => Window::Occluded,
+        SDL_EVENT_WINDOW_EXPOSED => Window::Exposed,
+        SDL_EVENT_WINDOW_DISPLAY_CHANGED | SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED => {
+            Window::Display(display_period(window))
+        }
+        _ => return,
+    };
+    let held = LOOP.with(|l| {
+        let pacing = &mut l.borrow_mut().pacing;
+        let was = pacing.visible();
+        pacing.window(change);
+        was && !pacing.visible()
+    });
+    if held && stats::enabled() {
+        stats::held();
+    }
 }
 
 /// Installs the loop's globals and the `__solid` host object, which it
@@ -262,18 +259,25 @@ pub unsafe fn install(env: napi_env, engine: *mut c_void, global: napi_value, wi
     define_function(env, performance, c"now", performance_now);
     let host = define_object(env, global, c"__solid");
     define_function(env, host, c"exit", exit);
-    define_function(env, host, c"stats", stats);
+    define_function(env, host, c"stats", loop_stats);
     if !window.is_null() {
         // Present on the display's refresh: this is what paces drawn frames.
         let mut interval = 0;
         let synced = SDL_GL_SetSwapInterval(1) && SDL_GL_GetSwapInterval(&mut interval) && interval != 0;
-        let mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
-        let rate = if mode.is_null() { 0.0 } else { (*mode).refresh_rate };
+        let period = display_period(window);
+        // Whether the window can be seen, once; its events say from now on.
+        let flags = SDL_GetWindowFlags(window);
         LOOP.with(|l| {
             let pacing = &mut l.borrow_mut().pacing;
-            pacing.vsync = synced;
-            if rate >= 1.0 {
-                pacing.period = (1_000_000_000.0 / rate as f64) as u64;
+            pacing.install(synced, period);
+            for (flag, change) in [
+                (SDL_WINDOW_MINIMIZED, Window::Minimized),
+                (SDL_WINDOW_HIDDEN, Window::Hidden),
+                (SDL_WINDOW_OCCLUDED, Window::Occluded),
+            ] {
+                if flags.0 & flag.0 != 0 {
+                    pacing.window(change);
+                }
             }
         });
     }
@@ -293,8 +297,9 @@ unsafe fn wait(windowed: bool, deadline: Option<u64>, event: &mut SDL_Event) -> 
     match remaining {
         None => SDL_WaitEvent(event),
         Some(0) => SDL_PollEvent(event),
-        // Rounded up to SDL's milliseconds: waking early would only wait again.
-        Some(ns) => SDL_WaitEventTimeout(event, ns.div_ceil(1_000_000).min(i32::MAX as u64) as i32),
+        // In SDL's milliseconds, rounded up: a frame's deadline allows for
+        // that (`pacing::SLACK`), and a timer is never early.
+        Some(ns) => SDL_WaitEventTimeout(event, pacing::wait_ms(ns).min(i32::MAX as u64) as i32),
     }
 }
 
@@ -308,10 +313,12 @@ pub unsafe fn run(env: napi_env) -> i32 {
             return code;
         }
         // The next thing with a time: a requested frame or a timer. Without
-        // either the loop sleeps until the system or a job wakes it.
+        // either, or with frames held while the window is out of sight, the
+        // loop sleeps until the system or a job wakes it.
         let (frame_at, timer_at) = LOOP.with(|l| {
             let l = l.borrow();
-            ((!l.frames.is_empty()).then(|| l.pacing.due()), l.timers.iter().map(|t| t.due).min())
+            let frame_at = if l.frames.is_empty() { None } else { l.pacing.wake_at() };
+            (frame_at, l.timers.iter().map(|t| t.due).min())
         });
         let deadline = match (frame_at, timer_at) {
             (Some(a), Some(b)) => Some(a.min(b)),
@@ -319,6 +326,9 @@ pub unsafe fn run(env: napi_env) -> i32 {
         };
         let mut pending = wait(!window.is_null(), deadline, &mut event);
         LOOP.with(|l| l.borrow_mut().wakeups += 1);
+        if stats::enabled() {
+            stats::wakeup();
+        }
 
         // Everything the system has for this turn, then one call into
         // JavaScript with all of it.
@@ -326,6 +336,7 @@ pub unsafe fn run(env: napi_env) -> i32 {
             #[cfg(all(feature = "accessibility", target_os = "linux"))]
             crate::a11y::observe(&event);
             crate::chrome::observe(&event);
+            observe(&event, window);
             input::collect(&event);
             pending = SDL_PollEvent(&mut event);
         }
@@ -376,7 +387,7 @@ pub unsafe fn run(env: napi_env) -> i32 {
         let now = now_ns();
         let frames = LOOP.with(|l| {
             let mut l = l.borrow_mut();
-            if l.frames.is_empty() || l.pacing.due() > now {
+            if l.frames.is_empty() || !l.pacing.ready(now) {
                 return Vec::new();
             }
             l.pacing.started(now);
@@ -397,7 +408,15 @@ pub unsafe fn run(env: napi_env) -> i32 {
             let mut l = l.borrow_mut();
             l.presents += present as u64;
             if framed {
-                l.pacing.last_presented = present;
+                l.pacing.presented(present);
+            }
+            if stats::enabled() {
+                if framed {
+                    stats::frame(now, now_ns(), !l.frames.is_empty(), l.pacing.period());
+                }
+                if present {
+                    stats::present();
+                }
             }
         });
         if present && EXIT_AFTER_FIRST_FRAME.load(Ordering::Relaxed) {

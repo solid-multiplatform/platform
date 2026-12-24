@@ -21,9 +21,11 @@ mod napi;
 mod network;
 #[cfg(all(feature = "notifications", target_os = "linux"))]
 mod notify;
+mod pacing;
 mod runtime;
 #[cfg(all(feature = "secure-storage", target_os = "linux"))]
 mod secrets;
+mod stats;
 mod storage;
 mod system;
 mod testing;
@@ -52,6 +54,9 @@ the window system's decorations, custom and hidden create a borderless window
 whose scene draws its own. The packaging step writes the same setting to
 resources/app.json, which is read before SDL starts; an explicit flag wins.";
 
+/// The commit this executable was built from (`build.rs`), or `unknown`.
+const COMMIT: &str = env!("SOLID_DESKTOP_COMMIT");
+
 /// Whether SDL is part of this executable or a library the system supplies.
 const SDL_LINKAGE: &str = if cfg!(feature = "static-sdl") { "static" } else { "dynamic" };
 
@@ -60,6 +65,7 @@ const SDL_LINKAGE: &str = if cfg!(feature = "static-sdl") { "static" } else { "d
 /// start here: nothing is initialised.
 unsafe fn diagnostics() -> ! {
     println!("solid-desktop {}", env!("CARGO_PKG_VERSION"));
+    println!("commit {COMMIT}");
     println!("target {}-{}", std::env::consts::OS, std::env::consts::ARCH);
     let version = SDL_GetVersion();
     println!("sdl {}.{}.{} {SDL_LINKAGE}", version / 1_000_000, version / 1000 % 1000, version % 1000);
@@ -234,11 +240,13 @@ unsafe fn compile(input: &str, output: &str) -> ! {
 fn main() {
     // The clock starts with the process: `performance.now()` counts from here.
     runtime::now_ns();
+    // Before any thread starts: it decides which thread receives SIGUSR1.
+    stats::install();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["--compile", input, output] => unsafe { compile(input, output) },
         ["--version"] => {
-            println!("solid-desktop {}", env!("CARGO_PKG_VERSION"));
+            println!("solid-desktop {} {COMMIT}", env!("CARGO_PKG_VERSION"));
             exit(0);
         }
         // `--diagnostics` may be told the title bar mode the next run would
@@ -357,6 +365,9 @@ fn main() {
         napi_close_handle_scope(env, scope);
         if code == 0 {
             code = runtime::run(env);
+        }
+        if stats::enabled() {
+            stats::report();
         }
         // No teardown: the process is ending, and worker threads may still
         // hold what a tidy shutdown would free.
