@@ -79,6 +79,41 @@ function fakeAndroid({ width, height, bars = zero, cutout = zero }) {
 
 const noSettings = () => ({});
 
+/**
+ * `NSNotificationCenter.defaultCenter` as tvOS has it, with the observers it
+ * holds, and Reduce Motion at `reduced`.
+ */
+function fakeTVOS(reduced = false) {
+  const observers = new Map();
+  const mainQueue = {};
+  const settings = { reduced };
+  globalThis.UIAccessibilityIsReduceMotionEnabled = () => settings.reduced;
+  globalThis.UIAccessibilityReduceMotionStatusDidChangeNotification =
+    'UIAccessibilityReduceMotionStatusDidChangeNotification';
+  globalThis.NSOperationQueue = { mainQueue };
+  globalThis.NSNotificationCenter = {
+    defaultCenter: {
+      addObserverForNameObjectQueueUsingBlock(name, _object, queue, block) {
+        assert.equal(queue, mainQueue);
+        const token = {};
+        observers.set(token, { name, block });
+        return token;
+      },
+      removeObserver(token) {
+        assert.equal(observers.delete(token), true);
+      },
+    },
+  };
+  return {
+    settings,
+    names: () => [...observers.values()].map(({ name }) => name),
+    post(name) {
+      for (const observer of [...observers.values()])
+        if (observer.name === name) observer.block({ name });
+    },
+  };
+}
+
 test('Android TV reports the window insets in scene units and keeps the scene', () => {
   Config.rendererOptions = {};
   const root = fakeRoot(
@@ -168,7 +203,7 @@ test('an app design size and pixel ratio are the units of the insets', () => {
 
 test('tvOS reports the overscan safe area and follows UIKit changes', () => {
   Config.rendererOptions = {};
-  globalThis.UIAccessibilityIsReduceMotionEnabled = () => false;
+  const tvos = fakeTVOS();
   const ios = {
     bounds: { size: { width: 1920, height: 1080 } },
     safeAreaInsets: { top: 60, right: 80, bottom: 60, left: 80 },
@@ -203,13 +238,43 @@ test('tvOS reports the overscan safe area and follows UIKit changes', () => {
   assert.deepEqual(viewport().safeArea, zero);
 
   assert.deepEqual([...root.listeners.keys()], ['layoutChanged']);
+  assert.deepEqual(tvos.names(), [
+    'UIAccessibilityReduceMotionStatusDidChangeNotification',
+  ]);
   stop();
   assert.equal(released, true);
   assert.equal(root.listeners.size, 0);
+  assert.deepEqual(tvos.names(), []);
+});
+
+test('tvOS follows a Reduce Motion change, which comes without a layout', () => {
+  // Before, the binding read the setting on layout only: switching it in
+  // Settings while the app ran changed nothing until the next layout.
+  Config.rendererOptions = {};
+  const tvos = fakeTVOS(false);
+  const root = fakeRoot({
+    ios: {
+      bounds: { size: { width: 1920, height: 1080 } },
+      safeAreaInsets: { top: 60, right: 80, bottom: 60, left: 80 },
+    },
+  });
+  const stop = bindTVViewport(root, 'apple-tv', noSettings, () => () => {});
+  assert.equal(viewport().reducedMotion, false);
+  tvos.settings.reduced = true;
+  tvos.post('UIAccessibilityReduceMotionStatusDidChangeNotification');
+  assert.equal(viewport().reducedMotion, true);
+  tvos.settings.reduced = false;
+  tvos.post('UIAccessibilityReduceMotionStatusDidChangeNotification');
+  assert.equal(viewport().reducedMotion, false);
+  stop();
+  assert.deepEqual(tvos.names(), []);
+  tvos.settings.reduced = true;
+  tvos.post('UIAccessibilityReduceMotionStatusDidChangeNotification');
+  assert.equal(viewport().reducedMotion, false);
 });
 
 test('tvOS reports the ratio the renderer draws at', () => {
-  globalThis.UIAccessibilityIsReduceMotionEnabled = () => false;
+  fakeTVOS();
   const root = () =>
     fakeRoot({
       ios: {

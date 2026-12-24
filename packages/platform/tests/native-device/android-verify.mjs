@@ -24,6 +24,18 @@ import { idleCheck } from './android-idle.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** A USB boot keyboard's HID report descriptor: 8-byte reports. */
+const BOOT_KEYBOARD = [
+  0x05, 0x01, 0x09, 0x06, 0xa1, 0x01, 0x05, 0x07, 0x19, 0xe0, 0x29, 0xe7, 0x15,
+  0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02, 0x95, 0x01, 0x75, 0x08,
+  0x81, 0x01, 0x95, 0x05, 0x75, 0x01, 0x05, 0x08, 0x19, 0x01, 0x29, 0x05, 0x91,
+  0x02, 0x95, 0x01, 0x75, 0x03, 0x91, 0x01, 0x95, 0x06, 0x75, 0x08, 0x15, 0x00,
+  0x25, 0x65, 0x05, 0x07, 0x19, 0x00, 0x29, 0x65, 0x81, 0x00, 0xc0,
+];
+/** The HID usages of a keyboard's Right and Left arrows (DPAD_RIGHT, DPAD_LEFT). */
+const KEYBOARD_RIGHT = 0x4f;
+const KEYBOARD_LEFT = 0x50;
+
 /** Polls `read` until it returns something truthy; throws `what` at the bound. */
 async function until(what, read, timeout = 15000, interval = 250) {
   const end = Date.now() + timeout;
@@ -137,6 +149,41 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
   const events = (name) => app.read(name)?.value?.events ?? [];
   /** A later step's answer proves the app handled everything sent before. */
   const settled = () => app.step('available', { names: 'links' });
+  /**
+   * Holds a key of a USB keyboard for `ms`: `hid` makes the keyboard through
+   * /dev/uhid, so the key is real input, which Android repeats itself as it
+   * does a remote's. `input keyevent` cannot hold a key: Android does not
+   * repeat injected keys, and `--duration` sends one repeat. Returns at
+   * once; the keyboard is plugged in for 1.5 s before the press, and
+   * removed after the release.
+   */
+  const holdKey = (usage, ms) => {
+    const file = '/data/local/tmp/probe-hold-key.json';
+    const report = (key) => ({
+      id: 1,
+      command: 'report',
+      report: [0, 0, key, 0, 0, 0, 0, 0],
+    });
+    const delay = (duration) => ({ id: 1, command: 'delay', duration });
+    const script = [
+      {
+        id: 1,
+        command: 'register',
+        name: 'Probe keyboard',
+        vid: 0x18d1,
+        pid: 0x4ee7,
+        bus: 'usb',
+        descriptor: BOOT_KEYBOARD,
+      },
+      delay(1500),
+      report(usage),
+      delay(ms),
+      report(0),
+      delay(200),
+    ];
+    shell(`echo '${script.map((e) => JSON.stringify(e)).join(' ')}' > ${file}`);
+    shell(`sh -c 'hid ${file}' >/dev/null 2>&1 &`);
+  };
 
   /**
    * The TV scene's viewport: its 1920x1080 design at the display's pixels per
@@ -530,13 +577,24 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       let detail = 'shared device: wifi and data left alone';
       const network = tryShell('dumpsys connectivity');
       const active = /Active default network: (\d+)/.exec(network)?.[1];
-      const ethernet = active && network.split('\n').some(line =>
-        line.includes('network{' + active + '}') && line.includes('Ethernet CONNECTED'));
+      const ethernet =
+        active &&
+        network
+          .split('\n')
+          .some(
+            (line) =>
+              line.includes('network{' + active + '}') &&
+              line.includes('Ethernet CONNECTED'),
+          );
       if (ethernet) {
         // The TV emulator has wired Ethernet and no telephony service.
         // Turning off Wi-Fi and mobile data cannot disconnect its eth0.
-        expect(await app.step('connectivity'), 'Ethernet online in the system but offline in the app');
-        detail = 'online on the active Ethernet network; callback registered and removed';
+        expect(
+          await app.step('connectivity'),
+          'Ethernet online in the system but offline in the app',
+        );
+        detail =
+          'online on the active Ethernet network; callback registered and removed';
       } else if (!shared) {
         const online = () => {
           shell('svc wifi enable');
@@ -781,10 +839,22 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
 
     async keyEvents() {
       const name = await record('keys');
+      // In touch mode a phone's first navigation key only leaves it, giving
+      // the canvas view focus; the next one reaches the scene.
+      if (form === 'phone') shell('input keyevent KEYCODE_DPAD_DOWN');
       shell('input keyevent KEYCODE_DPAD_DOWN');
       await until('keydown ArrowDown on the key target', () =>
         events(name).some(
           (event) => event.type === 'keydown' && event.key === 'ArrowDown',
+        ),
+      );
+      // A digit and a colour key, by their DOM names.
+      shell('input keyevent KEYCODE_1 KEYCODE_PROG_RED');
+      await until('keydown 1 and ColorF0Red on the key target', () =>
+        ['1', 'ColorF0Red'].every((key) =>
+          events(name).some(
+            (event) => event.type === 'keydown' && event.key === key,
+          ),
         ),
       );
       await until(
@@ -792,12 +862,51 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
         () => events(name).some((event) => event.shortcut === 'ArrowDown'),
         5000,
       );
+      // A held arrow repeats with Android's own repeats, and nothing
+      // repeats after its release.
+      const of = (key) => events(name).filter((event) => event.key === key);
+      const repeats = (key) =>
+        of(key).filter((event) => event.type === 'keydown' && event.repeat)
+          .length;
+      const released = (key) =>
+        of(key).at(-1)?.type === 'keyup' ? true : undefined;
+      holdKey(KEYBOARD_RIGHT, 1500);
+      await until('repeats of the held ArrowRight, then its keyup', () =>
+        repeats('ArrowRight') >= 5 ? released('ArrowRight') : undefined,
+      );
+      const right = of('ArrowRight').length;
+      await sleep(600);
+      expect(
+        of('ArrowRight').length === right,
+        'ArrowRight repeated after its keyup',
+      );
+      // Held while another activity takes the window: the key is released
+      // then, though its release goes to the other window.
+      holdKey(KEYBOARD_LEFT, 4000);
+      await until('repeats of the held ArrowLeft', () =>
+        repeats('ArrowLeft') >= 2 ? true : undefined,
+      );
+      shell('am start -a android.settings.SETTINGS >/dev/null');
+      await until(
+        'a keyup for ArrowLeft when the window lost focus',
+        () => released('ArrowLeft'),
+        3000,
+        100,
+      );
+      const left = of('ArrowLeft').length;
+      // The hold goes on in the other window; the probe hears none of it.
+      await sleep(4000);
+      await front();
+      expect(
+        of('ArrowLeft').length === left,
+        'ArrowLeft repeated after the window lost focus',
+      );
       await app.step('unsubscribe', { name: 'keys' });
       const count = events(name).length;
       shell('input keyevent KEYCODE_DPAD_DOWN');
       await settled();
       expect(events(name).length === count, 'an event arrived after dispose');
-      return 'DPAD_DOWN: keydown ArrowDown and the shortcut; none after dispose';
+      return `DPAD_DOWN: keydown ArrowDown and the shortcut; 1 and PROG_RED by name; ${repeats('ArrowRight')} native repeats of a keyboard's held Right, none after its keyup; a held Left released when Settings took the window; none after dispose`;
     },
     async download() {
       const stamp = Date.now();
@@ -1164,12 +1273,23 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
     // A system Back at the root returns to the preceding task. Arrange for
     // that task to be Home before asserting TYPE_RETURN_TO_HOME; an earlier
     // share or Settings probe can otherwise legitimately yield TYPE_CROSS_TASK.
-    const homeComponent = shell('cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME').trim().split('\n').at(-1);
+    const homeComponent = shell(
+      'cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME',
+    )
+      .trim()
+      .split('\n')
+      .at(-1);
     const homePackage = homeComponent.split('/')[0];
-    expect(homeComponent.includes('/'), 'could not resolve the launcher activity');
+    expect(
+      homeComponent.includes('/'),
+      'could not resolve the launcher activity',
+    );
     shell(`am force-stop ${id}`);
     shell('input keyevent KEYCODE_HOME');
-    await until('launcher foreground before the Back check', () => topActivity()[1] === homePackage);
+    await until(
+      'launcher foreground before the Back check',
+      () => topActivity()[1] === homePackage,
+    );
     await app.restart();
     const predictive = boot.sdk >= 33;
     const held = await record('back-hold');
@@ -1305,12 +1425,37 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       shell(`am force-stop ${id}`);
       shell(`run-as ${id} rm -f files/mobile-scene.json`);
       try {
-        shell(`am start -W -n ${id}/com.tns.NativeScriptActivity --ez solidLayoutProbe true`);
-        const report = await until('mobile scene layout and focus', () => {
-          const raw = tryShell(`run-as ${id} cat files/mobile-scene.json 2>/dev/null`);
-          try { return JSON.parse(raw); } catch { return false; }
-        }, 45000);
-        return checkMobileScene(report, Buffer.from(shell('screencap -p | base64'), 'base64'));
+        shell(
+          `am start -W -n ${id}/com.tns.NativeScriptActivity --ez solidLayoutProbe true`,
+        );
+        const report = await until(
+          'mobile scene layout and focus',
+          () => {
+            const raw = tryShell(
+              `run-as ${id} cat files/mobile-scene.json 2>/dev/null`,
+            );
+            try {
+              return JSON.parse(raw);
+            } catch {
+              return false;
+            }
+          },
+          45000,
+        );
+        // The report can be written while the system's splash screen still
+        // fades out over the scene (its "starting_reveal" animation), which
+        // tints the whole screenshot.
+        await until(
+          'the splash screen removed',
+          () =>
+            !tryShell('dumpsys SurfaceFlinger --list').includes(
+              `Splash Screen ${id}`,
+            ),
+        );
+        return checkMobileScene(
+          report,
+          Buffer.from(shell('screencap -p | base64'), 'base64'),
+        );
       } finally {
         await app.restart();
       }
