@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1274 cells: 98 features on 13 targets.
+1287 cells: 99 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 219   |
+| tested      | 220   |
 | device      | 27    |
-| preview     | 548   |
+| preview     | 560   |
 | in progress | 12    |
 | no          | 468   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 42     | 0      | 34      | 0           | 22  |
-| `tizen`           | 5      | 0      | 60      | 0           | 33  |
-| `webos`           | 6      | 0      | 59      | 0           | 33  |
-| `vizio`           | 5      | 0      | 59      | 0           | 34  |
-| `ps4`             | 6      | 0      | 59      | 0           | 33  |
-| `roku`            | 5      | 16     | 21      | 0           | 56  |
-| `android`         | 42     | 6      | 30      | 0           | 20  |
-| `android-tv`      | 25     | 5      | 33      | 0           | 35  |
-| `ios`             | 30     | 0      | 38      | 0           | 30  |
-| `apple-tv`        | 19     | 0      | 31      | 0           | 48  |
-| `desktop-linux`   | 34     | 0      | 22      | 4           | 38  |
-| `desktop-windows` | 0      | 0      | 51      | 4           | 43  |
-| `desktop-macos`   | 0      | 0      | 51      | 4           | 43  |
+| `web`             | 42     | 0      | 35      | 0           | 22  |
+| `tizen`           | 5      | 0      | 61      | 0           | 33  |
+| `webos`           | 6      | 0      | 60      | 0           | 33  |
+| `vizio`           | 5      | 0      | 60      | 0           | 34  |
+| `ps4`             | 6      | 0      | 60      | 0           | 33  |
+| `roku`            | 6      | 16     | 21      | 0           | 56  |
+| `android`         | 42     | 6      | 31      | 0           | 20  |
+| `android-tv`      | 25     | 5      | 34      | 0           | 35  |
+| `ios`             | 30     | 0      | 39      | 0           | 30  |
+| `apple-tv`        | 19     | 0      | 32      | 0           | 48  |
+| `desktop-linux`   | 34     | 0      | 23      | 4           | 38  |
+| `desktop-windows` | 0      | 0      | 52      | 4           | 43  |
+| `desktop-macos`   | 0      | 0      | 52      | 4           | 43  |
 
 ## Rendering backends
 
@@ -345,6 +345,7 @@ A command is `tested` for a target when a CI job runs it for that target and che
 | `solid-platform certify roku <metrics.json>`              | no      | no      | no      | no      | no      | preview | no      | no         | no      | no       | no            | no              | no            |
 | `solid-platform add video <release.tgz>`                  | preview | preview | preview | preview | preview | preview | tested  | tested     | tested  | tested   | preview       | preview         | preview       |
 | `solid-platform add desktop [<tarball> \| <url> \| none]` | no      | no      | no      | no      | no      | no      | no      | no         | no      | no       | tested        | preview         | preview       |
+| `solid-platform add target <target>`                      | preview | preview | preview | preview | preview | tested  | preview | preview    | preview | preview  | preview       | preview         | preview       |
 
 Notes:
 
@@ -356,6 +357,7 @@ Notes:
 - `solid-platform explain <target> <module>`, web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: The resolver has a unit test (tests/cli/variants.test.mjs); the command is not run for a target in CI.
 - `solid-platform package desktop`, desktop-linux, desktop-windows, desktop-macos: The `solid-platform` command is not run in CI; the host's `packageDesktop` is exercised by `packages/host-desktop/tests/package/run.mjs`, and the `Desktop packages` workflow runs only when started by hand.
 - `solid-platform add desktop [<tarball> | <url> | none]`, desktop-windows, desktop-macos: Resolution is unit-tested (`tests/cli/unit/add-desktop.test.mjs`); no CI job adds the host to an app on Windows or macOS.
+- `solid-platform add target <target>`, web, tizen, webos, vizio, ps4, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: Lists the target in a JSON config and writes the project `init` writes for it (`tests/cli/unit/scaffold.test.mjs`, `dispatch.test.mjs`); no CI job builds this target after adding it.
 
 ## Packaging
 
@@ -580,6 +582,7 @@ Notes:
 - `solid-platform add video <release.tgz>`, android, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; the Media3 player is asserted inside the APK, for the TV and the phone)
 - `solid-platform add video <release.tgz>`, ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; the added adapter plays a clip in a simulator)
 - `solid-platform add desktop [<tarball> | <url> | none]`, desktop-linux: packages/platform/tests/cli/desktop-smoke.sh (desktop-runtime.yml: linux; `add desktop <tgz>` installs the packed host into a generated app, which then builds and runs)
+- `solid-platform add target <target>`, roku: packages/platform/tests/cli/workspace-smoke.sh (test.yml: projects; an app that links the checkout adds roku, builds it and gets the channel zip)
 - Browser TV package (Tizen `.wgt`, webOS `.ipk`), webos: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; `package webos` makes the .ipk; it is extracted, its appinfo.json checked by tests/cli/tv-manifest-check.mjs and its app driven in Chromium, and the legacy .ipk is extracted and run in Chromium 38 to verify Canvas 2D drawing and activation)
 - Roku channel zip, roku: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; opens the zip and asserts its components)
 - Android debug APK, android, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; asserts the APK and its three ABI slices for the TV and the phone; not installed on a device in CI)

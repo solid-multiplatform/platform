@@ -2397,6 +2397,20 @@
               "note": "Resolution is unit-tested (`tests/cli/unit/add-desktop.test.mjs`); no CI job adds the host to an app on Windows or macOS."
             }
           }
+        },
+        {
+          "id": "cli-add-target",
+          "feature": "`solid-platform add target <target>`",
+          "default": {
+            "status": "preview",
+            "note": "Lists the target in a JSON config and writes the project `init` writes for it (`tests/cli/unit/scaffold.test.mjs`, `dispatch.test.mjs`); no CI job builds this target after adding it."
+          },
+          "cells": {
+            "roku": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/workspace-smoke.sh (test.yml: projects; an app that links the checkout adds roku, builds it and gets the channel zip)"
+            }
+          }
         }
       ]
     },
