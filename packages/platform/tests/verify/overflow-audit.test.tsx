@@ -28,7 +28,13 @@ import {
   overflowKeys,
   runOverflowMatrix,
 } from './overflow.ts';
-import { applyProfile, CORE_PROFILES, PROFILES, profile } from './profiles.ts';
+import {
+  applyProfile,
+  CORE_PROFILES,
+  PROFILES,
+  profile,
+  safeAreaOf,
+} from './profiles.ts';
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const settle = async () => {
@@ -98,7 +104,7 @@ v.describe('overflow audit: geometry', () => {
         try {
           await mount(() => (
             <view
-              y={p.safe.top + (p.chromeTop ?? 0)}
+              y={safeAreaOf(p).top}
               width={width()}
               height={40}
               onEnter={noop}

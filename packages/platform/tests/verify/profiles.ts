@@ -21,6 +21,7 @@ import {
   updateViewport,
   viewport,
   type Insets,
+  type ViewportInput,
 } from '../../src/sdk/viewport.ts';
 
 export type ProfileId =
@@ -51,11 +52,11 @@ export interface Profile {
   /** Logical scene units. */
   width: number;
   height: number;
-  /** Where text and pointer targets must stay. */
+  /** The host's safe area (`ViewportInput.safeArea`). */
   safe: Edges;
-  systemBars?: Edges;
-  cutout?: Edges;
-  /** The scene's own title bar (setChromeInset), added to the safe top. */
+  /** The inset kinds a host publishes for this device; a kind left out is 0. */
+  insets?: ViewportInput['insets'];
+  /** The scene's own title bar (setChromeInset). */
   chromeTop?: number;
   input: 'touch' | 'pointer' | 'remote';
   family: 'phone' | 'tablet' | 'tv' | 'desktop';
@@ -104,9 +105,25 @@ export function profile(id: ProfileId): Profile {
   return found;
 }
 
-/** The safe area a profile publishes: its own, below its title bar. */
+/**
+ * The safe area the viewport publishes for `p` (`insets('safeArea')`): per
+ * edge, the largest of its safe area, bars, title bar, cutout and overscan.
+ */
 export function safeAreaOf(p: Profile): Edges {
-  return { ...p.safe, top: p.safe.top + (p.chromeTop ?? 0) };
+  const k = p.insets ?? {};
+  const all = [
+    p.safe,
+    { ...NONE, top: p.chromeTop ?? 0 },
+    ...[k.statusBars, k.navigationBars, k.captionBar, k.displayCutout],
+    k.overscan,
+  ].filter((e): e is Edges => e !== undefined);
+  const edge = (side: keyof Edges) => Math.max(...all.map((e) => e[side]));
+  return {
+    top: edge('top'),
+    right: edge('right'),
+    bottom: edge('bottom'),
+    left: edge('left'),
+  };
 }
 
 /**
@@ -129,9 +146,8 @@ export function applyProfile(
     height: p.height,
     scale: 1,
     safeArea: p.safe,
-    systemBars: p.systemBars,
-    displayCutout: p.cutout,
-    keyboardInset: 0,
+    insets: p.insets ?? {},
+    keyboard: { height: 0 },
     reducedMotion: false,
   });
   return () => {
@@ -142,14 +158,15 @@ export function applyProfile(
     });
     setChromeInset(0);
     setTextScale(textScale);
+    // The groups are derived; the kinds and the safe area are what a host gives.
+    const { ime, systemBars: _bars, safeArea, ...kinds } = before.insets;
     updateViewport({
       width: before.width,
       height: before.height,
       scale: before.scale,
-      safeArea: before.insets.safeArea,
-      systemBars: before.insets.systemBars,
-      displayCutout: before.insets.displayCutout,
-      keyboardInset: before.keyboardInset,
+      safeArea,
+      insets: kinds,
+      keyboard: { height: ime.bottom },
       reducedMotion: before.reducedMotion,
     });
   };

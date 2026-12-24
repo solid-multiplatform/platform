@@ -25,6 +25,25 @@ export {
 export * from './sdk/theme.jsx';
 export * from './sdk/capabilities.js';
 export * from './sdk/keyboard.js';
+export {
+  insets,
+  keyboard,
+  keyboardAnimation,
+  windowSize,
+  type InsetGroup,
+  type InsetKind,
+  type Insets,
+  type KeyboardAnimation,
+  type WindowSize,
+} from './sdk/viewport.js';
+export {
+  InsetScope,
+  contentRect,
+  useInsets,
+  type Edge,
+  type InsetEnvironment,
+  type InsetScopeProps,
+} from './sdk/insets.js';
 export * from './sdk/form.js';
 export * from './sdk/cursor.js';
 export * from './sdk/data.js';

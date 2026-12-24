@@ -96,7 +96,7 @@ export interface OverflowReport {
 // ---------------------------------------------------------------------------
 
 /** Per depth level: what the node passes to its children. */
-const M_A = 0; // world matrix a, b, c, d, tx, ty: x' = a x + c y + tx
+// 0-5: world matrix a, b, c, d, tx, ty: x' = a x + c y + tx
 const CLIP = 6; // clip L, T, R, B (a scroll axis is -Infinity..Infinity)
 const VIS = 10; // visible window L, T, R, B (no scroll exemption)
 const PANEL = 14; // panel L, T, R, B; NaN when there is none
