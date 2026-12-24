@@ -93,7 +93,8 @@ key-up.
 A hold is detected from what the device sends between press and release.
 
 - Auto-repeat key-downs: a hold is detectable.
-- Key-up only on real release, no auto-repeat (Roku): detectable while
+- Key-up only on real release, no auto-repeat (Roku's OK, Back and media
+  keys; the Roku host repeats held arrows itself): detectable while
   `Config.keyUpReliable` is `true`, the default.
 - Key-up sent at press time: not detectable. A tap and a hold produce the same
   events.

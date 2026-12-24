@@ -21,15 +21,27 @@ export function rokuEditorHost(
         focus() {
           close();
           const before = value;
+          const purpose = options.purpose;
+          // A one-time code goes on the PIN pad, which takes digits only;
+          // every other field on the keyboard.
+          const pin = purpose === 'one-time-code';
           active = port.open({
             title: options.label,
             initial: value,
-            numeric: options.purpose === 'one-time-code',
-            secret: options.purpose?.endsWith('password') ?? false,
-            // The keyboard layout and what voice entry listens for. A
+            numeric: pin,
+            secret: purpose?.endsWith('password') ?? false,
+            // What voice entry listens for and when a value is complete. A
             // password gets its own domain from `secret`.
-            domain: options.purpose === 'email' ? 'email' : undefined,
-            maximumLength: 1024,
+            domain:
+              purpose === 'email'
+                ? 'email'
+                : purpose === 'number'
+                  ? 'numeric'
+                  : undefined,
+            // The PIN pad draws one slot per digit and takes 4 unless told:
+            // room for the longest common code (HOTP/TOTP codes are 6 to 8
+            // digits). The field states no length of its own.
+            maximumLength: pin ? 8 : 1024,
             confirm: 'Done',
             change(next) {
               value = next;
