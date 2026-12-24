@@ -11,6 +11,14 @@ export interface KeyBridgeEvent {
   readonly keyCode: number;
   /** True on the key-downs a held key repeats. */
   readonly repeat: boolean;
+  /** Shift was down with the key. */
+  readonly shiftKey: boolean;
+  /** Control was down with the key. */
+  readonly ctrlKey: boolean;
+  /** Alt (Option) was down with the key. */
+  readonly altKey: boolean;
+  /** Meta (Command) was down with the key. */
+  readonly metaKey: boolean;
   /** Milliseconds on the `performance.now()` clock. */
   readonly timeStamp: number;
   /** Set by {@link KeyBridgeEvent.preventDefault}. */
@@ -27,14 +35,30 @@ export interface KeyBridgeTarget {
   dispatchEvent(event: KeyBridgeEvent): boolean;
 }
 
+/** Shift, in the `modifiers` bitmask of {@link KeyBridge.down}. */
+export const SHIFT = 1;
+/** Control, in the `modifiers` bitmask of {@link KeyBridge.down}. */
+export const CTRL = 2;
+/** Alt (Option), in the `modifiers` bitmask of {@link KeyBridge.down}. */
+export const ALT = 4;
+/** Meta (Command), in the `modifiers` bitmask of {@link KeyBridge.down}. */
+export const META = 8;
+
 export interface KeyBridgeOptions {
   /**
-   * Milliseconds a key is held before its first repeat. 0 turns repeats off.
-   * Default 400.
+   * Milliseconds a key is held before its first repeat. 0 turns the bridge's
+   * own repeats off, for a host that raises native repeats through
+   * {@link KeyBridge.raiseRepeat}. Default 400.
    */
   repeatDelay?: number;
   /** Milliseconds between repeats. Default 80. */
   repeatInterval?: number;
+  /**
+   * The keys the bridge repeats while held. Default the four arrows: OK and
+   * Menu are one `keydown` and one `keyup` however long they are held, as a
+   * native control activates once per press.
+   */
+  repeatKeys?: readonly string[];
   /**
    * An event target every event is also dispatched to, after the bridge's
    * own listeners: `document`, for a focus manager that listens there as a
@@ -62,6 +86,12 @@ export const KEY_CODES: Readonly<Record<string, number>> = {
 
 const DEFAULT_REPEAT_DELAY = 400;
 const DEFAULT_REPEAT_INTERVAL = 80;
+const DEFAULT_REPEAT_KEYS: readonly string[] = [
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+];
 
 const codeOf = (key: string): number => {
   const code = KEY_CODES[key];
@@ -70,14 +100,24 @@ const codeOf = (key: string): number => {
 
 class KeyEvent implements KeyBridgeEvent {
   defaultPrevented = false;
+  readonly shiftKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly altKey: boolean;
+  readonly metaKey: boolean;
 
   constructor(
     readonly type: KeyBridgeEventType,
     readonly key: string,
     readonly keyCode: number,
     readonly repeat: boolean,
+    modifiers: number,
     readonly timeStamp: number,
-  ) {}
+  ) {
+    this.shiftKey = (modifiers & SHIFT) !== 0;
+    this.ctrlKey = (modifiers & CTRL) !== 0;
+    this.altKey = (modifiers & ALT) !== 0;
+    this.metaKey = (modifiers & META) !== 0;
+  }
 
   preventDefault(): void {
     this.defaultPrevented = true;
@@ -90,7 +130,9 @@ class HeldKey {
   constructor(
     readonly key: string,
     readonly keyCode: number,
-    readonly tick: () => void,
+    public modifiers: number,
+    /** The repeat timer's callback, one per press; null for a key that does not repeat. */
+    readonly tick: (() => void) | null,
   ) {}
 }
 
@@ -100,12 +142,16 @@ class HeldKey {
  * @remarks
  * The host calls {@link KeyBridge.down} when a press starts and
  * {@link KeyBridge.up} when it ends; the bridge raises `keydown` and `keyup`
- * events on the listeners it was given, shaped like a browser's. While a key
- * is down it repeats the `keydown` with `repeat` set, keyboard style: first
- * after `repeatDelay`, then every `repeatInterval`, so hold logic written
- * against browser auto-repeat works unchanged. Which native input maps to
- * which key name is the host's business; a Menu button is `Backspace`, the
- * name SolidTV maps to `Back`.
+ * events on the listeners it was given, shaped like a browser's. While an
+ * arrow is down it repeats the `keydown` with `repeat` set, keyboard style:
+ * first after `repeatDelay`, then every `repeatInterval`, so list navigation
+ * keeps moving while the key is held. Other keys do not repeat (see
+ * {@link KeyBridgeOptions.repeatKeys}): a timer runs only while a repeating
+ * key is held. A host whose platform repeats keys itself turns the timer off
+ * (`repeatDelay: 0`) and raises each native repeat with
+ * {@link KeyBridge.raiseRepeat}. Which native input maps to which key name
+ * is the host's business; a Menu button is `Backspace`, the name SolidTV maps
+ * to `Back`.
  *
  * The bridge is the event target: pass it where a focus manager would take
  * `document`.
@@ -117,6 +163,7 @@ class HeldKey {
 export class KeyBridge {
   readonly repeatDelay: number;
   readonly repeatInterval: number;
+  readonly repeatKeys: readonly string[];
   private readonly target: KeyBridgeTarget | null;
   private readonly keydownListeners: KeyBridgeListener[] = [];
   private readonly keyupListeners: KeyBridgeListener[] = [];
@@ -131,6 +178,10 @@ export class KeyBridge {
       options === undefined || options.repeatInterval === undefined
         ? DEFAULT_REPEAT_INTERVAL
         : options.repeatInterval;
+    this.repeatKeys =
+      options === undefined || options.repeatKeys === undefined
+        ? DEFAULT_REPEAT_KEYS
+        : options.repeatKeys;
     this.target =
       options === undefined || options.target === undefined
         ? null
@@ -163,30 +214,43 @@ export class KeyBridge {
   }
 
   /**
-   * A press started. Raises `keydown` and starts the repeat timer. A key
-   * that is already down starts over as a fresh press.
+   * A press started. Raises `keydown` and, for a repeating key, starts the
+   * repeat timer. A key that is already down starts over as a fresh press.
+   * `modifiers` is a bitmask of {@link SHIFT}, {@link CTRL}, {@link ALT} and
+   * {@link META}, held with the key.
    */
-  down(key: string, keyCode?: number): boolean {
+  down(key: string, keyCode?: number, modifiers = 0): boolean {
     const code = keyCode === undefined ? codeOf(key) : keyCode;
     let entry = this.find(key);
     if (entry === null) {
-      const created: HeldKey = new HeldKey(key, code, () => {
-        this.repeat(created);
-      });
+      const repeats =
+        this.repeatDelay > 0 && this.repeatKeys.indexOf(key) !== -1;
+      const created: HeldKey = new HeldKey(
+        key,
+        code,
+        modifiers,
+        repeats
+          ? () => {
+              this.repeat(created);
+            }
+          : null,
+      );
       entry = created;
       this.held.push(entry);
     } else {
       this.stopTimer(entry);
+      entry.modifiers = modifiers;
     }
-    if (this.repeatDelay > 0) {
+    if (entry.tick !== null) {
       entry.timer = setTimeout(entry.tick, this.repeatDelay);
     }
-    return this.dispatch('keydown', key, code, false);
+    return this.dispatch('keydown', key, code, false, modifiers);
   }
 
   /** A press ended. Stops its repeats and raises `keyup`. */
-  up(key: string, keyCode?: number): boolean {
+  up(key: string, keyCode?: number, modifiers?: number): boolean {
     let code = keyCode;
+    let mods = modifiers;
     const entry = this.find(key);
     if (entry !== null) {
       this.stopTimer(entry);
@@ -194,20 +258,43 @@ export class KeyBridge {
       if (code === undefined) {
         code = entry.keyCode;
       }
+      if (mods === undefined) {
+        mods = entry.modifiers;
+      }
     }
     return this.dispatch(
       'keyup',
       key,
       code === undefined ? codeOf(key) : code,
       false,
+      mods === undefined ? 0 : mods,
     );
   }
 
   /** A press with no hold: `down` then `up`. Returns the `down` result. */
-  tap(key: string, keyCode?: number): boolean {
-    const result = this.down(key, keyCode);
-    this.up(key, keyCode);
+  tap(key: string, keyCode?: number, modifiers = 0): boolean {
+    const result = this.down(key, keyCode, modifiers);
+    this.up(key, keyCode, modifiers);
     return result;
+  }
+
+  /**
+   * Raises one repeat `keydown` for a held key, with no timer: for a host
+   * whose platform repeats keys itself (Android's `repeatCount`). A key that
+   * is not down raises nothing and returns true.
+   */
+  raiseRepeat(key: string): boolean {
+    const entry = this.find(key);
+    if (entry === null) {
+      return true;
+    }
+    return this.dispatch(
+      'keydown',
+      entry.key,
+      entry.keyCode,
+      true,
+      entry.modifiers,
+    );
   }
 
   /** Whether `key` is between `down` and `up`. */
@@ -249,8 +336,8 @@ export class KeyBridge {
   private repeat(entry: HeldKey): void {
     // Schedule before dispatching, so an `up` from inside a listener clears
     // this timer rather than racing a timer set after it.
-    entry.timer = setTimeout(entry.tick, this.repeatInterval);
-    this.dispatch('keydown', entry.key, entry.keyCode, true);
+    entry.timer = setTimeout(entry.tick as () => void, this.repeatInterval);
+    this.dispatch('keydown', entry.key, entry.keyCode, true, entry.modifiers);
   }
 
   private dispatch(
@@ -258,8 +345,16 @@ export class KeyBridge {
     key: string,
     keyCode: number,
     repeat: boolean,
+    modifiers: number,
   ): boolean {
-    const event = new KeyEvent(type, key, keyCode, repeat, performance.now());
+    const event = new KeyEvent(
+      type,
+      key,
+      keyCode,
+      repeat,
+      modifiers,
+      performance.now(),
+    );
     // A copy: a listener may remove itself, or another, while this runs.
     const listeners = (
       type === 'keydown' ? this.keydownListeners : this.keyupListeners

@@ -28,11 +28,25 @@ an active overlay before navigating to the previous screen, using the same
 Back dispatcher as the other hosts. When the current screen has no Back
 action, the edge is available to the app’s own gestures.
 
+## Remote on Apple TV
+
+The Siri Remote's Menu (Back) button runs the host's Back dispatcher once per
+press, however long it is held: screen handlers, then one Back through the
+focus path (an open `Modal` closes), then the screen history. No `Backspace`
+reaches the scene's keys. When nothing takes the press, at the root screen,
+tvOS returns to the Home screen; there is no exit action of the app's own.
+Arrows and Select arrive as keys on the host's key bridge, and a held arrow
+repeats. Play/Pause is a tap of `MediaPlayPause`: `bindMediaKeys` and
+`createShortcuts` listen on the same bridge through the `keyEvents` service,
+and a Play/Pause no listener consumed is left to the system (for its media
+controls). iOS feeds no keys yet, so it has no `keyEvents` service.
+
 ## How it is tested
 
-- `apple` job (`test.yml`), once per target: `tests/cli/apple-smoke.sh` creates an app with `init`, adds a plugin and the video package, builds it, installs it in the newest available simulator, launches it and waits for the Swift plugin command to return its result through NativeScript.
-- The same build is launched a second time with a services probe. It checks every installed service through the registry and fails on a service that does not work: 22 passed on iOS and 14 on tvOS. On tvOS it also fails unless the viewport is the 1920×1080 scene with a safe area on every edge. `simctl openurl` delivery and, on tvOS, a live colour-scheme change are reported as warnings and stay unverified.
-- `unit` job: `tests/apple-providers.test.mjs` and `tests/apple-signing.test.mjs`, in Node with fakes. `tests/host/native-host.test.ts` checks that `nativeHost` forwards an established history and creates one when the bootstrap supplies none.
+- `apple` job (`test.yml`), once per target: `tests/cli/apple-smoke.sh` creates an app with `init`, adds a plugin and the video package, builds it, installs it in the newest runtime's iPhone 16 Pro or Apple TV 4K (3rd generation) simulator (`SOLID_SIM_MODEL` picks another; a runner image without that model falls back to its first iPhone or Apple TV with a warning), launches it and waits for the Swift plugin command to return its result through NativeScript.
+- The same build is launched a second time with a services probe. It checks every installed service through the registry and fails on a service that does not work (the last recorded run: 22 passed on iOS, then still counting `keyEvents`, and 14 on tvOS). On tvOS `keyEvents` must listen on the host's key bridge, where a tapped `MediaPlayPause` reaches `bindMediaKeys` and an `ArrowUp` reaches `createShortcuts`; on iOS it must be absent. On tvOS it also fails unless the viewport is the 1920×1080 scene with a safe area on every edge. `simctl openurl` delivery and, on tvOS, a live colour-scheme change are reported as warnings and stay unverified.
+- On tvOS, `tests/cli/apple-ui-test.sh tvos` runs `tests/native-device/apple-probe/TVRemoteTests.swift` against the same build: XCUIRemote moves focus, Select opens a screen, Menu goes back one screen per press (held or not) and leaves the app at the root, and Play/Pause reaches `bindMediaKeys`. It has not run in CI yet.
+- `unit` job: `tests/apple-providers.test.mjs` and `tests/apple-signing.test.mjs`, in Node with fakes. `tests/host/native-host.test.ts` checks that `nativeHost` forwards an established history and creates one when the bootstrap supplies none. `tests/apple-remote.test.tsx` drives the Siri Remote binding's recognizers against stand-ins for the tvOS runtime, with a real focus manager, `Modal` and screen history.
 
 The feature matrix marks these simulator checks `tested`: they are CI runs on the target. `device` is reserved for recorded runs outside CI, each cited by a record under [`docs/evidence/`](/evidence/README.md); there are no Apple runs of that kind.
 

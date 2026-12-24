@@ -274,10 +274,11 @@ export class CoreTextNode extends CoreNode implements CoreTextNodeProps {
     // Host paths on top
     const textRendererType = this._type;
 
-    // Handle Canvas renderer (uses ImageData)
+    // Handle Canvas renderer (hands over the canvas it rasterized into)
     if (textRendererType === 'canvas') {
-      if (result.imageData === undefined) {
-        // Empty text returns no imageData — clear the stale texture so the
+      const canvas = result.canvas;
+      if (canvas === undefined) {
+        // Empty text has no canvas — clear the stale texture so the
         // previous text doesn't linger, then mark not renderable and continue
         // to update dimensions (w=0, h=0) rather than emitting a failure.
         this.texture = null;
@@ -285,7 +286,7 @@ export class CoreTextNode extends CoreNode implements CoreTextNodeProps {
       } else {
         const texture = this.stage.txManager.createTexture('ImageTexture', {
           premultiplyAlpha: true,
-          src: result.imageData as ImageData,
+          src: canvas,
         });
         if (this.textureLoaded && this.texture !== null && texture.state !== 'loaded') {
           const pending = {
@@ -434,6 +435,16 @@ export class CoreTextNode extends CoreNode implements CoreTextNodeProps {
 
   override get h(): number {
     return this.props.h;
+  }
+
+  /**
+   * The stage's pixel ratio changed. Canvas text is a bitmap rasterized at
+   * the old ratio, so draw it again; SDF text scales with the stage.
+   */
+  pixelRatioChanged(): void {
+    if (this._type === 'canvas') {
+      this.invalidateLayout();
+    }
   }
 
   /** A layout input changed: regenerate the layout on the next update. */
