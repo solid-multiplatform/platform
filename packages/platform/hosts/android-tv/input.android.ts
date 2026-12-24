@@ -6,9 +6,11 @@ import { bindViewKeys, createInputController } from './input.mjs';
 
 export interface AndroidInputOptions {
   /**
-   * `tv`: the canvas holds view focus in touch mode too, and Back arrives
-   * here (NativeScript's `activityBackPressed`). `phone`: the canvas takes
-   * focus with the first hardware key, and Back is `bindAndroidBack`'s.
+   * `tv`: the canvas holds view focus in touch mode too, asks for it again
+   * on resume, and Back arrives here (NativeScript's `activityBackPressed`).
+   * `phone`: the canvas takes focus with the first hardware key, Android
+   * restores whatever had focus on resume (a native editor keeps it), and
+   * Back is `bindAndroidBack`'s.
    */
   form: 'phone' | 'tv';
   /** The TV's history, for a host with no dispatcher. */
@@ -24,11 +26,12 @@ export function bindAndroidInput(
   { form, history, dispatcher }: AndroidInputOptions,
 ) {
   const input = createInputController(bridge);
-  const unbindKeys = bindViewKeys(view, input, form === 'tv');
+  const tv = form === 'tv';
+  const unbindKeys = bindViewKeys(view, input, tv);
   const release = () => input.release();
   const focus = () => view.requestFocus();
   Application.on('suspend', release);
-  Application.on('resume', focus);
+  if (tv) Application.on('resume', focus);
   const back = (args: any) => {
     // The app's Back key handler runs first. An unhandled press goes through
     // the host's dispatcher (screen history, then the exit action); the old
@@ -46,11 +49,13 @@ export function bindAndroidInput(
       history.go(-1);
     }
   };
-  if (form === 'tv') Application.android.on('activityBackPressed', back);
+  if (tv) Application.android.on('activityBackPressed', back);
   return () => {
     unbindKeys();
-    if (form === 'tv') Application.android.off('activityBackPressed', back);
+    if (tv) {
+      Application.android.off('activityBackPressed', back);
+      Application.off('resume', focus);
+    }
     Application.off('suspend', release);
-    Application.off('resume', focus);
   };
 }
