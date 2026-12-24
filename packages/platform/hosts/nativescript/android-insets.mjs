@@ -63,6 +63,13 @@ export function bindAndroidInsets(root, { density, publish }) {
   let kinds = {};
   let keyboard = { height: 0 };
   let reducedMotion = false;
+  /** The system's animator duration scale (developer options; 0 with Remove animations). */
+  const animatorScale = () =>
+    android.provider.Settings.Global.getFloat(
+      view.getContext().getContentResolver(),
+      'animator_duration_scale',
+      1,
+    );
   const send = () => {
     if (size === undefined) return;
     publish({
@@ -78,7 +85,20 @@ export function bindAndroidInsets(root, { density, publish }) {
   const ime = createImeAnimationCallback({
     read: () => readAndroidInsets(view, density())?.ime.bottom,
     publish(next) {
-      keyboard = next;
+      // The system runs the keyboard's animation at the animator duration
+      // scale but reports its unscaled duration (285 ms at scale 0 on API
+      // 36, where the keyboard moves at once): scale it here, so the scene
+      // moves with the keyboard and not at all when animations are off.
+      keyboard =
+        next.animation === undefined
+          ? next
+          : {
+              height: next.height,
+              animation: {
+                ...next.animation,
+                duration: next.animation.duration * animatorScale(),
+              },
+            };
       send();
     },
   });
@@ -101,12 +121,7 @@ export function bindAndroidInsets(root, { density, publish }) {
       keyboard = ime.insets(covered.bottom);
     }
     // Moves to the reduced-motion service (services-u05).
-    reducedMotion =
-      android.provider.Settings.Global.getFloat(
-        view.getContext().getContentResolver(),
-        'animator_duration_scale',
-        1,
-      ) === 0;
+    reducedMotion = animatorScale() === 0;
   };
   const refresh = () => {
     measure();
@@ -118,9 +133,11 @@ export function bindAndroidInsets(root, { density, publish }) {
     read();
     send();
   };
-  // The root receives every inset dispatch only while it is told not to
-  // apply them (`dont-apply`): it then passes them on to its children
-  // untouched and raises `androidOverflowInset` for each.
+  // NativeScript's LayoutBase listens to inset dispatches only while its
+  // overflow edge is set, and raises `androidOverflowInset` only for
+  // `dont-apply`: then it pads nothing and consumes nothing, and its
+  // children still get the bars, the keyboard and the cutout (each bar type
+  // set to the bars' union). The readers take the window's own insets.
   root.on('androidOverflowInset', refresh);
   const overflowEdge = root.androidOverflowEdge;
   root.androidOverflowEdge = 'dont-apply';

@@ -42,9 +42,16 @@ function phone() {
     [TYPES.statusBars]: { ...zero, top: 96 },
     [TYPES.navigationBars]: { ...zero, bottom: 48 },
   };
-  const state = { reads: 0, callback: undefined, mode: undefined };
+  const state = { reads: 0, callback: undefined, mode: undefined, scale: 1 };
   globalThis.android = {
-    provider: { Settings: { Global: { getFloat: () => 1 } } },
+    provider: {
+      Settings: {
+        Global: {
+          getFloat: (_resolver, name, fallback) =>
+            name === 'animator_duration_scale' ? state.scale : fallback,
+        },
+      },
+    },
   };
   class Callback {
     constructor(mode) {
@@ -323,4 +330,104 @@ test('the interpolator is sampled once and followed piecewise', () => {
   assert.ok(Math.abs(easing(0.3) - 0.09) <= 0.01);
   for (let i = 0; i < 100; i++) easing(i / 100);
   assert.equal(calls, 17);
+});
+
+test('a hide that interrupts the show lands on the hide, once', () => {
+  const device = phone();
+  const binding = device.bind();
+  const callback = device.state.callback;
+  const show = animation(TYPES.ime, { duration: 285, interpolator: squared });
+  callback.onPrepare(show);
+  device.setIme(600);
+  device.dispatch();
+  callback.onStart(show, {});
+  assert.equal(keyboard().height, 300);
+  // Back while the keyboard is still rising: the system starts the hide
+  // before the show has ended, and ends the show late.
+  const hide = animation(TYPES.ime, { duration: 250 });
+  callback.onPrepare(hide);
+  device.setIme(0);
+  device.dispatch();
+  assert.equal(keyboard().height, 300, 'held until the hide starts');
+  const count = device.published.length;
+  callback.onEnd(show);
+  assert.equal(
+    device.published.length,
+    count,
+    'the late end publishes nothing',
+  );
+  callback.onStart(hide, {});
+  assert.equal(keyboard().height, 0);
+  assert.equal(keyboard().animation.duration, 250);
+  callback.onEnd(hide);
+  assert.equal(device.published.at(-1).keyboard.height, 0);
+  assert.equal(device.published.length, count + 1);
+  binding.dispose();
+});
+
+test('an animation that ends without starting releases its hold', () => {
+  const device = phone();
+  const binding = device.bind();
+  const callback = device.state.callback;
+  const cancelled = animation(TYPES.ime);
+  callback.onPrepare(cancelled);
+  device.setIme(600);
+  device.dispatch();
+  assert.equal(keyboard().height, 0);
+  // Cancelled before its first frame: the system ends it, never starts it.
+  callback.onEnd(cancelled);
+  assert.deepEqual(device.published.at(-1).keyboard, { height: 300 });
+  // Nothing is held any more: a change with no animation shows at once.
+  device.setIme(0);
+  device.dispatch();
+  assert.deepEqual(device.published.at(-1).keyboard, { height: 0 });
+  assert.equal(keyboard().height, 0);
+  binding.dispose();
+});
+
+test('a rotation during the animation publishes the size, the keyboard stays held', () => {
+  const device = phone();
+  const binding = device.bind();
+  const callback = device.state.callback;
+  const show = animation(TYPES.ime);
+  callback.onPrepare(show);
+  device.setIme(600);
+  device.resize({ width: 800, height: 400 });
+  device.layout();
+  assert.equal(device.published.at(-1).width, 800);
+  assert.equal(device.published.at(-1).keyboard.height, 0);
+  callback.onStart(show, {});
+  assert.equal(device.published.at(-1).keyboard.height, 300);
+  assert.equal(device.published.at(-1).keyboard.animation.duration, 285);
+  callback.onEnd(show);
+  binding.dispose();
+});
+
+test('the keyboard moves at the animator duration scale', () => {
+  // Android reports the unscaled duration (285 ms on API 36 at every
+  // scale) and runs the animation scaled: at 0 (Remove animations) the
+  // keyboard moves at once.
+  const device = phone();
+  const binding = device.bind();
+  const callback = device.state.callback;
+  const cycle = (px) => {
+    const run = animation(TYPES.ime, { duration: 285 });
+    callback.onPrepare(run);
+    device.setIme(px);
+    device.dispatch();
+    callback.onStart(run, {});
+    callback.onEnd(run);
+    return device.published.at(-1);
+  };
+  device.state.scale = 2;
+  assert.equal(cycle(600).keyboard.animation.duration, 570);
+  assert.equal(keyboardAnimation().duration > 285, true);
+  device.state.scale = 0;
+  const hidden = cycle(0);
+  assert.equal(hidden.reducedMotion, true);
+  assert.equal(keyboard().height, 0);
+  assert.equal(keyboard().animation, undefined, 'a step, as the keyboard');
+  device.state.scale = 0.5;
+  assert.equal(cycle(600).keyboard.animation.duration, 142.5);
+  binding.dispose();
 });

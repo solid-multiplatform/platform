@@ -255,3 +255,48 @@ test('the binding never reads a colour scheme', () => {
   assert.equal(reads, 0);
   binding.dispose();
 });
+
+test('a hardware keyboard shortcut bar covers its own height, a zero frame nothing', () => {
+  const phone = iphone({ safe: { top: 59, right: 0, bottom: 34, left: 0 } });
+  const binding = phone.bind();
+  // Only the 55 pt bar is on screen; the rest of the frame is below it.
+  phone.keyboard(rect(100, 50 + 844 - 55, 390, 300));
+  assert.equal(keyboard().height, 55);
+  // UIKit posts CGRectZero for some undocked transitions.
+  phone.keyboard(rect(0, 0, 0, 0));
+  assert.equal(keyboard().height, 0);
+  // No duration: the change is not animated.
+  phone.keyboard(rect(100, 700, 390, 194), 0);
+  assert.equal(keyboard().height, 194);
+  assert.equal(keyboard().animation, undefined);
+  binding.dispose();
+});
+
+test('a keyboard announced while the view has no window is ignored', () => {
+  const phone = iphone({ safe: { top: 59, right: 0, bottom: 34, left: 0 } });
+  const binding = phone.bind();
+  phone.keyboard(rect(100, 700, 390, 194));
+  const count = phone.published.length;
+  const window = phone.view.window;
+  phone.view.window = null;
+  phone.keyboard(rect(100, 894, 390, 194));
+  assert.equal(phone.published.length, count);
+  assert.equal(keyboard().height, 194);
+  phone.view.window = window;
+  binding.dispose();
+});
+
+test('a view below the status bar has no status bar inset', () => {
+  // An iPad window in Stage Manager, under the scene's status bar strip.
+  const phone = iphone({
+    width: 700,
+    height: 600,
+    safe: { top: 0, right: 0, bottom: 0, left: 0 },
+    statusBar: 24,
+  });
+  const binding = phone.bind();
+  assert.deepEqual(insets('statusBars'), zero);
+  assert.deepEqual(insets('displayCutout'), zero);
+  assert.deepEqual(insets('safeArea'), zero);
+  binding.dispose();
+});
