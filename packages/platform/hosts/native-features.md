@@ -45,7 +45,7 @@ The Android phone and Android TV hosts install the device's own services when th
 | calendar          | verified by `verify`                    | absent (phone only)                       |
 | audio             | verified by `verify`                    | verified by `verify`                      |
 | mediaSession      | verified by `verify`                    | verified by `verify`                      |
-| fullscreen        | verified by `verify`                    | preview (the TV emulator has no PiP)      |
+| fullscreen        | verified by `verify`                    | absent (phone only)                       |
 | mediaCapabilities | verified by `verify`                    | verified by `verify`                      |
 | request           | absent                                  | absent                                    |
 | push              | absent                                  | absent                                    |

@@ -97,7 +97,8 @@ Declared in `src/sdk/services.ts` (`@solid-multiplatform/platform/services`):
 Media and files:
 
 - `mediaSession`, `fullscreen`, `thumbnails`: `src/sdk/media.ts` (`/media`)
-- `videoSurface`: `src/sdk/video.ts` (`/video`). A surface under the scene for a playback engine; `<Video>` of the [video package](/video.md) uses it. The web hosts provide it; no other host does yet.
+- `videoSurface`: `src/sdk/video.ts` (`/video`). A surface under the scene for a playback engine; `<Video>` of the [video package](/video.md) uses it. The web hosts and the Android, Android TV, iOS and tvOS launchers provide it.
+- `videoPlayer`: `packages/video/scene.d.mts` (`@solid-multiplatform/video/scene`). The target's playback engine for `<Video>`; an app made with the CLI gets it installed by its generated entry once it depends on the video package (`platform add video`).
 - `audio`: `src/sdk/audio.ts` (`/audio`)
 - `mediaCapabilities`: `src/sdk/drm.ts` (`/drm`)
 - `camera`, `microphone`: `src/sdk/capture.ts` (`/capture`)
@@ -148,17 +149,19 @@ export async function installWorkerServices(): Promise<() => void> {
 
 ## Providers on other targets
 
-The other hosts return provider maps for the app to pass to `installServices`:
+Each other host's launcher installs its own providers when it starts; nothing in them runs until an app uses a service:
 
+- Android and Android TV: `androidServices({ form, app })` from `@solid-multiplatform/platform/services/android`, installed by `runAndroid` and `runAndroidTV`. The services without device evidence need `preview: true` (`ANDROID_PREVIEW_SERVICES`), and background jobs need the app's `jobs`, both passed as `services`.
+- iOS and tvOS: `appleServices({ form })` (`hosts/nativescript/providers/apple/manifest.ts`), installed by `runIOS` and `runAppleTV`. `keyEvents` is there on tvOS only, where the Siri Remote feeds the host's key bridge.
+- Desktop: `desktopServices` (`packages/host-desktop/src/services/manifest.ts`), installed by the desktop host.
+- Roku: `rokuServices(namespace, keys)` from `@solid-multiplatform/platform/services/roku`, installed by the Roku host. `lifecycle` needs a channel that opts in to Instant Resume (`instantResume`).
 - `mobileServices(namespace, extensions)` from `@solid-multiplatform/platform/services/native` for Android and Apple targets.
-- `desktopServices` from `@solid-multiplatform/platform/services/desktop`.
-- `rokuServices(section)` from `@solid-multiplatform/platform/services/roku`. It provides `settings`.
 
-These exist on `main` but most have no automated test on their target; the [feature matrix](/features.md) marks them `preview`. Native Android providers for more services are in progress in an open pull request.
+Which service is tested on which target is in the [feature matrix](/features.md). `tests/host/contract-matrix-providers.test.ts` runs every launcher with the device faked and fails when the matrix and what they install disagree.
 
 ## Add a service
 
 1. Declare the port interface in an SDK module and add it to `ServiceProviders` by declaration merging, as `src/sdk/geolocation.ts` does.
 2. Write the SDK function with `withService(name, (port) => ...)` from `src/sdk/registry.ts`. Do not call a browser API from `src/sdk`.
 3. Add a provider to a host. On the web, add it to the matching manifest; make it eager only if it needs the user's gesture or a synchronous SDK function reads it.
-4. Add a contract test with a fake port (`tests/contract-*.test.ts`), and a test on a real target before you mark the feature `tested` in `docs/features.json`.
+4. Add a contract test with a fake port (`tests/contract-*.test.ts`), and its row to `docs/features.json`: `tests/host/contract-matrix-providers.test.ts` fails until the rows are the ports and each cell agrees with what the launchers install. Mark a cell `tested` only with a test on that target whose file lists the service in a `feature-matrix verifies:` line, which it may do only if its check fails the job when the service is absent or misbehaves.

@@ -21,6 +21,19 @@
 // earlier. `step` runs one step of ./android-probe/app.tsx and prints its
 // result; what the step did is then checked from outside with adb (dumpsys,
 // run-as). Only emulators are accepted: the checks change device settings.
+//
+// The services `verify` fails the run on: offered without `preview` on that
+// form, with a check in ./android-verify.mjs whose failure is a failed row.
+// scripts/feature-matrix.mjs reads these lines.
+// feature-matrix verifies on android, android-tv: settings, secureStorage, lifecycle
+// feature-matrix verifies on android, android-tv: connectivity, links, jobs, clipboard
+// feature-matrix verifies on android, android-tv: share, deviceInfo, memory, display
+// feature-matrix verifies on android, android-tv: keepAwake, openExternal, locale
+// feature-matrix verifies on android, android-tv: colorScheme, audio, mediaSession
+// feature-matrix verifies on android, android-tv: mediaCapabilities, download, fileSystem
+// feature-matrix verifies on android: battery, geolocation, sensors, haptics, orientation
+// feature-matrix verifies on android: systemBars, notifications, fullscreen, maps
+// feature-matrix verifies on android: contacts, calendar
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   cpSync,

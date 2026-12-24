@@ -1,5 +1,16 @@
 #!/usr/bin/env bash
 # Exercise the generated Swift command through NativeScript on a real simulator runtime.
+# The services whose check fails this job: ../native-device/apple-probe/check.mjs
+# and check_ios_links below. Not listed: what the probe only warns about
+# (secureStorage refused by an unsigned build, links and orientation without a
+# live delegate hook, openExternal on tvOS without links) or only finds
+# installed (share). scripts/feature-matrix.mjs reads these lines.
+# feature-matrix verifies on ios, apple-tv: colorScheme, connectivity, deviceInfo
+# feature-matrix verifies on ios, apple-tv: fileSystem, keepAwake, lifecycle, locale
+# feature-matrix verifies on ios, apple-tv: mediaSession, memory, settings
+# feature-matrix verifies on ios: openExternal, links, appReview, battery, biometrics
+# feature-matrix verifies on ios: clipboard, geolocation, haptics, notifications, systemBars
+# feature-matrix verifies on apple-tv: keyEvents
 set -euo pipefail
 target="${1:?expected ios or apple-tv}"
 case "$target" in

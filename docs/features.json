@@ -260,17 +260,13 @@
               "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; focus moves, Select activates, Back is consumed, Play maps through `rokuKeyMap`; HOST RESULT passed=48 failed=0)",
               "note": "The host test also checks that a held key is one press and that the keyEvents service raises the key."
             },
+            "android,ios": {
+              "status": "preview",
+              "note": "Keys are injected from JavaScript (`host.keys.tap`); no hardware key path yet (input track)."
+            },
             "desktop-linux": {
               "status": "tested",
               "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; keys go through SDL's queue and, with xdotool, are real X events; focus moves with Right and Left)"
-            },
-            "android": {
-              "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; Right and Enter through the native host key bridge focused and activated the second button; verified by its painted state)"
-            },
-            "ios": {
-              "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); Right and Enter through the native host key bridge focused and activated the second button; verified by its painted state)"
             }
           }
         },
@@ -507,6 +503,14 @@
               "status": "tested",
               "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase (chromium, firefox, webkit); a real keyboard walk checks the ARIA mirror at every step in each engine)"
             },
+            "android": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-03-android-accessibility-phone.md (API 35 phone emulator; OS accessibility tree and ACTION_CLICK on a generated starter button)"
+            },
+            "ios": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the services probe registers a scene button, and check.mjs fails unless its UIKit accessibility element has the label, the button trait, the frame and activation, follows an update to a disabled label and is removed)"
+            },
             "desktop-linux": {
               "status": "tested",
               "evidence": "packages/host-desktop/tests/a11y/run.mjs (desktop-runtime.yml: linux; the runtime's AT-SPI adapter over AccessKit is read from a test accessibility bus and its actions are invoked)"
@@ -514,10 +518,6 @@
             "desktop-windows,desktop-macos": {
               "status": "unavailable",
               "note": "No accessibility adapter is implemented for these systems: the runtime builds and runs its headless tests, but `__solid.a11y` is absent."
-            },
-            "android": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-12-03-android-accessibility-phone.md (API 35 phone emulator; OS accessibility tree and ACTION_CLICK on a generated starter button)"
             }
           }
         },
@@ -703,7 +703,7 @@
     },
     {
       "title": "SDK services",
-      "note": "One row per port declared on `ServiceProviders` (`src/sdk/registry.ts`). `tested` is an automated test on that target, `device` a recorded run on a device or emulator, `preview` a provider on main with neither, and `no` no provider. The notes say where the app has to install the provider itself. Unit tests in jsdom are not a target and are not counted. Browser TV cells are `preview`: their generated builds run in desktop Chromium, never on TV hardware.",
+      "note": "One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlayer` in `packages/video/scene.d.mts`). `tests/host/contract-matrix-providers.test.ts` holds every cell to the code: it fails when the rows and the ports differ, and it runs each host's launcher with the device faked. A service the launcher installs is `tested`, `device` or `preview`. One installed only through an opt-in the launcher does not pass (`preview: true` or `jobs` for Android, a service worker through `webAppServices`, `instantResume` on Roku, `platform add video`, a port the app installs itself) is `preview`, or `tested` or `device` with evidence, and its note names the opt-in. A service nothing installs is `no`, or `in progress` while an open pull request adds it. `tested` also needs a check that can fail: the cited file carries a `feature-matrix verifies:` line listing the service only where its check fails the job when the service is absent or misbehaves (`node scripts/feature-matrix.mjs --check`). A probe that only warns, or only checks that a port has the right shape, leaves the cell `preview`. Unit tests in jsdom are not a target and are not counted. Browser TV cells are `preview`: their generated builds run in desktop Chromium, never on TV hardware.",
       "rows": [
         {
           "id": "service-settings",
@@ -713,8 +713,8 @@
           },
           "cells": {
             "web": {
-              "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `settings` to report ok in headless Chromium)"
+              "status": "preview",
+              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
             },
             "roku": {
               "status": "device",
@@ -761,13 +761,9 @@
               "status": "tested",
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks secureStorage on an API 36 TV emulator)"
             },
-            "ios": {
-              "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe sets, reads and removes a secret in a simulator)"
-            },
-            "apple-tv": {
-              "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe sets, reads and removes a secret in a simulator)"
+            "ios,apple-tv": {
+              "status": "preview",
+              "note": "The simulator probe only warns when the Keychain refuses the unsigned build (OSStatus -34018), so its check cannot fail."
             },
             "desktop-linux": {
               "status": "tested",
@@ -783,15 +779,16 @@
           },
           "cells": {
             "web": {
-              "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `lifecycle` to report ok in headless Chromium)"
+              "status": "preview",
+              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "roku": {
               "status": "device",
-              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; active on start and a suspend/resume pair; HOST RESULT passed=48 failed=0)"
+              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; active on start and a suspend/resume pair; HOST RESULT passed=48 failed=0)",
+              "note": "Only for a channel that opts in to Instant Resume (`instantResume` in the Roku preset, which writes `sdk_instant_resume=1`)."
             },
             "android": {
               "status": "tested",
@@ -827,15 +824,15 @@
           },
           "cells": {
             "web": {
-              "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `connectivity` to report ok in headless Chromium)"
+              "status": "preview",
+              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "roku": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; reports online; HOST RESULT passed=48 failed=0)"
+              "status": "preview",
+              "note": "`online()` is constant true until something subscribes, so the device run proved nothing (services-u04)."
             },
             "android": {
               "status": "tested",
@@ -867,10 +864,10 @@
           },
           "cells": {
             "web": {
-              "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `links` to report ok in headless Chromium)"
+              "status": "preview",
+              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "roku": {
@@ -891,9 +888,8 @@
               "note": "The in-app open arrives. `simctl openurl` delivery was not delivered in the simulator and stays unverified."
             },
             "apple-tv": {
-              "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe receives the URL the app opens in a simulator)",
-              "note": "The in-app open arrives. `simctl openurl` delivery was not delivered in the simulator and stays unverified."
+              "status": "preview",
+              "note": "The probe only warns when the delegate hook is not live, so its check cannot fail."
             },
             "desktop-linux": {
               "status": "tested",
@@ -916,7 +912,7 @@
               "status": "preview",
               "note": "The showcase probe reports unverified: a permission prompt is required."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "android": {
@@ -943,11 +939,15 @@
           "cells": {
             "web": {
               "status": "preview",
-              "note": "Only when the app installs `webAppServices(namespace, registration)` with its own service worker. Not verified end to end."
+              "note": "Only with the app's own service worker registration, installed through `webAppServices`. Not verified end to end."
+            },
+            "tizen,webos,vizio,ps4": {
+              "status": "preview",
+              "note": "Only with the app's own service worker registration, installed through `webAppServices`; whether the TV's browser runs one is unverified."
             },
             "ios": {
               "status": "preview",
-              "note": "The app supplies a configured Firebase Messaging instance. Not verified end to end."
+              "note": "The app installs `messagingPort` with a configured Firebase Messaging instance. Not verified end to end."
             }
           }
         },
@@ -960,19 +960,25 @@
           "cells": {
             "web": {
               "status": "preview",
-              "note": "Only with the app's own service worker and Background Sync."
+              "note": "Only with the app's own service worker and Background Sync, installed through `webAppServices`."
+            },
+            "tizen,webos,vizio,ps4": {
+              "status": "preview",
+              "note": "Only with the app's own service worker registration, installed through `webAppServices`; whether the TV's browser runs one is unverified."
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: scheduled an hour out, ran when forced)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: scheduled an hour out, ran when forced)",
+              "note": "Only when the app passes `jobs` to the host (`services: { jobs }`), as the probe does."
             },
             "android-tv": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks jobs on an API 36 TV emulator)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks jobs on an API 36 TV emulator)",
+              "note": "Only when the app passes `jobs` to the host (`services: { jobs }`), as the probe does."
             },
             "ios": {
               "status": "preview",
-              "note": "The app passes `appleJobs(identifiers)`. Not probed on the simulator."
+              "note": "The app installs `appleJobs` with its background task identifiers. Not probed on the simulator."
             }
           }
         },
@@ -984,10 +990,10 @@
           },
           "cells": {
             "web": {
-              "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `request` to report ok in headless Chromium)"
+              "status": "preview",
+              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4,desktop-windows,desktop-macos": {
               "status": "preview"
             },
             "roku": {
@@ -997,9 +1003,6 @@
             "desktop-linux": {
               "status": "tested",
               "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a fetch over the host's request service)"
-            },
-            "desktop-windows,desktop-macos": {
-              "status": "preview"
             }
           }
         },
@@ -1011,10 +1014,10 @@
           },
           "cells": {
             "web": {
-              "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `clipboard` to report ok with the clipboard permission granted)"
+              "status": "preview",
+              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "android": {
@@ -1050,7 +1053,7 @@
               "status": "preview",
               "note": "The showcase probe reports unverified: it opens the system share sheet."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "android": {
@@ -1100,10 +1103,10 @@
           },
           "cells": {
             "web": {
-              "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `deviceInfo` to report ok in headless Chromium)"
+              "status": "preview",
+              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "roku": {
@@ -1144,15 +1147,19 @@
           },
           "cells": {
             "web": {
-              "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `battery` to report ok in headless Chromium)"
+              "status": "preview",
+              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "android": {
               "status": "tested",
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: level and charging state from an override, then reset)"
+            },
+            "android-tv": {
+              "status": "preview",
+              "note": "Offered on a TV only with `preview: true` (`ANDROID_TV_PREVIEW_SERVICES` in `providers/android/manifest.ts`); the TV emulator could not check it."
             },
             "ios": {
               "status": "tested",
@@ -1165,10 +1172,6 @@
             "desktop-windows,desktop-macos": {
               "status": "preview",
               "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
-            },
-            "android-tv": {
-              "status": "preview",
-              "note": "Offered on a TV only when the app asks for previews (`ANDROID_TV_PREVIEW_SERVICES` in `providers/android/manifest.ts`); the TV emulator could not check it."
             }
           }
         },
@@ -1180,10 +1183,10 @@
           },
           "cells": {
             "web": {
-              "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `memory` to report ok in headless Chromium)"
+              "status": "preview",
+              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "roku": {
@@ -1245,7 +1248,7 @@
               "status": "preview",
               "note": "The showcase probe reports denied: headless Chromium refuses the screen wake lock."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "android": {
@@ -1285,7 +1288,7 @@
               "status": "preview",
               "note": "The showcase probe reports unverified: it opens another application."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "android": {
@@ -1301,8 +1304,8 @@
               "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe opens the app's own URL scheme in a simulator)"
             },
             "apple-tv": {
-              "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe opens the app's own URL scheme in a simulator)"
+              "status": "preview",
+              "note": "The probe opens a URL only when `links` is live and only warns when it is not, so its check cannot fail."
             },
             "desktop-linux": {
               "status": "tested",
@@ -1334,8 +1337,8 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: landscape, portrait, then released)"
             },
             "ios": {
-              "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe locks both orientations and UIKit refuses the opposite rotation in a simulator)"
+              "status": "preview",
+              "note": "The probe only warns when the delegate hook is not live, so its check cannot fail."
             }
           }
         },
@@ -1347,8 +1350,8 @@
           },
           "cells": {
             "web": {
-              "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `systemBars` to report ok in headless Chromium)"
+              "status": "preview",
+              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
             },
             "tizen,webos,vizio": {
               "status": "unavailable",
@@ -1373,7 +1376,7 @@
           "cells": {
             "android": {
               "status": "preview",
-              "note": "Written but not device-verified; the phone probe reports it unavailable."
+              "note": "Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES`): written but not verified on a device; the phone probe reports it unavailable."
             },
             "ios": {
               "status": "tested",
@@ -1389,10 +1392,10 @@
           },
           "cells": {
             "web": {
-              "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `locale` to report ok in headless Chromium)"
+              "status": "preview",
+              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "roku": {
@@ -1433,10 +1436,10 @@
           },
           "cells": {
             "web": {
-              "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `colorScheme` to report ok in headless Chromium)"
+              "status": "preview",
+              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "android": {
@@ -1474,10 +1477,10 @@
           },
           "cells": {
             "web": {
-              "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `keyEvents` to report ok in headless Chromium)"
+              "status": "preview",
+              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "roku": {
@@ -1486,19 +1489,19 @@
             },
             "android": {
               "status": "unavailable",
-              "note": "The phone host passes no key target to `androidServices` (`hosts/nativescript/application.mjs`), so the service is absent."
+              "note": "Nothing feeds the host's key bridge on a phone, and `runAndroid` passes no key target: hardware keys on phones are the input track's."
             },
             "android-tv": {
               "status": "preview",
-              "note": "The ArrowDown shortcut did not fire on the TV emulator (the keydown arrived)."
+              "note": "Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES`). In jsdom a `createShortcuts` handler fires on the host's key bridge (`tests/android-services.test.ts`); on the TV emulator the ArrowDown shortcut did not fire though the keydown arrived. It leaves preview once `android-probe.mjs verify --form tv --only keyEvents` passes on a TV emulator."
             },
             "ios": {
-              "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe checks the key target and the primary modifier in a simulator)"
+              "status": "unavailable",
+              "note": "Nothing feeds the host's key bridge on iOS (only the tvOS remote does), so `runIOS` installs no key events: hardware keyboard presses are the input track's."
             },
             "apple-tv": {
-              "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe checks the key target and the primary modifier in a simulator)"
+              "status": "preview",
+              "note": "The host passes its key bridge, which the Siri Remote feeds. The apple job's probe now taps the bridge and fails unless a `bindMediaKeys` and a `createShortcuts` handler run (services-u01); the cell becomes `tested` after that check's first green run on macOS CI."
             },
             "desktop-linux": {
               "status": "tested",
@@ -1521,7 +1524,7 @@
               "status": "preview",
               "note": "The showcase probe reports unverified: it plays sound."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "android": {
@@ -1545,8 +1548,12 @@
               "status": "preview",
               "note": "The showcase probe reports unverified: it changes the system media controls."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
+            },
+            "roku": {
+              "status": "preview",
+              "note": "`rokuServices` installs it (`packages/platform/hosts/roku/services.ts`); no device run has checked it."
             },
             "android": {
               "status": "tested",
@@ -1563,10 +1570,6 @@
             "apple-tv": {
               "status": "tested",
               "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe sets metadata, a state and a command handler in a simulator)"
-            },
-            "roku": {
-              "status": "preview",
-              "note": "`rokuServices` installs it (`packages/platform/hosts/roku/services.ts`); no device run has checked it."
             }
           }
         },
@@ -1581,7 +1584,7 @@
               "status": "preview",
               "note": "The showcase probe reports unverified: it needs a user gesture."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "android": {
@@ -1589,8 +1592,8 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: immersive on and off; picture-in-picture entered and left)"
             },
             "android-tv": {
-              "status": "preview",
-              "note": "Reports unavailable on the TV emulator."
+              "status": "unavailable",
+              "note": "Phone only (`providers/android/manifest.ts`)."
             }
           }
         },
@@ -1605,8 +1608,54 @@
               "status": "preview",
               "note": "The showcase probe reports unverified: it needs a video to decode."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
+            }
+          }
+        },
+        {
+          "id": "service-videoSurface",
+          "feature": "`videoSurface` (`src/sdk/video.ts`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "web,tizen,webos,vizio,ps4": {
+              "status": "preview",
+              "note": "`webHost` installs it. `<Video>` uses it: its tests are the Video group's `video-scene` row."
+            },
+            "roku": {
+              "status": "unavailable",
+              "note": "The Roku adapter (`packages/video/roku.mjs`) drives a SceneGraph Video node of its own; `<Video>` of `/scene` does not run there."
+            },
+            "android,android-tv,ios,apple-tv": {
+              "status": "preview",
+              "note": "The host's launcher installs it. `<Video>` uses it: its tests are the Video group's `video-scene` row."
+            },
+            "desktop-linux,desktop-windows,desktop-macos": {
+              "status": "in-progress",
+              "note": "PR #154 embeds libmpv in the desktop runtime and plays through `<Video>`."
+            }
+          }
+        },
+        {
+          "id": "service-videoPlayer",
+          "feature": "`videoPlayer` (`@solid-multiplatform/video/scene`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "web,tizen,webos,vizio,ps4,android,android-tv,ios,apple-tv": {
+              "status": "preview",
+              "note": "The generated entry installs the target's engine when the app depends on the video package (`platform add video`). `<Video>` uses it: its tests are the Video group's rows."
+            },
+            "roku": {
+              "status": "unavailable",
+              "note": "The Roku adapter (`packages/video/roku.mjs`) drives a SceneGraph Video node of its own; `<Video>` of `/scene` does not run there."
+            },
+            "desktop-linux,desktop-windows,desktop-macos": {
+              "status": "in-progress",
+              "note": "PR #154 embeds libmpv in the desktop runtime and plays through `<Video>`."
             }
           }
         },
@@ -1618,11 +1667,15 @@
           },
           "cells": {
             "web": {
-              "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `mediaCapabilities` to report ok in headless Chromium)"
+              "status": "preview",
+              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
+            },
+            "roku": {
+              "status": "preview",
+              "note": "`rokuServices` installs it (`packages/platform/hosts/roku/services.ts`); it reports FairPlay, which a Roku does not play (services-u06). No device run has checked it."
             },
             "android": {
               "status": "tested",
@@ -1631,10 +1684,6 @@
             "android-tv": {
               "status": "tested",
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks mediaCapabilities on an API 36 TV emulator)"
-            },
-            "roku": {
-              "status": "preview",
-              "note": "`rokuServices` installs it (`packages/platform/hosts/roku/services.ts`); no device run has checked it."
             }
           }
         },
@@ -1649,16 +1698,12 @@
               "status": "preview",
               "note": "The showcase probe reports unverified: it asks for the camera."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
-            "android": {
+            "android,android-tv": {
               "status": "preview",
-              "note": "Written but not device-verified."
-            },
-            "android-tv": {
-              "status": "preview",
-              "note": "Written but not verified on a device (`ANDROID_PREVIEW_SERVICES` in `providers/android/manifest.ts`); offered only when the app asks for previews."
+              "note": "Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES` in `providers/android/manifest.ts`): written but not verified on a device."
             }
           }
         },
@@ -1673,7 +1718,7 @@
               "status": "preview",
               "note": "The showcase probe reports unverified: it asks for the microphone."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
             }
           }
@@ -1689,7 +1734,7 @@
               "status": "preview",
               "note": "The showcase probe reports unverified: it saves a file."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "android": {
@@ -1721,12 +1766,12 @@
               "status": "preview",
               "note": "The showcase probe reports unverified: it opens the file picker."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
-            "android": {
+            "android,android-tv": {
               "status": "preview",
-              "note": "Written but not device-verified."
+              "note": "Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES` in `providers/android/manifest.ts`): written but not verified on a device."
             },
             "desktop-linux": {
               "status": "tested",
@@ -1735,10 +1780,6 @@
             "desktop-windows,desktop-macos": {
               "status": "preview",
               "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
-            },
-            "android-tv": {
-              "status": "preview",
-              "note": "Written but not verified on a device (`ANDROID_PREVIEW_SERVICES` in `providers/android/manifest.ts`); offered only when the app asks for previews."
             }
           }
         },
@@ -1786,7 +1827,7 @@
               "status": "preview",
               "note": "The showcase probe reports unverified: it asks for the location permission."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "android": {
@@ -1795,7 +1836,7 @@
             },
             "android-tv": {
               "status": "preview",
-              "note": "The TV probe needs a location fix that was not sent to the shared device."
+              "note": "Offered on a TV only with `preview: true` (`ANDROID_TV_PREVIEW_SERVICES`); the TV probe needs a location fix that was not sent to the shared device."
             },
             "ios": {
               "status": "tested",
@@ -1811,10 +1852,10 @@
           },
           "cells": {
             "web": {
-              "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the probe requires `sensors` to report ok in headless Chromium)"
+              "status": "preview",
+              "note": "Shape probe only: the showcase probe reports a service `ok` without exercising its behaviour. Behaviour test in services-u02."
             },
-            "tizen,webos,vizio": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "android": {
@@ -1823,7 +1864,7 @@
             },
             "android-tv": {
               "status": "preview",
-              "note": "Offered on a TV only when the app asks for previews (`ANDROID_TV_PREVIEW_SERVICES` in `providers/android/manifest.ts`); the TV emulator could not check it."
+              "note": "Offered on a TV only with `preview: true` (`ANDROID_TV_PREVIEW_SERVICES` in `providers/android/manifest.ts`); the TV emulator could not check it."
             }
           }
         },
@@ -1834,8 +1875,9 @@
             "status": "unavailable"
           },
           "cells": {
-            "web,tizen,webos,vizio": {
-              "status": "preview"
+            "web,tizen,webos,vizio,ps4": {
+              "status": "unavailable",
+              "note": "No browser provider: `openMap` and `openDirections` open a map link through `openExternal` instead (`src/sdk/maps.ts`)."
             },
             "android": {
               "status": "tested",
@@ -1850,8 +1892,9 @@
             "status": "unavailable"
           },
           "cells": {
-            "web,tizen,webos,vizio": {
-              "status": "preview"
+            "web,tizen,webos,vizio,ps4": {
+              "status": "unavailable",
+              "note": "No browser provider."
             },
             "android": {
               "status": "tested",
@@ -1866,8 +1909,9 @@
             "status": "unavailable"
           },
           "cells": {
-            "web,tizen,webos,vizio": {
-              "status": "preview"
+            "web,tizen,webos,vizio,ps4": {
+              "status": "unavailable",
+              "note": "No browser provider."
             },
             "android": {
               "status": "tested",
@@ -1884,7 +1928,7 @@
           "cells": {
             "android": {
               "status": "preview",
-              "note": "Written but not device-verified."
+              "note": "Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES` in `providers/android/manifest.ts`): written but not verified on a device."
             },
             "ios": {
               "status": "tested",
@@ -1901,8 +1945,8 @@
           },
           "cells": {
             "desktop-linux,desktop-windows,desktop-macos": {
-              "status": "preview",
-              "note": "Not provided by the Rust + Hermes host yet."
+              "status": "unavailable",
+              "note": "The Rust + Hermes desktop host does not provide it (`packages/host-desktop/src/services/manifest.ts`)."
             }
           }
         },
@@ -1914,8 +1958,8 @@
           },
           "cells": {
             "desktop-linux,desktop-windows,desktop-macos": {
-              "status": "preview",
-              "note": "Not provided by the Rust + Hermes host yet."
+              "status": "unavailable",
+              "note": "The Rust + Hermes desktop host does not provide it (`packages/host-desktop/src/services/manifest.ts`)."
             }
           }
         },
@@ -1927,8 +1971,8 @@
           },
           "cells": {
             "desktop-linux,desktop-windows,desktop-macos": {
-              "status": "preview",
-              "note": "Not provided by the Rust + Hermes host yet."
+              "status": "unavailable",
+              "note": "The Rust + Hermes desktop host does not provide it (`packages/host-desktop/src/services/manifest.ts`)."
             }
           }
         }
