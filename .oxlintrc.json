@@ -21,7 +21,6 @@
     "packages/platform/bench/.arms/**",
     "packages/platform/bench/dist/**",
     "packages/platform/vendor/**",
-    "packages/video/upstream/**",
     "packages/video/core/**",
     "packages/video/core.mjs"
   ],

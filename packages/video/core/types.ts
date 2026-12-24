@@ -123,7 +123,7 @@ export interface PlayerFailure {
 }
 
 export interface PlayerDiagnostics {
-  readonly engine: 'mediabunny' | 'mediabunny-mse' | 'native-html' | 'hls.js' | 'avplay' | 'tauri-native' | 'scenegraph';
+  readonly engine: string;
   readonly transport: 'hls' | 'file';
   readonly networkTransport?: 'browser-proxy' | 'direct' | 'native-http';
 

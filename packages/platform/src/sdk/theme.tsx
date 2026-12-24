@@ -6,6 +6,7 @@ import {
   type Accessor,
   type JSX,
 } from 'solid-js';
+import type { NodeStyles } from '../core/intrinsicTypes.js';
 import {
   useHighContrast as highContrast,
   useTextScale as textScale,
@@ -239,4 +240,31 @@ export function ThemeProvider(props: {
 export function useTheme(): Theme {
   const context = useContext(ThemeContext);
   return context ? context() : themeFor(colorScheme());
+}
+
+/** Width of the focus ring, in scene units. */
+const FOCUS_RING_WIDTH = 2;
+
+/**
+ * A control's focus, hover and pressed looks, as a fragment of its `style`.
+ *
+ * Focus is a ring in `color` (the theme's focus colour unless the control is
+ * filled with it). Core adds `$focus` only while focus is visible under the
+ * host's policy, so a tap on a phone draws no ring and a remote always does.
+ * Hover and press dim the control a little, whatever it is filled with.
+ *
+ * Spread it into the `style` that also holds the control's resting values
+ * (fill, border): a state goes back to the `style` value when it ends.
+ */
+export function focusRing(
+  theme: Theme,
+  color: number = theme.colors.focus,
+): NodeStyles {
+  return {
+    alpha: 1,
+    border: { width: 0, color },
+    $focus: { border: { width: FOCUS_RING_WIDTH, color } },
+    $hover: { alpha: 0.85 },
+    $pressed: { alpha: 0.7 },
+  };
 }
