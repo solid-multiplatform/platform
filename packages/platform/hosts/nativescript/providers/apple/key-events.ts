@@ -1,9 +1,12 @@
 import type { KeyEventsPort } from '@solid-multiplatform/platform/shortcuts';
 
-/** The host's key bridge dispatches on the scene's document; Command is `Mod`. */
-export function keyEvents(): KeyEventsPort {
+/**
+ * Keys arrive where the host's key bridge raises them; Command is `Mod`.
+ * The host passes its bridge: there is no `document` to listen on.
+ */
+export function keyEvents(target: EventTarget): KeyEventsPort {
   return {
-    target: () => document,
+    target: () => target,
     primaryModifier: () => 'meta',
   };
 }

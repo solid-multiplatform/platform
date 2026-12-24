@@ -1,3 +1,4 @@
+import type { BackDispatcher } from '../../sdk/shortcuts.js';
 import type { KeyBridge } from './KeyBridge.js';
 
 /** A native view that takes gesture recognizers. */
@@ -21,31 +22,51 @@ export interface RemoteWindow extends RemoteContainer {
 
 /** What {@link RemoteOptions.onPress} receives. */
 export interface RemotePress {
-  /** The key name the bridge received. */
+  /**
+   * The key name the bridge received, or `Backspace` for a Menu press given
+   * to the Back dispatcher.
+   */
   key: string;
   /**
    * `down` and `up` for a button held and released, `tap` for a button that
-   * raises a press with no hold (play/pause), `swipe` for the touch surface.
+   * raises a press with no hold (Menu, play/pause), `back` for Menu given to
+   * {@link RemoteOptions.back}, `swipe` for the touch surface.
    */
-  phase: 'down' | 'up' | 'tap' | 'swipe';
-  /** True when a listener called `preventDefault()`. */
+  phase: 'down' | 'up' | 'tap' | 'back' | 'swipe';
+  /**
+   * True when a listener called `preventDefault()`, or, for `back`, when
+   * the dispatcher took the press.
+   */
   handled: boolean;
   /**
    * True when the press was left to the system: an unhandled
-   * {@link RemoteOptions.passThrough} key.
+   * {@link RemoteOptions.passThrough} key, or a Menu press the dispatcher
+   * did not take.
    */
   passed: boolean;
 }
 
 export interface RemoteOptions {
   /**
-   * Keys whose unhandled press goes to the system. Default `["Backspace"]`,
-   * the Menu button: tvOS review expects Menu on a screen the app cannot
-   * leave to return to the Home screen, and that is what the system does
-   * with a Menu press no recognizer consumed. A press is handled when a
-   * `keydown` listener called `preventDefault()`; SolidTV's focus manager
-   * does not do that for a handler, so a Back handler that navigates calls
-   * it itself.
+   * The host's Back dispatcher. With it, Menu is Back and never a key: each
+   * press runs {@link BackDispatcher.handle} once when it begins, which goes
+   * through the dispatcher's chain (registered handlers, one synthetic Back
+   * through the focus path, screen history), and nothing reaches the bridge.
+   * When nothing took the press, it goes to the system, which returns to
+   * the Home screen: tvOS has no exit action of its own. Holding Menu is one
+   * press.
+   */
+  back?: Pick<BackDispatcher, 'handle'>;
+  /**
+   * Keys whose unhandled press goes to the system. Default
+   * `["Backspace", "MediaPlayPause"]`. A Menu (`Backspace`) the app does not
+   * handle returns to the Home screen, as tvOS review expects, and an
+   * unhandled play/pause reaches the system's media controls. A press is
+   * handled when a `keydown` listener called `preventDefault()`: the focus
+   * manager does for a handler that returned true when
+   * `Config.preventDefaultOnHandledKeys` is set (the native host sets it),
+   * and `bindMediaKeys` does for a key it maps. Not read for Menu when
+   * {@link RemoteOptions.back} is set: the dispatcher's answer decides.
    */
   passThrough?: readonly string[];
   /** Called after every press the remote delivers, for logging. */
@@ -65,10 +86,15 @@ interface PressKey {
   tap: boolean;
 }
 
+/** `UIPressType` of the Menu button (Back on the newer Siri Remote). */
+const MENU_PRESS = 5;
+
 /**
  * The Siri Remote's buttons by `UIPressType`, and the key each one is.
- * Menu is `Backspace`, the name SolidTV maps to `Back`; play/pause is a
- * tap, since a media key that repeated while held would surprise.
+ * Menu is `Backspace`, the name SolidTV maps to `Back`, and a tap: one
+ * press is one Back however long it is held, so holding it cannot pop
+ * screen after screen. Play/pause is a tap too, since a media key that
+ * repeated while held would surprise.
  */
 const PRESS_KEYS: readonly PressKey[] = [
   { type: 0, key: 'ArrowUp', tap: false },
@@ -76,7 +102,7 @@ const PRESS_KEYS: readonly PressKey[] = [
   { type: 2, key: 'ArrowLeft', tap: false },
   { type: 3, key: 'ArrowRight', tap: false },
   { type: 4, key: 'Enter', tap: false },
-  { type: 5, key: 'Backspace', tap: false },
+  { type: MENU_PRESS, key: 'Backspace', tap: true },
   { type: 6, key: 'MediaPlayPause', tap: true },
 ];
 
@@ -104,7 +130,7 @@ const STATE_ENDED = 3;
 const STATE_CANCELLED = 4;
 const STATE_FAILED = 5;
 
-const DEFAULT_PASS_THROUGH: readonly string[] = ['Backspace'];
+const DEFAULT_PASS_THROUGH: readonly string[] = ['Backspace', 'MediaPlayPause'];
 
 // The slice of the NativeScript iOS runtime this module touches, typed by
 // the members used so the package carries no dependency on its typings and
@@ -170,9 +196,12 @@ function nativeRuntime(): NativeRuntime {
 }
 
 /**
- * One button of the remote: what its recognizer tells the bridge. The
- * recognizer calls it from `pressesBegan`, `pressesEnded` and
- * `pressesCancelled`, and takes the state each returns.
+ * One button of the remote: what its recognizer tells the bridge, or the
+ * Back dispatcher for Menu when the host has one. The recognizer calls it
+ * from `pressesBegan`, `pressesEnded` and `pressesCancelled`, and takes the
+ * state each returns. A recognizer that fails leaves the press to the
+ * responder chain and the system, and is not told when the press ends, so
+ * a press that fails is over for the app when `began` returns.
  */
 class PressChannel {
   private down = false;
@@ -183,20 +212,29 @@ class PressChannel {
     private readonly tap: boolean,
     private readonly passThrough: boolean,
     private readonly bridge: KeyBridge,
+    private readonly back: Pick<BackDispatcher, 'handle'> | null,
     private readonly report: (press: RemotePress) => void,
   ) {}
 
   began(): number {
+    if (this.back !== null) {
+      // The dispatcher delivers the focus path's one Back itself. The focus
+      // manager listens on the bridge, so a key there would be a second.
+      const handled = this.back.handle() === true;
+      this.report({ key: this.key, phase: 'back', handled, passed: !handled });
+      return handled === true ? STATE_BEGAN : STATE_FAILED;
+    }
     if (this.tap === true) {
       const handled = this.bridge.tap(this.key) === false;
-      this.report({ key: this.key, phase: 'tap', handled, passed: false });
-      return STATE_BEGAN;
+      const passed = handled === false && this.passThrough === true;
+      this.report({ key: this.key, phase: 'tap', handled, passed });
+      return passed === true ? STATE_FAILED : STATE_BEGAN;
     }
     const handled = this.bridge.down(this.key) === false;
     if (handled === false && this.passThrough === true) {
       // Nothing took it: fail, so the press reaches the responder chain and
-      // the system as one no recognizer consumed. A failed recognizer is
-      // not told when the press ends, hence the release here.
+      // the system as one no recognizer consumed. No end is coming, hence
+      // the release here.
       this.bridge.up(this.key);
       this.report({ key: this.key, phase: 'down', handled, passed: true });
       return STATE_FAILED;
@@ -380,23 +418,33 @@ function swipeKey(direction: number): string | null {
 const noReport = (): void => {};
 
 /**
- * Turns the Siri Remote into bridge calls.
+ * Turns the Siri Remote into bridge calls, and Menu into Back.
  *
  * @remarks
  * One recognizer per button, each allowed its own `UIPressType`, calls
  * {@link KeyBridge.down} when the press begins and {@link KeyBridge.up}
  * when it ends, so a held arrow repeats through the bridge's timer. The
- * arrows are `ArrowUp` to `ArrowRight`, select is `Enter`, Menu is
- * `Backspace` and play/pause is a tap of `MediaPlayPause`. Four swipe
- * recognizers tap the matching arrow, but swipes on the touch surface are
- * not supported: they need not work and nothing depends on them.
+ * arrows are `ArrowUp` to `ArrowRight` and select is `Enter`. Play/pause
+ * is a tap of `MediaPlayPause`. Four swipe recognizers tap the matching
+ * arrow, but swipes on the touch surface are not supported: they need not
+ * work and nothing depends on them.
+ *
+ * Menu goes to {@link RemoteOptions.back}, the host's Back dispatcher: one
+ * `handle()` per press runs the dispatcher's documented chain (handlers the
+ * screens registered, one synthetic Back through the focus path so an open
+ * `Modal` closes, then the screen history), as the browser hosts' Back key
+ * and the iOS edge swipe do, and puts no key on the bridge. Without a
+ * dispatcher Menu is a tap of `Backspace` on the bridge. Either way one
+ * press is one Back, however long it is held.
  *
  * A recognizer that recognizes consumes its press, so the app, not the
- * system, gets it. The exception is an unhandled
- * {@link RemoteOptions.passThrough} key, Menu by default: its recognizer
- * fails and the press goes on to the responder chain and the system, which
- * on tvOS returns to the Home screen. The app decides per press by calling
- * `preventDefault()` on the `keydown` it handles.
+ * system, gets it. The exception is a press nothing took: a Menu the
+ * dispatcher declined (at the root screen), or an unhandled
+ * {@link RemoteOptions.passThrough} key. Its recognizer fails and the press
+ * goes on to the responder chain and the system, which returns to the Home
+ * screen for Menu and drives Now Playing for play/pause. On the bridge the
+ * app decides per press by calling `preventDefault()` on the `keydown` it
+ * handles.
  *
  * tvOS only: it needs the runtime's `UIGestureRecognizer`, and throws
  * without it. Remote input on iOS is a hardware keyboard, which this does
@@ -419,6 +467,8 @@ export function bindRemote(
     options === undefined || options.onPress === undefined
       ? noReport
       : options.onPress;
+  const back =
+    options === undefined || options.back === undefined ? null : options.back;
   const container = view.rootViewController;
   const host: RemoteContainer = container === null ? view : container.view;
 
@@ -433,6 +483,7 @@ export function bindRemote(
       entry.tap,
       passThrough.indexOf(entry.key) !== -1,
       bridge,
+      entry.type === MENU_PRESS ? back : null,
       report,
     );
     recognizer.allowedPressTypes = [entry.type];

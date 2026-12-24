@@ -74,6 +74,11 @@ export function Modal(props: ModalProps): JSX.Element {
   let previous: ElementNode | undefined;
   let releaseTrap: (() => void) | undefined;
   let open = false;
+  // The trap is pushed from a microtask. A close or an unmount that runs
+  // before it releases nothing, so the microtask must not then trap focus in
+  // a dialog that is gone: a dead trap refuses every focus move app-wide.
+  // (`dialog.destroyed` cannot tell: the node is destroyed after this.)
+  let unmounted = false;
 
   createEffect(() => {
     if (visible()) {
@@ -81,6 +86,7 @@ export function Modal(props: ModalProps): JSX.Element {
       open = true;
       previous = activeElement();
       queueMicrotask(() => {
+        if (!open || unmounted) return;
         if (dialog && !releaseTrap) releaseTrap = pushFocusTrap(dialog);
         const focus = props.initialFocus;
         // An `initialFocus` that names nothing (a ref not set) leaves focus
@@ -108,6 +114,7 @@ export function Modal(props: ModalProps): JSX.Element {
   });
 
   onCleanup(() => {
+    unmounted = true;
     releaseTrap?.();
     releaseTrap = undefined;
     if (open && previous !== undefined) {
