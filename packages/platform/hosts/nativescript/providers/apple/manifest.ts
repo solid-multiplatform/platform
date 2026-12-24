@@ -2,8 +2,9 @@
 // scheme, lifecycle, connectivity, memory, keep-awake, external links, files,
 // the media session, (with the host's key bridge) key events and (with the
 // host's delegate hook) deep links; on iOS also clipboard, share sheet,
-// haptics, battery, biometrics, local notifications, location, the store
-// review prompt and (with its delegate hook) orientation.
+// haptics, battery, local notifications, the store review prompt, (with its
+// delegate hook) orientation and (when Info.plist declares their usage
+// description) biometrics and location.
 //
 // Installing the map does no work. A lazy entry imports its module on first
 // use. `locale`, `colorScheme`, `memory`, `keyEvents`, `fileSystem`,
@@ -26,6 +27,7 @@ import { locale } from './locale.js';
 import { mediaSession } from './media-session.js';
 import { memory } from './memory.js';
 import type { OrientationHook } from './orientation.js';
+import { appleInfoPlistRequirements } from './plist.mjs';
 
 export interface AppleServiceOptions {
   form: 'phone' | 'tv';
@@ -48,9 +50,19 @@ export interface AppleServiceOptions {
    * there is no `keyEvents`: iOS feeds no keys yet, so it passes none.
    */
   keyTarget?: EventTarget;
+  /**
+   * Whether the app's Info.plist has a key (with a value). Biometrics and
+   * location are offered only when it declares their usage description:
+   * iOS lets neither ask for permission without one. Without the reader the
+   * map has neither.
+   */
+  declares?: (key: string) => boolean;
 }
 
-/** The services iOS has and tvOS does not. `orientation` also needs its hook. */
+/**
+ * The services iOS has and tvOS does not. `orientation` also needs its hook,
+ * `biometrics` and `geolocation` their usage descriptions.
+ */
 export const phoneOnlyServices = [
   'appReview',
   'battery',
@@ -69,7 +81,13 @@ export function appleServices({
   links,
   orientation,
   keyTarget,
+  declares,
 }: AppleServiceOptions): ProviderMap {
+  const declared = (service: string) =>
+    declares !== undefined &&
+    appleInfoPlistRequirements([service], form).usageDescriptions.every((key) =>
+      declares(key),
+    );
   const shared: ProviderMap = {
     settings: () => import('./settings.js').then((m) => m.settings(namespace)),
     secureStorage: () =>
@@ -96,10 +114,15 @@ export function appleServices({
     ...shared,
     appReview: () => import('./app-review.js').then((m) => m.appReview()),
     battery: () => import('./battery.js').then((m) => m.battery()),
-    biometrics: () => import('./biometrics.js').then((m) => m.biometrics()),
+    ...(declared('biometrics')
+      ? {
+          biometrics: () =>
+            import('./biometrics.js').then((m) => m.biometrics()),
+        }
+      : {}),
     clipboard: () => import('./clipboard.js').then((m) => m.clipboard()),
     // Synchronous: `watchPosition` returns its disposer at once.
-    geolocation,
+    ...(declared('geolocation') ? { geolocation } : {}),
     haptics: () => import('./haptics.js').then((m) => m.haptics()),
     ...(orientation
       ? {

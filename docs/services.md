@@ -131,7 +131,13 @@ The web host (`src/hosts/web.ts`) installs `webServices` and `webAppServices(nam
 - `sensors.manifest.ts`: `geolocation`, `sensors`.
 - `webAppServices(namespace, worker?)`: `settings` always. With a service worker registration, `notifications` go through the worker, and `push` and `jobs` are present where the worker supports them.
 
-On a browser TV (`tizen`, `webos`, `vizio`, `ps4`) the web host (`src/hosts/web.ts`) installs `webServices` without `haptics`, `orientation` and `systemBars`, which report `unavailable` there.
+What depends on the browser is decided when the host installs, by `browserDeviceServices(target)` in `device.manifest.ts` (property reads and one media query; nothing is loaded or constructed). A service the browser cannot perform is not installed and reports `unavailable`, instead of doing nothing or throwing on use:
+
+- On a browser TV (`tizen`, `webos`, `vizio`, `ps4`): no `haptics`, `orientation` or `systemBars`.
+- `haptics` needs `navigator.vibrate` on a touch screen (`(pointer: coarse)`): Safari has no Vibration API, and a desktop browser can have it without a motor.
+- `keepAwake` needs the Screen Wake Lock API. On Tizen, Samsung's `webapis.appcommon` comes first when the app loads `$WEBAPIS/webapis/webapis.js`: the TV's screen saver is off while keepAwake is held. A browser releases a wake lock when the page is hidden and refuses one to a hidden page; while the app holds keepAwake (`keepAwake(true)` on a hidden page included) the provider asks for it again when the page is shown, with a `visibilitychange` listener that exists only while it is held.
+
+`tests/webgl/services-web.test.tsx` launches the web host in Chromium, Firefox and WebKit and drives the browser from outside the page (offline, the system colour scheme, the keyboard, a granted permission, a routed request). Each probe also runs against a provider that does nothing, and must fail there.
 
 Not provided in a browser: `appReview`, `secureStorage`, `fileSystem`, `maps`, `updateDelivery`, `updateSource`, `contacts`, `calendar`, `biometrics`, `menus`. They report `unavailable` there. For maps and update delivery the SDK opens a link through `openExternal` instead.
 
@@ -152,7 +158,7 @@ export async function installWorkerServices(): Promise<() => void> {
 Each other host's launcher installs its own providers when it starts; nothing in them runs until an app uses a service:
 
 - Android and Android TV: `androidServices({ form, app })` from `@solid-multiplatform/platform/services/android`, installed by `runAndroid` and `runAndroidTV`. The services without device evidence need `preview: true` (`ANDROID_PREVIEW_SERVICES`), and background jobs need the app's `jobs`, both passed in the launcher's `services` option. A service that needs a manifest permission or package query (notifications on Android 13 and later, haptics, geolocation, contacts, calendar, biometrics, share, openExternal, maps, filePicker, camera) is there only when the app lists it in `services` of `solid-platform.config.json`, which writes those declarations.
-- iOS and tvOS: `appleServices({ form })` (`hosts/nativescript/providers/apple/manifest.ts`), installed by `runIOS` and `runAppleTV`. `keyEvents` is there on tvOS only, where the Siri Remote feeds the host's key bridge.
+- iOS and tvOS: `appleServices({ form })` (`hosts/nativescript/providers/apple/manifest.ts`), installed by `runIOS` and `runAppleTV`. `keyEvents` is there on tvOS only, where the Siri Remote feeds the host's key bridge. Biometrics and geolocation are there only when the app's Info.plist has their usage description (`NSFaceIDUsageDescription`, `NSLocationWhenInUseUsageDescription`), the sentence iOS shows when it asks; the build fails when `services` of `solid-platform.config.json` lists one of them without it, and writes the background modes the listed services need.
 - Desktop: `desktopServices` (`packages/host-desktop/src/services/manifest.ts`), installed by the desktop host.
 - Roku: `rokuServices(namespace, keys)` from `@solid-multiplatform/platform/services/roku`, installed by the Roku host. `lifecycle` needs a channel that opts in to Instant Resume (`instantResume`).
 - `mobileServices(namespace, extensions)` from `@solid-multiplatform/platform/services/native` for Android and Apple targets.

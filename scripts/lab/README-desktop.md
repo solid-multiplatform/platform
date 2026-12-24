@@ -52,7 +52,7 @@ The signal is taken by a thread of its own that waits in `sigwait`, so asking do
 - A press and release that reach the runtime in the same turn of its loop (`xdotool click` on Xvfb) arrive in JavaScript as two `pointerdown`/`pointerup` pairs; 100 ms apart they arrive once. `tap` holds the button 60 ms, as a hand does.
 - A window resize that arrives while the app starts (before its first frame) is not followed by the scene: it keeps drawing at the old size in a corner of the window (3 of 3 runs at 1920x1080). `launch` therefore resizes after the first frame. A later resize is followed.
 - The gallery's semantics nodes report a 0x0 box at 0,0 in `tree` after launch: their bounds are read when they are registered, before layout. After moving between screens some get boxes, but most do not match the screenshot (the search pill drawn at 1031,31 114x46 is reported at 1152,114 140x2) and none change when the window is resized. `tree --overflow` on the gallery is therefore not meaningful yet; on `packages/host-desktop/tests/a11y/app.ts` every box equals the bounds the app declares.
-- On a display without vertical sync, frames are paced by the clock and each one starts a wake latency late, so an animation runs at about 57 fps (17.5 ms intervals), not 60.
+- On a display without vertical sync, frames are paced by the clock on an ideal timeline (`packages/host-desktop/native/src/pacing.rs`): an animation runs at 60 fps (16.7 ms intervals). Runtimes before it started each frame a wake latency late and ran at about 57 fps (17.5 ms).
 
 ### Measured through the integrated tool
 

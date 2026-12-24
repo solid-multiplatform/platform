@@ -5,7 +5,6 @@ import type { ForwardFocusHandler } from '../core/focusKeyTypes.js';
 import {
   focusNearestLiveAncestor,
   pushFocusTrap,
-  syncSelectedAncestors,
 } from '../core/focusManager.js';
 import { isElementNode } from '../core/utils.js';
 import { supports } from '../sdk/capabilities.js';
@@ -104,10 +103,7 @@ export function Modal(props: ModalProps): JSX.Element {
       // rather than leaving focus on a node that no longer exists.
       if (previous !== undefined) {
         if (previous.destroyed) focusNearestLiveAncestor(previous);
-        else {
-          previous.setFocus();
-          syncSelectedAncestors(previous);
-        }
+        else previous.setFocus();
       }
       previous = undefined;
     }
@@ -119,10 +115,7 @@ export function Modal(props: ModalProps): JSX.Element {
     releaseTrap = undefined;
     if (open && previous !== undefined) {
       if (previous.destroyed) focusNearestLiveAncestor(previous);
-      else {
-        previous.setFocus();
-        syncSelectedAncestors(previous);
-      }
+      else previous.setFocus();
     }
   });
 

@@ -1,0 +1,17 @@
+# Roku media capabilities and request abort on a TV
+
+| Field   | Value                                                                                                                                                                                                                                                                       |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Date    | 2026-12-24                                                                                                                                                                                                                                                                  |
+| Targets | `roku`                                                                                                                                                                                                                                                                      |
+| Device  | physical: TCL 50S435 Roku TV at 1080p                                                                                                                                                                                                                                       |
+| OS      | Roku OS 16.1.4 build 1213                                                                                                                                                                                                                                                   |
+| Script  | `scripts/lab/lab.mjs` `roku install` of the `packages/platform/tests/roku-device/host-app.tsx` build (`rk build --local --no-drop-console --config host.roku-config.ts` in `packages/platform/examples/roku`), then `roku logs --seconds 40`                                |
+| Result  | `HOST FETCH abort rejected AbortError`; `HOST CAPS` PlayReady and Widevine, H.264, HEVC, VP9, AAC, AC-3, E-AC-3, HLS, DASH, `hdr` true, no FairPlay, no AV1, answered in 25 ms; `HOST VIDEOFEATURES` hevc, hdr10, widevine, playready true, dolby_vision and fairplay false |
+| Source  | The roku-host-u03 unit on branch `wk/roku-host` (the commit that adds the `media-capabilities` WorkerTask op)                                                                                                                                                               |
+
+The fixture is the one `run-host.mjs` drives; only its console was read (`run-host.mjs` itself did not run, so its other checks are not part of this record). The answers matched what the firmware reported when a throwaway build printed `roDeviceInfo` directly: `GetDisplayProperties` Hdr10 and HLG true, DolbyVision false; `GetDrmInfoEx` PlayReady and Widevine; `CanDecodeVideo` for AV1 false.
+
+A second run, from the reviewed head on `overhaul` (0c8809d9), built the same fixture, installed it through `scripts/lab/lab.mjs` and read `roku logs --replay`: the same `HOST CAPS` and `HOST VIDEOFEATURES` answers in 31 ms, and `HOST FETCH abort rejected AbortError`. With the query answered, `lab roku idle --seconds 10` on the settled fixture drew 0 frames and used 50 ms of CPU in 10.06 s (limit 101 ms), and passed.
+
+The raw console output is not in the repository.
