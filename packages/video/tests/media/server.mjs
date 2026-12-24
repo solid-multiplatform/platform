@@ -17,6 +17,10 @@
  *   from the session's first request, with no end.
  * - `/__video/stats?session=<id>`: the playlist and segment requests of a
  *   session so far.
+ * - `/__video/status/<code>[/<anything>]`: an empty response with that HTTP
+ *   status (`/__video/status/404/master.m3u8`).
+ * - `/__video/outage?session=<id>&fail=<n|all|0>`: the session's next `n`
+ *   segment requests, or all of them until `fail=0` heals it, answer 503.
  *
  * A playlist asked for with `?session=<id>` carries it on to every URL it
  * lists, so that each request of a session is counted.
@@ -118,7 +122,15 @@ export function createHandler() {
     if (!entry)
       sessions.set(
         id,
-        (entry = { start: Date.now(), playlists: 0, segments: 0, log: [] }),
+        (entry = {
+          start: Date.now(),
+          playlists: 0,
+          segments: 0,
+          // Segment requests still to fail: a count, or Infinity.
+          outage: 0,
+          failed: 0,
+          log: [],
+        }),
       );
     return entry;
   };
@@ -145,8 +157,17 @@ export function createHandler() {
         res,
         200,
         'application/json',
-        JSON.stringify(entry ?? { playlists: 0, segments: 0, log: [] }),
+        JSON.stringify(
+          entry ?? { playlists: 0, segments: 0, failed: 0, log: [] },
+        ),
       );
+    }
+    const status = /^status\/(\d{3})(\/|$)/.exec(path);
+    if (status) return send(res, Number(status[1]), 'text/plain', '');
+    if (path === 'outage' && id) {
+      const fail = url.searchParams.get('fail');
+      session(id).outage = fail === 'all' ? Infinity : Number(fail) || 0;
+      return send(res, 204, 'text/plain', '');
     }
 
     let elapsed = 0;
@@ -161,6 +182,11 @@ export function createHandler() {
         path,
         token: req.headers['x-fixture-token'] ?? null,
       });
+      if (kind === 'segments' && entry.outage > 0) {
+        entry.outage--;
+        entry.failed++;
+        return send(res, 503, 'text/plain', 'Service unavailable');
+      }
     }
     const playlist = (body) =>
       send(

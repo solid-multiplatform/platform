@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { PlayerError } from '../contract.mjs';
+import { createFakePlayer } from '../fake.mjs';
 import { createPlayer, sourceFormat } from '../player.mjs';
 
 // A driver that records what it is given and reports only when told to.
@@ -17,7 +19,11 @@ function recorder(capabilities = {}) {
     load(request, signal, report) {
       driver.requests.push(request);
       driver.reports.push(report);
-      report({ position: request.startAt, duration: 10, seekable: true });
+      report({
+        position: request.startAt,
+        duration: 10,
+        seekableRange: { start: 0, end: 10 },
+      });
     },
     play: () => driver.calls.push('play'),
     pause: () => driver.calls.push('pause'),
@@ -85,6 +91,7 @@ test('load hands the driver one normalized request', async () => {
       startAt: 4,
       live: true,
       metadata: { title: 'A' },
+      play: false,
     },
     {
       src: 'https://cdn.test/b.mp4',
@@ -95,6 +102,7 @@ test('load hands the driver one normalized request', async () => {
       startAt: 0,
       live: false,
       metadata: null,
+      play: false,
     },
   ]);
   assert.ok(driver.requests.every(Object.isFrozen));
@@ -146,7 +154,7 @@ test('a report from an overtaken load changes nothing', async () => {
     driver.requests.push({ request, signal });
     if (driver.requests.length === 1)
       return new Promise((resolve) => (release = resolve));
-    report({ position: 1, duration: 10, seekable: true });
+    report({ position: 1, duration: 10, seekableRange: { start: 0, end: 10 } });
   };
   const player = createPlayer(driver);
   const first = player.load({ src: 'https://cdn.test/a.m3u8' });
@@ -283,4 +291,280 @@ test('the system closing picture-in-picture reaches the snapshot', async () => {
   await player.dispose();
   report({ pip: true });
   assert.equal(player.snapshot.pip, false);
+});
+
+// A clock the test moves: `performance.now()` for the core's stamps.
+function clock(t) {
+  const real = performance.now;
+  let at = 1000;
+  performance.now = () => at;
+  t.after(() => {
+    performance.now = real;
+  });
+  return {
+    set: (ms) => {
+      at = ms;
+    },
+  };
+}
+
+test('positionAt is the time of the latest position, or of a new state', async (t) => {
+  const time = clock(t);
+  const driver = recorder();
+  const player = createPlayer(driver);
+  time.set(1000);
+  await player.load({ src: 'https://cdn.test/a.mp4' });
+  assert.equal(player.snapshot.positionAt, 1000);
+  const report = driver.reports[0];
+  time.set(1250);
+  report({ state: 'playing' });
+  assert.equal(player.snapshot.positionAt, 1250, 'a new state');
+  time.set(1500);
+  report({ position: 0.25 });
+  assert.equal(player.snapshot.positionAt, 1500);
+  // The same position again is true later: while playing, a stalled engine
+  // says so by repeating it.
+  time.set(1750);
+  report({ position: 0.25 });
+  assert.equal(player.snapshot.positionAt, 1750);
+  // Other fields leave it.
+  time.set(2000);
+  report({ buffered: 4 });
+  assert.equal(player.snapshot.positionAt, 1750);
+  // Where the position is now, from the snapshot alone.
+  const s = player.snapshot;
+  assert.equal(s.position + (s.rate * (2000 - s.positionAt)) / 1000, 0.5);
+});
+
+test('seekable follows the reported range, which keeps its identity', async () => {
+  const driver = recorder();
+  const player = createPlayer(driver);
+  await player.load({ src: 'https://cdn.test/a.mp4' });
+  const range = player.snapshot.seekableRange;
+  assert.deepEqual(range, { start: 0, end: 10 });
+  assert.ok(Object.isFrozen(range));
+  assert.equal(player.snapshot.seekable, true);
+  const report = driver.reports[0];
+  report({ position: 1, seekableRange: { start: 0, end: 10 } });
+  assert.equal(player.snapshot.seekableRange, range);
+  for (const empty of [{ start: 5, end: 5 }, { start: 0, end: NaN }, null]) {
+    report({ seekableRange: empty });
+    assert.equal(player.snapshot.seekableRange, null);
+    assert.equal(player.snapshot.seekable, false);
+    await assert.rejects(player.seek(1), { code: 'unsupported' });
+  }
+});
+
+test('a seek is held in a moving window, and at the live edge', async () => {
+  const player = createFakePlayer({ live: { 'https://cdn.test/live': 30 } });
+  const seeks = [];
+  player.subscribe((s) => seeks.push(s.position));
+  await player.load({ src: 'https://cdn.test/live' });
+  assert.equal(player.snapshot.live, true);
+  assert.equal(player.snapshot.duration, null);
+  assert.deepEqual(player.snapshot.seekableRange, { start: 0, end: 30 });
+  assert.equal(player.snapshot.liveEdge, 30);
+  await player.play();
+  player.advance(20);
+  assert.deepEqual(player.snapshot.seekableRange, { start: 20, end: 50 });
+  assert.equal(player.snapshot.position, 50);
+  await player.seek(5);
+  assert.equal(player.snapshot.position, 20, 'held at the start');
+  await player.seek(35);
+  assert.equal(player.snapshot.position, 35);
+  await player.seek(1e6);
+  assert.equal(player.snapshot.position, 50, 'held at the live edge');
+  await player.seek(30);
+  await player.pause();
+  // Paused, the window moves on past the position; playing goes on from it.
+  player.advance(45);
+  assert.deepEqual(player.snapshot.seekableRange, { start: 65, end: 95 });
+  assert.equal(player.snapshot.position, 30);
+  await player.play();
+  assert.equal(player.snapshot.position, 65);
+  await player.seekToLive();
+  assert.equal(player.snapshot.position, 95);
+});
+
+test('seekToLive rejects as unsupported on a source that is not live', async () => {
+  const player = createFakePlayer();
+  await assert.rejects(player.seekToLive(), { code: 'invalid-state' });
+  await player.load({ src: 'https://cdn.test/a.mp4', live: false });
+  await assert.rejects(player.seekToLive(), {
+    name: 'PlayerError',
+    code: 'unsupported',
+  });
+  // A live source the engine gives no window still goes live.
+  await player.load({ src: 'https://cdn.test/b.m3u8', live: true });
+  assert.equal(player.snapshot.seekable, false);
+  await assert.rejects(player.seek(1), { code: 'unsupported' });
+  await player.seekToLive();
+});
+
+test('the core seeks into the range, and to the live edge with seekToLive', async () => {
+  const driver = recorder();
+  const player = createPlayer(driver);
+  await player.load({ src: 'https://cdn.test/live.m3u8' });
+  driver.reports[0]({
+    live: true,
+    duration: null,
+    seekableRange: { start: 100, end: 104 },
+    liveEdge: 101,
+  });
+  await player.seek(0);
+  await player.seek(102.5);
+  await player.seek(1e9);
+  await player.seekToLive();
+  assert.deepEqual(driver.calls, [
+    ['seek', 100],
+    ['seek', 101],
+    ['seek', 101],
+    ['seek', 101],
+  ]);
+});
+
+test('load with play resolves playing, in one command to the driver', async () => {
+  const player = createFakePlayer();
+  const states = [];
+  player.subscribe((s) => states.push(s.state));
+  await player.load({ src: 'https://cdn.test/a.mp4' }, { play: true });
+  assert.equal(player.snapshot.state, 'playing');
+  assert.deepEqual(states, ['loading', 'playing']);
+  // The driver is asked to play by the load itself.
+  const driver = recorder();
+  driver.load = (request, signal, report) => {
+    driver.requests.push(request);
+    report({ state: request.play ? 'playing' : 'paused' });
+  };
+  const recorded = createPlayer(driver);
+  await recorded.load({ src: 'https://cdn.test/a.mp4' }, { play: true });
+  assert.equal(driver.requests[0].play, true);
+  assert.deepEqual(driver.calls, []);
+});
+
+test('a load with play the system blocks leaves the source loaded and paused', async () => {
+  const driver = recorder();
+  driver.load = (request, signal, report) => {
+    report({ state: 'paused', duration: 10 });
+    throw new PlayerError('autoplay-blocked', 'Needs a gesture');
+  };
+  const player = createPlayer(driver);
+  await assert.rejects(
+    player.load({ src: 'https://cdn.test/a.mp4' }, { play: true }),
+    { code: 'autoplay-blocked' },
+  );
+  assert.equal(player.snapshot.state, 'paused');
+  assert.equal(player.snapshot.error, null);
+  await player.play();
+  assert.deepEqual(driver.calls, ['play']);
+});
+
+test('an error keeps its HTTP status, in the rejection and in the snapshot', async () => {
+  const driver = recorder();
+  driver.load = () => {
+    throw new PlayerError('not-found', 'HTTP 404', undefined, 404);
+  };
+  const player = createPlayer(driver);
+  const error = await player
+    .load({ src: 'https://cdn.test/gone.m3u8' })
+    .catch((caught) => caught);
+  assert.equal(error.code, 'not-found');
+  assert.equal(error.status, 404);
+  assert.deepEqual(player.snapshot.error, {
+    code: 'not-found',
+    message: 'HTTP 404',
+    status: 404,
+  });
+  // A failure the driver reports after the load keeps it too.
+  driver.load = (request, signal, report) => {
+    driver.reports.push(report);
+    report({ duration: 10, seekableRange: { start: 0, end: 10 } });
+  };
+  await player.load({ src: 'https://cdn.test/a.m3u8' });
+  driver.reports.at(-1)({
+    state: 'error',
+    error: { code: 'unauthorized', message: 'HTTP 403', status: 403 },
+  });
+  assert.deepEqual(player.snapshot.error, {
+    code: 'unauthorized',
+    message: 'HTTP 403',
+    status: 403,
+  });
+  assert.equal(new PlayerError('drm', 'No licence').status, undefined);
+});
+
+const tracks = {
+  audioTracks: [
+    { id: 'en', label: 'English', language: 'en' },
+    { id: 'fr', label: 'Français', language: 'fr' },
+  ],
+  textTracks: [{ id: 'cc', label: 'English' }],
+};
+
+test('after a failure, retry goes on where it failed, with its tracks, playing', async () => {
+  const player = createFakePlayer({ duration: 60, ...tracks });
+  await player.load({ src: 'https://cdn.test/a.m3u8', startAt: 3 });
+  await player.selectAudioTrack('fr');
+  await player.selectTextTrack('cc');
+  await player.play();
+  player.advance(7.25);
+  player.outage(true);
+  player.advance(0.5);
+  const failed = player.snapshot;
+  assert.equal(failed.state, 'error');
+  assert.equal(failed.error.code, 'network');
+  assert.equal(failed.position, 10.25);
+  // Still down: the load fails, and the place it failed is not lost.
+  await assert.rejects(player.retry(), { code: 'network' });
+  player.outage(false);
+  await player.retry();
+  const s = player.snapshot;
+  assert.equal(s.state, 'playing');
+  assert.ok(Math.abs(s.position - 10.25) <= 0.1, 'position ' + s.position);
+  assert.equal(s.audioTrack, 'fr');
+  assert.equal(s.textTrack, 'cc');
+});
+
+test('retry keeps a paused source paused, and a live one goes to its edge', async () => {
+  const player = createFakePlayer({
+    duration: 60,
+    ...tracks,
+    live: { 'https://cdn.test/live': 10 },
+  });
+  await assert.rejects(player.retry(), { code: 'invalid-state' });
+  await player.load({ src: 'https://cdn.test/a.m3u8' });
+  await player.seek(20);
+  await player.selectTextTrack('cc');
+  await player.retry();
+  assert.equal(player.snapshot.state, 'paused');
+  assert.equal(player.snapshot.position, 20);
+  assert.equal(player.snapshot.textTrack, 'cc');
+  await player.selectTextTrack(null);
+  await player.retry();
+  assert.equal(player.snapshot.textTrack, null);
+  await player.load({ src: 'https://cdn.test/live' });
+  await player.play();
+  player.advance(5);
+  await player.seek(8);
+  await player.retry();
+  assert.equal(player.snapshot.state, 'playing');
+  assert.equal(player.snapshot.position, player.snapshot.liveEdge);
+  await player.stop();
+  await assert.rejects(player.retry(), { code: 'invalid-state' });
+});
+
+test('retry after a load that failed loads it again from its start', async () => {
+  const failures = { 'https://cdn.test/a.m3u8': 'network' };
+  const player = createFakePlayer({ duration: 60, failures });
+  await assert.rejects(
+    player.load(
+      { src: 'https://cdn.test/a.m3u8', startAt: 12 },
+      { play: true },
+    ),
+    { code: 'network' },
+  );
+  delete failures['https://cdn.test/a.m3u8'];
+  await player.retry();
+  assert.equal(player.snapshot.state, 'playing');
+  assert.equal(player.snapshot.position, 12);
 });

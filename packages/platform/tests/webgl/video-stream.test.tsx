@@ -110,9 +110,21 @@ async function stats(session: string) {
   return (await response.json()) as {
     playlists: number;
     segments: number;
+    failed: number;
     log: { path: string; token: string | null }[];
   };
 }
+
+/** Fails the session's next `fail` segment requests: a count, `all` or 0. */
+async function outage(session: string, fail: number | 'all') {
+  await fetch(at(`/__video/outage?session=${session}&fail=${fail}`));
+}
+
+/** Resolves once the element has sought, and the engine has heard it. */
+const seeked = (video: HTMLVideoElement) =>
+  new Promise<void>((resolve) =>
+    video.addEventListener('seeked', () => resolve(), { once: true }),
+  );
 
 function cleanUp() {
   for (const container of containers.splice(0)) container.remove();
@@ -123,6 +135,7 @@ describe.runIf(plays)('HLS through hls.js', () => {
     create: async () => (await create()).player,
     source: { src: VOD },
     missing: { src: at('/__video/stream/missing.m3u8') },
+    missingCode: 'not-found' as const,
     elapse: (seconds: number) => sleep(seconds * 1000),
     scheduled: () => pending.size,
     // Picture-in-picture only from a user's gesture: a real click.
@@ -486,6 +499,236 @@ describe.runIf(plays)('HLS through hls.js', () => {
           () => player.snapshot.position > resumed + 1,
           'live playback again',
         );
+      } finally {
+        await player.dispose();
+        cleanUp();
+      }
+    },
+  );
+});
+
+describe.runIf(plays)('live, failures and recovery', () => {
+  test(
+    'a live stream: a moving window, seeks held in it, the live edge, and a long pause',
+    { timeout: 90000 },
+    async () => {
+      const session = 'dvr-' + Date.now();
+      const { player, video } = await create();
+      try {
+        // No `live` hint: the engine finds out.
+        await player.load({
+          src: at('/__video/live/master.m3u8?session=' + session),
+        });
+        expect(player.snapshot.live).toBe(true);
+        expect(player.snapshot.duration).toBeNull();
+        await player.play();
+        await until(() => player.snapshot.state === 'playing', 'playing');
+        let s = player.snapshot;
+        const range = s.seekableRange!;
+        expect(s.seekable).toBe(true);
+        expect(range.end - range.start).toBeGreaterThanOrEqual(3);
+        expect(range.end - range.start).toBeLessThanOrEqual(5);
+        expect(s.liveEdge).toBeGreaterThanOrEqual(range.end - 3);
+        expect(s.liveEdge).toBeLessThanOrEqual(range.end);
+        // The window moves on with playback: 3 s of it.
+        const from = s.position;
+        await until(
+          () => player.snapshot.position >= from + 3,
+          '3 s of live playback',
+        );
+        expect(player.snapshot.seekableRange!.start).toBeGreaterThanOrEqual(
+          range.start + 2,
+        );
+
+        await player.pause();
+        s = player.snapshot;
+        const target = s.seekableRange!.start + 0.5;
+        let landed = seeked(video);
+        await player.seek(target);
+        await landed;
+        expect(Math.abs(player.snapshot.position - target)).toBeLessThan(0.5);
+        landed = seeked(video);
+        await player.seek(s.seekableRange!.end + 100);
+        await landed;
+        expect(player.snapshot.position).toBeLessThanOrEqual(s.liveEdge! + 0.5);
+        expect(player.snapshot.position).toBeGreaterThan(target + 0.25);
+
+        // Paused longer than the window: it plays on from the window.
+        await sleep(6000);
+        await player.play();
+        await until(
+          () => player.snapshot.state === 'playing',
+          'playing after a long pause',
+          5000,
+        );
+        expect(player.snapshot.error).toBeNull();
+        await until(
+          () =>
+            player.snapshot.position >= player.snapshot.seekableRange!.start,
+          'inside the window that moved on',
+        );
+        expect(player.snapshot.error).toBeNull();
+
+        await player.seekToLive();
+        await until(
+          () =>
+            player.snapshot.state === 'playing' &&
+            Math.abs(player.snapshot.position - player.snapshot.liveEdge!) <=
+              1.5,
+          'playing at the live edge',
+          5000,
+        );
+        expect(player.snapshot.error).toBeNull();
+      } finally {
+        await player.dispose();
+        cleanUp();
+      }
+    },
+  );
+
+  test('a seek to the live edge is refused on a stream that is not live', async () => {
+    const { player } = await create();
+    try {
+      await player.load({ src: VOD });
+      expect(player.snapshot.seekableRange).toEqual({ start: 0, end: 60 });
+      expect(player.snapshot.liveEdge).toBeNull();
+      await expect(player.seekToLive()).rejects.toMatchObject({
+        code: 'unsupported',
+      });
+    } finally {
+      await player.dispose();
+      cleanUp();
+    }
+  });
+
+  test(
+    'failures are typed, with the HTTP status',
+    { timeout: 30000 },
+    async () => {
+      const cases = [
+        ['/__video/status/404/master.m3u8', 'not-found', 404],
+        ['/__video/status/403/master.m3u8', 'unauthorized', 403],
+        ['/__video/status/503/master.m3u8', 'network', 503],
+        ['/__video/status/404/clip.webm', 'not-found', 404],
+        ['/__video/status/401/clip.webm', 'unauthorized', 401],
+        // Served, but not media: the browser cannot play it.
+        ['/__video/README.md', 'unsupported-format', undefined],
+      ] as const;
+      for (const [path, code, status] of cases) {
+        const { player } = await create();
+        try {
+          const error = await player.load({ src: at(path) }).then(
+            () => null,
+            (caught: { code: string; status?: number }) => caught,
+          );
+          expect({ path, code: error?.code, status: error?.status }).toEqual({
+            path,
+            code,
+            status,
+          });
+          expect(player.snapshot.error).toMatchObject({ code });
+          expect(player.snapshot.error?.status).toBe(status);
+        } finally {
+          await player.dispose();
+          cleanUp();
+        }
+      }
+      // A playlist that is not one.
+      const { player } = await create();
+      try {
+        await expect(
+          player.load({ src: at('/__video/README.md'), type: HLS_TYPE }),
+        ).rejects.toMatchObject({ code: 'unsupported-format' });
+      } finally {
+        await player.dispose();
+        cleanUp();
+      }
+    },
+  );
+
+  test(
+    'an outage: a blip plays on, a lasting one fails as network, and retry goes on where it failed',
+    { timeout: 120000 },
+    async () => {
+      // A load stops at its first frame, so what plays next is fetched
+      // after the outage begins. (Once playing, hls.js fetches all of this
+      // low-bitrate stream at once.)
+      const session = 'outage-' + Date.now();
+      const src = at('/__video/stream/master.m3u8?session=' + session);
+      const { player } = await create();
+      try {
+        // Two segment requests fail: hls.js's own retries carry it.
+        await player.load({ src });
+        await outage(session, 2);
+        await player.play();
+        await until(() => player.snapshot.position > 4, 'playing on', 20000);
+        expect((await stats(session)).failed).toBe(2);
+        expect(player.snapshot.state).toBe('playing');
+        expect(player.snapshot.error).toBeNull();
+
+        // Down until healed: the engine gives up, as a network failure.
+        await player.load({ src, startAt: 20 });
+        const french = player.snapshot.audioTracks.find(
+          (track) => track.language === 'fr',
+        )!;
+        await player.selectAudioTrack(french.id);
+        await outage(session, 'all');
+        await player.play();
+        await until(
+          () => player.snapshot.state === 'error',
+          'a failure',
+          90000,
+        );
+        const failed = player.snapshot;
+        expect(failed.error).toMatchObject({ code: 'network', status: 503 });
+        expect(failed.position).toBeGreaterThanOrEqual(19.5);
+        await outage(session, 0);
+        await player.retry();
+        await until(
+          () => player.snapshot.state === 'playing',
+          'playing again',
+          10000,
+        );
+        const s = player.snapshot;
+        expect(Math.abs(s.position - failed.position)).toBeLessThanOrEqual(2);
+        expect(s.audioTrack).toBe(french.id);
+        expect(s.error).toBeNull();
+      } finally {
+        await player.dispose();
+        cleanUp();
+      }
+    },
+  );
+
+  test(
+    'while playing, positions carry their time and the buffer is ahead',
+    { timeout: 30000 },
+    async () => {
+      const { player, video } = await create();
+      try {
+        const session = 'zap-' + Date.now();
+        // One command opens it playing: nothing it fetched is fetched again.
+        await player.load(
+          { src: at('/__video/stream/master.m3u8?session=' + session) },
+          { play: true },
+        );
+        expect(player.snapshot.state).toBe('playing');
+        const first = player.snapshot;
+        await until(
+          () => player.snapshot.position > first.position + 1,
+          'a second of playback',
+        );
+        const s = player.snapshot;
+        expect(s.positionAt).toBeGreaterThan(first.positionAt);
+        expect(s.positionAt).toBeLessThanOrEqual(performance.now());
+        expect(s.buffered).toBeGreaterThan(s.position);
+        // The position now, from the snapshot alone, is near the element's.
+        const now =
+          s.position + (s.rate * (performance.now() - s.positionAt)) / 1000;
+        expect(Math.abs(now - video.currentTime)).toBeLessThan(0.35);
+        const { log } = await stats(session);
+        const paths = log.map((entry) => entry.path);
+        expect(paths.length).toBe(new Set(paths).size);
       } finally {
         await player.dispose();
         cleanUp();

@@ -8,12 +8,16 @@
  *   anything changes;
  * - transport needs a loaded source, and a source must list a track or a
  *   quality before it can be selected;
+ * - a seek is held inside the seekable range, and a live one at the live
+ *   edge;
  * - a load, stop or dispose overtakes the load in flight, which rejects with
  *   `aborted`, and what the engine still reports for it is dropped;
- * - a load that fails leaves the player in `error`;
+ * - a load that fails leaves the player in `error`, and `retry` loads the
+ *   source again where it was, with its tracks;
  * - the rate, volume and mute an app sets are kept across sources;
- * - snapshots are frozen, change only when a field does, and a list keeps
- *   its identity until its items change.
+ * - snapshots are frozen, change only when a field does, a list and the
+ *   range keep their identity until they change, and `positionAt` is the
+ *   time of the latest position the driver reported.
  *
  * The driver lives as long as the player: `load` and `stop` never make a new
  * engine. Nothing here holds a timer or polls.
@@ -21,6 +25,7 @@
 import { CapabilityError, IDLE_SNAPSHOT, PlayerError } from './contract.mjs';
 
 const LOADED = ['playing', 'paused', 'buffering', 'ended'];
+const PLAYING = ['playing', 'buffering'];
 // The states a driver reports; `idle` and `disposed` are the player's own.
 const REPORTED = ['loading', ...LOADED, 'error'];
 const FIELDS = [
@@ -28,8 +33,8 @@ const FIELDS = [
   'position',
   'duration',
   'buffered',
-  'seekable',
   'live',
+  'liveEdge',
   'audioTrack',
   'textTrack',
   'quality',
@@ -66,7 +71,13 @@ export function sourceFormat(src, type) {
   return 'progressive';
 }
 
-function request(source, system) {
+// The clock of `positionAt`.
+const now =
+  typeof performance === 'object' && typeof performance.now === 'function'
+    ? () => performance.now()
+    : () => Date.now();
+
+function request(source, system, play) {
   if (typeof source?.src !== 'string' || !source.src)
     throw new PlayerError('load-failed', 'The source has no URL');
   const headers =
@@ -87,7 +98,18 @@ function request(source, system) {
         : 0,
     live: source.live === true,
     metadata: source.metadata ?? null,
+    play,
   });
+}
+
+// A seekable range as the snapshot keeps it: `previous` itself when it has
+// not moved, and null when it has no length.
+function span(previous, next) {
+  const { start, end } = next ?? {};
+  if (!(Number.isFinite(start) && Number.isFinite(end) && end > start))
+    return null;
+  if (previous?.start === start && previous.end === end) return previous;
+  return Object.freeze({ start, end });
 }
 
 // `next` as the snapshot keeps it: `previous` itself when no item changed.
@@ -162,11 +184,25 @@ export function createPlayer(driver) {
     autoPip: snapshot.autoPip,
     backgroundAudio: snapshot.backgroundAudio,
   });
-  const failed = (error) =>
-    snapshot.error?.code === error.code &&
-    snapshot.error.message === error.message
-      ? snapshot.error
-      : Object.freeze({ code: error.code, message: String(error.message) });
+  const failed = (error) => {
+    const status =
+      Number.isInteger(error.status) && error.status > 0
+        ? error.status
+        : undefined;
+    const kept = snapshot.error;
+    return kept?.code === error.code &&
+      kept.message === error.message &&
+      kept.status === status
+      ? kept
+      : Object.freeze({
+          code: error.code,
+          message: String(error.message),
+          ...(status && { status }),
+        });
+  };
+
+  // The source in place, or the last one: what `retry` loads again.
+  let last = null;
 
   // A driver's report about the source in place.
   const apply = (patch) => {
@@ -174,13 +210,21 @@ export function createPlayer(driver) {
     for (const key of FIELDS) if (key in patch) next[key] = patch[key];
     for (const key in LISTS)
       if (key in patch) next[key] = list(snapshot[key], patch[key], LISTS[key]);
+    if ('seekableRange' in patch)
+      next.seekableRange = span(snapshot.seekableRange, patch.seekableRange);
+    next.seekable = next.seekableRange !== null;
     if (!REPORTED.includes(next.state)) next.state = snapshot.state;
-    if (next.state === 'error')
+    // A report of the position, or of a new state, is true now.
+    if ('position' in patch || next.state !== snapshot.state)
+      next.positionAt = now();
+    if (next.state === 'error') {
       next.error = failed(
         patch.error ??
           snapshot.error ?? { code: 'unknown', message: 'The engine failed' },
       );
-    else next.error = null;
+      if (snapshot.state !== 'error')
+        last.interrupted = PLAYING.includes(snapshot.state);
+    } else next.error = null;
     publish(next);
   };
 
@@ -204,6 +248,7 @@ export function createPlayer(driver) {
     if (!capabilities[capability]) throw new CapabilityError(capability);
   };
   const invalid = (message) => new PlayerError('invalid-state', message);
+  const unsupported = (message) => new PlayerError('unsupported', message);
   const alive = () => {
     if (disposed) throw invalid('The player is disposed');
   };
@@ -213,7 +258,7 @@ export function createPlayer(driver) {
   };
   const listed = (items, id) => {
     if (!items.some((item) => item.id === id))
-      throw new PlayerError('unsupported', 'The source has no ' + id);
+      throw unsupported('The source has no ' + id);
   };
   // Ends the source in place, or the load in flight.
   const release = () => {
@@ -227,6 +272,56 @@ export function createPlayer(driver) {
     await run(generation, call);
     if (!disposed) update({ [field]: value });
   };
+
+  // `kept`: what a retry restores, for the next retry should this load
+  // fail.
+  async function load(source, options, kept = null) {
+    if (source?.headers && Object.keys(source.headers).length) need('headers');
+    const system = capabilities.drm.find((name) => source?.drm?.[name]);
+    if (source?.drm && !system) throw new CapabilityError('drm');
+    alive();
+    release();
+    const started = generation;
+    const controller = (current = new AbortController());
+    publish(unloaded('loading'));
+    const report = (patch) => {
+      if (started === generation && patch) apply(patch);
+    };
+    const autoplay = options?.play === true;
+    const own = (last = { source, opened: false, interrupted: false, kept });
+    try {
+      await driver.load(
+        request(source, system, autoplay),
+        controller.signal,
+        report,
+      );
+      if (started === generation && snapshot.state === 'error') {
+        const { code, message, status } = snapshot.error;
+        throw new PlayerError(code, message, undefined, status);
+      }
+    } catch (cause) {
+      if (started !== generation) throw aborted(cause);
+      const error = failure(cause, 'load-failed');
+      // The source opened and may not start by itself: it stays, paused.
+      own.opened =
+        error.code === 'autoplay-blocked' && LOADED.includes(snapshot.state);
+      if (own.opened) throw error;
+      own.interrupted = autoplay || kept?.resume === true;
+      publish({ ...unloaded('error'), error: failed(error) });
+      throw error;
+    }
+    if (started !== generation) throw aborted();
+    own.opened = true;
+    if (snapshot.state === 'loading')
+      apply({ state: autoplay ? 'playing' : 'paused' });
+  }
+
+  async function play() {
+    loaded();
+    const started = generation;
+    if (snapshot.state === 'ended') await run(started, () => driver.seek(0));
+    await run(started, () => driver.play());
+  }
 
   driver.connect?.((patch) => {
     if (!disposed && 'pip' in patch) update({ pip: patch.pip === true });
@@ -242,38 +337,53 @@ export function createPlayer(driver) {
       return () => listeners.delete(listener);
     },
 
-    async load(source) {
-      if (source?.headers && Object.keys(source.headers).length)
-        need('headers');
-      const system = capabilities.drm.find((name) => source?.drm?.[name]);
-      if (source?.drm && !system) throw new CapabilityError('drm');
+    load: (source, options) => load(source, options),
+    async retry() {
       alive();
-      release();
+      const was = snapshot;
+      if (!last || !(was.state === 'error' || LOADED.includes(was.state)))
+        throw invalid('No source to load again');
+      const { source, opened, interrupted, kept: before } = last;
+      const resume =
+        was.state === 'error' ? interrupted : PLAYING.includes(was.state);
+      // The tracks as they were; a load that failed again lost them.
+      const kept = opened
+        ? { resume, audioTrack: was.audioTrack, textTrack: was.textTrack }
+        : { ...before, resume };
+      // A live stream starts at its live edge; anything else where it was.
+      await load(
+        was.live
+          ? { ...source, startAt: undefined, live: true }
+          : { ...source, startAt: opened ? was.position : source.startAt },
+        undefined,
+        kept,
+      );
       const started = generation;
-      const controller = (current = new AbortController());
-      publish(unloaded('loading'));
-      const report = (patch) => {
-        if (started === generation && patch) apply(patch);
+      const select = async (capability, field, items, call) => {
+        const id = kept[field];
+        if (
+          id === undefined ||
+          !capabilities[capability] ||
+          snapshot[field] === id ||
+          (id === null
+            ? field === 'audioTrack'
+            : !snapshot[items].some((item) => item.id === id))
+        )
+          return;
+        if (started !== generation) throw aborted();
+        await run(started, () => driver[call](id));
       };
-      try {
-        await driver.load(request(source, system), controller.signal, report);
-        if (started === generation && snapshot.state === 'error')
-          throw new PlayerError(snapshot.error.code, snapshot.error.message);
-      } catch (cause) {
-        if (started !== generation) throw aborted(cause);
-        const error = failure(cause, 'load-failed');
-        publish({ ...unloaded('error'), error: failed(error) });
-        throw error;
-      }
+      await select(
+        'audioTracks',
+        'audioTrack',
+        'audioTracks',
+        'selectAudioTrack',
+      );
+      await select('textTracks', 'textTrack', 'textTracks', 'selectTextTrack');
       if (started !== generation) throw aborted();
-      if (snapshot.state === 'loading') update({ state: 'paused' });
+      if (resume) await play();
     },
-    async play() {
-      loaded();
-      const started = generation;
-      if (snapshot.state === 'ended') await run(started, () => driver.seek(0));
-      await run(started, () => driver.play());
-    },
+    play,
     async pause() {
       loaded();
       await run(generation, () => driver.pause());
@@ -282,12 +392,25 @@ export function createPlayer(driver) {
       loaded();
       if (!Number.isFinite(seconds))
         throw new PlayerError('seek-failed', 'Not a position: ' + seconds);
-      if (!snapshot.seekable)
-        throw new PlayerError('unsupported', 'The source is not seekable');
-      const target = Math.max(
-        0,
-        Math.min(seconds, snapshot.duration ?? Infinity),
-      );
+      const { seekableRange: range, live, liveEdge } = snapshot;
+      if (!range) throw unsupported('The source is not seekable');
+      // Past the live edge there is too little to play from.
+      const end =
+        live && liveEdge !== null
+          ? Math.max(range.start, Math.min(range.end, liveEdge))
+          : range.end;
+      const target = Math.max(range.start, Math.min(seconds, end));
+      await run(generation, () => driver.seek(target));
+    },
+    async seekToLive() {
+      loaded();
+      const { seekableRange: range, live, liveEdge } = snapshot;
+      if (!live) throw unsupported('The source is not live');
+      if (liveEdge === null)
+        throw unsupported('The engine reports no live edge');
+      const target = range
+        ? Math.max(range.start, Math.min(range.end, liveEdge))
+        : liveEdge;
       await run(generation, () => driver.seek(target));
     },
     async stop() {

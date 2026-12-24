@@ -31,13 +31,17 @@ export class CapabilityError extends Error {
   }
 }
 
-/** A playback operation failed. `code` is a `PlayerErrorCode`. */
+/**
+ * A playback operation failed. `code` is a `PlayerErrorCode`; `status` the
+ * HTTP status of the response that failed, when one did.
+ */
 export class PlayerError extends Error {
-  constructor(code, message, cause) {
+  constructor(code, message, cause, status) {
     super(message);
     this.name = 'PlayerError';
     this.code = code;
     if (cause !== undefined) this.cause = cause;
+    if (Number.isInteger(status) && status > 0) this.status = status;
   }
 }
 
@@ -47,10 +51,13 @@ const NONE = Object.freeze([]);
 export const IDLE_SNAPSHOT = Object.freeze({
   state: 'idle',
   position: 0,
+  positionAt: 0,
   duration: null,
   buffered: null,
+  seekableRange: null,
   seekable: false,
   live: false,
+  liveEdge: null,
   rate: 1,
   volume: 1,
   muted: false,
