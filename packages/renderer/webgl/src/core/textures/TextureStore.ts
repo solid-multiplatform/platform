@@ -1,7 +1,13 @@
 import type { SceneImageError } from '../../../../contracts.js';
 import { NULL } from '../nodes/NodeFlags.js';
 import type { NodeStore } from '../nodes/NodeStore.js';
-import { I_OWNER_NEXT, I_OWNER_PREV, I_STRIDE } from '../nodes/NodeLayout.js';
+import {
+  I_ALT_NEXT,
+  I_ALT_PREV,
+  I_OWNER_NEXT,
+  I_OWNER_PREV,
+  I_STRIDE,
+} from '../nodes/NodeLayout.js';
 import { asImageError } from './TextureError.js';
 
 // Record states (spec 9.1): idle -> queued -> loading -> decoded -> uploaded,
@@ -198,6 +204,12 @@ export class TextureStore {
   parent!: Int32Array;
   /** First node of the owner list (linked through the nodes' I_OWNER_NEXT / I_OWNER_PREV). */
   ownerHead!: Int32Array;
+  /**
+   * First node of the alt owner list: the nodes holding the record as their
+   * placeholder or fallback (I_ALT_TEXTURE), linked through I_ALT_NEXT /
+   * I_ALT_PREV, so that its upload marks them (TextureNodes).
+   */
+  altHead!: Int32Array;
   /** The source descriptor (ImageTexture or SubTexture props, a color, a size). */
   props: (object | null)[] = [];
   /** Cache key, null for a record that is not cached. */
@@ -314,6 +326,7 @@ export class TextureStore {
     this.orphanNext = growI32(this.orphanNext, capacity);
     this.parent = growI32(this.parent, capacity);
     this.ownerHead = growI32(this.ownerHead, capacity);
+    this.altHead = growI32(this.altHead, capacity);
     this.nextFree = growI32(this.nextFree, capacity);
     growSide(this.props, capacity);
     growSide(this.keys, capacity);
@@ -366,6 +379,7 @@ export class TextureStore {
     this.maxRetryCount[rec] = max === undefined ? this.maxRetries : max;
     this.parent[rec] = parent;
     this.ownerHead[rec] = NULL;
+    this.altHead[rec] = NULL;
     this.props[rec] = props;
     this.keys[rec] = key;
     this.handles[rec] = null;
@@ -961,31 +975,67 @@ export class TextureStore {
 
   /** Add node `id` to `rec`'s owner list. */
   addOwner(rec: number, id: number): void {
-    const s = this.nodes;
-    const head = this.ownerHead[rec]!;
-    s.i32[id * I_STRIDE + I_OWNER_PREV] = NULL;
-    s.i32[id * I_STRIDE + I_OWNER_NEXT] = head;
-    if (head !== NULL) {
-      s.i32[head * I_STRIDE + I_OWNER_PREV] = id;
-    }
-    this.ownerHead[rec] = id;
+    this.listAdd(this.ownerHead, I_OWNER_NEXT, I_OWNER_PREV, rec, id);
   }
 
   /** Remove node `id` from `rec`'s owner list. */
   removeOwner(rec: number, id: number): void {
-    const s = this.nodes;
-    const prev = s.i32[id * I_STRIDE + I_OWNER_PREV]!;
-    const next = s.i32[id * I_STRIDE + I_OWNER_NEXT]!;
-    if (prev === NULL) {
-      this.ownerHead[rec] = next;
+    this.listDrop(this.ownerHead, I_OWNER_NEXT, I_OWNER_PREV, rec, id);
+  }
+
+  /** Add node `id` to `rec`'s alt owner list (its placeholder or fallback). */
+  addAltOwner(rec: number, id: number): void {
+    this.listAdd(this.altHead, I_ALT_NEXT, I_ALT_PREV, rec, id);
+  }
+
+  /** Remove node `id` from `rec`'s alt owner list. */
+  removeAltOwner(rec: number, id: number): void {
+    this.listDrop(this.altHead, I_ALT_NEXT, I_ALT_PREV, rec, id);
+  }
+
+  /**
+   * Push node `id` on the front of `rec`'s node list: `head` holds each
+   * record's first node, and the nodes link through their words `next`
+   * and `prev` (NodeLayout), NULL-terminated.
+   */
+  private listAdd(
+    head: Int32Array,
+    next: number,
+    prev: number,
+    rec: number,
+    id: number,
+  ): void {
+    const i32 = this.nodes.i32;
+    const first = head[rec]!;
+    i32[id * I_STRIDE + prev] = NULL;
+    i32[id * I_STRIDE + next] = first;
+    if (first !== NULL) {
+      i32[first * I_STRIDE + prev] = id;
+    }
+    head[rec] = id;
+  }
+
+  /** Unlink node `id` from `rec`'s node list (see listAdd). */
+  private listDrop(
+    head: Int32Array,
+    next: number,
+    prev: number,
+    rec: number,
+    id: number,
+  ): void {
+    const i32 = this.nodes.i32;
+    const before = i32[id * I_STRIDE + prev]!;
+    const after = i32[id * I_STRIDE + next]!;
+    if (before === NULL) {
+      head[rec] = after;
     } else {
-      s.i32[prev * I_STRIDE + I_OWNER_NEXT] = next;
+      i32[before * I_STRIDE + next] = after;
     }
-    if (next !== NULL) {
-      s.i32[next * I_STRIDE + I_OWNER_PREV] = prev;
+    if (after !== NULL) {
+      i32[after * I_STRIDE + prev] = before;
     }
-    s.i32[id * I_STRIDE + I_OWNER_PREV] = NULL;
-    s.i32[id * I_STRIDE + I_OWNER_NEXT] = NULL;
+    i32[id * I_STRIDE + prev] = NULL;
+    i32[id * I_STRIDE + next] = NULL;
   }
 
   /** Move `rec` to `state`, keeping `pending` in step. */

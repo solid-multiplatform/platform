@@ -212,6 +212,10 @@ export class AtlasPages {
         id = store.ownerHead[subs[k]!]!;
       }
     }
+    if (id === NULL) {
+      // A placeholder or fallback only (TextureNodes' alt).
+      id = store.altHead[rec]!;
+    }
     const nodes = store.nodes;
     while (id !== NULL) {
       const extras = nodes.extras[id] as NodeExtras | null;
