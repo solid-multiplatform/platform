@@ -14,6 +14,7 @@ import {
   IconImage,
   Svg,
 } from '@solid-multiplatform/platform/primitives';
+import { WebPlatform } from '@solid-multiplatform/renderer/platform';
 import { AppScope } from '../../src/app/context';
 import { canvasHost } from '../../src/hosts/canvas';
 
@@ -78,6 +79,10 @@ describe.each(['webgl', 'canvas'] as const)('%s backend', (backend) => {
     const square =
       '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">' +
       '<rect width="16" height="16" fill="#00ff00"/></svg>';
+    // WebGL rasterizes an SVG itself (loadSvg): its document never goes to
+    // createImageBitmap as a blob, which no browser decodes (a rejected
+    // decode used to reach the <img> fallback, which hid the routing).
+    const decodes = vi.spyOn(WebPlatform.prototype, 'createImageBitmap');
     const stop = startApp(
       backend === 'webgl'
         ? webHost(options)
@@ -106,7 +111,13 @@ describe.each(['webgl', 'canvas'] as const)('%s backend', (backend) => {
         },
         { timeout: 10_000, interval: 50 },
       );
+      const svgBlobs = decodes.mock.calls.filter(
+        ([source]) =>
+          source instanceof Blob && source.type.startsWith('image/svg'),
+      );
+      expect(svgBlobs, 'SVG blobs sent to createImageBitmap').toEqual([]);
     } finally {
+      decodes.mockRestore();
       if (typeof stop === 'function') stop();
       root.remove();
     }

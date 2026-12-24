@@ -757,3 +757,34 @@ test('without a src the placeholder is drawn and onLoad stays silent; with neith
     dispose();
   }
 });
+
+test('a data: URL whose body is percent-encoded, not base64, is drawn', async () => {
+  await cleared();
+  const bytes = new Uint8Array(
+    await (await fetch(imageFixtures.wide)).arrayBuffer(),
+  );
+  let body = '';
+  for (const byte of bytes) body += '%' + byte.toString(16).padStart(2, '0');
+  const heard = events();
+  const dispose = render(() => (
+    <Image
+      width={100}
+      height={100}
+      fit="fill"
+      src={`data:image/png;name=t${++fresh},${body}`}
+      onLoad={heard.onLoad}
+      onError={heard.onError}
+    />
+  ));
+  try {
+    await until(
+      () => heard.loaded.length + heard.failed.length > 0,
+      'the data: URL settling',
+    );
+    expect(heard.failed, 'atob on a percent-encoded body').toEqual([]);
+    await frame();
+    expect(centre()).toEqual(RED);
+  } finally {
+    dispose();
+  }
+});
