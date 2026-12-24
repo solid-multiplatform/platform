@@ -1442,6 +1442,16 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
           },
           45000,
         );
+        // The report can be written while the system's splash screen still
+        // fades out over the scene (its "starting_reveal" animation), which
+        // tints the whole screenshot.
+        await until(
+          'the splash screen removed',
+          () =>
+            !tryShell('dumpsys SurfaceFlinger --list').includes(
+              `Splash Screen ${id}`,
+            ),
+        );
         return checkMobileScene(
           report,
           Buffer.from(shell('screencap -p | base64'), 'base64'),
