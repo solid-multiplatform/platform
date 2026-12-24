@@ -22,6 +22,6 @@ Each request went through `request()` from `@solid-multiplatform/platform/networ
 | A 404                                              | resolved, `ok` false                                                                              |
 | A host that does not exist                         | rejected with `TypeError` (the firmware could not resolve the name)                               |
 
-The app waited 6 s after the last request: the late answers of the deadline and abort cases changed nothing on screen. The deadline case is also in `packages/platform/tests/roku-device/host-app.tsx`, checked by `run-host.mjs` beside its own abort case; that suite was not run for this record.
+The run was repeated after the provider began sending a bare URL to the firmware's `fetch` as is (when the call sets no method, header or body), with the same results. The app waited 6 s after the last request: the late answers of the deadline and abort cases changed nothing on screen. The deadline case is also in `packages/platform/tests/roku-device/host-app.tsx`, checked by `run-host.mjs` beside its own abort case; that suite was not run for this record.
 
 The raw output of this run (screenshots) is not in the repository.
