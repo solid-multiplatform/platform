@@ -58,7 +58,11 @@ item, and the item must apply them.
   row changes.
 - `selected` (`number`): index to focus. The grid follows changes to it.
 - `onSelectedChanged` (`(index, grid, elm) => void`): called when the focused
-  index changes.
+  index changes, by an arrow or by a click, Tab or `setFocus()` on a cell.
+
+A click, Tab or `setFocus()` on a cell makes it the focused index without
+scrolling the grid, so the grid does not move under the pointer. The next
+arrow moves on from that cell and scrolls its row to the top as usual.
 
 `GridItemProps<T>` has `item`, `index`, `x`, `y`, `width` and `height`.
 

@@ -210,21 +210,12 @@ function stateOwner(node: ElementNode): ElementNode {
   return node;
 }
 
-/** Keeps a `Row` or `Column` pointing at the child that is about to be focused. */
-function selectInParent(node: ElementNode): void {
-  const parent = node.parent;
-  if (parent !== undefined && parent.selected !== undefined) {
-    parent.selected = parent.children.indexOf(node);
-  }
-}
-
 /**
  * Activates `node` the way a remote's OK key does: focuses it, then presses
  * Enter on the focus path (`onEnter`). Nothing is pressed when focus could
  * not go there, as with a node outside a modal's focus trap.
  */
 export function activateNode(node: ElementNode): void {
-  selectInParent(node);
   node.setFocus();
   // setFocus applies in the post-mutation microtask queued before this one.
   queueMicrotask(() => {
@@ -439,10 +430,7 @@ export function createScenePointer(
       // A pointer-only host keeps focus under the pointer even when the
       // hovered node did not change: a click elsewhere moved focus away, and
       // the next move over the same node must bring it back.
-      if (hoverFocus && shown !== undefined) {
-        selectInParent(shown);
-        shown.setFocus();
-      }
+      if (hoverFocus && shown !== undefined) shown.setFocus();
       if (targetChanged && node !== undefined)
         node.onPointerEnter?.call(node, node);
       return;
@@ -451,10 +439,7 @@ export function createScenePointer(
     hovered = shown;
     if (shown === undefined) return;
     shown.states.add(hoverState);
-    if (hoverFocus) {
-      selectInParent(shown);
-      shown.setFocus();
-    }
+    if (hoverFocus) shown.setFocus();
     if (node !== undefined) node.onPointerEnter?.call(node, node);
   }
 
@@ -807,7 +792,6 @@ export function createScenePointer(
             ? stops.length - 1
             : 0
           : (index + (reverse ? -1 : 1) + stops.length) % stops.length;
-      selectInParent(stops[next]!);
       stops[next]!.setFocus();
       return true;
     },

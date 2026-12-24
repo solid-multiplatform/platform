@@ -5,8 +5,12 @@
 // item keys against their current data, so reordering never moves focus to
 // the same index. No test asserts or persists an index.
 import * as v from 'vitest';
-import { createSignal, Show } from 'solid-js';
-import { activeElement, type ElementNode } from '@solid-multiplatform/platform';
+import { createSignal, For, Show } from 'solid-js';
+import {
+  activeElement,
+  Config,
+  type ElementNode,
+} from '@solid-multiplatform/platform';
 import {
   Column,
   Modal,
@@ -395,5 +399,177 @@ v.describe('keyed focus restore', () => {
     v.expect(activeElement()).toBe(nodes.get('away-initial'));
     v.expect(screen.current().path).toBe('/away');
     scene.dispose();
+  });
+});
+
+v.describe('restore lands in place', () => {
+  interface WallRefs {
+    column?: ElementNode;
+    rows: ElementNode[];
+    /** `<node>.<prop>` for every transition that started. */
+    animated: string[];
+  }
+  const tens = Array.from({ length: 10 }, (_, i) => i);
+
+  /** A poster wall: 10 rows of 10 cards, keyed rail > r<row> > c<card>. */
+  const Wall = (props: { refs: WallRefs }) => (
+    <Column
+      focusKey="rail"
+      autofocus
+      ref={(n: ElementNode) => (props.refs.column = n)}
+      transition={{ y: { duration: 300 } }}
+      onAnimation={{
+        animating: (name: string) => props.refs.animated.push(`rail.${name}`),
+      }}
+    >
+      <For each={tens}>
+        {(r) => (
+          <Row
+            focusKey={`r${r}`}
+            height={200}
+            ref={(n: ElementNode) => (props.refs.rows[r] = n)}
+            transition={{ x: { duration: 300 } }}
+            onAnimation={{
+              animating: (name: string) =>
+                props.refs.animated.push(`r${r}.${name}`),
+            }}
+          >
+            <For each={tens}>
+              {(c) => (
+                <view
+                  id={`r${r}c${c}`}
+                  focusKey={`c${c}`}
+                  width={300}
+                  height={200}
+                  onEnter={() => {}}
+                />
+              )}
+            </For>
+          </Row>
+        )}
+      </For>
+    </Column>
+  );
+
+  const animations = Config.animationsEnabled;
+  v.afterEach(() => {
+    Config.animationsEnabled = animations;
+  });
+
+  v.it(
+    'a Row/Column path restores selection and scroll where a D-pad walk leaves them, with no transition',
+    async () => {
+      // The walk: Down to row 8, Right to card 5. Transitions off, so the
+      // positions are final at once.
+      Config.animationsEnabled = false;
+      const walked: WallRefs = { rows: [], animated: [] };
+      const walk = await mount(() => <Wall refs={walked} />);
+      for (let i = 0; i < 8; i++) {
+        walk.target.down('ArrowDown');
+        await flush();
+      }
+      for (let i = 0; i < 5; i++) {
+        walk.target.down('ArrowRight');
+        await flush();
+      }
+      v.expect(activeElement()?.id).toBe('r8c5');
+      const keys = captureFocusKeys();
+      v.expect(keys).toEqual(['rail', 'r8', 'c5']);
+      const walkedY = walked.column!.y;
+      const walkedX = walked.rows[8]!.x;
+      // Both lists scrolled, so landing is more than staying at the top.
+      v.expect(walkedY).toBeLessThan(0);
+      v.expect(walkedX).toBeLessThan(0);
+      walk.dispose();
+
+      // The screen comes back with transitions on: restore must not use them.
+      Config.animationsEnabled = true;
+      const refs: WallRefs = { rows: [], animated: [] };
+      const back = await mount(() => <Wall refs={refs} />);
+      v.expect(activeElement()?.id).toBe('r0c0');
+      v.expect(restoreFocusKeys(keys!)).toBe(true);
+      // In place before focus applies, so before the screen's first frame.
+      v.expect(refs.column!.selected).toBe(8);
+      v.expect(refs.rows[8]!.selected).toBe(5);
+      v.expect(refs.column!.y).toBe(walkedY);
+      v.expect(refs.rows[8]!.x).toBe(walkedX);
+      await flush();
+      v.expect(activeElement()?.id).toBe('r8c5');
+      v.expect(refs.column!.y).toBe(walkedY);
+      v.expect(refs.rows[8]!.x).toBe(walkedX);
+      v.expect(refs.animated).toEqual([]);
+
+      // The first arrows move on from the restored card, and a step that
+      // scrolls animates (the row is at its end: Right does not scroll).
+      back.target.down('ArrowRight');
+      await flush();
+      v.expect(activeElement()?.id).toBe('r8c6');
+      back.target.down('ArrowUp');
+      await flush();
+      v.expect(activeElement()?.parent).toBe(refs.rows[7]);
+      v.expect(refs.column!.selected).toBe(7);
+      v.expect(refs.animated).toEqual(['rail.y']);
+      back.dispose();
+    },
+  );
+
+  v.it('a touch list is revealed at once, not with a glide', async () => {
+    const tall = Array.from({ length: 12 }, (_, i) => i);
+    let feed!: ElementNode;
+    const screen = await mount(() => (
+      <view width={800} height={600} clipping>
+        <Column
+          focusKey="feed"
+          scroll="touch"
+          autofocus
+          ref={(n: ElementNode) => (feed = n)}
+        >
+          <For each={tall}>
+            {(r) => (
+              <view
+                id={`t${r}`}
+                focusKey={`t${r}`}
+                width={800}
+                height={200}
+                onEnter={() => {}}
+              />
+            )}
+          </For>
+        </Column>
+      </view>
+    ));
+    v.expect(feed.y).toBe(0);
+    v.expect(restoreFocusKeys(['feed', 't8'])).toBe(true);
+    const landed = feed.y;
+    // Row 8 ends at 8 * 230 + 200 = 2040: the least scroll that shows it.
+    v.expect(landed).toBe(-(2040 - 600));
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    v.expect(activeElement()?.id).toBe('t8');
+    v.expect(feed.y).toBe(landed);
+    screen.dispose();
+  });
+
+  v.it('a restore near the top lands unclamped, as the walk does', async () => {
+    Config.animationsEnabled = false;
+    const walked: WallRefs = { rows: [], animated: [] };
+    const walk = await mount(() => <Wall refs={walked} />);
+    for (let i = 0; i < 2; i++) {
+      walk.target.down('ArrowDown');
+      await flush();
+    }
+    walk.target.down('ArrowRight');
+    await flush();
+    const walkedY = walked.column!.y;
+    const walkedX = walked.rows[2]!.x;
+    walk.dispose();
+
+    const refs: WallRefs = { rows: [], animated: [] };
+    const back = await mount(() => <Wall refs={refs} />);
+    v.expect(restoreFocusKeys(['rail', 'r2', 'c1'])).toBe(true);
+    await flush();
+    v.expect(activeElement()?.id).toBe('r2c1');
+    v.expect(refs.column!.y).toBe(walkedY);
+    v.expect(refs.rows[2]!.x).toBe(walkedX);
+    back.dispose();
   });
 });

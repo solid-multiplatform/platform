@@ -28,7 +28,7 @@ import * as appEntryModule from '@solid-multiplatform/platform/app/entry';
 const names = (mod: object) => Object.keys(mod).sort();
 
 v.describe('Exports: runtime export names of every entry point', () => {
-  v.test('@solid-multiplatform/platform (src/index.ts): 296 names', () => {
+  v.test('@solid-multiplatform/platform (src/index.ts): 297 names', () => {
     v.expect(names(main)).toEqual([
       'Config',
       'DOMNode',
@@ -322,6 +322,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'watchPosition',
       'watchSensor',
       'withSpan',
+      'withoutTransitions',
       'writeClipboard',
       'writeFileBytes',
       'writeFileText',
@@ -545,13 +546,15 @@ v.describe('Exports: runtime export names of every entry point', () => {
   );
 
   v.test(
-    '@solid-multiplatform/platform/focusManager (src/core/focusManager.ts): 17 names',
+    '@solid-multiplatform/platform/focusManager (src/core/focusManager.ts): 18 names',
     () => {
       v.expect(names(focusManager)).toEqual([
         'currentFocusTrap',
         'focusNearestLiveAncestor',
         'focusPath',
         'focusVisible',
+        'followFocus',
+        'followingFocus',
         'getFocusHistory',
         'hideFocusVisible',
         'isKeyHeld',
@@ -563,7 +566,6 @@ v.describe('Exports: runtime export names of every entry point', () => {
         'setActiveElementCore',
         'setFocusPath',
         'suppressKeyUntilRelease',
-        'syncSelectedAncestors',
         'useFocusManager',
       ]);
     },

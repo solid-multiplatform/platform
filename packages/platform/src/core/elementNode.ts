@@ -533,6 +533,24 @@ type ImmediateProp =
 // Setters run synchronously. Keep the scope local to the element, including
 // any related props written by the same setter, such as an aspect ratio.
 let immediateNode: ElementNode | undefined;
+// withoutTransitions() depth: while above zero no write starts a transition.
+let transitionsSuspended = 0;
+
+/**
+ * Runs `fn` with every transition off: a prop it writes, on any node, takes
+ * its value at once, as UIKit's `performWithoutAnimation`. Screen-history
+ * restore puts a returning screen's lists in place with it, before their first
+ * frame. An animation already running on a prop continues; `animate()` calls
+ * are not affected. Returns what `fn` returns.
+ */
+export function withoutTransitions<T>(fn: () => T): T {
+  transitionsSuspended++;
+  try {
+    return fn();
+  } finally {
+    transitionsSuspended--;
+  }
+}
 
 const LightningRendererNonAnimatingProps = [
   'absX',
@@ -648,8 +666,11 @@ export interface ElementNode
   _display?: 'flex' | 'block';
   _onLayout?: (this: ElementNode, target: ElementNode) => void;
   _requiresLayout: boolean;
-  /** @internal the focus manager's generation stamp for the focus-path diff */
-  _focusGen: number;
+  /**
+   * @internal Whether the node is on the focus path, whether or not its focus
+   * is drawn: what `hasFocus()` reads. The focus manager keeps it.
+   */
+  _inFocusPath: boolean;
   autosize?: boolean;
   /**
    * Optional component name for inspector / dev tooling — emitted by the
@@ -1170,7 +1191,7 @@ export class ElementNode {
     this._display = undefined;
     this._onLayout = undefined;
     this._requiresLayout = false;
-    this._focusGen = 0;
+    this._inFocusPath = false;
   }
 
   get effects(): StyleEffects | undefined {
@@ -1483,6 +1504,7 @@ export class ElementNode {
       this.rendered &&
       this.transition &&
       immediateNode !== this &&
+      transitionsSuspended === 0 &&
       Config.animationsEnabled &&
       (this.transition === true ||
         this.transition[name] ||

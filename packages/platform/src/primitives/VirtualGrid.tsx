@@ -8,6 +8,7 @@ import * as utils from '../utils.js';
 // the import entry (circular init — index.ts re-exports withScrolling after
 // VirtualGrid).
 import { withScrolling } from './utils/withScrolling.js';
+import { followingFocus } from '../core/focusManager.js';
 import {
   keyIndex,
   registerFocusKey,
@@ -167,6 +168,9 @@ export function VirtualGrid<T>(props: VirtualGridProps<T>): s.JSX.Element {
     shiftActive = active;
     shiftIdx = idx;
     shiftLastIdx = lastIdx;
+    // A click, Tab or setFocus in the grid: the cell keeps its place on
+    // screen rather than scrolling to the top under the pointer.
+    shiftReveal = followingFocus() === 'reveal';
     queueMicrotask(applyShift);
   };
 
@@ -177,6 +181,7 @@ export function VirtualGrid<T>(props: VirtualGridProps<T>): s.JSX.Element {
   let shiftActive!: lng.ElementNode;
   let shiftIdx = 0;
   let shiftLastIdx: number | undefined;
+  let shiftReveal = false;
   function applyShift() {
     const view = shiftView;
     const active = shiftActive;
@@ -185,7 +190,7 @@ export function VirtualGrid<T>(props: VirtualGridProps<T>): s.JSX.Element {
     // layout has not already run since the window changed.
     if (layoutPending) view.updateLayout();
     view.setImmediate('y', prevRowY - active.y);
-    columnScroll(shiftIdx, view, active, shiftLastIdx);
+    if (!shiftReveal) columnScroll(shiftIdx, view, active, shiftLastIdx);
   }
 
   const chainedOnSelectedChanged = lngp.chainFunctions(

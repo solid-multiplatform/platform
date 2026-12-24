@@ -15,6 +15,7 @@ import {
   hasFocus,
   isElementNode,
 } from '@solid-multiplatform/platform';
+import { followingFocus } from '../core/focusManager.js';
 import { chainFunctions, chainRefs } from './utils/chainFunctions.js';
 import { applyNavigationTransition } from './utils/handleNavigation.js';
 import {
@@ -60,7 +61,15 @@ export interface GridProps<T> extends NewOmit<NodeProps, 'children'> {
 const rowStep = { y: true } as const;
 
 export function Grid<T>(props: GridProps<T>): JSX.Element {
-  const [focusedIndex, setFocusedIndex] = createSignal(0);
+  const [focusedIndex, setFocused] = createSignal(0);
+  // The index whose row the grid scrolls to the top. Navigation moves it with
+  // the focus; a pointer, Tab or setFocus (followingFocus 'reveal') leaves it,
+  // so the grid does not move under a pointer that is over it.
+  const [scrolledIndex, setScrolledIndex] = createSignal(0);
+  const setFocusedIndex = (index: number) => {
+    setFocused(index);
+    setScrolledIndex(index);
+  };
   const baseColumns = 4;
   const indexByKey = createMemo(() =>
     keyIndex(props.items, props.itemKey, 'Grid'),
@@ -178,9 +187,26 @@ export function Grid<T>(props: GridProps<T>): JSX.Element {
   const scrollY = createMemo(() =>
     props.scroll === 'none'
       ? (props.y ?? 0)
-      : -Math.floor(focusedIndex() / columns()) * totalHeight() +
+      : -Math.floor(scrolledIndex() / columns()) * totalHeight() +
         (props.y || 0),
   );
+
+  // Focus reached a cell without the grid's own keys: a click, Tab, a restore.
+  function onChildFocused(child: ElementNode) {
+    const children = gridRef.children;
+    if (children[untrack(focusedIndex)] === child) return;
+    const index = children.indexOf(child);
+    if (index === -1 || index >= (props.items?.length ?? 0)) return;
+    if (followingFocus() === 'land') setFocusedIndex(index);
+    else setFocused(index);
+    props.onSelectedChanged?.call(gridRef, index, gridRef, child);
+  }
+
+  // Focus on the grid itself goes on to the cell at focusedIndex; focus that
+  // landed in a cell stays there (onChildFocused has made it the cursor).
+  function onFocus(focused: ElementNode) {
+    if (focused === gridRef) handleHorizontalFocus(0);
+  }
 
   let gridRef!: ElementNode;
   onCleanup(() => {
@@ -210,7 +236,8 @@ export function Grid<T>(props: GridProps<T>): JSX.Element {
       })}
       onLeft={chainFunctions(props.onLeft, () => handleHorizontalFocus(-1))}
       onRight={chainFunctions(props.onRight, () => handleHorizontalFocus(1))}
-      onFocus={chainFunctions(props.onFocus, () => handleHorizontalFocus(0))}
+      onFocus={chainFunctions(props.onFocus, onFocus)}
+      onChildFocused={/* @once */ onChildFocused}
       y={scrollY()}
     >
       <Index each={props.items}>
