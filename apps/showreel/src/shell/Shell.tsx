@@ -38,7 +38,14 @@ export function ShellFrame(
       routes={props.routes}
       onBackEmpty={props.variant.backAtRoot}
     >
-      <Screen id="shell" padding={0} gap={0} scroll="none" autofocus={false}>
+      <Screen
+        id="shell"
+        padding={0}
+        gap={0}
+        scroll="none"
+        autofocus={false}
+        safeAreaEdges={props.variant.safeAreaEdges?.()}
+      >
         <Chrome />
       </Screen>
       {props.children}

@@ -124,7 +124,7 @@ export interface Mounted {
   node(id: string): SnapNode | undefined;
 }
 
-export function applyProfile(profile: Profile): void {
+export function applyProfile(profile: Profile, keyboardInset = 0): void {
   setCapabilities(profile.target);
   updateViewport(
     {
@@ -132,7 +132,7 @@ export function applyProfile(profile: Profile): void {
       height: profile.height,
       scale: 1,
       safeArea: profile.safeArea,
-      keyboardInset: 0,
+      keyboardInset,
       reducedMotion: false,
     },
     null,

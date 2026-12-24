@@ -9,8 +9,11 @@ import { Column, Row, useBreakpoint } from '@solid-multiplatform/platform/app';
 import { NavRail, type NavRailMetrics } from './NavRail';
 import { RouteOutlet } from './RouteOutlet';
 import { TabBar, type TabBarMetrics } from './TabBar';
+import { aboveBottomBar } from './nav';
 
 export const backAtRoot = 'exit';
+export const safeAreaEdges = () =>
+  useBreakpoint() === 'compact' ? aboveBottomBar : undefined;
 
 /** Material 3 navigation bar: 80 dp tall, 24 dp icons. */
 const bar: TabBarMetrics = { height: 80, icon: 24 };

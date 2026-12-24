@@ -14,10 +14,12 @@ import * as appleTv from '../../src/shell/Chrome.apple-tv';
 import type { ChromeVariant } from '../../src/shell/nav';
 import type { Rect, SnapNode } from '../../src/automation/snapshot';
 import {
+  applyProfile,
   inside,
   mountShell,
   profiles,
   safeRect,
+  settle,
   until,
   type Mounted,
   type Profile,
@@ -176,9 +178,15 @@ v.describe('the chrome of each platform family at each size', () => {
 
           // The expected component, where the platform reference puts it.
           if (c.expect.nav === 'tab-bar') {
-            v.expect(near(nav[3], c.expect.height)).toBe(true);
+            // Its surface reaches the bottom of the screen; its destinations
+            // are the platform's height, above the home indicator.
+            const below = c.profile.safeArea.bottom;
+            v.expect(near(nav[3], c.expect.height + below)).toBe(true);
             v.expect(near(nav[2], box[2])).toBe(true);
-            v.expect(near(nav[1] + nav[3], box[1] + box[3])).toBe(true);
+            v.expect(near(nav[1] + nav[3], c.profile.height)).toBe(true);
+            const item = at(byId('nav.home')!.rect);
+            v.expect(near(item[3], c.expect.height)).toBe(true);
+            v.expect(near(item[1] + item[3], box[1] + box[3])).toBe(true);
             v.expect(content[1] + content[3]).toBeLessThanOrEqual(
               nav[1] + 0.01,
             );
@@ -220,3 +228,26 @@ v.describe('the chrome of each platform family at each size', () => {
     );
   }
 });
+
+// Where the bar then sits follows the Screen's box once a child's size
+// follows its parent's (layout:constraints); its own height follows now.
+v.test(
+  'with the keyboard open the tab bar adds no inset of its own',
+  async () => {
+    const profile = profiles.phone;
+    const mounted = mountShell(ios, { profile });
+    try {
+      await until(() => mounted.node('screen:home') !== undefined);
+      applyProfile(profile, 336);
+      await settle(20);
+      v.expect(near(mounted.node('nav')!.rect[3], 49)).toBe(true);
+      applyProfile(profile);
+      await settle(20);
+      v.expect(
+        near(mounted.node('nav')!.rect[3], 49 + profile.safeArea.bottom),
+      ).toBe(true);
+    } finally {
+      mounted.dispose();
+    }
+  },
+);

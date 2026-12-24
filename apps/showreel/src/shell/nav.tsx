@@ -4,7 +4,7 @@
  * TopTabBar) draw them; the Chrome variants place them (design 4.3).
  */
 import { createEffect, createSignal, type Component, type JSX } from 'solid-js';
-import type { ElementNode } from '@solid-multiplatform/platform';
+import type { Edge, ElementNode } from '@solid-multiplatform/platform';
 import { IconImage } from '@solid-multiplatform/platform/primitives';
 import { useTheme } from '@solid-multiplatform/platform/app';
 import {
@@ -24,7 +24,16 @@ export interface ChromeVariant {
   Chrome: Component;
   /** `confirm-exit` where a remote's Back would otherwise leave at once. */
   backAtRoot: 'exit' | 'confirm-exit';
+  /**
+   * The safe-area edges the shell's Screen keeps clear, when not all four:
+   * a bottom bar applies the bottom inset itself, so its surface reaches
+   * the edge of the screen under the home indicator or gesture bar.
+   */
+  safeAreaEdges?: () => readonly Edge[] | undefined;
 }
+
+/** The Screen's edges for a chrome with a bar at the bottom. */
+export const aboveBottomBar: readonly Edge[] = ['top', 'left', 'right'];
 
 /** The stable id of a destination in the chrome. */
 export const navId = (tab: TabId): string => 'nav.' + tab;

@@ -7,8 +7,10 @@ import type { JSX } from 'solid-js';
 import { Column } from '@solid-multiplatform/platform/app';
 import { RouteOutlet } from './RouteOutlet';
 import { TabBar, type TabBarMetrics } from './TabBar';
+import { aboveBottomBar } from './nav';
 
 export const backAtRoot = 'exit';
+export const safeAreaEdges = () => aboveBottomBar;
 
 /** HIG tab bar: 49 pt tall (above the home indicator), 25 pt glyphs. */
 const bar: TabBarMetrics = { height: 49, icon: 25 };
