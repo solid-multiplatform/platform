@@ -2013,9 +2013,13 @@
               "evidence": "docs/evidence/2026-11-19-roku-video.md (TCL 50S435, Roku OS 16.0.4; VIDEO RESULT passed=16 failed=0 -- opens paused at 3 s, plays, pauses/resumes, Fwd seeks, reaches the end, maps a 404 to prepare-failed with the firmware code and message, teardown pending=0; runner packages/platform/tests/roku-device/run-video.mjs, public HTTPS source)",
               "note": "The adapter owns a SceneGraph Video node beneath the app surface; the player is never stacked above the UI. DRM was not exercised (no licence server); per-player volume is not available (mute only)."
             },
-            "desktop-linux,desktop-windows,desktop-macos": {
-              "status": "unavailable",
-              "note": "`packages/video/desktop.mjs` drives mpv through `node:net` and `node:child_process` and needs `host.window.nativeVideoId`; the Rust + Hermes desktop runtime has none of them, and the package README says it does not run there."
+            "desktop-linux": {
+              "status": "tested",
+              "evidence": "packages/host-desktop/tests/video/run.mjs (desktop-runtime.yml: linux; embeds libmpv in the Rust desktop runtime, opens a local clip through desktopVideo(), plays until frames advance and paint into the scene texture, seeks, and tears down cleanly)"
+            },
+            "desktop-windows,desktop-macos": {
+              "status": "preview",
+              "note": "The Rust desktop runtime loads libmpv dynamically on macOS and Windows (`libmpv.2.dylib`, `mpv-2.dll` / `libmpv-2.dll`, or `SOLID_DESKTOP_LIBMPV`) and exposes the same `desktopVideo()` player contract; CI exercises playback on Linux."
             }
           }
         },
@@ -2049,6 +2053,14 @@
             "vizio,ps4": {
               "status": "preview",
               "note": "The generated entry installs the same browser video engine as web. Device playback awaits a run."
+            },
+            "desktop-linux": {
+              "status": "tested",
+              "evidence": "packages/host-desktop/tests/video/run.mjs (desktop-runtime.yml: linux; `<Video>` renders the embedded libmpv software raster as a scene texture and advances frames inside the desktop runtime)"
+            },
+            "desktop-windows,desktop-macos": {
+              "status": "preview",
+              "note": "Uses the same embedded libmpv scene-texture surface as desktop Linux when libmpv is installed; CI exercises playback on Linux."
             }
           }
         },

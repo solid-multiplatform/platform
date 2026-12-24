@@ -16,6 +16,7 @@ mod images;
 mod input;
 mod intl;
 mod keys;
+mod mpv;
 mod napi;
 #[cfg(all(feature = "connectivity", target_os = "linux"))]
 mod network;
@@ -314,6 +315,7 @@ fn main() {
         console::install(env, engine, global, host);
         files::install(env, host);
         images::install(env, host);
+        mpv::install(env, host);
         system::install(env, host);
         storage::install(env, host);
         http::install(env, host);

@@ -409,9 +409,22 @@ interface SolidNative {
     premultiply: boolean,
     done: (error: Error | null, image?: SolidDecodedImage) => void,
   ): void;
+  readonly mpv: {
+    available(): boolean;
+    create(events: (updates: SolidMpvEvent[]) => void): number;
+    command(id: number, ticket: number, args: string[]): void;
+    frame(id: number, width: number, height: number): ArrayBuffer;
+    dispose(id: number): void;
+  };
   exit(code: number): void;
   stats(): { wakeups: number; frames: number; presents: number };
   write(stream: 1 | 2, text: string): void;
 }
 
 declare const __solid: SolidNative;
+
+type SolidMpvEvent =
+  | { kind: 'loaded' | 'restart' | 'failure' | 'frame' }
+  | { kind: 'property'; name: string; value: number | boolean | null }
+  | { kind: 'reply'; ticket: number; error: number }
+  | { kind: 'end'; reason: number; error: number };

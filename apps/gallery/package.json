@@ -10,7 +10,7 @@
     "build:tizen": "vite build --mode tizen",
     "test:video": "node tests/video.e2e.mjs dist/web",
     "build:webos": "vite build --mode webos",
-    "build:desktop": "node ../../packages/host-desktop/cli/index.mjs build src/main.desktop.tsx --out dist/desktop --assets ../../packages/platform/bench/public/fonts",
+    "build:desktop": "node ../../packages/host-desktop/cli/index.mjs build src/main.desktop.tsx --out dist/desktop --assets ../../packages/platform/bench/public/fonts --assets public/media",
     "desktop": "echo \"run: ../../packages/host-desktop/native/target/release/solid-desktop --title-bar=custom --script dist/desktop/app.js\"",
     "build:android": "node build.mjs",
     "build:android:arm64": "node build.mjs --arm64"

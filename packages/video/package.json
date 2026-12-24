@@ -58,6 +58,10 @@
       "types": "./desktop.d.mts",
       "default": "./desktop.mjs"
     },
+    "./desktop-runtime": {
+      "types": "./desktop-runtime.d.mts",
+      "default": "./desktop-runtime.mjs"
+    },
     "./swift": "./swift/SolidPlayback.swift"
   },
   "dependencies": {
@@ -91,6 +95,7 @@
     "upstream",
     "roku.mjs",
     "desktop.mjs",
+    "desktop-runtime.mjs",
     "*.d.mts",
     "swift",
     "PROVENANCE.md",

@@ -1,9 +1,6 @@
 /**
- * `<Video>`: a scene node that shows a video. The video is not drawn by the
- * scene. The host puts a surface under the scene (`videoSurface`), the
- * target's engine fills it (`videoPlayer`), and this node cuts the scene
- * open over it, so the video is seen through the node and the node's
- * children draw over the video.
+ * `<Video>`: a scene node backed by the host's video surface and player.
+ * A host can draw underneath a cutout or publish textures for the scene.
  *
  * Nothing here runs while the scene is idle: the node follows its own
  * rectangle from the renderer's frame events, which only come with a frame.
@@ -105,6 +102,7 @@ export function Video(props) {
   let surface;
   let disposed = false;
   let placed;
+  let unsubscribeTexture;
 
   // Without a handler a failure is an unhandled rejection, not silence.
   const report = (error) => {
@@ -147,7 +145,17 @@ export function Video(props) {
       // The host registered `cutout` with the surface; until now the node
       // drew nothing. A backend that cannot erase (SceneGraph) says so, and
       // the node stays empty: what is behind it has to be transparent.
-      if (renderer.capabilities.effects.includes('cutout')) {
+      if (surface.subscribeTexture) {
+        let hasTexture = false;
+        if (own.borderRadius) el.borderRadius = own.borderRadius;
+        unsubscribeTexture = surface.subscribeTexture((texture) => {
+          el.texture = texture ?? null;
+          if (!!texture !== hasTexture) {
+            hasTexture = !!texture;
+            el.color = hasTexture ? 0xffffffff : 0;
+          }
+        });
+      } else if (renderer.capabilities.effects.includes('cutout')) {
         el.shader = ['cutout', { radius: own.borderRadius ?? 0 }];
         el.color = 0xffffffff;
       }
@@ -197,6 +205,7 @@ export function Video(props) {
 
   onCleanup(() => {
     disposed = true;
+    unsubscribeTexture?.();
     renderer.off?.('frameTick', follow);
     renderer.off?.('idle', follow);
     player()?.dispose();
