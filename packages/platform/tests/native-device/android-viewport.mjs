@@ -358,6 +358,23 @@ export async function viewportCheck({
         'the probe process restarted',
       );
       note(`${navigationMode} ${name}`, state);
+      if (rotation === 0) {
+        // The gesture kinds follow the mode: gestures take the sides and
+        // the handle takes no taps; three buttons take taps and no sides.
+        const { insets } = await app.step('viewport');
+        const kinds = `systemGestures ${show(insets.systemGestures)}, tappableElement ${show(insets.tappableElement)}, navigationBars ${show(insets.navigationBars)}`;
+        expect(
+          navigationMode === 'gestural'
+            ? insets.systemGestures.left > 0 &&
+                insets.systemGestures.right > 0 &&
+                insets.tappableElement.bottom === 0
+            : insets.navigationBars.bottom > 0 &&
+                insets.tappableElement.bottom > 0 &&
+                insets.systemGestures.left === 0,
+          `${navigationMode}: ${kinds}`,
+        );
+        seen.push(`${navigationMode} kinds (units): ${kinds}`);
+      }
     }
     put('system', 'user_rotation', 0);
   }
@@ -373,11 +390,27 @@ export async function viewportCheck({
     // `false`: no fault, and no screenshot, which the keyboard covers.
     ({ insets }) => (insets.ime.bottom === 0 ? 'no keyboard yet' : false),
   );
+  // The keyboard comes with the system's animation of it (published at the
+  // animation's start), unless the device does not animate.
+  const animates =
+    Number(tryShell('settings get global animator_duration_scale').trim()) !==
+    0;
+  const timing = async (what) => {
+    const { keyboard } = await app.step('viewport');
+    const duration = keyboard?.animation?.duration;
+    expect(
+      !animates || duration > 0,
+      `${what}: keyboard ${JSON.stringify(keyboard)}, no animation`,
+    );
+    return duration;
+  };
+  const shown = await timing('keyboard shown');
   await app.step('keyboard', { show: '0' });
   await agree('keyboard closed', original, ({ insets }) =>
     insets.ime.bottom > 0 ? 'keyboard still up' : undefined,
   );
-  return `top right bottom left, px. ${seen.join('; ')}; keyboard ${open.insets.ime.bottom}px from the bottom of a ${open.height}px window, counted once`;
+  const hidden = await timing('keyboard hidden');
+  return `top right bottom left, px. ${seen.join('; ')}; keyboard ${open.insets.ime.bottom}px from the bottom of a ${open.height}px window, counted once, animated ${shown} ms up and ${hidden} ms down`;
 }
 
 /** An activity configuration change either remounts the scene or relays it out. */
