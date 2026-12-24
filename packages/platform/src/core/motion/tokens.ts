@@ -9,6 +9,7 @@
 // and what it imitates. The unverified ones are the first to check against
 // traces and devices.
 import type { SceneSpring } from '@solid-multiplatform/renderer/contracts';
+import { untrack } from 'solid-js';
 import {
   useCapabilities,
   type PlatformCapabilities,
@@ -198,10 +199,12 @@ let resolvedFor: PlatformCapabilities | undefined;
  * The motion tokens of this host: its family's (from the capabilities the
  * host declared, unless `setMotion` chose one), with the app's overrides.
  * Resolved once and cached until the capabilities or the overrides change,
- * so the same spec object comes back every call.
+ * so the same spec object comes back every call. Not reactive: a prop write
+ * reads it inside the render effect that writes the prop, which must not
+ * re-run when the host's capabilities change.
  */
 export function motion(): MotionTokens {
-  const capabilities = useCapabilities();
+  const capabilities = untrack(useCapabilities);
   if (resolved !== undefined && resolvedFor === capabilities) return resolved;
   resolvedFor = capabilities;
   const base = MOTION_FAMILIES[family ?? motionFamilyOf(capabilities)];

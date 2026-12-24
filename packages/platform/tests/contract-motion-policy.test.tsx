@@ -17,6 +17,8 @@ import {
   type MotionRole,
 } from '../src/core/motion/tokens.js';
 import { motionPolicy, planProp } from '../src/core/motion/policy.js';
+import { createSignal } from 'solid-js';
+import { setCapabilities, useCapabilities } from '../src/sdk/capabilities.js';
 
 type Policy = 'full' | 'reduced' | 'off';
 
@@ -305,6 +307,34 @@ v.describe('families', () => {
       el.animationSettings = own;
       el.x = 0;
       v.expect(animateProp.mock.calls[2]![2]).toBe(own);
+      dispose();
+    },
+  );
+});
+
+v.describe('reading the tokens tracks nothing', () => {
+  v.it(
+    "a transition write does not tie its render effect to the host's capabilities",
+    () => {
+      // `transition: true` reads motion().standard inside the render effect
+      // that writes `x`; a capabilities change must not re-run that effect
+      // (it re-wrote x twice per change while motion() read the signal).
+      const [x, setX] = createSignal(0);
+      let writes = 0;
+      const dispose = renderer.render(() => (
+        <view
+          x={(writes++, x())}
+          width={10}
+          height={10}
+          transition={{ x: true }}
+        />
+      ));
+      setX(10);
+      const before = writes;
+      const target = useCapabilities().target;
+      setCapabilities(target === 'web' ? 'desktop' : 'web');
+      setCapabilities(target);
+      v.expect(writes).toBe(before);
       dispose();
     },
   );

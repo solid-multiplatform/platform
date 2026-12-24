@@ -458,7 +458,13 @@ function createVirtual<T>(
   // The row's scroll target and the focused item's place before the press.
   let shiftPrevTarget = 0;
   let shiftPrevChildPos = 0;
+  // A shift is queued and not yet applied. Applying moves the row by a
+  // relative amount, so it runs once per press, and a press that comes
+  // before the previous one's microtask applies that one first.
+  let shiftQueued = false;
   function applyShift() {
+    if (!shiftQueued) return;
+    shiftQueued = false;
     const view = shiftView;
     const active = shiftActive;
     // One flex pass per window shift: lay out here only if the post-mutation
@@ -495,6 +501,10 @@ function createVirtual<T>(
     }
 
     if (noChange) return;
+
+    // A second press in the same task: the first one's window is mounted but
+    // not laid out. Shift for it now, so this press reads laid-out places.
+    if (shiftQueued) applyShift();
 
     const rawDelta = idx - (lastIdx ?? 0);
     const windowLen = elm?.children?.length ?? props.displaySize + bufferSize();
@@ -537,6 +547,7 @@ function createVirtual<T>(
     shiftActive = active;
     shiftPrevTarget = targetPosition ?? this[axis];
     shiftPrevChildPos = active[axis];
+    shiftQueued = true;
     queueMicrotask(applyShift);
   };
 

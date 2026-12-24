@@ -10,7 +10,9 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, test } from 'vitest';
 import { compositorEasing } from '../../renderer/roku/compositor-animation.js';
 import { springPhysics } from '../../renderer/common/spring.js';
+import { SceneGraphRenderer } from '@solid-multiplatform/renderer/roku';
 import { createRokuMotionHost } from '../hosts/roku/native-motion.js';
+import { createElement } from './webgl/scenegraph-sdk/nodes.js';
 import {
   MOTION_FAMILIES,
   motion,
@@ -138,9 +140,18 @@ describe('the tv family runs on the Roku compositor', () => {
   });
 
   test('the props tv tokens move are ones the Roku host runs natively', () => {
-    // fade and reducedFade move alpha; scroll moves x and y.
-    const props = createRokuMotionHost().compositorProps;
-    for (const prop of ['alpha', 'x', 'y']) expect(props).toContain(prop);
+    // fade and reducedFade move alpha; scroll moves x and y. The Roku
+    // renderer reports what its render thread runs for the host the anchor
+    // builds.
+    const renderer = new SceneGraphRenderer(
+      { flushBudgetMs: Infinity },
+      createElement('group'),
+      createRokuMotionHost(),
+    );
+    const props = renderer.capabilities.compositorProps;
+    renderer.destroy();
+    for (const prop of ['alpha', 'x', 'y'] as const)
+      expect(props).toContain(prop);
   });
 
   test('the scroll token is SceneGraph outCubic, the same both ways', () => {

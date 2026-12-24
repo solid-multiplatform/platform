@@ -958,6 +958,64 @@ v.describe('VirtualRow: work per press (1.7)', () => {
     },
   );
 
+  // Two presses in one task (a host that delivers queued keys together, a
+  // test): the first press's window is mounted but not laid out when the
+  // second comes. Each press shifts once, from laid-out places, so the drawn
+  // items never jump and the row ends where separate presses leave it. The
+  // shift moves the row by a relative amount: applied twice for the second
+  // press, the items jumped back two slots and the row then crawled forward.
+  for (const animations of [false, true])
+    v.it(
+      `two presses in one task shift as two presses do (animations ${animations ? 'on' : 'off'})`,
+      async () => {
+        lng.Config.animationsEnabled = animations;
+        try {
+          let row!: lng.ElementNode;
+          dispose = await mount(() => (
+            <view width={1920} height={1080}>
+              <VirtualRow
+                ref={row}
+                autofocus
+                x={50}
+                each={Array.from({ length: 40 }, (_, i) => i)}
+                displaySize={4}
+              >
+                {(item) => <Item item={item()} />}
+              </VirtualRow>
+            </view>
+          ));
+          // Where data item 0 is drawn: the row's drawn x plus its first
+          // mounted item's place, less that item's data slots.
+          const content = () => {
+            const [first, second] = row.children as lng.ElementNode[];
+            const slot = second!.lng.x - first!.lng.x;
+            return row.lng.x + first!.lng.x - (first!.item as number) * slot;
+          };
+          const moved: number[] = [];
+          for (const batch of [2, 2, 1]) {
+            const before = content();
+            for (let i = 0; i < batch; i++)
+              keys.dispatchEvent(
+                new KeyboardEvent('keydown', { key: 'ArrowRight' }),
+              );
+            // The shift and its layout run in microtasks; no frame runs
+            // before the measure, so the row's run has not moved yet.
+            for (let i = 0; i < 10; i++) await Promise.resolve();
+            moved.push(Math.round(content() - before) + 0);
+            await flush();
+          }
+          // Off: each press moves the items one slot (230) at once. On: no
+          // press moves what is drawn; the row's run does.
+          v.expect(moved).toEqual(animations ? [0, 0, 0] : [-460, -460, -230]);
+          v.expect(row.cursor).toBe(5);
+          // Five separate presses leave the row at -180 (the auto case).
+          await v.vi.waitFor(() => v.expect(row.lng.x).toBe(-180));
+        } finally {
+          lng.Config.animationsEnabled = false;
+        }
+      },
+    );
+
   // Eight Right presses then four Left presses.
   const expected = {
     auto: [0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
