@@ -12,6 +12,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=HERMES_BUILD");
     println!("cargo:rerun-if-changed=src/glue.cpp");
     println!("cargo:rerun-if-changed=src/prelude.js");
+    provenance();
 
     // The glue includes Hermes' own VM headers, so it must be compiled with
     // the flags Hermes was built with: they decide the layout of VM classes.
@@ -139,5 +140,36 @@ fn main() {
             }
         }
         _ => {}
+    }
+}
+
+/// `SOLID_DESKTOP_COMMIT`: the commit this executable is built from, which
+/// `--version` and `--diagnostics` print, or `unknown` where there is no git
+/// or no repository of this source (a packaged source tree, which may sit
+/// inside an app's own repository). The script runs again when the
+/// checkout's HEAD or the branch it names moves.
+fn provenance() {
+    let git = |args: &[&str]| -> Option<String> {
+        let output = std::process::Command::new("git").args(args).output().ok()?;
+        let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        (output.status.success() && !text.is_empty()).then_some(text)
+    };
+    // This file must be part of the repository asked, not merely inside it.
+    let commit = git(&["ls-files", "--error-unmatch", "build.rs"]).and_then(|_| git(&["rev-parse", "--short=12", "HEAD"]));
+    println!("cargo:rustc-env=SOLID_DESKTOP_COMMIT={}", commit.as_deref().unwrap_or("unknown"));
+    if commit.is_none() {
+        return;
+    }
+    // A worktree keeps its HEAD apart from the refs: git says where each is.
+    let mut watched = vec![git(&["rev-parse", "--git-path", "HEAD"])];
+    if let Some(branch) = git(&["symbolic-ref", "-q", "HEAD"]) {
+        watched.push(git(&["rev-parse", "--git-path", &branch]));
+        watched.push(git(&["rev-parse", "--git-path", "packed-refs"]));
+    }
+    for path in watched.into_iter().flatten() {
+        // A path that does not exist would make every build run this again.
+        if std::path::Path::new(&path).exists() {
+            println!("cargo:rerun-if-changed={path}");
+        }
     }
 }

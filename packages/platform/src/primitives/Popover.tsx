@@ -4,7 +4,7 @@ import type { ForwardFocusHandler } from '../core/focusKeyTypes.js';
 import { isElementNode } from '../core/utils.js';
 import type { Rect } from '../sdk/input.js';
 import type { SemanticsRole } from '../sdk/semantics.js';
-import { useTheme } from '../sdk/theme.jsx';
+import { useThemeAccessor } from '../sdk/theme.jsx';
 import { Modal } from './Modal.jsx';
 import { OVERLAY_GAP, overlayRoom } from './utils/overlayRoom.js';
 
@@ -32,7 +32,9 @@ export interface PopoverProps {
   label: string;
   /** What the panel is to assistive technology: `menu` for a menu. */
   role?: SemanticsRole;
+  /** The panel's width. A menu's width when omitted. */
   width?: number;
+  /** The panel's height. Five rows when omitted. */
   height?: number;
   /** Element to focus when the popover opens; defaults to the dialog. */
   initialFocus?: ElementNode | (() => ElementNode | undefined);
@@ -53,15 +55,19 @@ const clamp = (value: number, min: number, max: number) =>
  * room, and it clips what it holds to its own box.
  */
 export function Popover(props: PopoverProps): JSX.Element {
-  const theme = () => useTheme();
+  // The panel is drawn at the window's origin: its sizes are in window units.
+  const theme = useThemeAccessor('window');
   const anchor = () =>
     typeof props.anchor === 'function' ? props.anchor() : props.anchor;
   const gap = OVERLAY_GAP;
   const rect = () => {
     const a = anchor();
     const room = overlayRoom();
-    const width = Math.min(props.width ?? 280, room.width);
-    const height = Math.min(props.height ?? 240, room.height);
+    const width = Math.min(props.width ?? theme().metrics.menuWidth, room.width);
+    const height = Math.min(
+      props.height ?? 5 * theme().metrics.rowHeight,
+      room.height,
+    );
     const right = room.x + room.width;
     const bottom = room.y + room.height;
     // Flip to the opposite side when the preferred one is too small for the

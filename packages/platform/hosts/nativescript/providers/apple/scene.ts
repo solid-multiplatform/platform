@@ -7,3 +7,17 @@ export function windowScene(): UIWindowScene | undefined {
   }
   return undefined;
 }
+
+/**
+ * The app's window: its scene's key window, else the scene's first, else the
+ * application delegate's (an app without a scene).
+ */
+export function appWindow(): UIWindow | undefined {
+  const scene = windowScene();
+  return (
+    scene?.keyWindow ??
+    scene?.windows.firstObject ??
+    UIApplication.sharedApplication.delegate?.window ??
+    undefined
+  );
+}

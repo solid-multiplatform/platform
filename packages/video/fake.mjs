@@ -3,10 +3,15 @@
  * test of the fake exercises the contract's core. It has every capability
  * unless told otherwise, and its clock moves only when the test calls
  * `advance`. It schedules nothing.
+ *
+ * A live source has a window that ends at its live edge; the edge moves on
+ * with `advance` whether the source plays or not. `outage` takes the
+ * connection down: playback that needs it fails with `network`.
  */
 import { PlayerError } from './contract.mjs';
 import { createPlayer } from './player.mjs';
 
+const LOADED = ['playing', 'paused', 'buffering', 'ended'];
 const EVERYTHING = {
   engine: 'fake',
   rate: true,
@@ -25,6 +30,7 @@ const EVERYTHING = {
 export function createFakePlayer(options = {}) {
   const duration = options.duration ?? 10;
   const failures = options.failures ?? {};
+  const windows = options.live ?? {};
   const lists = {
     audioTracks: options.audioTracks ?? [],
     textTracks: options.textTracks ?? [],
@@ -33,7 +39,20 @@ export function createFakePlayer(options = {}) {
   // The report of the source in place; none between sources.
   let report = null;
   let pip = () => {};
+  // The live source in place: the length of its window, and its end.
+  let live = null;
+  let down = false;
   const tell = (patch) => report?.(patch);
+  const start = () => live.edge - live.window;
+  const moved = () => ({
+    seekableRange: { start: start(), end: live.edge },
+    liveEdge: live.edge,
+  });
+  const lost = () =>
+    tell({
+      state: 'error',
+      error: { code: 'network', message: 'The connection is down' },
+    });
 
   const player = createPlayer({
     capabilities: { ...EVERYTHING, ...options.capabilities },
@@ -42,24 +61,38 @@ export function createFakePlayer(options = {}) {
     },
     async load(request, signal, reporter) {
       report = null;
+      live = null;
       await null;
       if (signal.aborted) return;
-      const code = failures[request.src];
+      const code = down ? 'network' : failures[request.src];
       if (code) throw new PlayerError(code, 'Cannot load ' + request.src);
       report = reporter;
-      const live = request.live;
-      // Ready at once: one snapshot for the source, as `paused`.
+      const window = windows[request.src];
+      if (window !== undefined || request.live)
+        live = { window: window ?? 0, edge: window ?? 0 };
+      // Ready at once: one snapshot for the source, at its start.
       tell({
-        state: 'paused',
-        position: live ? 0 : Math.min(request.startAt, duration),
-        duration: live ? null : duration,
-        seekable: !live,
-        live,
+        state: request.play ? 'playing' : 'paused',
+        ...(live
+          ? { position: live.edge, duration: null, ...moved() }
+          : {
+              position: Math.min(request.startAt, duration),
+              duration,
+              seekableRange: { start: 0, end: duration },
+            }),
+        live: live !== null,
         ...lists,
         audioTrack: lists.audioTracks[0]?.id ?? null,
       });
     },
-    play: () => tell({ state: 'playing' }),
+    play() {
+      const position = player.snapshot.position;
+      // A live stream that moved on past the position plays from its window.
+      tell({
+        state: 'playing',
+        position: live ? Math.max(position, start()) : position,
+      });
+    },
     pause: () => tell({ state: 'paused' }),
     seek: (seconds) => tell({ position: seconds }),
     stop() {
@@ -80,14 +113,31 @@ export function createFakePlayer(options = {}) {
     setBackgroundAudio() {},
   });
 
-  /** Lets `seconds` of playback pass. Does nothing unless playing. */
+  /**
+   * Lets `seconds` pass. Playback moves on while playing; a live window
+   * moves on in any loaded state.
+   */
   player.advance = (seconds) => {
     const s = player.snapshot;
-    if (s.state !== 'playing') return;
+    if (!LOADED.includes(s.state)) return;
+    if (live) live.edge += seconds;
+    if (s.state !== 'playing') return void (live && tell(moved()));
+    if (down) return lost();
     const position = s.position + seconds * s.rate;
-    if (s.duration !== null && position >= s.duration)
-      tell({ position: s.duration, state: 'ended' });
+    if (live)
+      tell({
+        position: Math.min(Math.max(position, start()), live.edge),
+        ...moved(),
+      });
+    else if (position >= duration) tell({ position: duration, state: 'ended' });
     else tell({ position });
+  };
+  /**
+   * Takes the connection down, or brings it back. While it is down, loads
+   * fail and playback fails at the next `advance`, both with `network`.
+   */
+  player.outage = (isDown) => {
+    down = isDown === true;
   };
   return player;
 }

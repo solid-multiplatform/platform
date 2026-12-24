@@ -55,9 +55,10 @@ for (const driver of ['x11', 'wayland']) {
     `the runtime's SDL has no ${driver} video driver: ${made.videoDrivers}`,
   );
 }
+// The version, then the commit it was built from (`unknown` without git).
 assert.match(
   execFileSync(runtime, ['--version'], { encoding: 'utf8' }),
-  /^solid-desktop \d+\.\d+\.\d+\n$/,
+  /^solid-desktop \d+\.\d+\.\d+ ([0-9a-f]{12}|unknown)\n$/,
 );
 
 const built = path.join(out, 'built-here');
