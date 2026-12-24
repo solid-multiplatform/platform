@@ -6,6 +6,7 @@ import { createSignal } from 'solid-js';
 import * as lng from '@solid-multiplatform/platform';
 import { Button } from '../src/primitives/Button.jsx';
 import { Select } from '../src/primitives/Select.jsx';
+import { Grid, LazyRow } from '@solid-multiplatform/platform/primitives';
 import {
   focusVisible,
   hideFocusVisible,
@@ -306,4 +307,128 @@ v.describe('focusVisibility', () => {
       dispose();
     },
   );
+
+  // Focus is membership of the focus path; `$focus` is only its drawing.
+  // hasFocus() must answer the same whether or not the ring is shown, or the
+  // primitives that ask it misbehave on every pointer-first host.
+  v.describe('hasFocus with the ring hidden (web)', () => {
+    v.it('a pointer-focused Grid cell and its grid have focus', async () => {
+      lng.setCapabilities('web');
+      hideFocusVisible();
+      let app!: lng.ElementNode;
+      let grid!: lng.ElementNode;
+      const key = new KeyTarget();
+      const dispose = renderer.render(() => {
+        useFocusManager(undefined, key);
+        return (
+          <view ref={app} width={800} height={600}>
+            <Grid
+              ref={grid}
+              items={[0, 1, 2, 3, 4, 5]}
+              columns={3}
+              itemWidth={100}
+              itemHeight={100}
+            >
+              {(p) => (
+                <view
+                  id={`h${p.index}`}
+                  x={p.x}
+                  y={p.y}
+                  width={p.width}
+                  height={p.height}
+                  onEnter={() => {}}
+                  style={{ $focus: { color: 0xff0000ff } }}
+                />
+              )}
+            </Grid>
+          </view>
+        );
+      });
+      await flush();
+      const pointer = createScenePointer(app);
+      pointer.down(1, { x: 150, y: 150 });
+      pointer.up(1, { x: 150, y: 150 });
+      await flush();
+      const cell = lng.activeElement()!;
+      v.expect(cell.id).toBe('h4');
+      v.expect(cell.states.has(lng.Config.focusStateKey)).toBe(false);
+      v.expect(lng.hasFocus(cell)).toBe(true);
+      v.expect(lng.hasFocus(grid)).toBe(true);
+      v.expect(lng.hasFocus(grid.children[0] as lng.ElementNode)).toBe(false);
+      pointer.dispose();
+      dispose();
+    });
+
+    v.it(
+      'a Grid whose items arrive after autofocus focuses its first item',
+      async () => {
+        lng.setCapabilities('web');
+        hideFocusVisible();
+        const [items, setItems] = createSignal<number[]>([]);
+        const key = new KeyTarget();
+        const dispose = renderer.render(() => {
+          useFocusManager(undefined, key);
+          return (
+            <Grid id="late" autofocus items={items()} columns={3}>
+              {(p) => (
+                <view
+                  id={`late${p.index}`}
+                  x={p.x}
+                  y={p.y}
+                  width={p.width}
+                  height={p.height}
+                />
+              )}
+            </Grid>
+          );
+        });
+        await flush();
+        v.expect(lng.activeElement()?.id).toBe('late');
+        setItems([0, 1, 2]);
+        await flush();
+        v.expect(lng.activeElement()?.id).toBe('late0');
+        dispose();
+      },
+    );
+
+    v.it(
+      'a LazyRow refocuses when its items shrink past the focused one',
+      async () => {
+        lng.setCapabilities('web');
+        hideFocusVisible();
+        const [items, setItems] = createSignal(
+          Array.from({ length: 10 }, (_, i) => i),
+        );
+        const nodes = new Map<number, lng.ElementNode>();
+        const key = new KeyTarget();
+        const dispose = renderer.render(() => {
+          useFocusManager(undefined, key);
+          return (
+            <LazyRow autofocus each={items()} upCount={10} sync>
+              {(item) => (
+                <view
+                  id={`lz${item()}`}
+                  ref={(n: lng.ElementNode) => nodes.set(item(), n)}
+                  width={100}
+                  height={100}
+                />
+              )}
+            </LazyRow>
+          );
+        });
+        await flush();
+        nodes.get(7)!.setFocus();
+        await flush();
+        v.expect(lng.activeElement()?.id).toBe('lz7');
+        v.expect(nodes.get(7)!.states.has(lng.Config.focusStateKey)).toBe(
+          false,
+        );
+        setItems([0, 1, 2]);
+        await flush();
+        await flush();
+        v.expect(lng.activeElement()?.id).toBe('lz2');
+        dispose();
+      },
+    );
+  });
 });

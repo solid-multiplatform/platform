@@ -200,6 +200,20 @@ its transition. An animation already running on that property continues.
 tile.setImmediate('alpha', 0.5);
 ```
 
+`withoutTransitions(fn)` does the same for every write `fn` makes, on any
+node, as UIKit's `performWithoutAnimation`. Screen-history restore uses it to
+put a returning screen's lists in place before their first frame. It covers
+only what `fn` does synchronously, and not direct `animate` calls.
+
+```ts
+import { withoutTransitions } from '@solid-multiplatform/platform';
+
+withoutTransitions(() => {
+  rail.y = -460;
+  poster.alpha = 1;
+});
+```
+
 ## Platform motion defaults
 
 `motionDefaults()` from `@solid-multiplatform/platform/motion` chooses a
