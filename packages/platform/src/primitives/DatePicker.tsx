@@ -1,15 +1,25 @@
-import { For, Show, createEffect, createSignal, type JSX } from 'solid-js';
+import {
+  For,
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+  untrack,
+  type JSX,
+} from 'solid-js';
 import { activeElement } from '../core/activeElement.js';
 import type { ElementNode } from '../core/elementNode.js';
 import type { ForwardFocusHandler } from '../core/focusKeyTypes.js';
+import type { NodeStyles } from '../core/intrinsicTypes.js';
+import type { Rect } from '../sdk/input.js';
 import { formatDate } from '../sdk/i18n.js';
-import { useTheme } from '../sdk/theme.jsx';
-import { viewport } from '../sdk/viewport.js';
+import { focusRing, useThemeAccessor, type Theme } from '../sdk/theme.jsx';
 import { Modal } from './Modal.jsx';
 import {
   handleNavigation,
   navigableForwardFocus,
 } from './utils/handleNavigation.js';
+import { overlayRoom } from './utils/overlayRoom.js';
 
 // The panel and its rows are the containers `Row` and `Column` are, without
 // their flex layout: the calendar keeps its own positions.
@@ -18,7 +28,7 @@ const onDown = handleNavigation('down');
 const onLeft = handleNavigation('left');
 const onRight = handleNavigation('right');
 
-/** A button of the picker: outlined while it has focus. */
+/** A button of the picker: a focus ring while focus is visible on it. */
 function PickerButton(props: {
   x: number;
   y: number;
@@ -31,8 +41,12 @@ function PickerButton(props: {
   fontSize: number;
   onPress(): void;
 }): JSX.Element {
-  const theme = () => useTheme();
-  const [focused, setFocused] = createSignal(false);
+  // Drawn in the picker's portal: the theme is in window units there.
+  const theme = useThemeAccessor();
+  // The ring of the filled action takes the text colour, which every theme
+  // sets against its surfaces (the focus colour can be the fill's own).
+  const style = (): NodeStyles =>
+    focusRing(theme(), props.primary ? theme().colors.text : undefined);
   return (
     <view
       x={props.x}
@@ -43,20 +57,22 @@ function PickerButton(props: {
         props.primary ? theme().colors.primary : theme().colors.surfaceRaised
       }
       borderRadius={theme().radius.small}
-      border={{ width: focused() ? 3 : 0, color: theme().colors.text }}
+      style={/* @once */ style()}
       role="button"
       ariaLabel={props.ariaLabel ?? props.label}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
-      onEnter={() => props.onPress()}
-      onMouseClick={() => props.onPress()}
+      // The button takes its Enter: it does not go on to the panel's.
+      onEnter={() => {
+        props.onPress();
+        return true;
+      }}
       cursorStyle="pointer"
     >
       <text
         x={0}
-        y={(props.height - props.fontSize) / 2 - 2}
+        y={(props.height - props.fontSize) / 2}
         width={props.width}
         contain="width"
+        maxLines={1}
         textAlign="center"
         fontSize={props.fontSize}
         color={props.primary ? theme().colors.onPrimary : theme().colors.text}
@@ -121,6 +137,326 @@ const sameDay = (a: Date, b: Date) =>
   a.getMonth() === b.getMonth() &&
   a.getDate() === b.getDate();
 
+// ---------------------------------------------------------------------------
+// Geometry. Text is not measured here: a character is taken as EM of its
+// size (on the wide side for digits and Latin text), and a line as LINE.
+// ---------------------------------------------------------------------------
+
+const EM = 0.6;
+const LINE = 1.3;
+const lineOf = (size: number) => Math.round(size * LINE);
+const widthOf = (chars: number, size: number) => Math.ceil(chars * EM * size);
+/** The largest size, up to `size`, at which `chars` characters fit `width`. */
+const fitSize = (size: number, chars: number, width: number) =>
+  Math.max(1, Math.min(size, Math.floor(width / (Math.max(1, chars) * EM))));
+/** Lines `text` wraps to across `width` at `size`. */
+const linesOf = (text: string, size: number, width: number) => {
+  let lines = 0;
+  for (const line of text.split('\n'))
+    lines += Math.max(1, Math.ceil(widthOf(line.length, size) / width));
+  return lines;
+};
+
+/** A month never shows more than six weeks: the grid keeps room for six. */
+const WEEKS = 6;
+
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Where everything in the picker goes, in window units. */
+interface PickerLayout {
+  /** The panel in window coordinates; its height is what the room shows. */
+  panel: Box;
+  /** The content's height. Past the panel's, the panel clips and scrolls. */
+  content: number;
+  /** The title, month row, time and actions stand beside the calendar. */
+  beside: boolean;
+  title: Box;
+  titleSize: number;
+  /** The month row: the previous-month button, the month, the next. */
+  header: Box;
+  button: number;
+  /** The month's label, between the buttons. */
+  monthX: number;
+  monthWidth: number;
+  monthSize: number;
+  weekdays: Box;
+  weekdaySize: number;
+  /** Six weeks high. Its days start at the column of the month's first. */
+  grid: Box;
+  cellWidth: number;
+  cellHeight: number;
+  daySize: number;
+  /** Height 0 without a time. */
+  time: Box;
+  /** "Time"'s width; 0 when the row has no room for it. */
+  timeLabel: number;
+  /** Where the hour and the minute start; each has its stepper after it. */
+  hourX: number;
+  minuteX: number;
+  timeValue: number;
+  stepper: number;
+  timeSize: number;
+  actions: Box;
+  cancelX: number;
+  cancel: number;
+  doneX: number;
+  done: number;
+  actionSize: number;
+}
+
+/**
+ * Lays the picker out in `room` with the theme's type and sizes: nothing is
+ * scaled to fit. Day cells divide the panel's width and are never narrower or
+ * shorter than the family's touch target; the panel is as wide as the
+ * family's dialog, or the room when seven touch targets need it. Where the
+ * stack is taller than the room (a phone on its side, a TV at 720), the
+ * title, month row, time and actions move beside the calendar, as the
+ * system pickers do in compact height. What still does not fit is clipped by
+ * the panel and scrolls to keyboard focus.
+ */
+function layoutPicker(
+  t: Theme,
+  room: Rect,
+  withTime: boolean,
+  title: string,
+  monthChars: number,
+): PickerLayout {
+  const { minTarget, controlHeight: control, gutter } = t.metrics;
+  const gap = t.spacing(2);
+  const inset = t.spacing(1);
+  const pad = Math.round(control / 3);
+  const body = t.typography.body;
+  // A day cell holds two digits of body type and is a touch target.
+  const cellMin = Math.max(minTarget, widthOf(2, body) + 2 * inset);
+  // The family's dialog width, or what seven such cells take.
+  const widest = Math.max(t.metrics.dialogWidth, 7 * cellMin + 2 * pad);
+  const wide = Math.max(0, room.width - 2 * gutter);
+
+  const cells = (gridWidth: number) => {
+    const cellWidth = Math.floor(gridWidth / 7);
+    // Two digits fit their cell; past a large text size, the cell bounds
+    // the type rather than the type the cell.
+    const daySize = Math.min(
+      body,
+      Math.max(1, Math.floor((cellWidth - 2 * inset) / (2 * EM))),
+    );
+    const weekdaySize = fitSize(t.typography.label, 1, cellWidth);
+    return {
+      cellWidth,
+      cellHeight: Math.max(minTarget, lineOf(daySize) + 2 * gap),
+      daySize,
+      weekdaySize,
+      weekdayHeight: lineOf(weekdaySize),
+    };
+  };
+  const monthRow = (width: number) => {
+    const monthWidth = Math.max(0, width - 2 * control - 2 * gap);
+    return {
+      monthX: control + gap,
+      monthWidth,
+      monthSize: fitSize(body, monthChars, monthWidth),
+    };
+  };
+  const titleHeight = (width: number) =>
+    linesOf(title, t.typography.title, width) * lineOf(t.typography.title);
+
+  // The time row: "Time", then the hour and its stepper and the minute and
+  // its stepper at the row's end. A narrow row drops the label, then takes
+  // the steppers down to the touch target, then the type.
+  const timeValue = (size: number) => widthOf(2, size) + 2 * inset;
+  const timeGroup = (size: number, stepper: number) =>
+    2 * (timeValue(size) + stepper) + gap;
+  const timeRow = (width: number) => {
+    let size = body;
+    let stepper = control;
+    if (timeGroup(size, stepper) > width)
+      stepper = Math.max(minTarget, lineOf(size));
+    if (timeGroup(size, stepper) > width)
+      size = Math.max(
+        1,
+        Math.floor((width - gap - 2 * stepper - 4 * inset) / (4 * EM)),
+      );
+    const hourX = Math.max(0, width - timeGroup(size, stepper));
+    const label = hourX - gap;
+    return {
+      timeLabel: label >= widthOf(4, size) ? label : 0,
+      hourX,
+      minuteX: hourX + timeValue(size) + stepper + gap,
+      timeValue: timeValue(size),
+      stepper,
+      timeSize: size,
+    };
+  };
+
+  // Cancel and Done at the row's end, each at least two controls wide; a
+  // row too narrow for both shares itself between them.
+  const actionWidth = (chars: number) =>
+    Math.max(2 * control, widthOf(chars, body) + 2 * t.spacing(4));
+  const actionRow = (width: number) => {
+    let cancel = actionWidth(6);
+    let done = actionWidth(4);
+    let actionSize = body;
+    if (cancel + gap + done > width) {
+      cancel = done = Math.max(0, Math.floor((width - gap) / 2));
+      actionSize = fitSize(body, 6, cancel - 2 * t.spacing(2));
+    }
+    return {
+      cancelX: width - done - gap - cancel,
+      cancel,
+      doneX: width - done,
+      done,
+      actionSize,
+    };
+  };
+
+  // One column: title, month row, weekdays, six weeks, time, actions.
+  const stacked = () => {
+    let width = Math.min(wide, widest);
+    let padX = pad;
+    if (width - 2 * pad < 7 * cellMin) {
+      // Seven touch targets do not fit between the gutters: the panel takes
+      // what they need of the room, and its sides give way first.
+      width = Math.min(room.width, 7 * cellMin + 2 * pad);
+      padX = Math.max(0, Math.min(pad, Math.floor((width - 7 * cellMin) / 2)));
+    }
+    const inner = width - 2 * padX;
+    const c = cells(inner);
+    const gridX = padX + Math.floor((inner - 7 * c.cellWidth) / 2);
+    let y = pad;
+    const titleBox = { x: padX, y, width: inner, height: titleHeight(inner) };
+    y += titleBox.height + gap;
+    const header = { x: padX, y, width: inner, height: control };
+    y += control + gap;
+    const weekdays = {
+      x: gridX,
+      y,
+      width: 7 * c.cellWidth,
+      height: c.weekdayHeight,
+    };
+    y += c.weekdayHeight + inset;
+    const grid = {
+      x: gridX,
+      y,
+      width: 7 * c.cellWidth,
+      height: WEEKS * c.cellHeight,
+    };
+    y += grid.height;
+    let time = { x: padX, y, width: inner, height: 0 };
+    if (withTime) {
+      y += gap;
+      time = { x: padX, y, width: inner, height: control };
+      y += control;
+    }
+    y += gap;
+    const actions = { x: padX, y, width: inner, height: control };
+    y += control + pad;
+    return {
+      width,
+      content: y,
+      beside: false,
+      title: titleBox,
+      header,
+      ...monthRow(inner),
+      weekdays,
+      grid,
+      time,
+      ...c,
+      ...timeRow(inner),
+      actions,
+      ...actionRow(inner),
+    };
+  };
+
+  // Two columns: the weekdays and the weeks, and beside them the title, the
+  // month row, the time and the actions. The month row leaves the calendar
+  // so that six weeks of touch-size days fit a phone on its side. The side
+  // column is as wide as its rows need at the family's type; the calendar
+  // is as wide as in one column, if the room has it.
+  const beside = () => {
+    const side = Math.max(
+      2 * control + 2 * gap + widthOf(monthChars, body),
+      withTime ? widthOf(4, body) + gap + timeGroup(body, control) : 0,
+      actionWidth(6) + gap + actionWidth(4),
+    );
+    const column = Math.min(widest - 2 * pad, wide - 3 * pad - side);
+    if (column < 7 * cellMin) return undefined;
+    const c = cells(column);
+    const gridWidth = 7 * c.cellWidth;
+    const weekdays = {
+      x: pad,
+      y: gap,
+      width: gridWidth,
+      height: c.weekdayHeight,
+    };
+    const grid = {
+      x: pad,
+      y: gap + c.weekdayHeight + inset,
+      width: gridWidth,
+      height: WEEKS * c.cellHeight,
+    };
+    const calendar = grid.y + grid.height + gap;
+    const x = pad + gridWidth + pad;
+    let y = gap;
+    const titleBox = { x, y, width: side, height: titleHeight(side) };
+    y += titleBox.height + gap;
+    const header = { x, y, width: side, height: control };
+    y += control + gap;
+    let time = { x, y, width: side, height: 0 };
+    if (withTime) {
+      time = { x, y, width: side, height: control };
+      y += control + gap;
+    }
+    // The actions close the side column, level with the calendar's end.
+    const actions = {
+      x,
+      y: Math.max(y, calendar - gap - control),
+      width: side,
+      height: control,
+    };
+    return {
+      width: x + side + pad,
+      content: actions.y + control + gap,
+      beside: true,
+      title: titleBox,
+      header,
+      ...monthRow(side),
+      weekdays,
+      grid,
+      time,
+      ...c,
+      ...timeRow(side),
+      actions,
+      ...actionRow(side),
+    };
+  };
+
+  let chosen = stacked();
+  // One column, if it leaves a margin above and below it (three quarters of
+  // the gutter: 60 on a TV, its title-safe edge); else two, if they are
+  // shorter.
+  if (chosen.content > room.height - 2 * Math.round((gutter * 3) / 4)) {
+    const side = beside();
+    if (side !== undefined && side.content < chosen.content) chosen = side;
+  }
+  const height = Math.min(chosen.content, room.height);
+  return {
+    ...chosen,
+    panel: {
+      x: room.x + Math.floor((room.width - chosen.width) / 2),
+      y: room.y + Math.floor((room.height - height) / 2),
+      width: chosen.width,
+      height,
+    },
+    titleSize: t.typography.title,
+    button: control,
+  };
+}
+
 export interface DatePickerProps {
   visible: boolean | (() => boolean);
   value?:
@@ -144,12 +480,15 @@ export interface DatePickerProps {
 
 /**
  * Calendar date/time dialog. Follows the Flutter `DatePickerDialog` /
- * HTML `<input type="date">` pattern: month navigation, a six-week grid, an
- * optional time row, and Cancel/Done actions. The panel uses the shared
- * `Modal` focus trap, barrier and Back/Escape handling.
+ * HTML `<input type="date">` pattern: month navigation, the month's weeks,
+ * an optional time row, and Cancel/Done actions. The panel uses the shared
+ * `Modal` focus trap, barrier and Back/Escape handling, and is laid out
+ * from the safe room with the UI family's type and touch targets, never by
+ * scaling (see `layoutPicker`).
  */
 export function DatePicker(props: DatePickerProps): JSX.Element {
-  const theme = () => useTheme();
+  // The picker is drawn at the window's origin: its sizes are in window units.
+  const theme = useThemeAccessor('window');
   const visible = () =>
     typeof props.visible === 'function' ? props.visible() : props.visible;
   const [working, setWorking] = createSignal(new Date());
@@ -162,37 +501,13 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
     setMonth(new Date(initial.getFullYear(), initial.getMonth(), 1));
   });
 
-  const panelWidth = 420;
-  const panelHeight = () => (props.withTime ? 560 : 490);
-  // Modal already offsets its content to the safe area. Fit every row,
-  // including the time controls and footer, inside that content box.
-  const available = () => {
-    const {
-      width,
-      height,
-      insets: { safeArea },
-    } = viewport();
-    return {
-      width: width - safeArea.left - safeArea.right,
-      height: height - safeArea.top - safeArea.bottom,
-    };
-  };
-  const scale = () =>
-    Math.max(
-      0,
-      Math.min(
-        1,
-        (available().width - 32) / panelWidth,
-        (available().height - 32) / panelHeight(),
-      ),
-    );
-  const panelX = () => (available().width - panelWidth * scale()) / 2;
-  const panelY = () => (available().height - panelHeight() * scale()) / 2;
-  const footerY = () => (props.withTime ? 500 : 430);
-
+  const title = () => props.title ?? 'Select date';
   const daysInMonth = () =>
     new Date(month().getFullYear(), month().getMonth() + 1, 0).getDate();
   const firstWeekday = () => month().getDay();
+  const days = createMemo(() =>
+    Array.from({ length: daysInMonth() }, (_, index) => index + 1),
+  );
   const weekdayLabels = () =>
     Array.from({ length: 7 }, (_, index) =>
       formatOr(
@@ -207,6 +522,19 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
       { month: 'long', year: 'numeric' },
       `${MONTHS[month().getMonth()]} ${month().getFullYear()}`,
     );
+
+  // The month's type is sized for the longest label ("September 2026"), so
+  // that it does not change from month to month.
+  const monthChars = createMemo(() => Math.max(14, monthLabel().length));
+  const layout = createMemo(() =>
+    layoutPicker(
+      theme(),
+      overlayRoom(),
+      props.withTime === true,
+      title(),
+      monthChars(),
+    ),
+  );
 
   const disabled = (date: Date) => {
     if (props.min && startOfDay(date) < startOfDay(props.min)) return true;
@@ -244,10 +572,7 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
     if (props.closeOnSelect !== false) props.onRequestClose?.();
   };
 
-  const cellWidth = 54;
-  const cellHeight = 40;
-
-  let panel: ElementNode | undefined;
+  let body: ElementNode | undefined;
   let grid: ElementNode | undefined;
 
   // The grid's children are the days of the month in order: day 1 is first.
@@ -319,185 +644,233 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
     focusDay(day);
   });
 
+  // An over-tall panel clips its content, which moves to keep the focused
+  // control in sight. It runs on a focus move while the picker is open, and
+  // never otherwise. (Dragging the content waits for the scroll track's
+  // viewports.)
+  const [scrollY, setScrollY] = createSignal(0);
+  const overTall = () => layout().content > layout().panel.height;
+  createEffect(() => {
+    if (!visible() || !overTall()) {
+      setScrollY(0);
+      return;
+    }
+    const focused = activeElement();
+    const view = layout().panel.height;
+    let top = 0;
+    let node = focused;
+    while (node !== undefined && node !== body) {
+      top += node.y || 0;
+      node = node.parent;
+    }
+    if (focused === undefined || node !== body) return;
+    const margin = theme().spacing(2);
+    const current = untrack(scrollY);
+    let next = current;
+    if (top - margin < current) next = top - margin;
+    else if (top + focused.height + margin > current + view)
+      next = top + focused.height + margin - view;
+    setScrollY(Math.max(0, Math.min(layout().content - view, next)));
+  });
+
+  // A day's ring takes the text colour, which shows on the panel and on the
+  // chosen day's fill alike.
+  const dayStyle = (): NodeStyles => focusRing(theme(), theme().colors.text);
+
   return (
     <Modal
       visible={visible()}
       onRequestClose={() => props.onRequestClose?.()}
-      label={props.title ?? 'Select date'}
+      label={title()}
       transparent
-      initialFocus={() => panel}
+      // The panel is placed in the room in window coordinates: the insets
+      // apply once, there.
+      useSafeArea={false}
+      initialFocus={() => body}
     >
-      {/* Rows top to bottom: title, month, weekdays, days, time, actions.
-          Up and Down move between the ones that take focus; it opens on the
-          days (index 3). */}
       <view
-        ref={(node) => {
-          panel = node as ElementNode;
-        }}
-        x={panelX()}
-        y={panelY()}
-        width={panelWidth}
-        height={panelHeight()}
-        pivot={0}
-        scale={scale()}
+        x={layout().panel.x}
+        y={layout().panel.y}
+        width={layout().panel.width}
+        height={layout().panel.height}
+        clipping={overTall()}
         color={theme().colors.surface}
         borderRadius={theme().radius.medium}
         role="none"
-        selected={3}
-        forwardFocus={navigableForwardFocus}
-        onUp={onUp}
-        onDown={onDown}
+        forwardFocus={0}
         onMouseClick={() => true}
         onEnter={() => true}
       >
-        <text
-          skipFocus
-          x={24}
-          y={20}
-          width={panelWidth - 48}
-          contain="width"
-          fontSize={theme().typography.title}
-          color={theme().colors.text}
-        >
-          {props.title ?? 'Select date'}
-        </text>
-
-        {/* Left on the first button and Right on the last change the month
-            as the buttons themselves do. */}
-        <view
-          x={16}
-          y={68}
-          width={panelWidth - 32}
-          height={44}
-          selected={0}
-          forwardFocus={navigableForwardFocus}
-          onLeft={function (this: ElementNode, ...args) {
-            if (onLeft.apply(this, args) !== true) shiftMonth(-1);
-            return true;
-          }}
-          onRight={function (this: ElementNode, ...args) {
-            if (onRight.apply(this, args) !== true) shiftMonth(1);
-            return true;
-          }}
-        >
-          <PickerButton
-            x={0}
-            y={0}
-            width={44}
-            height={44}
-            label="<"
-            ariaLabel="Previous month"
-            fontSize={24}
-            onPress={() => shiftMonth(-1)}
-          />
-          <text
-            skipFocus
-            x={48}
-            y={12}
-            width={panelWidth - 128}
-            contain="width"
-            textAlign="center"
-            fontSize={theme().typography.label}
-            color={theme().colors.text}
-          >
-            {monthLabel()}
-          </text>
-          <PickerButton
-            x={panelWidth - 76}
-            y={0}
-            width={44}
-            height={44}
-            label=">"
-            ariaLabel="Next month"
-            fontSize={24}
-            onPress={() => shiftMonth(1)}
-          />
-        </view>
-
-        <view skipFocus x={20} y={124} width={7 * cellWidth} height={20}>
-          <For each={weekdayLabels()}>
-            {(label, index) => (
-              <text
-                x={index() * cellWidth}
-                y={0}
-                width={cellWidth}
-                contain="width"
-                textAlign="center"
-                fontSize={16}
-                color={theme().colors.textMuted}
-              >
-                {label}
-              </text>
-            )}
-          </For>
-        </view>
-
+        {/* Rows in reading order: title, month, weekdays, days, time,
+            actions. Up and Down move between the ones that take focus; it
+            opens on the days (index 3). An over-tall body is a scroller
+            (`scroll`), which is how the overflow audit knows it moves. */}
         <view
           ref={(node) => {
-            grid = node as ElementNode;
+            body = node as ElementNode;
           }}
-          x={20}
-          y={150}
-          width={7 * cellWidth}
-          height={6 * cellHeight}
-          forwardFocus={enterGrid}
-          onLeft={() => moveDay(-1)}
-          onRight={() => moveDay(1)}
-          onUp={() => moveDay(-7)}
-          onDown={() => moveDay(7)}
-          // Focus can land on the grid itself (the panel is its forwardFocus
-          // fallback); Enter then picks the day arrows would start from.
-          onEnter={() => {
-            chooseDay(currentDay());
+          x={0}
+          y={-scrollY()}
+          width={layout().panel.width}
+          height={layout().content}
+          scroll={overTall() ? 'auto' : 'none'}
+          role="none"
+          selected={3}
+          forwardFocus={navigableForwardFocus}
+          onUp={onUp}
+          onDown={onDown}
+          // Beside the calendar, Left past the time or the actions goes back
+          // to the days.
+          onLeft={() => {
+            if (!layout().beside || grid === undefined) return false;
+            grid.setFocus();
             return true;
           }}
         >
-          <For each={Array.from({ length: 42 }, (_, index) => index)}>
-            {(index) => {
-              const day = () => index - firstWeekday() + 1;
-              const date = () =>
-                new Date(month().getFullYear(), month().getMonth(), day());
-              const selected = () =>
-                day() >= 1 &&
-                day() <= daysInMonth() &&
-                sameDay(date(), working());
-              const isDisabled = () =>
-                day() < 1 || day() > daysInMonth() || disabled(date());
-              const [focused, setFocused] = createSignal(false);
-              return (
-                <Show when={day() >= 1 && day() <= daysInMonth()}>
+          <text
+            skipFocus
+            x={layout().title.x}
+            y={layout().title.y}
+            width={layout().title.width}
+            contain="width"
+            fontSize={layout().titleSize}
+            color={theme().colors.text}
+          >
+            {title()}
+          </text>
+
+          {/* Left on the first button and Right on the last change the
+              month as the buttons themselves do. */}
+          <view
+            x={layout().header.x}
+            y={layout().header.y}
+            width={layout().header.width}
+            height={layout().header.height}
+            selected={0}
+            forwardFocus={navigableForwardFocus}
+            onLeft={function (this: ElementNode, ...args) {
+              if (onLeft.apply(this, args) !== true) shiftMonth(-1);
+              return true;
+            }}
+            onRight={function (this: ElementNode, ...args) {
+              if (onRight.apply(this, args) !== true) shiftMonth(1);
+              return true;
+            }}
+          >
+            <PickerButton
+              x={0}
+              y={0}
+              width={layout().button}
+              height={layout().button}
+              label="<"
+              ariaLabel="Previous month"
+              fontSize={theme().typography.body}
+              onPress={() => shiftMonth(-1)}
+            />
+            <text
+              skipFocus
+              x={layout().monthX}
+              y={(layout().header.height - layout().monthSize) / 2}
+              width={layout().monthWidth}
+              contain="width"
+              maxLines={1}
+              textAlign="center"
+              fontSize={layout().monthSize}
+              color={theme().colors.text}
+            >
+              {monthLabel()}
+            </text>
+            <PickerButton
+              x={layout().header.width - layout().button}
+              y={0}
+              width={layout().button}
+              height={layout().button}
+              label=">"
+              ariaLabel="Next month"
+              fontSize={theme().typography.body}
+              onPress={() => shiftMonth(1)}
+            />
+          </view>
+
+          <view
+            skipFocus
+            x={layout().weekdays.x}
+            y={layout().weekdays.y}
+            width={layout().weekdays.width}
+            height={layout().weekdays.height}
+          >
+            <For each={weekdayLabels()}>
+              {(label, index) => (
+                <text
+                  x={index() * layout().cellWidth}
+                  y={0}
+                  width={layout().cellWidth}
+                  contain="width"
+                  maxLines={1}
+                  textAlign="center"
+                  fontSize={layout().weekdaySize}
+                  color={theme().colors.textMuted}
+                >
+                  {label}
+                </text>
+              )}
+            </For>
+          </view>
+
+          <view
+            ref={(node) => {
+              grid = node as ElementNode;
+            }}
+            x={layout().grid.x}
+            y={layout().grid.y}
+            width={layout().grid.width}
+            height={layout().grid.height}
+            forwardFocus={enterGrid}
+            onLeft={() => moveDay(-1)}
+            onRight={() => moveDay(1)}
+            onUp={() => moveDay(-7)}
+            onDown={() => moveDay(7)}
+            // Focus can land on the grid itself (the body is its forwardFocus
+            // fallback); Enter then picks the day arrows would start from.
+            onEnter={() => {
+              chooseDay(currentDay());
+              return true;
+            }}
+          >
+            {/* One cell per day of the month, kept across months: a new
+                month moves them. A tap focuses a day and presses Enter. */}
+            <For each={days()}>
+              {(day) => {
+                const date = () =>
+                  new Date(month().getFullYear(), month().getMonth(), day);
+                const slot = () => firstWeekday() + day - 1;
+                const selected = () => sameDay(date(), working());
+                const isDisabled = () => disabled(date());
+                return (
                   <view
-                    x={(index % 7) * cellWidth}
-                    y={Math.floor(index / 7) * cellHeight}
-                    width={cellWidth}
-                    height={cellHeight}
-                    color={
-                      selected()
-                        ? theme().colors.primary
-                        : focused()
-                          ? theme().colors.surfaceRaised
-                          : theme().colors.surface
-                    }
+                    x={(slot() % 7) * layout().cellWidth}
+                    y={Math.floor(slot() / 7) * layout().cellHeight}
+                    width={layout().cellWidth}
+                    height={layout().cellHeight}
+                    color={selected() ? theme().colors.primary : 0x00000000}
                     borderRadius={theme().radius.small}
-                    border={{
-                      width: focused() ? 3 : 0,
-                      color: theme().colors.text,
-                    }}
+                    style={/* @once */ dayStyle()}
                     ariaSelected={selected()}
                     ariaDisabled={isDisabled()}
-                    onFocus={() => setFocused(true)}
-                    onBlur={() => setFocused(false)}
-                    onEnter={() => chooseDay(day())}
-                    onMouseClick={() => chooseDay(day())}
+                    onEnter={() => {
+                      chooseDay(day);
+                      return true;
+                    }}
                     cursorStyle={isDisabled() ? 'not-allowed' : 'pointer'}
                   >
                     <text
                       x={0}
-                      y={8}
-                      width={cellWidth}
+                      y={(layout().cellHeight - layout().daySize) / 2}
+                      width={layout().cellWidth}
                       contain="width"
+                      maxLines={1}
                       textAlign="center"
-                      fontSize={20}
+                      fontSize={layout().daySize}
                       color={
                         selected()
                           ? theme().colors.onPrimary
@@ -506,117 +879,121 @@ export function DatePicker(props: DatePickerProps): JSX.Element {
                             : theme().colors.text
                       }
                     >
-                      {String(day())}
+                      {String(day)}
                     </text>
                   </view>
-                </Show>
-              );
-            }}
-          </For>
-        </view>
+                );
+              }}
+            </For>
+          </view>
 
-        {/* Always a row of the panel, so that the rows keep their places;
-            without a time it is empty and passed over. */}
-        <view
-          skipFocus={!props.withTime}
-          x={0}
-          y={396}
-          width={panelWidth}
-          height={40}
-          selected={2}
-          forwardFocus={navigableForwardFocus}
-          onLeft={onLeft}
-          onRight={onRight}
-        >
-          <Show when={props.withTime}>
-            <text
-              skipFocus
-              x={24}
-              y={8}
-              width={80}
-              contain="width"
-              fontSize={theme().typography.label}
-              color={theme().colors.textMuted}
-            >
-              Time
-            </text>
-            <text
-              skipFocus
-              x={112}
-              y={8}
-              width={60}
-              contain="width"
-              textAlign="center"
-              fontSize={theme().typography.label}
-              color={theme().colors.text}
-            >
-              {String(working().getHours()).padStart(2, '0')}
-            </text>
-            <PickerButton
-              x={180}
-              y={0}
-              width={40}
-              height={40}
-              label="+"
-              ariaLabel="Add an hour"
-              fontSize={22}
-              onPress={() => shiftTime(60)}
-            />
-            <text
-              skipFocus
-              x={236}
-              y={8}
-              width={60}
-              contain="width"
-              textAlign="center"
-              fontSize={theme().typography.label}
-              color={theme().colors.text}
-            >
-              {String(working().getMinutes()).padStart(2, '0')}
-            </text>
-            <PickerButton
-              x={304}
-              y={0}
-              width={40}
-              height={40}
-              label="+"
-              ariaLabel="Add 5 minutes"
-              fontSize={22}
-              onPress={() => shiftTime(5)}
-            />
-          </Show>
-        </view>
+          {/* Always a row of the body, so that the rows keep their places;
+              without a time it is empty and passed over. */}
+          <view
+            skipFocus={!props.withTime}
+            x={layout().time.x}
+            y={layout().time.y}
+            width={layout().time.width}
+            height={layout().time.height}
+            selected={2}
+            forwardFocus={navigableForwardFocus}
+            onLeft={onLeft}
+            onRight={onRight}
+          >
+            <Show when={props.withTime}>
+              <text
+                skipFocus
+                x={0}
+                y={(layout().time.height - layout().timeSize) / 2}
+                width={layout().timeLabel}
+                alpha={layout().timeLabel > 0 ? 1 : 0}
+                contain="width"
+                maxLines={1}
+                fontSize={layout().timeSize}
+                color={theme().colors.textMuted}
+              >
+                Time
+              </text>
+              <text
+                skipFocus
+                x={layout().hourX}
+                y={(layout().time.height - layout().timeSize) / 2}
+                width={layout().timeValue}
+                contain="width"
+                maxLines={1}
+                textAlign="center"
+                fontSize={layout().timeSize}
+                color={theme().colors.text}
+              >
+                {String(working().getHours()).padStart(2, '0')}
+              </text>
+              <PickerButton
+                x={layout().hourX + layout().timeValue}
+                y={0}
+                width={layout().stepper}
+                height={layout().time.height}
+                label="+"
+                ariaLabel="Add an hour"
+                fontSize={layout().timeSize}
+                onPress={() => shiftTime(60)}
+              />
+              <text
+                skipFocus
+                x={layout().minuteX}
+                y={(layout().time.height - layout().timeSize) / 2}
+                width={layout().timeValue}
+                contain="width"
+                maxLines={1}
+                textAlign="center"
+                fontSize={layout().timeSize}
+                color={theme().colors.text}
+              >
+                {String(working().getMinutes()).padStart(2, '0')}
+              </text>
+              <PickerButton
+                x={layout().minuteX + layout().timeValue}
+                y={0}
+                width={layout().stepper}
+                height={layout().time.height}
+                label="+"
+                ariaLabel="Add 5 minutes"
+                fontSize={layout().timeSize}
+                onPress={() => shiftTime(5)}
+              />
+            </Show>
+          </view>
 
-        {/* Focus arrives on Done, the action a chosen day leads to. */}
-        <view
-          x={panelWidth - 220}
-          y={footerY()}
-          width={196}
-          height={44}
-          selected={1}
-          forwardFocus={navigableForwardFocus}
-          onLeft={onLeft}
-          onRight={onRight}
-        >
-          <PickerButton
-            x={0}
-            y={0}
-            width={90}
-            height={44}
-            label="Cancel"
-            fontSize={18}
-            onPress={() => props.onRequestClose?.()}
-          />
-          <PickerButton
-            x={102}
-            y={0}
-            width={94}
-            height={44}
-            label="Done"
-            primary
-            fontSize={18}
-            onPress={done}
-          />
+          {/* Focus arrives on Done, the action a chosen day leads to. */}
+          <view
+            x={layout().actions.x}
+            y={layout().actions.y}
+            width={layout().actions.width}
+            height={layout().actions.height}
+            selected={1}
+            forwardFocus={navigableForwardFocus}
+            onLeft={onLeft}
+            onRight={onRight}
+          >
+            <PickerButton
+              x={layout().cancelX}
+              y={0}
+              width={layout().cancel}
+              height={layout().actions.height}
+              label="Cancel"
+              fontSize={layout().actionSize}
+              onPress={() => props.onRequestClose?.()}
+            />
+            <PickerButton
+              x={layout().doneX}
+              y={0}
+              width={layout().done}
+              height={layout().actions.height}
+              label="Done"
+              primary
+              fontSize={layout().actionSize}
+              onPress={done}
+            />
+          </view>
         </view>
       </view>
     </Modal>

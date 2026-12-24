@@ -31,7 +31,7 @@ function PlaybackPreferences() {
 }
 ```
 
-`DatePicker` opens as a modal. Pass `visible`, a starting `value`, and `onChange(date)` to receive the committed selection. Use `onRequestClose` to withdraw it. `min` and `max` bound the selectable days, and `withTime` adds hour and minute controls. Arrow keys move through the calendar. Enter selects a day and Done commits the working value.
+`DatePicker` opens as a modal. Pass `visible`, a starting `value`, and `onChange(date)` to receive the committed selection. Use `onRequestClose` to withdraw it. `min` and `max` bound the selectable days, and `withTime` adds hour and minute controls. Arrow keys move through the calendar. Enter or a tap selects a day, and Done commits the working value. Its type and touch targets are the UI family's, and it fits the safe room without scaling; see [Where overlays are placed](/primitives/overlays.md#where-overlays-are-placed).
 
 ## Keep fields reachable
 
