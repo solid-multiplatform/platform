@@ -65,6 +65,79 @@ export function integer(value, name) {
   return number;
 }
 
+/**
+ * Whole-number positionals by name: `integers(['1', '2'], ['x', 'y'])` →
+ * `[1, 2]`. A name in `defaults` may be left out; any other missing one is
+ * a usage error.
+ */
+export function integers(argv, names, defaults = {}) {
+  return names.map((name, i) => integer(argv[i] ?? defaults[name], name));
+}
+
+/** A positive number of seconds from an option, or a usage error. */
+export function seconds(value, name, fallback) {
+  const number = Number(value ?? fallback);
+  if (!(number > 0) || !Number.isFinite(number)) {
+    throw usageError(
+      `--${name} must be a positive number of seconds, not "${value}"`,
+    );
+  }
+  return number;
+}
+
+/**
+ * The idle verdict on one SOLID_STATS line covering the window: no frame
+ * run, none drawn, and at most one wake of the loop (the repository's own
+ * idle checks allow one: packages/host-desktop/tests). A timer that wakes
+ * the loop without drawing is scheduling, and fails.
+ */
+export function idleVerdict(stats) {
+  const baseline = { framesDrawn: 0, framesRun: 0, wakeupsAtMost: 1 };
+  return {
+    baseline,
+    pass:
+      stats.presents === 0 &&
+      stats.frames === 0 &&
+      stats.wakeups <= baseline.wakeupsAtMost,
+  };
+}
+
+/**
+ * The Windows idle verdict on one in-guest measurement `{ ms, cpuMs,
+ * threads: { tid: context switches } }`. The CI runtime there has no frame
+ * counter: a SwiftShader frame costs milliseconds of CPU, so an app that
+ * draws cannot stay under 20 ms per second; a timer that only wakes it
+ * shows as context switches, of which one is allowed, as on Linux.
+ */
+export function windowsIdleVerdict({ ms, cpuMs, threads }) {
+  const seconds = ms / 1000;
+  const wakeups = Object.values(threads ?? {}).reduce((a, b) => a + b, 0);
+  const baseline = {
+    cpuMsAtMost: Number((20 * seconds).toFixed(1)),
+    wakeupsAtMost: 1,
+  };
+  return {
+    cpuMs: Number(cpuMs.toFixed(1)),
+    wakeups,
+    threadWakeups: threads ?? {},
+    baseline,
+    pass: cpuMs <= baseline.cpuMsAtMost && wakeups <= baseline.wakeupsAtMost,
+  };
+}
+
+/** The pid in an X server's lock file (`/tmp/.X<n>-lock`), or undefined. */
+export function lockOwner(
+  display,
+  read = (file) => readFileSync(file, 'utf8'),
+) {
+  try {
+    const pid = Number(read(`/tmp/.X${display}-lock`).trim());
+    return Number.isInteger(pid) && pid > 0 ? pid : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // The lab's key names, then what the platform's focus manager reads them as
 // on a desktop keyboard: Escape is Back (Backspace edits text there).
 const XKEYS = {

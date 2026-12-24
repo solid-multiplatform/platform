@@ -134,17 +134,22 @@ async function stats(ctx, session) {
 
 /**
  * Waits until the scene draws nothing for `quietMs` (and, with `firstDraw`,
- * has drawn at least once since the app started). Returns whether it did
- * within `timeoutMs`.
+ * has drawn at least once since the app started; with `wakeups`, the loop
+ * did not wake either). Returns whether it did within `timeoutMs`.
  */
-async function settle(ctx, session, { firstDraw = false } = {}) {
-  const [quietMs, timeoutMs] = [300, 8000];
+async function settle(
+  ctx,
+  session,
+  { firstDraw = false, wakeups = false, timeoutMs = 8000 } = {},
+) {
+  const quietMs = 300;
   const started = Date.now();
   let drawn = (await stats(ctx, session)).presents;
   while (Date.now() - started < timeoutMs) {
     await sleep(quietMs);
     const window = await stats(ctx, session);
-    if ((drawn > 0 || !firstDraw) && window.presents === 0) {
+    const quiet = window.presents === 0 && (!wakeups || window.wakeups === 0);
+    if ((drawn > 0 || !firstDraw) && quiet) {
       return { settled: true, waitedMs: Date.now() - started };
     }
     drawn += window.presents;
@@ -177,10 +182,16 @@ const OPENBOX_RC = `<?xml version="1.0" encoding="UTF-8"?>
 </openbox_config>
 `;
 
-/** Starts Xvfb on the first free display from :90; `{ display, pid }`. */
+/**
+ * Starts Xvfb on the first free display from :90; `{ display, pid }`. Two
+ * agents can pick the same free number at once: the display is ours only
+ * when its lock file holds our server's pid (the other server exits).
+ */
 async function startDisplay(ctx, size) {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const display = lib.freeDisplay(90 + attempt);
+  let from = 90;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const display = lib.freeDisplay(from);
+    from = display + 1;
     const out = openSync(paths(ctx).xLog, 'a');
     const child = spawn(
       'Xvfb',
@@ -201,9 +212,12 @@ async function startDisplay(ctx, size) {
     child.once('error', () => (exited = true));
     child.unref();
     for (let waited = 0; waited < 5000 && !exited; waited += 50) {
-      if (existsSync(`/tmp/.X11-unix/X${display}`)) {
+      const owner = lib.lockOwner(display);
+      if (owner === child.pid && existsSync(`/tmp/.X11-unix/X${display}`)) {
         return { display, pid: child.pid };
       }
+      // Another agent's server holds it: ours is exiting.
+      if (owner !== undefined && owner !== child.pid) break;
       await sleep(50);
     }
     // Another agent took this display first: try the next one.
@@ -229,12 +243,14 @@ async function startWindowManager(ctx, display) {
     env,
   });
   closeSync(out);
+  let exited = false;
+  child.once('exit', () => (exited = true));
   child.unref();
-  for (let waited = 0; waited < 5000; waited += 100) {
+  for (let waited = 0; waited < 5000 && !exited; waited += 100) {
     const check = await exec('xprop', ['-root', '_NET_SUPPORTING_WM_CHECK'], {
       env,
     });
-    if (check.stdout.includes('window id')) return child.pid;
+    if (check.stdout.includes('window id') && !exited) return child.pid;
     await sleep(100);
   }
   throw fail(
@@ -278,14 +294,15 @@ async function busctl(address, ...args) {
 /**
  * A session bus of the lab's own, with the accessibility bus and its
  * registry, accessibility switched on: the app's AT-SPI tree is what "tree"
- * reads. Nothing of the owner's buses. Undefined where AT-SPI is missing.
+ * reads. Nothing of the owner's buses. Leaves `session.bus` unset where
+ * AT-SPI is missing; records each process in it as it starts, so that
+ * "down" ends them when a later step fails.
  */
-async function startBuses(ctx, display) {
-  if (!LAUNCHER || !REGISTRY) return undefined;
+async function startBuses(ctx, session) {
+  const display = session.display;
+  if (!LAUNCHER || !REGISTRY) return;
   for (const tool of ['dbus-daemon', 'busctl']) {
-    if ((await exec('sh', ['-c', `command -v ${tool}`])).code !== 0) {
-      return undefined;
-    }
+    if ((await exec('sh', ['-c', `command -v ${tool}`])).code !== 0) return;
   }
   const dir = path.join(ctx.scratch, 'bus');
   const services = path.join(dir, 'services');
@@ -294,6 +311,8 @@ async function startBuses(ctx, display) {
   mkdirSync(runtimeDir, { recursive: true });
   chmodSync(runtimeDir, 0o700);
   const address = `unix:path=${dir}/session`;
+  // A socket left by a bus that is gone would pass for the new one.
+  rmSync(`${dir}/session`, { force: true });
   writeFileSync(
     path.join(services, 'org.a11y.Bus.service'),
     `[D-BUS Service]\nName=org.a11y.Bus\nExec=${LAUNCHER}\n`,
@@ -329,11 +348,18 @@ async function startBuses(ctx, display) {
     { detached: true, stdio: ['ignore', log, log], env },
   );
   daemon.unref();
+  const bus = (session.bus = { address, daemon: daemon.pid });
+  saveSession(ctx, session);
   for (let waited = 0; waited < 5000; waited += 50) {
     if (existsSync(`${dir}/session`)) break;
+    if (!lib.alive(daemon.pid, 'dbus-daemon')) {
+      throw fail(
+        `dbus-daemon did not start: ${lib.tail(readFileSync(path.join(dir, 'bus.log'), 'utf8'))}`,
+      );
+    }
     await sleep(50);
   }
-  const a11y = (
+  bus.a11y = (
     await busctl(
       address,
       'call',
@@ -346,13 +372,16 @@ async function startBuses(ctx, display) {
   const registry = spawn(REGISTRY, [], {
     detached: true,
     stdio: ['ignore', log, log],
-    env: { ...env, AT_SPI_BUS_ADDRESS: a11y },
+    env: { ...env, AT_SPI_BUS_ADDRESS: bus.a11y },
   });
   registry.unref();
   closeSync(log);
-  for (let waited = 0; waited < 5000; waited += 100) {
+  bus.registry = registry.pid;
+  saveSession(ctx, session);
+  let registered = false;
+  for (let waited = 0; waited < 5000 && !registered; waited += 100) {
     const owner = await busctl(
-      a11y,
+      bus.a11y,
       'call',
       'org.freedesktop.DBus',
       '/org/freedesktop/DBus',
@@ -361,8 +390,13 @@ async function startBuses(ctx, display) {
       's',
       'org.a11y.atspi.Registry',
     );
-    if (owner.data[0]) break;
-    await sleep(100);
+    registered = owner.data[0] === true;
+    if (!registered) await sleep(100);
+  }
+  if (!registered) {
+    throw fail(
+      `at-spi2-registryd did not register within 5 s (see ${path.join(dir, 'bus.log')}); "up --no-a11y" goes without "tree"`,
+    );
   }
   // Assistive technology is "running": the app builds its tree.
   await busctl(
@@ -375,7 +409,6 @@ async function startBuses(ctx, display) {
     'b',
     'true',
   );
-  return { address, a11y, daemon: daemon.pid, registry: registry.pid };
 }
 
 function stopGroup(pid) {
@@ -457,30 +490,38 @@ async function up(ctx, argv) {
     }
   }
   const existing = readJson(paths(ctx).session);
-  if (existing && lib.alive(existing.xvfb, 'Xvfb')) {
-    if (
-      existing.width === size.width &&
-      existing.height === size.height &&
-      existing.scale === scale
-    ) {
-      return { ...(await status(ctx)), reused: true };
-    }
-    await down(ctx);
+  if (
+    existing &&
+    lib.alive(existing.xvfb, 'Xvfb') &&
+    existing.width === size.width &&
+    existing.height === size.height &&
+    existing.scale === scale &&
+    Boolean(existing.bus) === !o['no-a11y']
+  ) {
+    return { ...(await status(ctx)), reused: true };
   }
+  // Another size, or a session whose display died: what is left of it
+  // (window manager, buses) ends first.
+  if (existing) await down(ctx);
   const x = await startDisplay(ctx, size);
-  const wm = await startWindowManager(ctx, x.display);
-  const bus = o['no-a11y'] ? undefined : await startBuses(ctx, x.display);
-  saveSession(ctx, {
-    ...(bus ? { bus } : {}),
+  const session = {
     agent,
     display: x.display,
     width: size.width,
     height: size.height,
     scale,
     xvfb: x.pid,
-    wm,
     startedAt: new Date().toISOString(),
-  });
+  };
+  saveSession(ctx, session);
+  try {
+    session.wm = await startWindowManager(ctx, x.display);
+    saveSession(ctx, session);
+    if (!o['no-a11y']) await startBuses(ctx, session);
+  } catch (error) {
+    await down(ctx);
+    throw error;
+  }
   return status(ctx);
 }
 
@@ -728,7 +769,7 @@ async function text(ctx, argv) {
 }
 
 async function tap(ctx, argv) {
-  const [x, y] = [lib.integer(argv[0], 'x'), lib.integer(argv[1], 'y')];
+  const [x, y] = lib.integers(argv, ['x', 'y']);
   const session = requireApp(ctx);
   // Held 60 ms, as a hand does: a press and release in the same turn of
   // the runtime's loop arrive twice (see README-desktop.md).
@@ -753,10 +794,11 @@ async function tap(ctx, argv) {
 }
 
 async function swipe(ctx, argv) {
-  const [x1, y1, x2, y2] = argv
-    .slice(0, 4)
-    .map((v, i) => lib.integer(v, ['x1', 'y1', 'x2', 'y2'][i]));
-  const ms = lib.integer(argv[4] ?? '300', 'ms');
+  const [x1, y1, x2, y2, ms] = lib.integers(
+    argv,
+    ['x1', 'y1', 'x2', 'y2', 'ms'],
+    { ms: '300' },
+  );
   const session = requireApp(ctx);
   await must('xdotool', lib.dragArgs(session.app.window, x1, y1, x2, y2, ms), {
     env: xenv(session),
@@ -765,10 +807,9 @@ async function swipe(ctx, argv) {
 }
 
 async function wheel(ctx, argv) {
-  const [x, y, dy] = argv
-    .slice(0, 3)
-    .map((v, i) => lib.integer(v, ['x', 'y', 'dy'][i]));
-  const dx = lib.integer(argv[3] ?? '0', 'dx');
+  const [x, y, dy, dx] = lib.integers(argv, ['x', 'y', 'dy', 'dx'], {
+    dx: '0',
+  });
   const session = requireApp(ctx);
   await must('xdotool', lib.wheelArgs(session.app.window, x, y, dy, dx), {
     env: xenv(session),
@@ -795,10 +836,7 @@ async function shot(ctx, argv) {
 }
 
 async function resize(ctx, argv) {
-  const [width, height] = [
-    lib.integer(argv[0], 'width'),
-    lib.integer(argv[1], 'height'),
-  ];
+  const [width, height] = lib.integers(argv, ['width', 'height']);
   const session = requireApp(ctx);
   if (width > session.width || height > session.height) {
     throw lib.usageError(
@@ -810,8 +848,7 @@ async function resize(ctx, argv) {
 
 async function perf(ctx, argv) {
   const o = lib.options(argv, { values: ['seconds', 'out', 'keys', 'gap'] });
-  const seconds = Number(o.seconds ?? 5);
-  if (!(seconds > 0)) throw lib.usageError('--seconds must be positive');
+  const seconds = lib.seconds(o.seconds, 'seconds', 5);
   const session = requireApp(ctx);
   const keys = o.keys ? o.keys.split(',').map(lib.xkey) : [];
   const gap = Number(o.gap ?? 250);
@@ -841,9 +878,15 @@ async function perf(ctx, argv) {
 
 async function idle(ctx, argv) {
   const o = lib.options(argv, { values: ['seconds', 'settle'] });
-  const seconds = Number(o.seconds ?? 5);
+  const seconds = lib.seconds(o.seconds, 'seconds', 5);
+  const settleSeconds = lib.seconds(o.settle, 'settle', 5);
   const session = requireApp(ctx);
-  await sleep(Number(o.settle ?? 2) * 1000);
+  // Until neither a frame nor a wake of the loop for 300 ms, at most
+  // --settle seconds; then the window is measured either way.
+  const settled = await settle(ctx, session, {
+    wakeups: true,
+    timeoutMs: settleSeconds * 1000,
+  });
   await stats(ctx, session);
   const before = lib.threadSwitches(session.app.pid);
   await sleep(seconds * 1000);
@@ -858,13 +901,14 @@ async function idle(ctx, argv) {
     threadWakeups: Object.fromEntries(
       woken.map(([thread, count]) => [thread.replace(/ \d+$/, ''), count]),
     ),
-    baseline: { framesDrawn: 0, framesRun: 0 },
-    pass: window.presents === 0 && window.frames === 0,
+    settled: settled.settled,
+    settleMs: settled.waitedMs,
+    ...lib.idleVerdict(window),
   };
   if (!result.pass) {
     throw Object.assign(
       fail(
-        `not idle: ${window.frames} frames run, ${window.presents} drawn in ${result.seconds} s`,
+        `not idle: ${window.frames} frames run, ${window.presents} drawn, ${window.wakeups} loop wakeups in ${result.seconds} s`,
       ),
       { result },
     );
@@ -907,8 +951,12 @@ async function logs(ctx, argv) {
   const text = readFrom(file, from);
   session.logCursor = from + Buffer.byteLength(text);
   saveSession(ctx, session);
-  const lines = ctx.redact(text).split('\n').filter(Boolean);
-  const count = Number(o.tail ?? 200);
+  // The lab's own SIGUSR1 answers (launch, perf, idle) unless --stats.
+  const lines = ctx
+    .redact(text)
+    .split('\n')
+    .filter((line) => line && (o.stats || !line.startsWith('SOLID_STATS ')));
+  const count = lib.integer(o.tail ?? '200', '--tail');
   return { path: file, lines: lines.slice(-count), total: lines.length };
 }
 
@@ -949,7 +997,7 @@ async function tree(ctx, argv) {
   const session = requireApp(ctx);
   if (!session.bus) {
     throw fail(
-      'this display has no accessibility bus ("up" found no AT-SPI)',
+      'this display has no accessibility bus: "up" without --no-a11y starts one where AT-SPI is installed',
       3,
     );
   }
@@ -1035,7 +1083,7 @@ async function record(ctx, argv) {
   const o = lib.options(argv, { values: ['seconds'] });
   const out = o._[0] && path.resolve(o._[0]);
   if (!out) throw lib.usageError('record <out.mp4> --seconds N');
-  const seconds = Number(o.seconds ?? 5);
+  const seconds = lib.seconds(o.seconds, 'seconds', 5);
   const session = requireSession(ctx);
   await must(
     'ffmpeg',
@@ -1140,7 +1188,7 @@ export default {
     mem: verb('resident memory of the app', 'mem', mem),
     logs: verb(
       "the app's output",
-      'logs [--tail N] [--since last|launch] [--follow]',
+      'logs [--tail N] [--since last|launch] [--follow] [--stats]',
       logs,
     ),
     tree: verb(

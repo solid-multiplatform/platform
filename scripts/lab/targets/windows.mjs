@@ -48,11 +48,11 @@ const mustGuest = async (command) => {
   return result.stdout;
 };
 /** A PowerShell script in the guest, given on standard input. */
-const powershell = (script) =>
+const powershell = (script, timeout = 60_000) =>
   exec(
     'ssh',
     [...SSH, SSH_HOST, 'powershell -NoProfile -NonInteractive -Command -'],
-    { timeout: 60_000, input: script },
+    { timeout, input: script },
   );
 
 function readJson(file) {
@@ -149,15 +149,16 @@ async function up() {
   } else if (before !== 'running') {
     throw fail(`${DOMAIN} is "${before}": not starting it from that state`);
   }
+  // Deadlines in real time: one ssh attempt can take its whole timeout.
   let ssh;
-  for (let waited = 0; waited < 240_000; waited += 3000) {
+  for (const until = Date.now() + 240_000; Date.now() < until; ) {
     ssh = await guest('echo ok', { timeout: 10_000 });
     if (ssh.code === 0 && ssh.stdout.includes('ok')) break;
     await sleep(3000);
   }
   if (ssh.code !== 0) throw fail('ssh did not answer within 4 minutes');
   let session;
-  for (let waited = 0; waited < 120_000; waited += 3000) {
+  for (const until = Date.now() + 120_000; Date.now() < until; ) {
     const query = await guest('query user');
     session = query.stdout
       .split('\n')
@@ -416,7 +417,7 @@ async function text(ctx, argv) {
 }
 
 async function tap(ctx, argv) {
-  const [x, y] = [lib.integer(argv[0], 'x'), lib.integer(argv[1], 'y')];
+  const [x, y] = lib.integers(argv, ['x', 'y']);
   await requireRunning();
   const size = await screen(ctx);
   await qmp([...moveTo(size, x, y), button('left', true)]);
@@ -426,28 +427,30 @@ async function tap(ctx, argv) {
 }
 
 async function swipe(ctx, argv) {
-  const [x1, y1, x2, y2] = argv
-    .slice(0, 4)
-    .map((v, i) => lib.integer(v, ['x1', 'y1', 'x2', 'y2'][i]));
-  const ms = lib.integer(argv[4] ?? '300', 'ms');
+  const [x1, y1, x2, y2, ms] = lib.integers(
+    argv,
+    ['x1', 'y1', 'x2', 'y2', 'ms'],
+    { ms: '300' },
+  );
   await requireRunning();
   const size = await screen(ctx);
-  const steps = Math.max(2, Math.round(ms / 16));
+  // One virsh call takes about 20 ms: a move every 33 ms, each due at its
+  // time from the press, keeps the drag close to `ms` long.
+  const steps = Math.max(2, Math.round(ms / 33));
   await qmp([...moveTo(size, x1, y1), button('left', true)]);
+  const pressed = Date.now();
   for (let step = 1; step <= steps; step++) {
-    await sleep(ms / steps);
+    await sleep(Math.max(0, pressed + (ms * step) / steps - Date.now()));
     const x = Math.round(x1 + ((x2 - x1) * step) / steps);
     const y = Math.round(y1 + ((y2 - y1) * step) / steps);
     await qmp(moveTo(size, x, y));
   }
   await qmp([button('left', false)]);
-  return { from: [x1, y1], to: [x2, y2], ms };
+  return { from: [x1, y1], to: [x2, y2], ms, tookMs: Date.now() - pressed };
 }
 
 async function wheel(ctx, argv) {
-  const [x, y, dy] = argv
-    .slice(0, 3)
-    .map((v, i) => lib.integer(v, ['x', 'y', 'dy'][i]));
+  const [x, y, dy] = lib.integers(argv, ['x', 'y', 'dy']);
   await requireRunning();
   const size = await screen(ctx);
   await qmp(moveTo(size, x, y));
@@ -492,31 +495,50 @@ async function mem() {
   };
 }
 
+// Measured in the guest, so that ssh is not in the window: the process's
+// CPU time and every thread's context switches (the raw value of the
+// ContextSwitchesPersec counter is a running count) before and after.
+const idlePs = (
+  ms,
+) => `$p = Get-Process solid-desktop -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $p) { exit 3 }
+function Switches { $o = @{}; foreach ($t in Get-CimInstance Win32_PerfRawData_PerfProc_Thread -Filter "IDProcess=$($p.Id)") { $o["$($t.IDThread)"] = [int64]$t.ContextSwitchesPersec }; $o }
+$cpu = $p.TotalProcessorTime.TotalMilliseconds
+$before = Switches
+$watch = [Diagnostics.Stopwatch]::StartNew()
+Start-Sleep -Milliseconds ${ms}
+$after = Switches
+$elapsed = $watch.ElapsedMilliseconds
+$p.Refresh()
+$woken = @{}
+foreach ($k in $after.Keys) { $n = $after[$k] - $(if ($before.ContainsKey($k)) { $before[$k] } else { 0 }); if ($n -gt 0) { $woken[$k] = $n } }
+@{ ms = $elapsed; cpuMs = $p.TotalProcessorTime.TotalMilliseconds - $cpu; threads = $woken } | ConvertTo-Json -Compress`;
+
 async function idle(ctx, argv) {
   const o = lib.options(argv, { values: ['seconds', 'settle'] });
-  const seconds = Number(o.seconds ?? 5);
+  const seconds = lib.seconds(o.seconds, 'seconds', 5);
+  const settleSeconds = lib.seconds(o.settle, 'settle', 2);
   await requireRunning();
-  await sleep(Number(o.settle ?? 2) * 1000);
-  const before = await processInfo();
-  const started = Date.now();
-  await sleep(seconds * 1000);
-  const after = await processInfo();
-  const measured = (Date.now() - started) / 1000;
-  const cpuMs = Number((after.cpuMs - before.cpuMs).toFixed(1));
-  // The CI runtime has no frame counter on Windows (no SIGUSR1 there):
-  // CPU time is the evidence. A SwiftShader frame costs milliseconds, so an
-  // app that draws cannot stay under this; one that only waits does.
+  // No frame counter here to poll for a settled scene: a fixed wait.
+  await sleep(settleSeconds * 1000);
+  const measured = await powershell(
+    idlePs(Math.round(seconds * 1000)),
+    (seconds + 60) * 1000,
+  );
+  const line = measured.stdout.split('\n').find((l) => l.startsWith('{'));
+  if (!line) throw fail('no app is running: run "lab windows launch" first');
+  const window = JSON.parse(line);
   const result = {
-    seconds: Number(measured.toFixed(2)),
-    cpuMs,
-    baseline: { cpuMsAtMost: 20 * measured },
-    pass: cpuMs <= 20 * measured,
+    seconds: Number((window.ms / 1000).toFixed(2)),
+    ...lib.windowsIdleVerdict(window),
     source:
-      'process CPU time (Get-Process TotalProcessorTime); no frame counter',
+      'in the guest: process CPU time and per-thread context switches (Win32_PerfRawData_PerfProc_Thread); no frame counter',
   };
   if (!result.pass) {
     throw Object.assign(
-      fail(`not idle: ${cpuMs} ms of CPU in ${result.seconds} s`),
+      fail(
+        `not idle: ${result.cpuMs} ms of CPU and ${result.wakeups} thread wakeups in ${result.seconds} s`,
+      ),
       { result },
     );
   }
@@ -578,7 +600,7 @@ export default {
     logs: verb("the app's output", 'logs [--tail N]', logs),
     mem: verb('working set and private bytes of the app', 'mem', mem),
     idle: verb(
-      'CPU time of the settled app over N seconds',
+      'CPU time and thread wakeups of the settled app over N seconds',
       'idle --seconds N [--settle S]',
       idle,
     ),

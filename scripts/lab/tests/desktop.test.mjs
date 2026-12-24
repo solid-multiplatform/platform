@@ -45,6 +45,52 @@ test('parseSize and integer reject what is not a size or a number', () => {
   assert.throws(() => lib.integer(undefined, 'y'), { exitCode: 2 });
 });
 
+test('integers needs every positional without a default; seconds is positive', () => {
+  assert.deepEqual(
+    lib.integers(['1', '2', '3', '4'], ['x1', 'y1', 'x2', 'y2', 'ms'], {
+      ms: '300',
+    }),
+    [1, 2, 3, 4, 300],
+  );
+  // swipe 1 2 3: y2 is missing, not NaN.
+  assert.throws(() => lib.integers(['1', '2', '3'], ['x1', 'y1', 'x2', 'y2']), {
+    exitCode: 2,
+    message: /y2 must be a whole number/,
+  });
+  assert.equal(lib.seconds(undefined, 'seconds', 5), 5);
+  assert.equal(lib.seconds('0.5', 'seconds', 5), 0.5);
+  for (const bad of ['abc', '0', '-1', 'Infinity']) {
+    assert.throws(() => lib.seconds(bad, 'seconds', 5), { exitCode: 2 });
+  }
+});
+
+test('idleVerdict fails a loop that wakes without drawing', () => {
+  const window = { presents: 0, frames: 0, wakeups: 0 };
+  assert.equal(lib.idleVerdict(window).pass, true);
+  // One wake is allowed, as in the host's own idle tests.
+  assert.equal(lib.idleVerdict({ ...window, wakeups: 1 }).pass, true);
+  // A 200 ms interval that never draws: 15 wakeups in 3 s.
+  assert.equal(lib.idleVerdict({ ...window, wakeups: 15 }).pass, false);
+  assert.equal(lib.idleVerdict({ ...window, frames: 1 }).pass, false);
+  assert.equal(lib.idleVerdict({ ...window, presents: 1 }).pass, false);
+  assert.deepEqual(lib.idleVerdict(window).baseline, {
+    framesDrawn: 0,
+    framesRun: 0,
+    wakeupsAtMost: 1,
+  });
+});
+
+test('lockOwner reads the X server pid from its lock file', () => {
+  const files = { '/tmp/.X91-lock': '     12345\n', '/tmp/.X92-lock': 'junk' };
+  const read = (file) => {
+    if (!(file in files)) throw new Error('ENOENT');
+    return files[file];
+  };
+  assert.equal(lib.lockOwner(91, read), 12345);
+  assert.equal(lib.lockOwner(92, read), undefined);
+  assert.equal(lib.lockOwner(93, read), undefined);
+});
+
 test('key names: the focus manager reads Escape as Back on a keyboard', () => {
   assert.deepEqual(
     ['up', 'select', 'back', 'Tab', 'ctrl+a', 'F5'].map(lib.xkey),
