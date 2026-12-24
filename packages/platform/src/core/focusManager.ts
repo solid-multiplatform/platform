@@ -386,24 +386,79 @@ export function focusNearestLiveAncestor(
 }
 
 /**
- * Bring every navigable ancestor's `selected` in line with a node that just
- * gained focus by restoration rather than by an arrow key. Screen history and
- * a dialog's focus restore call this after `setFocus()`: the next arrow then
- * moves from the restored item, not from index 0. Arrow navigation needs no
- * call — `selectChild` already keeps `selected` current.
+ * How a container scrolls to a child that focus entered without a directional
+ * step of its own (see {@link followingFocus}):
+ *
+ * - `reveal`: the least movement that shows the child whole, and none when it
+ *   is already on screen. A pointer, Tab, hover focus and `setFocus()` from
+ *   code: a list must not move under a pointer that is over it.
+ * - `land`: where a walk with the arrows to that child would have left the
+ *   container, at once. Screen-history restore: the screen comes back as the
+ *   viewer left it.
  */
-export function syncSelectedAncestors(node: ElementNode): void {
-  let child: ElementNode | undefined = node;
-  for (
-    let current = node.parent;
-    current !== undefined;
-    current = current.parent
-  ) {
-    if (child !== undefined && current.selected !== undefined) {
-      const index = current.children.indexOf(child);
-      if (index !== -1 && current.selected !== index) current.selected = index;
+export type FocusFollow = 'reveal' | 'land';
+
+let following: FocusFollow | undefined;
+
+/**
+ * Set while the focus manager tells the containers on a new focus path that
+ * focus entered one of their children by something other than their own
+ * arrow keys; undefined otherwise. A container's `onSelectedChanged` reads it
+ * to scroll for that move rather than for a step.
+ */
+export function followingFocus(): FocusFollow | undefined {
+  return following;
+}
+
+/**
+ * Tells `container` that focus is in `child`, one of its children. A container
+ * with `onChildFocused` handles it itself. Otherwise one with a numeric
+ * `selected` (a `Row`, a `Column`) selects the child and runs
+ * `onSelectedChanged(index, container, child, lastIndex)`, as an arrow key
+ * would have. A container whose arrow keys moved focus already selected the
+ * child: that is the identity test, and the key path stops there.
+ */
+const followChild = (container: ElementNode, child: ElementNode): void => {
+  const hook = container.onChildFocused;
+  if (typeof hook === 'function') {
+    hook.call(container, child, container);
+    return;
+  }
+  const selected = container.selected;
+  if (typeof selected !== 'number') return;
+  const children = container.children;
+  if (children[selected] === child) return;
+  const index = children.indexOf(child);
+  if (index === -1) return;
+  container.selected = index;
+  const changed = container.onSelectedChanged;
+  if (typeof changed === 'function')
+    changed.call(container, index, container, child, selected);
+};
+
+/**
+ * Brings the containers above `node` in line with focus at `node`, leaf
+ * first, without waiting for focus to apply: every ancestor with a selection
+ * selects the child `node` is in and scrolls for `mode`. The focus manager
+ * does this (`reveal`) whenever focus moves; screen-history restore calls it
+ * (`land`) right after `setFocus()`, inside {@link withoutTransitions}, so the
+ * restored screen is in place before its first frame.
+ */
+export function followFocus(node: ElementNode, mode: FocusFollow): void {
+  const previous = following;
+  following = mode;
+  try {
+    let child = node;
+    for (
+      let current = node.parent;
+      current !== undefined;
+      current = current.parent
+    ) {
+      followChild(current, child);
+      child = current;
     }
-    child = current;
+  } finally {
+    following = previous;
   }
 }
 
@@ -429,15 +484,30 @@ const updateFocusPath = (
 ) => {
   const prevFp = focusPath();
   const visible = isFocusVisible();
-  let current: ElementNode | undefined = currentFocusedElm;
-  // The child we just came up from: a navigable ancestor follows focus, so a
-  // focus restored by screen history or a dialog leaves its Row/Column on the
-  // right `selected` and the next arrow moves from there, not from index 0.
   // fp escapes through the focusPath signal, so it must be a fresh array; the
-  // membership test below runs on paths of a handful of elements every single
+  // membership tests below run on paths of a handful of elements every single
   // keypress, where a linear scan beats allocating and hashing a Set.
   const fp: ElementNode[] = [];
-  while (current) {
+  // Membership first, whatever the ring shows: hasFocus() reads it, and the
+  // handlers below must see the new path. The old path is cleared and the new
+  // one set, so a node on both ends up set.
+  for (let i = 0; i < prevFp.length; i++) prevFp[i]!._inFocusPath = false;
+  for (
+    let current: ElementNode | undefined = currentFocusedElm;
+    current !== undefined;
+    current = current.parent
+  ) {
+    current._inFocusPath = true;
+    fp.push(current);
+  }
+
+  // Every container on the path selects the child focus is in, before any
+  // onFocus runs, as an arrow key selects before focus applies: a click, Tab
+  // or restore leaves the next arrow moving from the focused child.
+  followFocus(currentFocusedElm, 'reveal');
+
+  for (let i = 0; i < fp.length; i++) {
+    const current = fp[i]!;
     // Focus exists whether or not it is drawn: onFocus fires for a new path
     // member either way. `$focus` is the style state, so it follows the
     // visibility policy.
@@ -459,8 +529,6 @@ const updateFocusPath = (
           current,
         );
     }
-    fp.push(current);
-    current = current.parent;
   }
 
   for (let i = 0; i < prevFp.length; i++) {

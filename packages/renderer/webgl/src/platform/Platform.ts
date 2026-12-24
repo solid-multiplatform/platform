@@ -103,7 +103,19 @@ export abstract class Platform {
 
   abstract cancelAnimationFrame(handle: number): void;
 
-  abstract setTimeout(callback: () => void, ms: number): void;
+  /**
+   * Run `callback` once, `ms` from now. The return value, when the host
+   * gives one, is the handle `clearTimeout` takes.
+   */
+  abstract setTimeout(callback: () => void, ms: number): unknown;
+
+  /**
+   * Cancel a timer `setTimeout` returned. A host that cannot does nothing:
+   * the loop's own timers check that they are still wanted when they run.
+   */
+  clearTimeout(handle: unknown): void {
+    void handle;
+  }
 
   /**
    * The display's frame period in ms (1000 / refresh rate), or 0 when the
@@ -148,9 +160,9 @@ export abstract class Platform {
   present(_canvas: HTMLCanvasElement): void {}
 
   /**
-   * Monotonic ms on the animation frames' clock. Read for adaptiveDuration,
-   * texture grace periods and the idle upload budget, never per node: the
-   * loop runs on the frame timestamps.
+   * Monotonic ms on the animation frames' clock. Read for texture grace
+   * periods and the idle upload budget, never per node: the loop runs on
+   * the frame timestamps.
    */
   abstract now(): number;
 

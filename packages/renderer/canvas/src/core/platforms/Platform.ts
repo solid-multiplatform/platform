@@ -59,7 +59,10 @@ export abstract class Platform {
    * `stage.loopAsleep` as the last thing its tick does, and the stage calls
    * `loopResume` when there is work again. One that never sets the flag is
    * never woken and has to keep itself running. It may also install
-   * `stage.loopStop`, which cancels what the loop has pending.
+   * `stage.loopStop`, which cancels what the loop has pending. A loop that
+   * sleeps while an animation waits inside its delay must wake for the end
+   * of it (`stage.animationManager.wakeAt()`), and installs
+   * `stage.loopRearm` for when that changes while it sleeps.
    *
    * @param Stage - The stage for rendering
    */

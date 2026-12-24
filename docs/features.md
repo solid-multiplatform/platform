@@ -17,8 +17,8 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | Status      | Cells |
 | ----------- | ----- |
 | tested      | 220   |
-| device      | 27    |
-| preview     | 560   |
+| device      | 28    |
+| preview     | 559   |
 | in progress | 12    |
 | no          | 468   |
 
@@ -29,7 +29,7 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `webos`           | 6      | 0      | 60      | 0           | 33  |
 | `vizio`           | 5      | 0      | 60      | 0           | 34  |
 | `ps4`             | 6      | 0      | 60      | 0           | 33  |
-| `roku`            | 6      | 16     | 21      | 0           | 56  |
+| `roku`            | 6      | 17     | 20      | 0           | 56  |
 | `android`         | 42     | 6      | 31      | 0           | 20  |
 | `android-tv`      | 25     | 5      | 34      | 0           | 35  |
 | `ios`             | 30     | 0      | 39      | 0           | 30  |
@@ -102,7 +102,7 @@ Notes:
 - Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), web: `src/sdk/browser-viewport.ts` reads `env(safe-area-inset-*)` and `visualViewport`. No test reads an inset in a browser that has one.
 - Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), tizen, webos, vizio, ps4: `bindTVViewport` (`hosts/web-tv/viewport.mjs`) publishes a zero safe area: a TV browser reports no overscan margin.
 - Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), roku: The Roku host publishes no viewport; the insets keep their zero defaults.
-- Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), ios: The safe area and the keyboard through UIKit (`hosts/nativescript/viewport.mjs`); `systemBars` and `displayCutout` are zero. No test reads them on a simulator.
+- Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), ios: The safe area, its kinds (status bar, home indicator, sensor housing) and the keyboard with UIKit's duration and curve (`hosts/nativescript/ios-insets.mjs`; `tests/native/ios-viewport.test.mjs` with UIKit faked). No test reads them on a simulator.
 - Touch scrolling (`scroll="touch"` on Row and Column), tizen, webos, vizio, roku, android-tv, apple-tv: Touch scrolling is opt-in for pointer-touch hosts; televisions keep the focus-driven scroll modes, even when the browser reports a mouse (webOS).
 - Touch scrolling (`scroll="touch"` on Row and Column), ps4: The PS4 host feeds the same scene pointer and mouse events; no test drives the rail through `ps4Host`.
 - Touch scrolling (`scroll="touch"` on Row and Column), android, ios: Same engine through `hosts/nativescript/touch.mjs`; not yet driven on an emulator.
@@ -187,7 +187,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlaye
 | `thumbnails` (`src/sdk/media.ts`)                  | preview | preview | preview | preview | preview | no      | no      | no         | no      | no       | no            | no              | no            |
 | `videoSurface` (`src/sdk/video.ts`)                | preview | preview | preview | preview | preview | no      | preview | preview    | preview | preview  | in progress   | in progress     | in progress   |
 | `videoPlayer` (`@solid-multiplatform/video/scene`) | preview | preview | preview | preview | preview | no      | preview | preview    | preview | preview  | in progress   | in progress     | in progress   |
-| `mediaCapabilities` (`src/sdk/drm.ts`)             | tested  | preview | preview | preview | preview | preview | tested  | tested     | no      | no       | no            | no              | no            |
+| `mediaCapabilities` (`src/sdk/drm.ts`)             | tested  | preview | preview | preview | preview | device  | tested  | tested     | no      | no       | no            | no              | no            |
 | `camera` (`src/sdk/capture.ts`)                    | preview | preview | preview | preview | preview | no      | preview | preview    | no      | no       | no            | no              | no            |
 | `microphone` (`src/sdk/capture.ts`)                | preview | preview | preview | preview | preview | no      | no      | no         | no      | no       | no            | no              | no            |
 | `download` (`src/sdk/download.ts`)                 | preview | preview | preview | preview | preview | no      | tested  | tested     | no      | no       | tested        | preview         | preview       |
@@ -223,6 +223,7 @@ Notes:
 - `jobs` (`src/sdk/services.ts`), tizen, webos, vizio, ps4: Only with the app's own service worker registration, installed through `webAppServices`; whether the TV's browser runs one is unverified.
 - `jobs` (`src/sdk/services.ts`), android, android-tv: Only when the app passes `jobs` to the host (`services: { jobs }`), as the probe does.
 - `jobs` (`src/sdk/services.ts`), ios: The app installs `appleJobs` with its background task identifiers. Not probed on the simulator.
+- `request` (`src/sdk/services.ts`), roku: Since that run, an abort or a `timeoutMs` deadline rejects at once and the firmware's later answer is dropped (the firmware's fetch takes no signal), headers may be a `Headers` object or pairs, and the input may be a `URL` object (sent as its address) or the firmware's own `Request` (sent as is when the call adds nothing to it). An abort while the firmware's fetch was on its way rejected with `AbortError` on the TV (docs/evidence/2026-12-24-roku-host-capabilities.md); the deadline, the input and header forms are unit-tested only.
 - `clipboard` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `share` (`src/sdk/device.ts`), web: No automated test: it opens the system share sheet.
 - `share` (`src/sdk/device.ts`), android, android-tv: Only when the app lists it in `services` (solid-platform.config.json), which declares the package query for the share sheet in its manifest (Android 11 and later hide other apps without it); the probe lists every service.
@@ -267,7 +268,7 @@ Notes:
 - `videoPlayer` (`@solid-multiplatform/video/scene`), web, tizen, webos, vizio, ps4, android, android-tv, ios, apple-tv: The generated entry installs the target's engine when the app depends on the video package (`platform add video`). `<Video>` uses it: its tests are the Video group's rows.
 - `videoPlayer` (`@solid-multiplatform/video/scene`), roku: The Roku adapter (`packages/video/roku.mjs`) drives a SceneGraph Video node of its own; `<Video>` of `/scene` does not run there.
 - `videoPlayer` (`@solid-multiplatform/video/scene`), desktop-linux, desktop-windows, desktop-macos: PR #154 embeds libmpv in the desktop runtime and plays through `<Video>`.
-- `mediaCapabilities` (`src/sdk/drm.ts`), roku: `rokuServices` installs it (`packages/platform/hosts/roku/services.ts`); it reports FairPlay, which a Roku does not play (services-u06). No device run has checked it.
+- `mediaCapabilities` (`src/sdk/drm.ts`), roku: `rokuServices` installs it (`packages/platform/hosts/roku/services.ts`). The first `get()` asks `roDeviceInfo` once on the Task thread (`CanDecodeVideo`, `CanDecodeAudio`, `GetDrmInfoEx`, `GetDisplayProperties`); when that fails it reports the documented baseline (PlayReady, Widevine, H.264, AAC, no HEVC, no HDR). It never reports FairPlay.
 - `camera` (`src/sdk/capture.ts`), web: No automated test: it asks for the camera.
 - `camera` (`src/sdk/capture.ts`), android, android-tv: Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES` in `providers/android/manifest.ts`): written but not verified on a device.
 - `microphone` (`src/sdk/capture.ts`), web: No automated test: it asks for the microphone.
@@ -280,6 +281,7 @@ Notes:
 - `geolocation` (`src/sdk/geolocation.ts`), web: No automated test: it asks for the location permission.
 - `geolocation` (`src/sdk/geolocation.ts`), android: Only when the app lists it in `services` (solid-platform.config.json), which declares a location permission in its manifest; the probe lists every service.
 - `geolocation` (`src/sdk/geolocation.ts`), android-tv: Offered on a TV only with `preview: true` (`ANDROID_TV_PREVIEW_SERVICES`); the TV probe needs a location fix that was not sent to the shared device.
+- `geolocation` (`src/sdk/geolocation.ts`), ios: Only when the app's Info.plist has `NSLocationWhenInUseUsageDescription`; the build fails when `services` lists geolocation without it.
 - `sensors` (`src/sdk/sensors.ts`), web: Not driven by a test: DevTools' sensor overrides do not reach the test frame's `devicemotion` (`tests/webgl/services-web.test.tsx`).
 - `sensors` (`src/sdk/sensors.ts`), android-tv: Offered on a TV only with `preview: true` (`ANDROID_TV_PREVIEW_SERVICES` in `providers/android/manifest.ts`); the TV emulator could not check it.
 - `maps` (`src/sdk/maps.ts`), web, tizen, webos, vizio, ps4: No browser provider: `openMap` and `openDirections` open a map link through `openExternal` instead (`src/sdk/maps.ts`).
@@ -289,7 +291,7 @@ Notes:
 - `calendar` (`src/sdk/calendar.ts`), web, tizen, webos, vizio, ps4: No browser provider.
 - `calendar` (`src/sdk/calendar.ts`), android: Only when the app lists it in `services` (solid-platform.config.json), which declares `READ_CALENDAR` in its manifest; the probe lists every service.
 - `biometrics` (`src/sdk/biometrics.ts`), android: Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES` in `providers/android/manifest.ts`): written but not verified on a device.
-- `biometrics` (`src/sdk/biometrics.ts`), ios: The probe verifies the refusal; a successful authentication needs a person and is not verified.
+- `biometrics` (`src/sdk/biometrics.ts`), ios: Only when the app's Info.plist has `NSFaceIDUsageDescription`; the build fails when `services` lists biometrics without it. The probe verifies the refusal; a successful authentication needs a person and is not verified.
 - `menus` (`src/sdk/menus.ts`), desktop-linux, desktop-windows, desktop-macos: The Rust + Hermes desktop host does not provide it (`packages/host-desktop/src/services/manifest.ts`).
 - `updateDelivery` (`src/sdk/update.ts`), desktop-linux, desktop-windows, desktop-macos: The Rust + Hermes desktop host does not provide it (`packages/host-desktop/src/services/manifest.ts`).
 - `updateSource` (`src/sdk/update.ts`), desktop-linux, desktop-windows, desktop-macos: The Rust + Hermes desktop host does not provide it (`packages/host-desktop/src/services/manifest.ts`).
@@ -433,7 +435,7 @@ Notes:
 - Framework icons (`IconImage`, `CloseIcon`, `ChevronIcon`), web: packages/platform/tests/webgl/icons.test.tsx (test.yml: browser; a framework icon is loaded from the base the app's settings name, drawn at the node's size and tinted by its colour, on WebGL and Canvas in Chromium, WebKit and Firefox) with tests/cli/projects-smoke.sh (test.yml: projects; the web build serves the five icons and the app's own)
 - Shapes, borders, gradients and shadows, web: packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; shader cases, then `tests/visual/run.mjs` compares Canvas and WebGL pixels)
 - Animation (`animateProp`, transitions), web: packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; the shared conformance suite checks easing curves at sampled frames, colour, retargeting, pause, stop, restore, loop, repeat, reverse, delays, and that nothing is scheduled once an animation has ended, stopped or paused)
-- Spring animations (`spring` in the animation settings), web: packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; five springs, under-, critically and over-damped, with and without a starting velocity, are compared on each sampled frame with a numerical integration of the spring equation, and land on their targets)
+- Spring animations (`spring` in the animation settings), web: packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; eight springs, the default, the SwiftUI forms (`duration` and `bounce`, `response` and `dampingFraction`), and under-, critically and over-damped physics with and without a starting velocity, are compared on each sampled frame with a numerical integration of the spring equation, and land on their targets)
 - `/app` components the starter uses (`Screen`, `Text`, `Button`), web: packages/platform/tests/cli/browser-smoke.mjs (test.yml: projects; the generated starter is built from `/app` and driven with a keyboard and a real pointer in Chromium)
 - Generated starter app (one component), web: packages/platform/tests/cli/browser-smoke.mjs (test.yml: projects; `init` then build web, driven with a keyboard and a real pointer in Chromium)
 - Generated starter app (one component), desktop-linux: packages/platform/tests/cli/desktop-smoke.sh (desktop-runtime.yml: linux; `init --targets desktop`, `add desktop <tgz>` and `build desktop`, then the bytecode presents its first frame under Xvfb; the step fails unless the script reports that it passed)
@@ -614,6 +616,7 @@ Notes:
 - `memory` (`src/sdk/device.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; lowMemory and levels; HOST RESULT passed=48 failed=0)
 - `locale` (`src/sdk/i18n.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a BCP 47 tag from the device; HOST RESULT passed=48 failed=0)
 - `keyEvents` (`src/sdk/shortcuts.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; the keyEvents service raises ArrowRight on keyup; HOST RESULT passed=48 failed=0)
+- `mediaCapabilities` (`src/sdk/drm.ts`), roku: docs/evidence/2026-12-24-roku-host-capabilities.md (TCL 50S435, Roku OS 16.1.4; PlayReady, Widevine, HEVC, VP9, AC-3, E-AC-3 and HDR as roDeviceInfo reports them, no FairPlay, answered in 25 ms)
 - Background audio through the player (`setBackgroundAudio`), android: docs/evidence/2026-12-03-android-video-background-phone.md (API 36 phone emulator; position advances after Home, Media3 provides the foreground service and now-playing metadata, and Home pauses playback when background audio is off)
 - Playback adapter (`packages/video`), roku: docs/evidence/2026-11-19-roku-video.md (TCL 50S435, Roku OS 16.0.4; VIDEO RESULT passed=16 failed=0 -- opens paused at 3 s, plays, pauses/resumes, Fwd seeks, reaches the end, maps a 404 to prepare-failed with the firmware code and message, teardown pending=0; runner packages/platform/tests/roku-device/run-video.mjs, public HTTPS source)
 - Playback adapter (`packages/video`), android-tv: docs/evidence/2026-12-03-android-video-tv.md (API 36 TV emulator; all 17 player conformance cases pass on Media3)

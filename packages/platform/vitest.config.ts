@@ -21,6 +21,30 @@ export const rendererSources = Object.entries(rendererExports).map(
   }),
 );
 
+// The same for this package's subpaths that name only the built file
+// (`./input`, `./semantics`): an app test that imports one must get the
+// module the source condition gives everything else, not a second copy of
+// the focus manager from dist.
+const platformExports = JSON.parse(
+  readFileSync(new URL('package.json', import.meta.url), 'utf8'),
+).exports as Record<string, unknown>;
+const platformSources = Object.entries(platformExports).flatMap(
+  ([subpath, target]) =>
+    typeof target === 'string' && /^\.\/dist\/src\/.*\.js$/.test(target)
+      ? [
+          {
+            find: new RegExp(
+              `^@solid-multiplatform/platform${subpath.slice(1)}$`,
+            ),
+            replacement: new URL(
+              target.replace(/^\.\/dist\//, './').replace(/\.js$/, '.ts'),
+              import.meta.url,
+            ).pathname,
+          },
+        ]
+      : [],
+);
+
 const shared = [
   ...configDefaults.exclude,
   // Real-renderer tests run in a browser: vitest.webgl.config.ts.
@@ -69,6 +93,20 @@ export default defineConfig(() => ({
       },
       {
         extends: true,
+        // The reference app's own tests (apps/showreel/tests/unit), so every
+        // landing runs them. Each file is isolated: the app mounts a whole
+        // shell, and this project must not share the unit project's scene.
+        resolve: { alias: platformSources },
+        test: {
+          name: 'showreel',
+          dir: new URL('../../apps/showreel', import.meta.url).pathname,
+          include: ['tests/unit/**/*.test.{ts,tsx}'],
+          isolate: true,
+          setupFiles: ['./tests/reset.ts'],
+        },
+      },
+      {
+        extends: true,
         test: {
           // Each file starts its own app on its own host.
           name: 'host',
@@ -83,10 +121,6 @@ export default defineConfig(() => ({
             ).pathname,
             '@nativescript/canvas': new URL(
               './tests/stubs/nativescript.ts',
-              import.meta.url,
-            ).pathname,
-            '@roku-sdk/rsg-ts/runtime': new URL(
-              './tests/webgl/scenegraph-sdk/runtime.ts',
               import.meta.url,
             ).pathname,
           },
@@ -111,6 +145,15 @@ export default defineConfig(() => ({
         find: '@roku-sdk/solid',
         replacement: new URL('./tests/stubs/roku-solid.mjs', import.meta.url)
           .pathname,
+      },
+      // The Roku host's services (tests/host, tests/host-roku) read the
+      // firmware through it; each test mocks what it uses.
+      {
+        find: '@roku-sdk/rsg-ts/runtime',
+        replacement: new URL(
+          './tests/webgl/scenegraph-sdk/runtime.ts',
+          import.meta.url,
+        ).pathname,
       },
     ],
   },

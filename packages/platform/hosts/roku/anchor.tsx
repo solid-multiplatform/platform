@@ -33,7 +33,11 @@ import { createKeySource, type RokuKeyRepeat } from './keys';
 import { createNativeTextEntry } from './native-text-entry';
 import { reportError } from './report';
 import { createRokuMotionHost } from './native-motion';
-import { rokuServices, signalLaunchComplete } from './services';
+import {
+  createRokuMediaQuery,
+  rokuServices,
+  signalLaunchComplete,
+} from './services';
 import { setTaskRoot } from './worker-task';
 
 /** The SceneGraph group the app draws in. */
@@ -178,39 +182,23 @@ export function createAnchor(
         // The focus manager marks a handled key by `preventDefault`; that is
         // how the key source learns whether Back was consumed.
         Config.preventDefaultOnHandledKeys = true;
+        // One query of what the device plays, shared by the service and the
+        // video adapter; nothing is asked until one of them wants it.
+        const media = createRokuMediaQuery();
         removeServices = installServices(
-          rokuServices(options.namespace ?? 'app', keys),
+          rokuServices(options.namespace ?? 'app', keys, media),
         );
         // The video adapter's seam: commands go out through the anchor's
-        // output field, events arrive on its input field. Only true firmware
-        // features are listed; the adapter fills the rest with its documented
-        // set, because an unknown feature key also answers false.
-        const firmware = (
-          globalThis as { roku?: { hasFeature?(key: string): boolean } }
-        ).roku;
-        let features: Record<string, boolean> | undefined;
-        if (typeof firmware?.hasFeature === 'function') {
-          features = {};
-          for (const key of [
-            'hevc',
-            'hdr10',
-            'dolby_vision',
-            'widevine',
-            'playready',
-            'fairplay',
-            'dash',
-            '4k',
-            'uhd',
-          ])
-            if (firmware.hasFeature(key)) features[key] = true;
-        }
+        // output field, events arrive on its input field.
         const videoHost = {
           send: (command: string) => outputs.videocommand(command),
           subscribe(listener: (event: unknown) => void) {
             videoListeners.add(listener);
             return () => videoListeners.delete(listener);
           },
-          features: () => features,
+          // Every key true or false, from the device's answers; undefined
+          // until they are in (the first call asks).
+          features: () => media.videoFeatures(),
           // The provider is installed by `rokuServices`; its port type is
           // declared in `src/sdk/media.ts`, which this host build does not
           // pull in (see `rokuMediaSession`).

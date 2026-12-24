@@ -18,8 +18,11 @@ function delegate() {
   })!;
   return {
     links,
-    open: (absoluteString: string) =>
-      methods.get('applicationOpenURLOptions')!(undefined, { absoluteString }),
+    open: (url: string | { absoluteString: string }) =>
+      methods.get('applicationOpenURLOptions')!(
+        undefined,
+        typeof url === 'string' ? { absoluteString: url } : url,
+      ),
     continue: (activity: unknown) =>
       methods.get('applicationContinueUserActivityRestorationHandler')!(
         undefined,
@@ -82,5 +85,32 @@ describe('Apple incoming links', () => {
       URLContexts: set({ URL: { absoluteString: 'music://scene' } }),
     });
     expect(apple.links.initial()).toBe('music://scene');
+  });
+
+  it('receives a launch link once when NativeScript also hands it to the delegate hooks', () => {
+    // @nativescript/core 9.1.4 under the scene life cycle: the scene
+    // delegate raises sceneWillConnect, then delivers the same URL contexts
+    // and activities to the delegate methods (deliverLaunchPayloads).
+    const apple = delegate();
+    const url = { absoluteString: 'music://album/cold' };
+    const activity = web('https://links.example.com/cold');
+    apple.connect({
+      URLContexts: set({ URL: url }),
+      userActivities: set(activity),
+    });
+    expect(apple.open(url)).toBe(true);
+    expect(apple.continue(activity)).toBe(true);
+    expect(apple.links.initial()).toBe('music://album/cold');
+    const listener = vi.fn();
+    apple.links.subscribe(listener);
+    expect(listener.mock.calls).toEqual([['https://links.example.com/cold']]);
+    // The same address opened again later is a new delivery.
+    apple.open('music://album/cold');
+    apple.continue(web('https://links.example.com/cold'));
+    expect(listener.mock.calls).toEqual([
+      ['https://links.example.com/cold'],
+      ['music://album/cold'],
+      ['https://links.example.com/cold'],
+    ]);
   });
 });

@@ -43,7 +43,9 @@ for (const c of sceneConformance({
   },
   scheduled: () => scheduledCallbacks,
 }))
-  test('DOM backend: ' + c.name, c.run);
+  if (c.gap === undefined) test('DOM backend: ' + c.name, c.run);
+  // A known gap fails until it is fixed, and then turns the run red.
+  else test.fails(`DOM backend: ${c.name} (gap ${c.gap})`, c.run);
 
 test('DOM has no effect that erases the scene', () => {
   const renderer = new DOMRendererMain(

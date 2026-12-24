@@ -18,7 +18,7 @@ import {
 } from '@solid-multiplatform/platform';
 import { activeElement } from '../core/activeElement.js';
 import type { ForwardFocusHandler } from '../core/focusKeyTypes.js';
-import { focusPath } from '../core/focusManager.js';
+import { focusPath, followingFocus } from '../core/focusManager.js';
 import { viewport } from '../sdk/viewport.js';
 import { chainFunctions, chainRefs } from './utils/chainFunctions.js';
 import { applyNavigationTransition } from './utils/handleNavigation.js';
@@ -127,8 +127,8 @@ export function Grid<T>(props: GridProps<T>): JSX.Element {
   const rows = createMemo(() => Math.ceil(count() / columns()));
 
   // The cell focus is on is the node's `selected`, as in a Row or Column: a
-  // tap, a hover and a restore keep it current (input's selectInParent,
-  // syncSelectedAncestors), so the next arrow moves from where focus is.
+  // tap, a hover, Tab and a restore keep it current (the focus manager selects
+  // the child focus entered), so the next arrow moves from where focus is.
   const current = () =>
     Math.min(Math.max(gridRef?.selected ?? 0, 0), Math.max(0, count() - 1));
   // The cell whose row is scrolled to the top. Keys and `selected` move it
@@ -170,6 +170,21 @@ export function Grid<T>(props: GridProps<T>): JSX.Element {
       return true;
     });
   };
+
+  // Focus reached a cell without the grid's own keys: a tap, a hover, Tab,
+  // setFocus() or a restore. The cell becomes the cursor and is reported, as
+  // a Row reports it. A restore (followingFocus 'land') scrolls its row to
+  // the top, where the arrows would have left it; anything else keeps the
+  // scroll, so the grid does not move under the pointer.
+  function onChildFocused(child: ElementNode) {
+    const children = gridRef.children;
+    if (children[gridRef.selected ?? 0] === child) return;
+    const index = children.indexOf(child);
+    if (index === -1 || index >= count()) return;
+    gridRef.selected = index;
+    if (followingFocus() === 'land') setAnchor(index);
+    props.onSelectedChanged?.call(gridRef, index, gridRef, child);
+  }
 
   function moveFocus(delta: number) {
     const total = count();
@@ -297,6 +312,7 @@ export function Grid<T>(props: GridProps<T>): JSX.Element {
       })}
       selected={/* @once */ props.selected ?? 0}
       forwardFocus={enter}
+      onChildFocused={/* @once */ onChildFocused}
       transition={/* @once */ { y: true }}
       height={totalHeight() * rows()}
       scrollToIndex={/* @once */ scrollToIndex}
