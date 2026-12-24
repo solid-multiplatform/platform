@@ -37,13 +37,16 @@ export function playerConformance(h) {
     if (!(Math.abs(actual - expected) <= tolerance))
       fail(`${what}: expected about ${expected}, got ${actual}`);
   };
-  // Waits for the engine, in playback time: up to 15 seconds of it.
-  const until = async (player, test, what) => {
-    for (let step = 0; step < 150 && !test(player.snapshot); step++)
+  // Waits for the engine, in playback time: up to 15 seconds of it, or
+  // `seconds`.
+  const until = async (player, test, what, seconds = 15) => {
+    for (let step = 0; step < seconds * 10 && !test(player.snapshot); step++)
       await h.elapse(0.1);
     if (!test(player.snapshot))
       fail(`${what}: never happened; ${JSON.stringify(player.snapshot)}`);
   };
+  const now =
+    typeof performance === 'object' ? () => performance.now() : Date.now;
   const state = (player, expected) =>
     until(player, (s) => s.state === expected, 'state ' + expected);
   // Some engines take a command only while a user's gesture is handled.
@@ -98,8 +101,19 @@ export function playerConformance(h) {
     near(s.position, 0, 'position');
     if (!(s.duration > 0)) fail('duration: got ' + s.duration);
     equal(s.seekable, true, 'seekable');
+    near(s.seekableRange?.start, 0, 'seekableRange.start');
+    near(s.seekableRange?.end, s.duration, 'seekableRange.end');
     equal(s.live, false, 'live');
+    equal(s.liveEdge, null, 'liveEdge');
     equal(s.error, null, 'error');
+  });
+
+  // The load plays the source: no call of play().
+  add('load with play plays the source', async (player) => {
+    await player.load(h.source, { play: true });
+    await state(player, 'playing');
+    await until(player, (s) => s.position > 0.3, 'the position advancing');
+    equal(player.snapshot.error, null, 'error');
   });
 
   add('load starts at startAt', async (player) => {
@@ -136,6 +150,13 @@ export function playerConformance(h) {
     await player.play();
     await state(player, 'playing');
     await until(player, (s) => s.position > 0.3, 'the position advancing');
+    // Each new position says when it was true.
+    const before = now();
+    const from = player.snapshot.position;
+    await until(player, (s) => s.position > from, 'the position advancing');
+    const s = player.snapshot;
+    if (!(s.positionAt >= before && s.positionAt <= now()))
+      fail(`positionAt: ${s.positionAt} is not between ${before} and now`);
     await player.pause();
     await state(player, 'paused');
     const held = player.snapshot.position;
@@ -162,6 +183,12 @@ export function playerConformance(h) {
         'PlayerError',
         'seek-failed',
         'seek(NaN)',
+      );
+      await rejects(
+        player.seekToLive(),
+        'PlayerError',
+        'unsupported',
+        'seekToLive on a source that is not live',
       );
     },
   );
@@ -236,6 +263,7 @@ export function playerConformance(h) {
       }
       if (error?.name !== 'PlayerError' || error.code === 'aborted')
         fail('load: expected a PlayerError, got ' + String(error));
+      if (h.missingCode) equal(error.code, h.missingCode, 'error.code');
       await state(player, 'error');
       equal(player.snapshot.error?.code, error.code, 'snapshot.error.code');
       await rejects(player.play(), 'PlayerError', 'invalid-state', 'play');
@@ -397,6 +425,117 @@ export function playerConformance(h) {
       }
     },
   );
+
+  add('retry loads the source again where it was', async (player) => {
+    await rejects(player.retry(), 'PlayerError', 'invalid-state', 'retry idle');
+    await player.load({ ...h.source, startAt: 2 });
+    await player.retry();
+    equal(player.snapshot.state, 'paused', 'state');
+    near(player.snapshot.position, 2, 'position');
+    await player.play();
+    await state(player, 'playing');
+    await player.retry();
+    await state(player, 'playing');
+    if (!(player.snapshot.position >= 2 - tolerance))
+      fail('position after retry: got ' + player.snapshot.position);
+  });
+
+  if (h.live)
+    add(
+      'a live source: a moving window, seeks held in it, and the live edge',
+      async (player) => {
+        const idle = h.scheduled?.();
+        await player.load(h.live);
+        let s = player.snapshot;
+        equal(s.live, true, 'live');
+        equal(s.duration, null, 'duration');
+        const inside = (s, at, what) => {
+          const { start, end } = s.seekableRange ?? {};
+          if (!(at >= start - tolerance && at <= end + tolerance))
+            fail(`${what}: ${at} is outside ${start} to ${end}`);
+        };
+        equal(s.seekable, true, 'seekable');
+        inside(s, s.liveEdge, 'liveEdge');
+        await player.play();
+        await state(player, 'playing');
+        const first = player.snapshot.seekableRange;
+        await until(
+          player,
+          (s) => s.seekableRange?.start >= first.start + 1,
+          'the window moving on',
+        );
+        await player.pause();
+        await state(player, 'paused');
+        s = player.snapshot;
+        const target = s.seekableRange.start + 0.5;
+        await player.seek(target);
+        await until(
+          player,
+          (s) => Math.abs(s.position - target) <= tolerance,
+          'a seek inside the window',
+        );
+        await player.seek(s.seekableRange.end + 100);
+        await until(
+          player,
+          (s) =>
+            Math.abs(s.position - Math.min(s.liveEdge, s.seekableRange.end)) <=
+            tolerance,
+          'a seek past the end held at the live edge',
+        );
+        await player.seek(s.seekableRange.start - 100);
+        await until(
+          player,
+          (s) => Math.abs(s.position - s.seekableRange.start) <= tolerance,
+          'a seek before the start held at the start',
+        );
+        await player.seekToLive();
+        await until(
+          player,
+          (s) => Math.abs(s.position - s.liveEdge) <= tolerance,
+          'at the live edge',
+        );
+        // Paused for longer than the window: it plays on from the window.
+        s = player.snapshot;
+        await h.elapse(s.seekableRange.end - s.seekableRange.start + 2);
+        if (h.scheduled) equal(h.scheduled(), idle, 'scheduled while paused');
+        await player.play();
+        await until(
+          player,
+          (s) =>
+            s.state === 'playing' &&
+            s.position >= s.seekableRange.start - tolerance,
+          'playing inside the window again',
+        );
+        equal(player.snapshot.error, null, 'error');
+      },
+    );
+
+  if (h.outage)
+    add(
+      'an outage fails playback, and retry goes on where it failed',
+      async (player) => {
+        await player.load(h.source);
+        const { audioTracks, textTracks } = player.capabilities;
+        const audio = player.snapshot.audioTracks.at(-1);
+        const text = player.snapshot.textTracks.at(-1);
+        if (audioTracks && audio) await player.selectAudioTrack(audio.id);
+        if (textTracks && text) await player.selectTextTrack(text.id);
+        await player.play();
+        await until(player, (s) => s.position > 1, 'playing');
+        await h.outage.begin();
+        await until(player, (s) => s.state === 'error', 'a failure', 90);
+        const failed = player.snapshot;
+        equal(failed.error.code, 'network', 'error.code');
+        await h.outage.end();
+        await player.retry();
+        await state(player, 'playing');
+        const s = player.snapshot;
+        if (!(Math.abs(s.position - failed.position) <= Math.max(tolerance, 2)))
+          fail(`position: ${s.position}, failed at ${failed.position}`);
+        equal(s.audioTrack, failed.audioTrack, 'audioTrack');
+        equal(s.textTrack, failed.textTrack, 'textTrack');
+      },
+    );
 
   if (h.scheduled)
     add('a player that is not playing schedules nothing', async (player) => {

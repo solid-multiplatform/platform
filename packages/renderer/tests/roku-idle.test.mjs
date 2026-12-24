@@ -15,63 +15,24 @@ registerHooks({
     return nextResolve(specifier, context);
   },
 });
-const { createElement } = await import(sdk);
-const { SceneGraphRenderer, CompositorAnimation } = await import('../dist/roku/index.js');
+const { createElement, device } = await import(sdk);
+const { SceneGraphRenderer } = await import('../dist/roku/index.js');
 const { Flight } = await import('../dist/roku/motion/flight.js');
 
 const RED = 0xff0000ff;
 const realTimeout = globalThis.setTimeout;
 const sleep = (ms) => new Promise((resolve) => realTimeout(resolve, ms));
 
-/**
- * A host whose native x/y/alpha runs report only when the test replies through
- * `sinks`. As the Roku host does, a sink hands its prop back to the JS flush
- * when it reports stopped.
- */
-function nativeHost() {
-  const sinks = [];
-  const host = {
-    createNativeAnimation(node, key, target, settings) {
-      if (!node.nativeMotionRoot) return undefined;
-      if (key !== 'x' && key !== 'y' && key !== 'alpha') return undefined;
-      const sink = {
-        key,
-        serial: 0,
-        prepare() {},
-        reply: null,
-        send(action, serial, to, duration, easing, reply) {
-          this.serial = serial;
-          this.reply = (feedback) => {
-            reply(feedback);
-            if (feedback.state === 'stopped') node.releaseNativeMotion(key);
-          };
-          if (action === 'start') node.holdNativeMotion(key);
-        },
-        dispose() {
-          node.releaseNativeMotion(key);
-        },
-      };
-      sinks.push(sink);
-      return new CompositorAnimation(
-        node[key],
-        target,
-        settings.duration ?? 0,
-        'linear',
-        (value) => {
-          node[key] = value;
-          node.requestRender();
-        },
-        sink,
-      );
-    },
-  };
-  return { host, sinks };
-}
+/** x, y and alpha of SolidMotionGroup nodes run on the fake's render thread. */
+const NATIVE = { nativeMotion: true };
 
 /** A renderer and the number of 'idle' events it has emitted. */
 function scene(t, { host, settings = { flushBudgetMs: Infinity } } = {}) {
   const renderer = new SceneGraphRenderer(settings, createElement('group'), host);
-  t.after(() => renderer.destroy());
+  t.after(() => {
+    renderer.destroy();
+    device.reset();
+  });
   const idle = { count: 0 };
   renderer.on('idle', () => idle.count++);
   return { renderer, idle };
@@ -162,14 +123,13 @@ test('a JavaScript-clock run holds idle until it ends, then idle fires once', as
 });
 
 test('a native run holds idle until its stopped report', async (t) => {
-  const { host, sinks } = nativeHost();
-  const { renderer, idle } = scene(t, { host });
+  device.manual();
+  const { renderer, idle } = scene(t, { host: NATIVE });
   const node = renderer.createNode({ x: 0, y: 0, w: 10, h: 10, color: RED, parent: renderer.root });
   renderer.flush();
   assert.equal(idle.count, 1);
 
   const controller = node.animateProp('x', 90, { duration: 10_000, easing: 'linear' });
-  assert.equal(sinks.length, 1);
   // Writes elsewhere flush while the render thread runs the animation.
   const other = renderer.createNode({ x: 0, y: 50, w: 10, h: 10, color: RED, parent: renderer.root });
   await settle();
@@ -179,21 +139,19 @@ test('a native run holds idle until its stopped report', async (t) => {
   assert.equal(idle.count, 1, 'idle fired while a native run was in flight');
   assert.equal(controller.state, 'running');
 
-  const sink = sinks[0];
-  sink.reply({ serial: sink.serial, state: 'stopped', value: 90 });
-  assert.equal(controller.state, 'stopped');
-  assert.equal(idle.count, 1, 'idle fired before the reported value was written');
+  device.advance(10_000);
+  assert.equal(idle.count, 1, 'idle fired before the report came');
   await settle();
+  assert.equal(controller.state, 'stopped');
   assert.equal(node.x, 90);
-  assert.equal(node.dom.props.translation[0], 90);
+  assert.equal(device(node.dom).translation[0], 90);
   assert.equal(idle.count, 2);
   await sleep(30);
   assert.equal(idle.count, 2);
 });
 
 test('a native run stopped by the app leaves flight at stop()', async (t) => {
-  const { host } = nativeHost();
-  const { renderer, idle } = scene(t, { host });
+  const { renderer, idle } = scene(t, { host: NATIVE });
   const node = renderer.createNode({ x: 0, y: 0, w: 10, h: 10, color: RED, parent: renderer.root });
   renderer.flush();
   const controller = node.animateProp('x', 90, { duration: 10_000, easing: 'linear' });
@@ -210,8 +168,7 @@ test('a native run stopped by the app leaves flight at stop()', async (t) => {
 });
 
 test('a paused run lets idle fire', async (t) => {
-  const { host } = nativeHost();
-  const { renderer, idle } = scene(t, { host });
+  const { renderer, idle } = scene(t, { host: NATIVE });
   const node = renderer.createNode({ x: 0, y: 0, w: 10, h: 10, color: RED, parent: renderer.root });
   renderer.flush();
   assert.equal(idle.count, 1);
@@ -242,8 +199,7 @@ test('a paused run lets idle fire', async (t) => {
 });
 
 test('once idle, nothing is scheduled', async (t) => {
-  const { host } = nativeHost();
-  const { renderer, idle } = scene(t, { host });
+  const { renderer, idle } = scene(t, { host: NATIVE });
   const parent = renderer.root;
   renderer.createNode({ x: 0, y: 0, w: 10, h: 10, color: RED, parent });
   renderer.createTextNode({ x: 0, y: 20, text: 'Hello', parent });
@@ -326,8 +282,8 @@ test('the flight registry: one timer at the earliest end, none for a loop, only 
 // ---- review: adversarial cases ------------------------------------------
 
 test('a native run replaced or stopped and restarted in the same turn emits no idle in between', async (t) => {
-  const { host, sinks } = nativeHost();
-  const { renderer, idle } = scene(t, { host });
+  device.manual();
+  const { renderer, idle } = scene(t, { host: NATIVE });
   const node = renderer.createNode({ x: 0, y: 0, w: 10, h: 10, color: RED, parent: renderer.root });
   await settle();
   assert.equal(idle.count, 1);
@@ -345,15 +301,14 @@ test('a native run replaced or stopped and restarted in the same turn emits no i
   assert.equal(idle.count, 1, 'idle fired between stop() and the next start');
   await settle();
   assert.equal(idle.count, 1, 'idle fired with a run in flight');
-  const last = sinks.at(-1);
-  last.reply({ serial: last.serial, state: 'stopped', value: 70 });
+  device.advance(10_000);
   await settle();
   assert.equal(idle.count, 2);
+  assert.equal(node.x, 70);
 });
 
 test('a native run with a NaN duration ends at once and does not hold idle', async (t) => {
-  const { host } = nativeHost();
-  const { renderer, idle } = scene(t, { host });
+  const { renderer, idle } = scene(t, { host: NATIVE });
   const node = renderer.createNode({ x: 0, y: 0, w: 10, h: 10, color: RED, parent: renderer.root });
   await settle();
   assert.equal(idle.count, 1);
@@ -365,8 +320,9 @@ test('a native run with a NaN duration ends at once and does not hold idle', asy
 });
 
 test('a native run longer than the timer range arms one deadline timer, not a spin', async (t) => {
-  const { host } = nativeHost();
-  const { renderer } = scene(t, { host });
+  // The fake device arms no timer of its own on a manual clock.
+  device.manual();
+  const { renderer } = scene(t, { host: NATIVE });
   const node = renderer.createNode({ x: 0, y: 0, w: 10, h: 10, color: RED, parent: renderer.root });
   await settle();
   const { counts, stop } = countTimers(t);
@@ -374,20 +330,20 @@ test('a native run longer than the timer range arms one deadline timer, not a sp
   await new Promise((resolve) => realTimeout(resolve, 60));
   stop();
   assert.equal(controller.state, 'running');
-  assert.ok(counts.calls <= 1, counts.calls + ' timers in 60 ms for one run in flight');
+  // The flush that sends the run, the report's delivery, and the deadline.
+  assert.ok(counts.calls <= 3, counts.calls + ' timers in 60 ms for one run in flight');
   controller.stop();
 });
 
 test('the renderer root animates on the JavaScript clock with a motion host, and finishes', async (t) => {
-  const { host, sinks } = nativeHost();
-  const { renderer, idle } = scene(t, { host });
+  const { renderer, idle } = scene(t, { host: NATIVE });
   renderer.createNode({ x: 0, y: 0, w: 10, h: 10, color: RED, parent: renderer.root });
   await settle();
   const root = renderer.root;
   assert.equal(root.nativeMotionRoot, false);
   const controller = root.animateProp('x', 30, { duration: 40, easing: 'linear' });
   assert.equal(controller.nativeClock, false);
-  assert.equal(sinks.length, 0, 'the plain root Group got a native request');
+  assert.equal(root.dom.props.xRequest, undefined, 'the plain root Group got a native request');
   const ended = await Promise.race([controller.waitUntilStopped().then(() => 'stopped'), sleep(1000).then(() => 'pending')]);
   assert.equal(ended, 'stopped');
   await settle();
@@ -397,11 +353,12 @@ test('the renderer root animates on the JavaScript clock with a motion host, and
 });
 
 test('a lost report on one axis ends that run only; idle waits for the other', async (t) => {
-  const { host, sinks } = nativeHost();
-  const { renderer, idle } = scene(t, { host });
+  device.manual();
+  const { renderer, idle } = scene(t, { host: NATIVE });
   t.mock.method(console, 'warn', () => {});
   const node = renderer.createNode({ x: 0, y: 0, w: 10, h: 10, color: RED, parent: renderer.root });
   await settle();
+  // The render clock stands still: x's end is never reported, and its deadline ends it.
   const x = node.animateProp('x', 50, { duration: 20, easing: 'linear' });
   const y = node.animateProp('y', 60, { duration: 10_000, easing: 'linear' });
   // The deadline is 20 + 250 ms away; a loaded machine may run the timer late.
@@ -411,16 +368,14 @@ test('a lost report on one axis ends that run only; idle waits for the other', a
   assert.equal(node.x, 50);
   assert.equal(y.state, 'running');
   assert.equal(idle.count, 1, 'idle fired with the y run in flight');
-  const sink = sinks.find((s) => s.key === 'y');
-  sink.reply({ serial: sink.serial, state: 'stopped', value: 60 });
+  device.advance(10_000);
   await settle();
   assert.equal(idle.count, 2);
-  assert.deepEqual(node.dom.props.translation, [50, 60]);
+  assert.deepEqual(device(node.dom).translation, [50, 60]);
 });
 
 test('a node destroyed with a native run in flight lets idle fire once', async (t) => {
-  const { host } = nativeHost();
-  const { renderer, idle } = scene(t, { host });
+  const { renderer, idle } = scene(t, { host: NATIVE });
   const node = renderer.createNode({ x: 0, y: 0, w: 10, h: 10, color: RED, parent: renderer.root });
   await settle();
   const run = node.animateProp('x', 50, { duration: 10_000, easing: 'linear' });
@@ -460,8 +415,7 @@ test('a crop redraws once when the bitmap size changes after the load, then sche
 });
 
 test('a run started on a destroyed node ends at once, so a chain that goes on after destroy settles', async (t) => {
-  const { host } = nativeHost();
-  const { renderer, idle } = scene(t, { host });
+  const { renderer, idle } = scene(t, { host: NATIVE });
   const node = renderer.createNode({ x: 0, y: 0, w: 10, h: 10, color: RED, parent: renderer.root });
   await settle();
   const first = node.animate({ x: 50 }, { duration: 10_000 }).start();

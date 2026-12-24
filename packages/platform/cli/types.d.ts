@@ -35,6 +35,8 @@ export interface TargetContext {
   /** Names in a directory; empty when it does not exist. */
   readdir(dir: string): string[];
   readFile(file: string): string;
+  /** The size of a file in bytes; undefined when it does not exist. */
+  fileSize(file: string): number | undefined;
   /** Writes a file, creating its directory. */
   writeFile(file: string, data: string | Uint8Array): void;
   /** Prints one line. Values of device and credential variables are removed. */
@@ -60,6 +62,11 @@ export interface RokuDeviceModule {
     developerEnabled?: boolean;
   }>;
   sideload(device: unknown, zipFile: string): Promise<unknown>;
+  /** Signs the app in the developer slot; resolves with the .pkg bytes. */
+  signPackage(
+    device: unknown,
+    options: { appName: string; password: string },
+  ): Promise<Uint8Array>;
   launch(device: unknown, appId?: string): Promise<unknown>;
   screenshot(device: unknown): Promise<Uint8Array>;
   readConsole(
