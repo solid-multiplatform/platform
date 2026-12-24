@@ -195,8 +195,14 @@ unsafe extern "C" fn send(env: napi_env, info: napi_callback_info) -> napi_value
             // Aborted: JavaScript has its answer already.
             if !abandoned.load(Ordering::Relaxed) {
                 let function = dereference(env, done.0);
+                // The body is copied into memory the collector counts; the
+                // response's own buffer is freed right after.
+                let result = result.and_then(|mut response| {
+                    let body = copy_bytes(env, &std::mem::take(&mut response.body))?;
+                    Ok((body, response))
+                });
                 match result {
-                    Ok(response) => {
+                    Ok((body, response)) => {
                         let mut headers = ptr::null_mut();
                         napi_create_array(env, &mut headers);
                         for (index, (name, value)) in response.headers.iter().enumerate() {
@@ -216,7 +222,7 @@ unsafe extern "C" fn send(env: napi_env, info: napi_callback_info) -> napi_value
                             string(env, &response.url),
                             boolean(env, response.redirected),
                             headers,
-                            adopt_bytes(env, response.body),
+                            body,
                         ];
                         invoke(env, function, &arguments);
                     }

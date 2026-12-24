@@ -11,6 +11,7 @@ import { EFFECT_KINDS, NO_COMPOSITOR_PROPS } from '../common/effects.js';
 import type { SceneRenderer } from '../contracts.js';
 import type { AnimationSettings } from './animation-types.js';
 import type { CompositorAnimation } from './compositor-animation.js';
+import { Flight, nowMs } from './motion/flight.js';
 import { getAppMemoryMonitor, getDeviceInfo } from '@roku-sdk/rsg-ts/runtime';
 import { Animator } from './animation.js';
 import { FrameClock } from './frame-clock.js';
@@ -27,10 +28,6 @@ import type { RokuNodeProps } from './node.js';
 
 const APP_W = 1920;
 const APP_H = 1080;
-const nowMs = () =>
-  typeof performance !== 'undefined' && typeof performance.now === 'function'
-    ? performance.now()
-    : Date.now();
 
 /**
  * Whether this device draws the Effect node: Roku OS 16 or later on the
@@ -72,12 +69,8 @@ export interface RokuFont {
 
 export interface SceneGraphHost {
   debug?: boolean;
-  hasNativeSync?(): boolean;
-  syncOverlays?(deadline: number): boolean;
-  markNativeSync?(node: RokuNode, kind: 'position' | 'alpha' | 'geometry'): void;
   /** The props `createNativeAnimation` can take: the backend declares them as `capabilities.compositorProps`. */
   compositorProps?: readonly ('x' | 'y' | 'alpha')[];
-  canNativeAnimate?(node: RokuNode, key: string, settings: AnimationSettings): boolean;
   createNativeAnimation?(node: RokuNode, key: string, target: number, settings: AnimationSettings): CompositorAnimation | undefined;
 }
 
@@ -88,7 +81,12 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
   settings: any;
   rootId: any;
   root: RokuNode;
-  animator = new Animator();
+  /**
+   * The native runs the render thread is playing, and the one timer that
+   * ends a run whose end report is lost.
+   */
+  private readonly flight = new Flight(nowMs, () => this.unsettle(), () => this.landed());
+  animator = new Animator(this.flight);
   stage = this;
   /**
    * How effects are drawn, chosen once: `settings.effectTier` when given (a
@@ -103,6 +101,11 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
   private dirty = new Set<RokuNode>();
   private flushTimer: any = null;
   private inAnimationFrame = false;
+  /**
+   * 'idle' has been emitted and nothing has changed since: no node was
+   * marked dirty and no run started. See maybeIdle.
+   */
+  private settled = false;
   private ticker = new FrameClock((elapsed) => {
     if (this.destroyed || this.animator.paused) return false;
     this.inAnimationFrame = true;
@@ -112,6 +115,12 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
     } finally {
       this.inAnimationFrame = false;
     }
+    if (this.animator.running) return true;
+    // The last frame of the JavaScript clock. A node marked in it after its
+    // flush is written by a flush of its own.
+    if (this.dirty.size > 0) this.scheduleFlush();
+    this.maybeIdle();
+    // An 'idle' listener may have started a run.
     return this.animator.running;
   }, nowMs);
   private shaderTypes = new Map<string, any>();
@@ -208,10 +217,12 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
   markDirty(node: RokuNode) {
     if (this.destroyed) return;
     this.dirty.add(node);
+    this.settled = false;
     if (!this.inAnimationFrame) this.scheduleFlush();
   }
 
   requestRender() {
+    this.settled = false;
     this.scheduleFlush();
   }
 
@@ -248,12 +259,47 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
     }, 0);
   }
 
+  /** A JavaScript-clock run started or woke: the ticker steps it. */
   ensureTicker() {
+    this.settled = false;
     if (!this.destroyed && !this.animator.paused) this.ticker.start();
   }
 
+  /** Something changed: the next settle emits 'idle' again. */
+  private unsettle() {
+    this.settled = false;
+  }
+
+  /**
+   * A run left flight. Whether that settles the scene is for a flush to
+   * decide, not this call: the run may have been stopped to start the next
+   * in the same turn (animateProp, animate, stop() then start), and the scene
+   * is not settled between the two.
+   */
+  private landed() {
+    this.scheduleFlush();
+  }
+
+  /**
+   * Emits 'idle' once per settle: when no node is dirty, no flush is
+   * scheduled (a flush split by the budget is not settled), no JavaScript
+   * clock run is going and no native run is in flight. Called at the end of
+   * a flush (one follows a run leaving flight) and when the ticker stops.
+   */
+  private maybeIdle() {
+    if (this.settled || this.destroyed) return;
+    if (this.dirty.size > 0 || this.flushTimer !== null || this.flight.size > 0) return;
+    if (this.ticker.active || this.animator.running) return;
+    this.settled = true;
+    try {
+      this.emit('idle');
+    } catch (error) {
+      console.error('ROKU_IDLE ' + String((error as any)?.stack || error));
+    }
+  }
+
   private flushDirty() {
-    if (this.dirty.size === 0 && !this.host.hasNativeSync?.()) return;
+    if (this.dirty.size === 0) return;
     // Reuse the array: this runs on every frame, and Array.from allocated a
     // fresh array for each batch.
     const nodes = this.dirtyList;
@@ -269,7 +315,6 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
     // swaps, virtualized rows, font reflow). Never hold the UI thread for a
     // whole frame: write for at most flushBudgetMs, then requeue the rest.
     const budget = Math.max(1, Number(this.settings?.flushBudgetMs ?? 8));
-    const deadline = start + budget;
     for (let i = 0; i < nodes.length; i++) {
       if (i > 0 && nowMs() - start >= budget) {
         for (let j = i; j < nodes.length; j++) {
@@ -286,11 +331,6 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
         console.error('ROKU_FLUSH ' + node.id + ' ' + String((error as any)?.stack || error));
       }
     }
-    try {
-      if (this.host.syncOverlays?.(deadline)) this.scheduleFlush();
-    } catch (error) {
-      console.error('ROKU_OVERLAY_SYNC ' + String((error as any)?.stack || error));
-    }
     const elapsed = nowMs() - start;
     this.flushMsSum += elapsed;
     if (elapsed > this.flushMsMax) this.flushMsMax = elapsed;
@@ -299,14 +339,15 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
 
   flush() {
     if (this.destroyed) return;
-    this.flushDirty();
-    try {
-      this.emit('idle');
-    } catch (error) {
-      console.error('ROKU_IDLE ' + String((error as any)?.stack || error));
+    // This flush does the work of one already scheduled.
+    if (this.flushTimer !== null) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = null;
     }
+    this.flushDirty();
     if (this.dirty.size > 0) this.scheduleFlush();
     if (this.animator.running) this.ensureTicker();
+    this.maybeIdle();
   }
 
   // ---- renderer contract ------------------------------------------------
@@ -400,7 +441,7 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
     const stats = { visuals: 0, textures: 0, visibleTextures: 0 };
     const walk = (node: any) => {
       if (!node || (node as any)._destroyed) return;
-      const visual = node.nativeVisual;
+      const visual = node.visual;
       if (visual) {
         stats.visuals++;
         if (visual.__type === 'poster') {
@@ -522,6 +563,7 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
     this.ticker.stop();
     this.flushTimer = null;
     this.animator.clear();
+    this.flight.clear();
     try {
       this.root.destroy();
     } catch (error) {

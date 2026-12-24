@@ -6,8 +6,11 @@
 
 import { Events } from './events.js';
 import type { CompositorAnimation } from './compositor-animation.js';
+import type { Flight } from './motion/flight.js';
 import { resolveEasing } from './animation-easing.js';
-import { Spring } from '../common/spring.js';
+import { Spring, restDelta } from '../common/spring.js';
+import { easingFunction } from '../common/easing.js';
+import { carriedSpeed, carryCurve, hermiteSlope, type CarryCurve } from '../common/carry.js';
 import { isColorKey, lerpColor } from './animation-color.js';
 import type { Easing, AnimationControllerState, AnimationSettings, AnimationInit } from './animation-types.js';
 export { resolveEasing } from './animation-easing.js';
@@ -15,6 +18,16 @@ export { isColorKey, lerpColor } from './animation-color.js';
 export type { Easing, AnimationControllerState, AnimationSettings, AnimationInit } from './animation-types.js';
 
 type AnimationEntry = Animation | CompositorAnimation;
+
+/**
+ * The carry record of an easing (common/carry.ts). A name this backend
+ * alone knows (animation-easing.ts) is its function; a contract name or a
+ * `cubic-bezier()` string is itself, which carry.ts solves exactly.
+ */
+function carryOf(easing: string | Easing | undefined, resolved: Easing): CarryCurve | null {
+  if (typeof easing === 'string' && resolved !== easingFunction(easing)) return carryCurve(resolved);
+  return carryCurve(easing);
+}
 
 export class Animation extends Events {
   value: number;
@@ -40,12 +53,18 @@ export class Animation extends Events {
   private reverses: boolean;
   /** The spring of a `spring` animation, which then eases by it. */
   private spring: Spring | null = null;
+  /** The speed the leg began with: a spring's, or a carried leg's (common/carry.ts). */
   private springVelocity = 0;
   /** The `velocity` of the spring's settings: where a prop at rest starts. */
   private restVelocity = 0;
-  /** The value before the last tick and the ms that tick advanced, for `velocity`. */
-  private valueBefore = 0;
-  private lastStep = 0;
+  /** How close to its target the value rests (common/spring.ts `restDelta`). */
+  private rest: number;
+  /** The easing as given, and its carry record once needed. */
+  private easingSource: string | Easing | undefined;
+  private curve: CarryCurve | null | undefined = undefined;
+  /** The leg carries speed through the Hermite term (an eased leg only), and its `c`. */
+  private carrying = false;
+  private carryC = 0;
   /** On the way back of a `stopMethod: 'reverse'` run. */
   private backward = false;
   /** The plays after the first that a run has; `repeat` counts them down. */
@@ -62,13 +81,8 @@ export class Animation extends Events {
     this.duration = Math.max(0, init.duration || 0);
     this.delay = Math.max(0, init.delay || 0);
     this.easing = resolveEasing(init.easing);
-    if (init.spring) {
-      this.spring = new Spring(init.spring.stiffness, init.spring.damping, init.spring.mass);
-      // A colour runs on its 0..1 progress, which a velocity in colour units does not fit.
-      this.restVelocity = init.map ? 0 : (init.spring.velocity ?? 0);
-      this.springVelocity = this.restVelocity;
-      this.duration = this.spring.duration;
-    }
+    this.easingSource = init.easing;
+    this.rest = init.rest ?? 0.002;
     // `repeat` is the number of plays; this counts the ones after the first.
     this.repeat = Math.max(0, (init.repeat || 0) - 1);
     this.plays = this.repeat;
@@ -79,6 +93,60 @@ export class Animation extends Events {
     this.onWake = init.onWake;
     this.map = init.map;
     this.wait = this.delay;
+    if (init.spring) {
+      this.spring = Spring.from(init.spring);
+      // A colour runs on its 0..1 progress, which a velocity in colour units does not fit.
+      this.restVelocity = init.map ? 0 : (init.spring.velocity ?? 0);
+    }
+    this.leg(NaN);
+  }
+
+  /**
+   * Sets up a leg from `startValue` to `target`. `carried` is the speed of
+   * the prop taken over (NaN for a prop at rest): a spring starts at it, an
+   * eased leg carries it (common/carry.ts), capped toward the target; a
+   * leg that loops, repeats, turns round or waits carries nothing. A spring
+   * lasts until the value is within `rest` of its target.
+   */
+  private leg(carried: number) {
+    const v = this.carries ? carried : NaN;
+    this.carrying = false;
+    const spring = this.spring;
+    if (spring) {
+      this.springVelocity = v === v ? v : this.restVelocity;
+      spring.sample(0);
+      const d = this.map ? (this.startValue === this.target ? 0 : 1) : this.startValue - this.target;
+      this.duration = spring.restTime(d, this.springVelocity, this.rest);
+      return;
+    }
+    this.springVelocity = 0;
+    if (v !== v || this.duration <= 0) return;
+    const curve = this.curveOf();
+    if (!curve) return;
+    this.carrying = true;
+    this.carryC = curve.c;
+    this.springVelocity = carriedSpeed(v, this.startValue, this.target, this.duration, curve);
+  }
+
+  private curveOf(): CarryCurve | null {
+    if (this.curve === undefined) this.curve = carryOf(this.easingSource, this.easing);
+    return this.curve;
+  }
+
+  /** A leg of this run may carry a speed: it does not loop, repeat, turn round or wait. */
+  private get carries(): boolean {
+    return !this.map && !this.loop && this.plays === 0 && !this.reverses && this.delay <= 0;
+  }
+
+  /**
+   * Its first start took the prop from a run going at `carried` (NaN: from
+   * none, or from one not under way): a leg that carries goes on from
+   * `value`, where the prop is now, at that speed.
+   */
+  takeOver(carried: number, value: number): void {
+    if (carried !== carried || !this.carries) return;
+    this.value = this.startValue = this.initialValue = value;
+    this.leg(carried);
   }
 
   start(): this {
@@ -112,12 +180,8 @@ export class Animation extends Events {
     this.repeat = this.plays;
     this.started = false;
     this.wait = this.delay;
-    this.lastStep = 0;
     this.rewound = true;
-    if (this.spring) {
-      this.springVelocity = this.restVelocity;
-      this.spring.sample(0);
-    }
+    this.leg(NaN);
     this.paused = false;
     this.finished = false;
     this.active = true;
@@ -133,19 +197,20 @@ export class Animation extends Events {
     if (this.onUpdate) this.onUpdate(this.value);
     return this.stop();
   }
-  retarget(target: number): this {
-    // A spring goes on at the speed the prop has; its own `velocity` is for
-    // a prop at rest.
-    if (this.spring && !this.map) {
-      this.springVelocity = this.velocity || this.restVelocity;
-      this.spring.sample(0);
-    }
-    this.lastStep = 0;
+  /**
+   * A new leg from the value now to `target`. It goes on at `carried`, the
+   * speed of a run it took the prop from, or, while this one is under way,
+   * at its own speed.
+   */
+  retarget(target: number, carried = NaN): this {
+    const v = carried === carried ? carried : this.moving ? this.velocity : NaN;
     this.startValue = this.value;
     this.target = target;
     this.backward = false;
     this.t = 0;
     this.wait = 0;
+    this.repeat = this.plays;
+    this.leg(v);
     this.finished = false;
     this.active = true;
     if (this.onWake) this.onWake();
@@ -173,15 +238,16 @@ export class Animation extends Events {
     } else {
       this.t = Math.min(1, this.t + delta / this.duration);
     }
-    // A play that begins while the prop still rests at the last one's end
-    // is measured from its own start.
-    this.valueBefore = this.rewound ? this.at(0) : this.value;
     this.rewound = false;
-    this.lastStep = delta;
     const spring = this.spring;
     if (spring && this.t < 1) {
       spring.sample(this.t * this.duration);
       this.value = this.at(1 - spring.a) + spring.b * this.springVelocity;
+    } else if (this.carrying && this.t < 1) {
+      // The carried leg's Hermite term (common/carry.ts).
+      const p = this.t;
+      const h = p * (1 - p) * (1 - p);
+      this.value = this.at(this.easing(p) - this.carryC * h) + this.springVelocity * (this.duration / 1000) * h;
     } else {
       this.value = this.at(spring ? 1 : this.easing(this.t));
     }
@@ -232,28 +298,58 @@ export class Animation extends Events {
     return this.map ? this.map(p) : this.startValue + (this.target - this.startValue) * p;
   }
 
+  /** Ends the run for good (its node went): a run that had not finished stops, once. */
   remove() {
+    if (this.removed) return;
     this.removed = true;
     this.active = false;
+    if (this.finished) return;
+    this.finished = true;
+    this.emit('stop');
   }
   /** Needs the ticker: started, not paused, not over. */
   get running() { return this.active && !this.paused && !this.finished; }
+  /** Under way: running and past its delay. */
+  get moving() { return this.running && (this.started ? this.wait <= 0 : this.delay <= 0); }
   /** How much of the current play has run, from 0 to 1. */
   get progress() { return this.t; }
   /**
-   * The speed of the value now, in its units per second: a spring's from its
-   * solver as of the last tick, an eased run's from that tick. 0 for a
-   * colour, which runs on a 0..1 progress, and unless the run is under way.
+   * The speed of the value now, in its units per second, at the run's
+   * progress: a spring's from its solver, an eased run's from its curve. 0
+   * for a colour, which runs on a 0..1 progress, and unless the run is
+   * under way. A run not yet ticked has the speed it starts with.
    */
   get velocity(): number {
-    if (!this.running || this.map) return 0;
-    if (this.spring) {
-      const displacement = (this.startValue - this.target) * (this.backward ? -1 : 1);
-      return this.spring.velocityOf(displacement, this.springVelocity);
+    if (!this.moving || this.map) return 0;
+    const d = (this.startValue - this.target) * (this.backward ? -1 : 1);
+    if (this.spring) return this.spring.velocityOf(d, this.springVelocity);
+    if (this.duration <= 0 || this.rewound) return 0;
+    const curve = this.curveOf();
+    if (!curve) return 0;
+    // value = target + d * a + v * b, with a = 1 - E + c H and
+    // b = (T / 1000) H (common/carry.ts).
+    const p = this.t;
+    let da = -curve.slope(p);
+    let db = 0;
+    if (this.carrying) {
+      const h = hermiteSlope(p);
+      da += this.carryC * h;
+      db = h;
     }
-    return this.lastStep > 0 ? ((this.value - this.valueBefore) * 1000) / this.lastStep : 0;
+    return (d * da * 1000) / this.duration + this.springVelocity * db;
   }
   get done() { return this.finished || this.removed; }
+}
+
+/**
+ * Where a controller's entries live in the animator: the node, and per
+ * entry the key it drives and whether it leaves the animator at its end.
+ */
+interface Claims {
+  animator: Animator;
+  node: any;
+  keys: string[];
+  remove: boolean[];
 }
 
 export class AnimationController extends Events {
@@ -262,12 +358,16 @@ export class AnimationController extends Events {
   /** The run ended; `retarget()` begins another. */
   private over = false;
   private entries: AnimationEntry[];
+  private claims: Claims | null;
+  /** Its props are its own: taken at the first `start()` (or `retarget()`). */
+  private claimed = false;
   private stopPromise: Promise<void> | null = null;
   private resolveStop: (() => void) | null = null;
 
-  constructor(entries: AnimationEntry[]) {
+  constructor(entries: AnimationEntry[], claims: Claims | null = null) {
     super();
     this.entries = entries;
+    this.claims = claims;
     for (let i = 0; i < entries.length; i++) {
       entries[i].on('finish', () => this.maybeDone());
       entries[i].on('stop', () => this.maybeDone());
@@ -277,15 +377,32 @@ export class AnimationController extends Events {
 
   start(): this {
     if (this.over) {
-      // A run that has ended plays again from where it began.
+      // A run that has ended plays again from where it began, and takes its
+      // props back from the runs that drive them (carrying nothing).
       this.over = false;
       this.state = 'running';
-      for (let i = 0; i < this.entries.length; i++) this.entries[i].replay();
+      const claims = this.claims;
+      for (let i = 0; i < this.entries.length; i++) {
+        if (claims) claims.animator.claim(claims.node, claims.keys[i], this.entries[i], claims.remove[i]);
+        this.entries[i].replay();
+      }
       if (this.entries.length === 0 || this.entries.every((entry) => entry.done)) this.finish();
       return this;
     }
     const paused = this.state === 'paused';
     this.state = 'running';
+    const claims = this.claims;
+    if (claims && !this.claimed) {
+      // A leg takes its props when it starts: each from the run that drives
+      // it, a JavaScript run at that run's speed.
+      this.claimed = true;
+      for (let i = 0; i < this.entries.length; i++) {
+        const entry = this.entries[i];
+        const key = claims.keys[i];
+        const carried = claims.animator.claim(claims.node, key, entry, claims.remove[i]);
+        if (entry instanceof Animation && typeof claims.node[key] === 'number') entry.takeOver(carried, claims.node[key]);
+      }
+    }
     for (let i = 0; i < this.entries.length; i++) { if (paused) this.entries[i].resume();else this.entries[i].start(); }
     if (this.entries.length === 0 || this.entries.every((entry) => entry.done)) this.finish();
     return this;
@@ -307,10 +424,21 @@ export class AnimationController extends Events {
     this.finish();
     return this;
   }
+  /**
+   * A new leg to `value` for every entry, each taking its prop back from
+   * the run that drives it with the speed it has (common/carry.ts).
+   */
   retarget(value: number): this {
     this.over = false;
     this.state = 'running';
-    for (let i = 0; i < this.entries.length; i++) this.entries[i].retarget(value);
+    this.claimed = true;
+    const claims = this.claims;
+    for (let i = 0; i < this.entries.length; i++) {
+      const entry = this.entries[i];
+      const carried = claims ? claims.animator.claim(claims.node, claims.keys[i], entry, claims.remove[i]) : NaN;
+      if (entry instanceof Animation) entry.retarget(value, carried);
+      else entry.retarget(value);
+    }
     return this;
   }
   waitUntilStopped(): Promise<void> {
@@ -327,8 +455,11 @@ export class AnimationController extends Events {
   get progress(): number {
     return this.state === 'stopped' || this.entries.length === 0 ? 0 : this.entries[0].progress;
   }
+  /** Of the first animated prop this run still drives; see the scene contract. */
   get velocity(): number {
-    return this.state !== 'running' || this.entries.length === 0 ? 0 : this.entries[0].velocity;
+    if (this.state !== 'running') return 0;
+    for (let i = 0; i < this.entries.length; i++) if (!this.entries[i].done) return this.entries[i].velocity;
+    return 0;
   }
   private maybeDone() {
     if (this.entries.every((entry) => entry.done)) this.finish();
@@ -354,6 +485,8 @@ export class Animator {
   private tracks = new Map<any, Map<string, Track>>();
   private _paused = false;
   private pausedNative = new Set<CompositorAnimation>();
+  /** `flight` holds the native runs the host makes while the render thread plays them. */
+  constructor(private flight: Flight) {}
   get paused() { return this._paused; }
   set paused(value: boolean) {
     if (value === this._paused) return;
@@ -374,22 +507,52 @@ export class Animator {
     });
   }
 
-  /** `carried` is the speed of the animation this one replaces, for a spring to go on at. */
-  create(node: any, props: any, settings: AnimationSettings, wake: () => void, carried = 0): AnimationController {
-    const map = this.tracks.get(node) || new Map<string, Track>();
-    this.tracks.set(node, map);
+  /**
+   * Makes `animation` the run of `node`'s `key` (a prop has one run): the run
+   * that drove it stops. Returns that run's speed while it was under way, NaN
+   * otherwise. On a node that is gone the run ends at once instead.
+   */
+  claim(node: any, key: string, animation: AnimationEntry, remove: boolean): number {
+    if (node.destroyed) {
+      animation.remove();
+      return NaN;
+    }
+    let map = this.tracks.get(node);
+    if (!map) this.tracks.set(node, (map = new Map<string, Track>()));
+    const existing = map.get(key);
+    let carried = NaN;
+    if (existing && existing.animation !== animation) {
+      const old = existing.animation;
+      if (!old.done && (old as Animation).moving !== false && old.running) carried = old.velocity;
+      old.stop();
+      if ((old as CompositorAnimation).nativeClock) old.remove();
+    }
+    map.set(key, { animation, remove });
+    return carried;
+  }
+
+  /**
+   * The runs of a leg: one per numeric prop. Its controller's `start()` takes
+   * each prop from the run that drives it, with the value and the speed it
+   * has (a native run the host makes starts without the speed until the roku
+   * track bakes it).
+   */
+  create(node: any, props: any, settings: AnimationSettings, wake: () => void): AnimationController {
+    // A node that is gone draws nothing, and its runs were stopped with it: a
+    // run started on it now (the next step of a chain) ends at once, as
+    // WebGL's does at its next frame, instead of holding idle.
+    if (node.destroyed) return new AnimationController([]);
     const entries: AnimationEntry[] = [];
+    const keys: string[] = [];
+    const removes: boolean[] = [];
+    const remove = !!settings.remove;
     for (const key in props) {
       const target = props[key];
       if (typeof target !== 'number') continue;
-      const existing = map.get(key);
-      if (existing) {
-        existing.animation.stop();
-        if ((existing.animation as CompositorAnimation).nativeClock) existing.animation.remove();
-      }
       const current = typeof node[key] === 'number' ? node[key] : 0;
       const isColor = isColorKey(key);
-      const animation = node.renderer?.host?.createNativeAnimation?.(node, key, target, settings) as CompositorAnimation | undefined ?? new Animation({
+      const native = node.renderer?.host?.createNativeAnimation?.(node, key, target, settings) as CompositorAnimation | undefined;
+      const animation = native?.fly(this.flight, key) ?? new Animation({
         // Colours are interpolated channel-by-channel. Treating a packed
         // 0xRRGGBBAA value as one number produced random low bytes on the Roku
         // JS engine (large-number arithmetic), so the intermediate fills
@@ -403,7 +566,8 @@ export class Animator {
         repeat: settings.repeat,
         repeatDelay: settings.repeatDelay,
         reverse: settings.stopMethod === 'reverse',
-        spring: carried !== 0 && settings.spring ? { ...settings.spring, velocity: carried } : settings.spring,
+        spring: settings.spring,
+        rest: restDelta(key),
         onWake: wake,
         map: isColor ? (p: number) => lerpColor(current, target, p) : undefined,
         onUpdate: (value) => {
@@ -412,15 +576,14 @@ export class Animator {
         },
       });
       if ((animation as CompositorAnimation).nativeClock) this.registerNativePause(animation as CompositorAnimation);
-      map.set(key, { animation, remove: !!settings.remove });
       entries.push(animation);
+      keys.push(key);
+      removes.push(remove);
     }
     const shaderTarget = props.shaderProps;
     if (shaderTarget && typeof shaderTarget === 'object' && typeof node.shaderPropsBlend === 'function') {
       // Shader props (a radius, a border width or colour) run on one 0..1
       // progress: the node blends from the values it has now.
-      const existing = map.get('shaderProps');
-      if (existing) existing.animation.stop();
       const blend = node.shaderPropsBlend(shaderTarget) as (progress: number) => void;
       const animation = new Animation({
         value: 0,
@@ -440,8 +603,9 @@ export class Animator {
           node.requestRender();
         },
       });
-      map.set('shaderProps', { animation, remove: !!settings.remove });
       entries.push(animation);
+      keys.push('shaderProps');
+      removes.push(remove);
     } else if (Object.keys(props).every((key) => typeof props[key] !== 'number')) {
       // Other non-numeric props (textureOptions) still need a completion
       // signal; the visual values were already written by the caller.
@@ -453,11 +617,11 @@ export class Animator {
         easing: settings.easing ?? settings.timingFunction,
         onWake: wake,
       });
-      const key = '__wait__' + Math.random();
-      map.set(key, { animation, remove: true });
       entries.push(animation);
+      keys.push('__wait__' + Math.random());
+      removes.push(true);
     }
-    return new AnimationController(entries);
+    return new AnimationController(entries, { animator: this, node, keys, remove: removes });
   }
 
   tick(delta: number) {
@@ -479,10 +643,10 @@ export class Animator {
 
   removeFor(node: any) {
     const map = this.tracks.get(node);
-    if (map) {
-      map.forEach((track) => { this.pausedNative.delete(track.animation as CompositorAnimation);track.animation.remove(); });
-      this.tracks.delete(node);
-    }
+    if (!map) return;
+    // Out of the table first: a removed run stops, and a listener of that may animate again.
+    this.tracks.delete(node);
+    map.forEach((track) => { this.pausedNative.delete(track.animation as CompositorAnimation);track.animation.remove(); });
   }
 
   get running(): boolean {
@@ -495,7 +659,8 @@ export class Animator {
   }
 
   clear() {
-    this.tracks.forEach(map => map.forEach(track => track.animation.remove()));
-    this.tracks.clear();this.pausedNative.clear();
+    const tracks = this.tracks;
+    this.tracks = new Map();this.pausedNative.clear();
+    tracks.forEach(map => map.forEach(track => track.animation.remove()));
   }
 }

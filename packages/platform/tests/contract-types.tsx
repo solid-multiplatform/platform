@@ -68,11 +68,15 @@ export function springSettings(element: ElementNode) {
     delay: 100,
   };
   const standard: AnimationSettings = { spring: {} };
-  // @ts-expect-error -- a spring has stiffness, damping, mass and velocity
+  const swiftUI: AnimationSettings = { spring: { duration: 400, bounce: 0.2 } };
+  const response: AnimationSettings = {
+    spring: { response: 300, dampingFraction: 0.7 },
+  };
+  // @ts-expect-error -- a bounce needs the duration it bounces over
   const bad: AnimationSettings = { spring: { bounce: 1 } };
   const controller = element.animate({ x: 40 }, { spring: {} });
   const inJsx = <view transition={{ y: { spring: { damping: 20 } } }} />;
-  return [spring, standard, bad, controller, inJsx];
+  return [spring, standard, swiftUI, response, bad, controller, inJsx];
 }
 
 export function immediateProps(element: ElementNode) {
@@ -263,7 +267,7 @@ export function sdkPortShapes(blob: Blob) {
 // Every type-only export of each entry point today. Importing a name that is
 // gone is a type error. (Runtime names are pinned in publicApi.test.ts.)
 
-// @solid-multiplatform/platform: Solid's own types (82). Six of them, the Shader*Props
+// @solid-multiplatform/platform: Solid's own types (87). Six of them, the Shader*Props
 // names and WebGlShader, are re-exported by src/core/shaders.ts as aliases
 // of @solid-multiplatform/renderer types (the renderer does not export these names, so
 // they are not in the next list).
@@ -279,6 +283,7 @@ export type {
   DefaultKeyMap,
   DollarString,
   DomRendererMainSettings,
+  Edges,
   Effects,
   ElementText,
   EventHandlers,
@@ -315,6 +320,10 @@ export type {
   NodeStyles,
   NodeTypes,
   OnEvent,
+  OverflowAuditOptions,
+  OverflowFinding,
+  OverflowReport,
+  OverflowRule,
   Rect,
   RemoveUnderscoreProps,
   RenderedNode,

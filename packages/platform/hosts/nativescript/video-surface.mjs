@@ -11,17 +11,23 @@ import { Cutout } from '@solid-multiplatform/renderer/webgl/shaders';
 
 export function nativeVideoSurface(root, canvas) {
   let prepared = false;
+  // Surfaces created and not released. The scene's layer lets video through
+  // only while there is one: the compositor blends a layer that is not
+  // opaque on every frame.
+  let live = 0;
+  let opaque;
   return {
     create() {
       // With the first surface, so an app with no video compiles nothing
       // for the shader. The native hosts draw with the WebGL backend.
       if (!prepared) {
         prepared = true;
-        if (canvas.ios) {
-          canvas.ios.opaque = false;
-          canvas.ios.layer.opaque = false;
-        }
         getRenderer().registerShaderType('cutout', Cutout);
+      }
+      if (live++ === 0 && canvas.ios) {
+        opaque = { view: canvas.ios.opaque, layer: canvas.ios.layer.opaque };
+        canvas.ios.opaque = false;
+        canvas.ios.layer.opaque = false;
       }
       const container = new GridLayout();
       container.horizontalAlignment = 'left';
@@ -70,6 +76,11 @@ export function nativeVideoSurface(root, canvas) {
           released = true;
           if (alone) canvas.opacity = 1;
           root.removeChild(container);
+          if (--live === 0 && opaque) {
+            canvas.ios.opaque = opaque.view;
+            canvas.ios.layer.opaque = opaque.layer;
+            opaque = undefined;
+          }
         },
       };
     },

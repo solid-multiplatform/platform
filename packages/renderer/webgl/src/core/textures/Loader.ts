@@ -12,6 +12,7 @@ import {
   type CreateImageBitmapSupport,
 } from './probes.js';
 import { ImageWorkerManager } from './ImageWorker.js';
+import { asImageError } from './TextureError.js';
 import { loadImage, type LoadedImage, type SourceContext } from './sources.js';
 
 // 1.10's startup warnings, each printed once per page: they explain slow
@@ -128,12 +129,15 @@ export class Loader {
     );
     this.dispatch();
   };
+  /**
+   * A load failed: the store gets the contract's image error. What a source
+   * classified (an HTTP status, no response, a timeout) keeps its reason;
+   * anything else (a decode rejection, an `<img>` error, a source that
+   * threw) is 'decode'.
+   */
   private readonly onFailed = (rec: number, error: unknown): void => {
     this.inFlight--;
-    this.store.failed(
-      rec,
-      error instanceof Error ? error : new Error(String(error)),
-    );
+    this.store.failed(rec, asImageError(error, 'decode'));
     this.dispatch();
   };
   /** The worker crashed (ImageWorkerManager.onUnavailable). */
@@ -248,7 +252,7 @@ export class Loader {
     const p = store.props[rec] as NoiseTextureProps;
     const pixels = tryNoise(p.w!, p.h!);
     if (pixels instanceof Error) {
-      store.failed(rec, pixels);
+      store.failed(rec, asImageError(pixels, 'unsupported'));
       return;
     }
     store.decoded(rec, pixels, p.w!, p.h!, false);

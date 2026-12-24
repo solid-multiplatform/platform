@@ -6,10 +6,11 @@
  * before it.
  */
 import * as v from 'vitest';
-import { isElementNode, rootNode } from '@solid-multiplatform/platform';
+import { Config, isElementNode, rootNode } from '@solid-multiplatform/platform';
 import { setActiveElement } from '../src/core/activeElement.ts';
 import { setFocusPath } from '../src/core/focusManager.ts';
 import { endLayout } from '../src/core/layout.ts';
+import { resetOverflowAudit } from '../src/core/overflowAudit.ts';
 import { resetPostMutation } from '../src/core/postMutation.ts';
 import { webServices } from '../src/hosts/web-services/index.ts';
 import { setCapabilities } from '../src/sdk/capabilities.ts';
@@ -19,6 +20,9 @@ import {
   updateViewport,
   zeroInsets,
 } from '../src/sdk/viewport.ts';
+
+// Tests assert overflow through tests/verify/overflow.ts, not the dev audit.
+Config.overflowAudit = false;
 
 v.afterAll(() => {
   // Disposing a root stops its effects but leaves its nodes in the scene,
@@ -42,13 +46,18 @@ v.afterAll(() => {
   // resolved against one file's `navigator` must not answer the next file.
   resetServices();
   installServices(webServices);
+  // Every inset kind the input leaves out is zero, the keyboard included:
+  // the next file starts from a window with no insets and no keyboard.
   setChromeInset(0);
+  Config.overflowAudit = false;
+  resetOverflowAudit();
   updateViewport({
     width: 1920,
     height: 1080,
     scale: 1,
     safeArea: zeroInsets,
-    keyboardInset: 0,
+    insets: {},
+    keyboard: { height: 0 },
     reducedMotion: false,
   });
 });

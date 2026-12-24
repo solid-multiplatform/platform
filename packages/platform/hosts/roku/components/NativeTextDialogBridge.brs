@@ -12,21 +12,24 @@ sub openDialog()
         return
     end if
     if scene.dialog <> invalid then
-        if scene.dialog.id <> "viptv-native-text-entry" then
+        if scene.dialog.id <> "smp-native-text-entry" then
             m.top.result = { action: "failed" }
             return
         end if
         scene.dialog.close = true
     end if
     m.finished = false
-    m.valueField = "text"
-    nodeType = "StandardKeyboardDialog"
+    ' The PIN pad takes digits into "pin" and has no keyboard domain. Both
+    ' dialogs expose their VoiceTextEditBox as textEditBox; the PIN pad's
+    ' starts at 4 digits, masked.
     if request.numeric then
-        nodeType = "StandardPinPadDialog"
         m.valueField = "pin"
+        m.dialog = CreateObject("roSGNode", "StandardPinPadDialog")
+    else
+        m.valueField = "text"
+        m.dialog = CreateObject("roSGNode", "StandardKeyboardDialog")
     end if
-    m.dialog = CreateObject("roSGNode", nodeType)
-    m.dialog.id = "viptv-native-text-entry"
+    m.dialog.id = "smp-native-text-entry"
     m.dialog.title = request.title
     m.dialog.buttons = [request.confirm, "Cancel"]
     if not request.numeric then
@@ -40,12 +43,13 @@ sub openDialog()
         end if
         m.dialog.keyboardDomain = domain
     end if
-    if request.voice = false then
-        m.dialog.textEditBox.voiceEnabled = false
+    editBox = m.dialog.textEditBox
+    if editBox <> invalid then
+        if request.voice = false then editBox.voiceEnabled = false
+        editBox.maxTextLength = request.maximumLength
+        editBox.secureMode = request.secret
+        editBox.clearOnDownKey = false
     end if
-    m.dialog.textEditBox.maxTextLength = request.maximumLength
-    m.dialog.textEditBox.secureMode = request.secret
-    m.dialog.textEditBox.clearOnDownKey = false
     m.dialog[m.valueField] = request.initial
     m.dialog.observeFieldScoped(m.valueField, "edited")
     m.dialog.observeFieldScoped("buttonSelected", "selected")

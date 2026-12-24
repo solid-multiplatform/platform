@@ -29,7 +29,7 @@ function nativeHost() {
       // the same gate the Roku host applies.
       if (!node.nativeMotionRoot) return undefined;
       if (key !== 'x' && key !== 'y' && key !== 'alpha') return undefined;
-      if (settings.loop || settings.repeat || settings.delay) return undefined;
+      if (settings.loop || settings.repeat || settings.delay || settings.spring) return undefined;
       const sink = {
         key,
         calls: [],
@@ -82,16 +82,19 @@ test('a native property runs without a JS frame timer', async (t) => {
   const node = renderer.createNode({ x: 10, y: 20, w: 40, h: 40, color: 0xff0000ff, parent: renderer.root });
   renderer.flush();
 
-  let armed = 0;
-  globalThis.setTimeout = (...args) => {
-    armed++;
-    return realTimeout(...args);
+  const armed = [];
+  globalThis.setTimeout = (callback, ms, ...rest) => {
+    armed.push(ms);
+    return realTimeout(callback, ms, ...rest);
   };
   try {
     const controller = node.animateProp('x', 90, { duration: 1000, easing: 'linear' });
     await sleep(30);
     assert.equal(controller.state, 'running');
-    assert.equal(armed, 0, 'the JS clock armed a timer for a native animation');
+    // No frame clock: the one timer is the run's deadline, its duration and
+    // 250 ms for an end report that never comes.
+    assert.equal(armed.length, 1, 'timers armed for a native animation: ' + armed.join(', '));
+    assert.ok(armed[0] > 1200 && armed[0] <= 1250, 'a timer of ' + armed[0] + ' ms');
     assert.equal(renderer.animator.running, false, 'the animator thinks a JS animation is running');
     assert.deepEqual(sinks.map((sink) => [sink.key, sink.calls[0].action, sink.calls[0].duration]), [['x', 'start', 1000]]);
     assert.equal(node.nativeMotionOwned?.has('x'), true, 'the render thread does not own the property');
@@ -106,6 +109,136 @@ test('a native property runs without a JS frame timer', async (t) => {
   assert.equal(node.x, 90);
   assert.equal(renderer.animator.running, false);
   assert.equal(sink.disposed, false);
+});
+
+/** Live timers armed with a delay (the flight deadline; not the 0 ms flush), and how many were armed. */
+function delayedTimers(t) {
+  const set = globalThis.setTimeout;
+  const clear = globalThis.clearTimeout;
+  const live = new Set();
+  let armed = 0;
+  globalThis.setTimeout = (fn, ms, ...rest) => {
+    if (!(ms > 0)) return set(fn, ms, ...rest);
+    armed++;
+    const id = set(() => {
+      live.delete(id);
+      fn(...rest);
+    }, ms);
+    live.add(id);
+    return id;
+  };
+  globalThis.clearTimeout = (id) => {
+    live.delete(id);
+    return clear(id);
+  };
+  t.after(() => {
+    globalThis.setTimeout = set;
+    globalThis.clearTimeout = clear;
+  });
+  return { live: () => live.size, armed: () => armed };
+}
+
+/** Lets promise callbacks run without letting the (mocked) timers run. */
+const microtasks = () => new Promise((resolve) => setImmediate(resolve));
+
+test('a native run whose stopped report is lost ends at its deadline, at its target', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  t.mock.method(performance, 'now', () => Date.now());
+  const warnings = [];
+  t.mock.method(console, 'warn', (...args) => warnings.push(args.join(' ')));
+  const { host, sinks } = nativeHost();
+  const renderer = scene(t, host);
+  const node = renderer.createNode({ x: 10, y: 20, w: 40, h: 40, color: 0xff0000ff, parent: renderer.root });
+  renderer.flush();
+  let idles = 0;
+  renderer.on('idle', () => idles++);
+
+  const sent = Date.now();
+  const controller = node.animateProp('x', 90, { duration: 1000, easing: 'linear' });
+  let resolvedAt = null;
+  void controller.waitUntilStopped().then(() => (resolvedAt = Date.now()));
+  t.mock.timers.tick(1249);
+  await microtasks();
+  assert.equal(resolvedAt, null, 'the run ended before its deadline');
+  assert.equal(controller.state, 'running');
+  assert.equal(idles, 0);
+  t.mock.timers.tick(1);
+  await microtasks();
+  assert.equal(resolvedAt, sent + 1000 + 250);
+  assert.equal(controller.state, 'stopped');
+  assert.equal(node.x, 90);
+  assert.equal(node.nativeMotionOwned?.has('x') ?? false, false, 'the render thread still owns x');
+  t.mock.timers.tick(0);
+  assert.deepEqual(node.dom.props.translation, [90, 20]);
+  assert.equal(idles, 1);
+  assert.deepEqual(warnings.filter((line) => line.includes('ROKU_MOTION_LOST')), ['ROKU_MOTION_LOST x']);
+
+  // A report that comes after all changes nothing and is not logged again.
+  const sink = sinks[0];
+  sink.reply({ serial: sink.serial, state: 'stopped', value: 70 });
+  t.mock.timers.tick(2000);
+  assert.equal(node.x, 90);
+  assert.equal(warnings.filter((line) => line.includes('ROKU_MOTION_LOST')).length, 1);
+});
+
+test('runs in flight share one timer, armed only while a run is in flight', async (t) => {
+  const timers = delayedTimers(t);
+  const { host, sinks } = nativeHost();
+  const renderer = scene(t, host);
+  const a = renderer.createNode({ x: 0, y: 0, w: 20, h: 20, parent: renderer.root });
+  const b = renderer.createNode({ x: 0, y: 40, w: 20, h: 20, parent: renderer.root });
+  renderer.flush();
+  assert.equal(timers.live(), 0);
+
+  const first = a.animateProp('x', 90, { duration: 10_000 });
+  const second = b.animateProp('x', 90, { duration: 20_000 });
+  assert.equal(timers.live(), 1);
+  assert.equal(timers.armed(), 1, 'a later deadline armed a timer of its own');
+  // An earlier deadline moves the one timer.
+  const third = b.animateProp('y', 50, { duration: 5_000 });
+  assert.equal(timers.live(), 1);
+  first.stop();
+  second.stop();
+  assert.equal(timers.live(), 1);
+  third.stop();
+  assert.equal(timers.live(), 0, 'a timer is armed with nothing in flight');
+
+  // A paused run is not in flight.
+  const paused = a.animateProp('x', 0, { duration: 10_000 });
+  assert.equal(timers.live(), 1);
+  paused.pause();
+  assert.equal(timers.live(), 0, 'a paused run kept a timer');
+  paused.start();
+  assert.equal(timers.live(), 1);
+  const sink = sinks.at(-1);
+  sink.reply({ serial: sink.serial, state: 'stopped', value: 0 });
+  assert.equal(paused.state, 'stopped');
+  assert.equal(timers.live(), 0, 'a timer is armed after the runs settled');
+});
+
+test('destroying a node mid-run resolves waitUntilStopped, on either clock', async (t) => {
+  const { host } = nativeHost();
+  const renderer = scene(t, host);
+  const node = renderer.createNode({ x: 0, y: 0, w: 20, h: 20, parent: renderer.root });
+  renderer.flush();
+  const js = node.animateProp('scale', 2, { duration: 10_000 });
+  const native = node.animateProp('x', 90, { duration: 10_000 });
+  assert.equal(native.nativeClock, true);
+  assert.equal(js.nativeClock, false);
+  const both = Promise.all([js.waitUntilStopped(), native.waitUntilStopped()]);
+  node.destroy();
+  const outcome = await Promise.race([both.then(() => 'resolved'), sleep(500).then(() => 'pending')]);
+  assert.equal(outcome, 'resolved');
+  assert.deepEqual([js.state, native.state], ['stopped', 'stopped']);
+  assert.equal(renderer.animator.running, false);
+
+  // Destroying the renderer ends what is left on the JavaScript clock.
+  const other = new SceneGraphRenderer({ flushBudgetMs: Infinity }, createElement('group'));
+  const box = other.createNode({ x: 0, y: 0, w: 20, h: 20, parent: other.root });
+  const run = box.animateProp('x', 50, { duration: 10_000 });
+  const ended = run.waitUntilStopped();
+  other.destroy();
+  assert.equal(await Promise.race([ended.then(() => 'resolved'), sleep(500).then(() => 'pending')]), 'resolved');
 });
 
 test('the props a host animates on the render thread are the backend\'s compositorProps', (t) => {
@@ -211,6 +344,39 @@ test('a property the host refuses falls back to the JS clock', async (t) => {
   assert.equal(renderer.animator.running, true, 'the JS animator did not take the fallback');
   await controller.waitUntilStopped();
   assert.equal(node.scaleX, 2);
+  assert.equal(renderer.animator.running, false);
+});
+
+test('an x run on a named easing that takes over a running x run stays on the compositor', async (t) => {
+  const { host, sinks } = nativeHost();
+  const renderer = scene(t, host);
+  const node = renderer.createNode({ x: 0, y: 0, w: 20, h: 20, parent: renderer.root });
+  renderer.flush();
+
+  // A spring runs on the JavaScript clock. The eased run that takes x from it
+  // goes to the render thread (without the spring's speed), and the spring stops.
+  const spring = node.animateProp('x', 500, { spring: { duration: 500 } });
+  assert.equal(sinks.length, 0, 'a spring was handed to the render thread');
+  await sleep(40);
+  assert.equal(spring.state, 'running');
+  assert.ok(spring.velocity > 0, `the spring is not moving: ${spring.velocity}`);
+  const eased = node.animateProp('x', 200, { duration: 300, easing: 'ease-out' });
+  assert.equal(sinks.length, 1, 'the run that took x from a spring fell back to the JS clock');
+  assert.deepEqual(sinks[0].calls.map((call) => call.action), ['start']);
+  assert.equal(spring.state, 'stopped');
+  assert.equal(eased.state, 'running');
+  assert.equal(renderer.animator.running, false, 'the stopped spring still runs on the JS clock');
+
+  // A run on another named easing takes x from the native run: it stays on
+  // the render thread too, and the run it took x from is stopped and let go.
+  const next = node.animateProp('x', 50, { duration: 300, easing: 'ease-in-out' });
+  assert.equal(sinks.length, 2, 'the run that took x from a native run fell back to the JS clock');
+  assert.deepEqual(sinks[0].calls.map((call) => call.action), ['start', 'stop']);
+  assert.equal(sinks[0].disposed, true);
+  assert.deepEqual(sinks[1].calls.map((call) => call.action), ['start']);
+  assert.equal(eased.state, 'stopped');
+  assert.equal(next.state, 'running');
+  assert.equal(node.nativeMotionOwned?.has('x'), true, 'the render thread does not own x');
   assert.equal(renderer.animator.running, false);
 });
 

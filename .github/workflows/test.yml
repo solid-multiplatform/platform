@@ -59,6 +59,8 @@ jobs:
       - uses: pnpm/action-setup@v4
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - name: Lab gates (no device, network or lease; scripts/lab/README-verify.md)
+        run: bash scripts/lab/gates.sh
       - working-directory: packages/platform
         run: |
           npm test
@@ -71,6 +73,8 @@ jobs:
           node --test tests/native/*.test.mjs
       - working-directory: packages/video
         run: npm test
+      - name: Device lab logic (no device; leases use util-linux flock)
+        run: node --test scripts/lab/tests/*.test.mjs
   browser:
     runs-on: ubuntu-24.04
     defaults:
@@ -192,6 +196,9 @@ jobs:
           }
           install || { sleep 20; install; }
       - run: bash tests/cli/projects-smoke.sh
+      # An app that links the checkout, with no init and no vendor archives:
+      # targets created on first build and by `add target`.
+      - run: bash tests/cli/workspace-smoke.sh
       # The reference app (Sona): its types, its web and TV builds, and its
       # Watch screen driven in Chromium from the web build (plays with sound,
       # is seen through the scene, enters and leaves picture-in-picture).
@@ -223,6 +230,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm -w run build
       - name: Build generated Apple plugin project
+        id: build
         timeout-minutes: 20
         run: bash tests/cli/apple-smoke.sh ${{ matrix.target }} build
       - name: Invoke Swift command in simulator
@@ -280,6 +288,22 @@ jobs:
         with:
           name: gallery-ios-viewport
           path: ${{ runner.temp }}/gallery-ios
+          if-no-files-found: ignore
+      # An idle scene leaves the app asleep: under 1% CPU over 20 s, and no
+      # display link firing on the main thread. Prints idle-probe.json (what
+      # the renderer draws at), the CPU time and the main thread's sample.
+      # Last, and after a failed step too, so it neither hides nor loses the
+      # other checks' results; it installs the probe build the build step
+      # kept aside, not what the UI tests or ios-dev.sh built since.
+      - name: Check that an idle scene wakes nothing
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 12
+        run: bash tests/cli/apple-smoke.sh ${{ matrix.target }} idle
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: idle-sample-${{ matrix.target }}
+          path: ${{ runner.temp }}/solid-swift-${{ matrix.target }}/idle
           if-no-files-found: ignore
   # GitHub cancels a macOS job it finds no runner for, with no step run
   # ('not acquired by Runner'), and the run is red without any Apple result.

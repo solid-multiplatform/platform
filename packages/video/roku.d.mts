@@ -1,5 +1,5 @@
 import type { NativePlayer } from './native.mjs';
-import type { PlayerSnapshot } from './upstream/index.js';
+import type { PlayerSnapshot } from './core.mjs';
 
 interface Bounds {
   x?: number;

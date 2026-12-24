@@ -1,4 +1,5 @@
 import { Application } from '@nativescript/core';
+import { Canvas } from '@nativescript/canvas';
 import { createPhoneRoot, phoneSystemBars } from './system-bars.mjs';
 import { installServices } from '@solid-multiplatform/platform/services';
 import { appleServices } from '../nativescript/providers/apple/manifest.ts';
@@ -9,6 +10,7 @@ import { bindMobileViewport } from '../nativescript/viewport.mjs';
 import { bindSceneTouch } from '../nativescript/touch.mjs';
 import { runNativeApp } from '../nativescript/boot.mjs';
 import { bindIOSEdgeBack } from './back.mjs';
+import { bindAppleCanvas } from '../apple/platform.ts';
 
 /** Forward a UIKit tap in scene coordinates, taking the view's measured size into account. */
 export function runIOS(loadApp, options = {}) {
@@ -18,6 +20,12 @@ export function runIOS(loadApp, options = {}) {
     'ios',
     loadApp,
     (canvas, _bridge, _platform, root, _history, back) => {
+      let viewport;
+      // The renderer's platform: frames from a display link that sleeps
+      // while the scene is idle, private canvases for SVG.
+      const unbindPlatform = bindAppleCanvas(canvas, {
+        createCanvas: () => Canvas.createCustomView(),
+      });
       // Lazy providers: nothing is constructed until the app uses a service.
       const removeServices = installServices({
         ...appleServices({
@@ -28,7 +36,7 @@ export function runIOS(loadApp, options = {}) {
             'application:supportedInterfaceOrientationsForWindow:',
           ),
         }),
-        systemBars: phoneSystemBars(root),
+        systemBars: phoneSystemBars(root, () => viewport?.refresh()),
         videoSurface: () =>
           import('../nativescript/video-surface.mjs').then((m) =>
             m.nativeVideoSurface(root, canvas),
@@ -36,7 +44,7 @@ export function runIOS(loadApp, options = {}) {
       });
       // The native controls overlay the host's black render surface.
       root.ios.overrideUserInterfaceStyle = 2; // UIUserInterfaceStyleDark
-      const stopViewport = bindMobileViewport(root, 'ios');
+      viewport = bindMobileViewport(root, 'ios');
       const touch = bindSceneTouch(canvas, 'ios');
       const stopBack = bindIOSEdgeBack(root.ios, back);
       return {
@@ -44,8 +52,9 @@ export function runIOS(loadApp, options = {}) {
         dispose() {
           stopBack();
           touch.dispose();
-          stopViewport();
+          viewport.dispose();
           removeServices();
+          unbindPlatform();
         },
       };
     },

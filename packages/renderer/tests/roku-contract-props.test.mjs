@@ -216,6 +216,50 @@ test('srcX/srcY/srcWidth/srcHeight crop a sprite sheet as a SubTexture does', (t
   assert.equal(isExpando(live, 'srcX'), false);
 });
 
+test('a loaded crop is drawn by one flush, then the scene settles and schedules nothing', async (t) => {
+  const realTimeout = globalThis.setTimeout;
+  const sleep = (ms) => new Promise((resolve) => realTimeout(resolve, ms));
+  const renderer = scene(t);
+  const node = renderer.createNode({
+    w: 50, h: 50, parent: renderer.root, src: 'pkg:/assets/sheet.png', srcX: 50, srcWidth: 50, srcHeight: 50,
+  });
+  renderer.flush();
+  await sleep(0);
+  let flushes = 0;
+  const flush = renderer.flush;
+  renderer.flush = function () {
+    flushes++;
+    return flush.call(this);
+  };
+  let idles = 0;
+  renderer.on('idle', () => idles++);
+
+  const poster = node.dom.children[0];
+  poster.props.onBitmapWidth(375);
+  poster.props.onBitmapHeight(100);
+  poster.props.onLoadStatus('ready');
+  for (let i = 0; i < 4; i++) await sleep(0);
+  assert.ok(flushes <= 1, flushes + ' flushes after the load');
+  assert.equal(idles, 1);
+  assert.deepEqual(
+    [poster.props.width, poster.props.height, poster.props.opacity, poster.props.translation.map((v) => v + 0)],
+    [375, 100, 1, [-50, 0]],
+  );
+
+  let timers = 0;
+  globalThis.setTimeout = (...args) => {
+    timers++;
+    return realTimeout(...args);
+  };
+  try {
+    await new Promise((resolve) => realTimeout(resolve, 200));
+  } finally {
+    globalThis.setTimeout = realTimeout;
+  }
+  assert.equal(timers, 0, timers + ' timers in 200 ms after the crop settled');
+  assert.equal(idles, 1);
+});
+
 test('autosize, ignoreParentAlpha, imageType and fontStyle are stored and read back', (t) => {
   const renderer = scene(t);
   const parent = renderer.root;

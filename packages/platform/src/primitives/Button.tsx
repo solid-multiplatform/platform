@@ -40,8 +40,11 @@ export function Button(props: ButtonProps): JSX.Element {
         $pressed: { color: theme.colors.primary },
       }}
       {...rest}
+      // The button takes its Enter (a tap presses it too): it does not go on
+      // to a container's own Enter.
       onEnter={() => {
         if (!local.disabled) local.onPress?.();
+        return true;
       }}
     >
       <text

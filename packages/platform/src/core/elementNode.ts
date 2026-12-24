@@ -62,8 +62,10 @@ import {
   semanticsHook,
   type AccessibilityProps,
 } from './accessibility.js';
+import { transitionsSuspended } from './transitionScope.js';
 import {
   layoutQueue,
+  laidOut,
   queueActiveElement,
   queueDeferredFocus,
   schedulePostMutation,
@@ -91,6 +93,7 @@ import {
 } from './layoutBox.js';
 
 export { enqueueDelete } from './postMutation.js';
+export { withoutTransitions } from './transitionScope.js';
 
 /**
  * The numeric props whose targets live in `ElementNode._targets`, by slot.
@@ -751,8 +754,11 @@ export interface ElementNode
   _undoStyles?: string[];
   _onLayout?: (this: ElementNode, target: ElementNode) => void;
   _requiresLayout: boolean;
-  /** @internal the focus manager's generation stamp for the focus-path diff */
-  _focusGen: number;
+  /**
+   * @internal Whether the node is on the focus path, whether or not its focus
+   * is drawn: what `hasFocus()` reads. The focus manager keeps it.
+   */
+  _inFocusPath: boolean;
   autosize?: boolean;
   /**
    * Optional component name for inspector / dev tooling — emitted by the
@@ -1280,7 +1286,7 @@ export class ElementNode {
     this._undoStyles = undefined;
     this._onLayout = undefined;
     this._requiresLayout = false;
-    this._focusGen = 0;
+    this._inFocusPath = false;
   }
 
   get effects(): StyleEffects | undefined {
@@ -1607,6 +1613,7 @@ export class ElementNode {
       this.rendered &&
       this.transition &&
       immediateNode !== this &&
+      !transitionsSuspended() &&
       Config.animationsEnabled &&
       (this.transition === true ||
         this.transition[name] ||
@@ -2032,6 +2039,8 @@ export class ElementNode {
         endLayout();
       }
       layoutQueue.delete(this);
+      if (isDev && Config.overflowAudit && laidOut[laidOut.length - 1] !== this)
+        laidOut.push(this);
       // Its return value is ignored: a write it makes to a layout input
       // queues that layout itself.
       if (isFunction(this.onLayout)) this.onLayout.call(this, this);

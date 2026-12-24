@@ -41,6 +41,18 @@ expect() {
 "$bin" --headless "$here/timers.js"
 "$bin" --headless "$here/images.js"
 
+# Memory handed to JavaScript is memory the collector counts or frees at
+# once: loops of large buffers stay near one buffer's worth. It reads the
+# process's resident size from /proc.
+case "$system" in
+  Linux*)
+    head -c 16777216 /dev/urandom >"$scratch/16mb.bin"
+    "$bin" --headless "$here/memory.js" read "$scratch/16mb.bin"
+    "$bin" --headless "$here/memory.js" decode
+    "$bin" --headless "$here/memory.js" copy
+    ;;
+esac
+
 # Errors a running script makes are reported with their stacks and do not
 # end it; output goes to the stream it belongs on.
 "$bin" --headless "$here/errors.js" >"$scratch/out" 2>"$scratch/err"
@@ -72,6 +84,31 @@ status=0
 status=0
 "$bin" --compile "$here/run.sh" "$scratch/never.hbc" 2>"$scratch/err" || status=$?
 [[ $status == 1 && ! -e "$scratch/never.hbc" ]] || fail "compiling a file that is not JavaScript did not fail"
+
+# SOLID_DESKTOP_STATS=1: a SOLID_STATS line on SIGUSR1 (Unix), covering the
+# time since the previous one, and one as the process exits. Without the
+# variable there is none, and SIGUSR1 is left alone.
+"$bin" --headless "$here/stats.js" >"$scratch/out"
+if grep -q SOLID_STATS "$scratch/out"; then fail "stats were printed without SOLID_DESKTOP_STATS"; fi
+case "$system" in
+  MINGW*|MSYS*|CYGWIN*)
+    SOLID_DESKTOP_STATS=1 "$bin" --headless "$here/stats.js" >"$scratch/out"
+    expect "$scratch/out" '^SOLID_STATS \{"ms":[0-9.]+,"wakeups":[0-9]+,"frames":5,"presents":0,'
+    ;;
+  *)
+    SOLID_DESKTOP_STATS=1 "$bin" --headless "$here/stats.js" >"$scratch/out" &
+    for _ in $(seq 500); do
+      grep -q '^five frames$' "$scratch/out" && break
+      sleep 0.01
+    done
+    kill -USR1 $! || fail "the runtime ended before SIGUSR1: $(cat "$scratch/out")"
+    wait $! || fail "SIGUSR1 ended the runtime (status $?)"
+    [[ $(grep -c '^SOLID_STATS ' "$scratch/out") == 2 ]] || { cat "$scratch/out" >&2; fail "expected two SOLID_STATS lines"; }
+    expect "$scratch/out" '^SOLID_STATS \{"ms":[0-9.]+,"wakeups":[0-9]+,"frames":5,"presents":0,"missed":[0-9]+,"periodMs":16.67,"intervalMs":\{"count":4,'
+    # The second line starts where the first ended: no frames after them.
+    expect "$scratch/out" '^SOLID_STATS \{"ms":[0-9.]+,"wakeups":[0-9]+,"frames":0,"presents":0,'
+    ;;
+esac
 
 if [[ "${SOLID_DESKTOP_HEADLESS_ONLY:-0}" != 1 ]]; then
   windowed "$bin" "$here/first-frame.js"

@@ -1,8 +1,17 @@
 import {
   Platform,
   REQUEST_TIMEOUT,
+  imageError,
+  type FetchInit,
   type FetchResponseType,
 } from './Platform.js';
+
+/** A request the renderer cancelled (LoadSignal): its outcome is ignored. */
+function cancelled(url: string): Error {
+  const error = imageError('network', `Cancelled loading ${url}`);
+  error.name = 'AbortError';
+  return error;
+}
 
 /** The browser platform (spec 12.3). */
 export class WebPlatform extends Platform {
@@ -117,23 +126,23 @@ export class WebPlatform extends Platform {
 
   /**
    * XMLHttpRequest rather than window.fetch, which arrived in Chrome 42 and
-   * cannot read `file://`. The readyState literal 4, not
-   * XMLHttpRequest.DONE: a polyfilled XHR (NativeScript) exposes the
-   * constants on instances only. A timeout ends the request as a network
-   * error does (readyState 4, status 0, no response), before its own
-   * event, so the two read alike.
+   * cannot read `file://`, and which the NativeScript hosts polyfill. Its
+   * own events tell the failures apart: `load` for any response (a status
+   * that is not 2xx is reason 'http'), `error` for none ('network'),
+   * `timeout` for REQUEST_TIMEOUT ('timeout', the request's own timer); a
+   * URL it refuses to open is 'unsupported'. The signal aborts the request;
+   * the rejection that follows is ignored.
    */
   override fetch(
     url: string,
     responseType: FetchResponseType,
+    init?: FetchInit,
   ): Promise<unknown> {
+    const signal = init === undefined ? undefined : init.signal;
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.responseType = responseType;
-      xhr.onreadystatechange = (): void => {
-        if (xhr.readyState !== 4) {
-          return;
-        }
+      xhr.onload = (): void => {
         const status = xhr.status;
         if (
           (status >= 200 && status < 300) ||
@@ -143,16 +152,52 @@ export class WebPlatform extends Platform {
           return;
         }
         reject(
-          new Error(
-            status === 0
-              ? `Network error or timeout loading ${url}`
-              : `HTTP ${status} ${xhr.statusText} loading ${url}`,
+          status > 0
+            ? imageError(
+                'http',
+                `HTTP ${status} ${xhr.statusText} loading ${url}`,
+                status,
+              )
+            : imageError('network', `No response loading ${url}`),
+        );
+      };
+      xhr.onerror = (): void => {
+        reject(imageError('network', `Network error loading ${url}`));
+      };
+      xhr.ontimeout = (): void => {
+        reject(
+          imageError(
+            'timeout',
+            `No response in ${REQUEST_TIMEOUT} ms loading ${url}`,
           ),
         );
       };
-      xhr.open('GET', url, true);
-      xhr.timeout = REQUEST_TIMEOUT;
-      xhr.send(null);
+      xhr.onabort = (): void => {
+        reject(cancelled(url));
+      };
+      if (signal !== undefined) {
+        if (signal.aborted === true) {
+          reject(cancelled(url));
+          return;
+        }
+        signal.onabort = (): void => {
+          xhr.abort();
+        };
+      }
+      try {
+        xhr.open('GET', url, true);
+        xhr.timeout = REQUEST_TIMEOUT;
+        xhr.send(null);
+      } catch (e) {
+        // A URL the transport refuses outright (open throws a SyntaxError):
+        // no request was made, and none would succeed, as the worker says.
+        reject(
+          imageError(
+            'unsupported',
+            `${e instanceof Error ? e.message : String(e)} loading ${url}`,
+          ),
+        );
+      }
     });
   }
 
