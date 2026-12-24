@@ -14,9 +14,15 @@ import { applySystemBarStyle } from '@solid-multiplatform/platform/device';
 import type {} from '@solid-multiplatform/platform/files';
 import type {} from '@solid-multiplatform/platform/geolocation';
 import { bindMediaKeys } from '@solid-multiplatform/platform/media';
-import type {} from '@solid-multiplatform/platform/i18n';
+import {
+  useHighContrast,
+  useTextScale,
+} from '@solid-multiplatform/platform/i18n';
 import { createShortcuts } from '@solid-multiplatform/platform/shortcuts';
-import type {} from '@solid-multiplatform/platform/theme';
+import {
+  bindColorScheme,
+  useColorScheme,
+} from '@solid-multiplatform/platform/theme';
 import { viewport } from '@solid-multiplatform/platform/viewport';
 
 const NSDocumentDirectory = 9;
@@ -29,10 +35,20 @@ function expect(condition: boolean, message: string): void {
 const wait = (milliseconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
-/** The part of the native host the probe drives: its key bridge. */
+/**
+ * The part of the native host the probe drives: its key bridge, and its root
+ * view, whose layout event the viewport binding listens to.
+ */
 export type ServicesProbeHost = {
   keys: { tap(key: string): boolean };
+  root: { notify(data: { eventName: string; object: unknown }): void };
 };
+
+/** Waits up to `seconds` for `done`; whether it came. */
+async function until(done: () => boolean, seconds: number): Promise<boolean> {
+  for (let n = 0; n < seconds * 5 && !done(); n++) await wait(200);
+  return done();
+}
 
 export async function runServicesProbe(
   form: 'phone' | 'tv',
@@ -78,6 +94,24 @@ export async function runServicesProbe(
   ).filter((name) => serviceAvailable(name) === 'unavailable');
   write();
 
+  // The scene life cycle, which Info.plist's UIApplicationSceneManifest
+  // turns on (the build writes it): one connected scene, NativeScript's
+  // window in it, and the scene's delegate.
+  await check('scene', () => {
+    const application = UIApplication.sharedApplication;
+    const scene = application.connectedScenes.anyObject();
+    return {
+      manifest: !!NSBundle.mainBundle.objectForInfoDictionaryKey(
+        'UIApplicationSceneManifest',
+      ),
+      connectedScenes: application.connectedScenes.count,
+      windowHasScene: !!application.delegate?.window?.windowScene,
+      delegate: scene?.delegate
+        ? NSStringFromClass(scene.delegate.class())
+        : null,
+    };
+  });
+
   await check('settings', async () => {
     const store = await loadService('settings');
     await store.set('probe', 'value');
@@ -110,10 +144,98 @@ export async function runServicesProbe(
     port!.subscribe(() => {})();
     return scheme;
   });
+  // What a system-themed app sees (bindColorScheme) stays the system's after
+  // the host lays out again. iOS pins its root view dark for its native
+  // controls, and a viewport update once reported that as the scheme. The
+  // smoke script starts the simulator light, so only a dark leak fails.
+  await check('colorSchemeStable', async () => {
+    const system = peekService('colorScheme')!.current();
+    const unbind = bindColorScheme();
+    try {
+      // What a layout pass and a settings change run in the viewport binding.
+      host.root.notify({ eventName: 'layoutChanged', object: host.root });
+      NSNotificationCenter.defaultCenter.postNotificationNameObject(
+        UIAccessibilityReduceMotionStatusDidChangeNotification,
+        null,
+      );
+      await wait(500);
+      expect(
+        useColorScheme() === system,
+        'useColorScheme() ' + useColorScheme() + ', the system ' + system,
+      );
+      return system;
+    } finally {
+      unbind();
+    }
+  });
   await check('memory', () => {
     const info = peekService('memory')?.get();
     expect((info?.deviceMemoryGb ?? 0) > 0, 'deviceMemoryGb');
     return String(info?.deviceMemoryGb);
+  });
+  await check('memoryWarning', async () => {
+    const port = peekService('memory');
+    expect(typeof port?.subscribe === 'function', 'no subscribe');
+    const levels: string[] = [];
+    const warn = () =>
+      NSNotificationCenter.defaultCenter.postNotificationNameObject(
+        UIApplicationDidReceiveMemoryWarningNotification,
+        UIApplication.sharedApplication,
+      );
+    const stop = port!.subscribe!((level) => levels.push(level));
+    warn();
+    await until(() => levels.length > 0, 2);
+    stop();
+    // None after the subscriber stopped.
+    warn();
+    await wait(300);
+    expect(levels.join() === 'critical', 'reported ' + JSON.stringify(levels));
+    return levels.join();
+  });
+  // Dynamic Type: the smoke script launches at the largest accessibility
+  // size and switches to the default size once it sees this.
+  await check('textScale', async () => {
+    // The category UIKit reports, so a miss tells a setting the system did
+    // not apply from a scale the host did not follow.
+    const category = () =>
+      UIApplication.sharedApplication.preferredContentSizeCategory;
+    const atLaunch = useTextScale();
+    const launchCategory = category();
+    results.awaitingContentSize = true;
+    write();
+    await until(() => Math.abs(useTextScale() - 1) < 0.05, 10);
+    const atDefault = useTextScale();
+    // Recorded whatever happens: at the default size a TV must keep its
+    // design size even where it ignores the setting (check.mjs).
+    results.textScaleAt = {
+      launch: atLaunch,
+      default: atDefault,
+      launchCategory,
+      defaultCategory: category(),
+    };
+    expect(
+      atLaunch > 2.5,
+      'useTextScale() ' + atLaunch + ' at launch (' + launchCategory + ')',
+    );
+    expect(
+      Math.abs(atDefault - 1) < 0.05,
+      'useTextScale() ' +
+        atDefault +
+        ' at the default size (' +
+        category() +
+        ')',
+    );
+    return atLaunch + ' -> ' + atDefault;
+  });
+  // Increase Contrast, which the smoke script turns on once it sees this.
+  await check('highContrast', async () => {
+    const before = useHighContrast();
+    results.awaitingContrast = true;
+    write();
+    await until(() => useHighContrast() !== before, 10);
+    const after = useHighContrast();
+    expect(!before && after, 'useHighContrast() ' + before + ' -> ' + after);
+    return before + ' -> ' + after;
   });
   // The service listens where the host raises keys: the key bridge the
   // remote feeds on tvOS. iOS feeds no keys yet and installs none.
@@ -465,14 +587,20 @@ export async function runServicesProbe(
     const before = port!.current();
     let changed: string | undefined;
     const stop = port!.subscribe((scheme) => (changed = scheme));
+    // And through the SDK, as a system-themed app follows it.
+    const unbind = bindColorScheme();
     // The smoke script flips the simulator's appearance once it sees this.
     results.awaitingAppearance = true;
     write();
-    for (let n = 0; n < 75 && changed === undefined; n++) await wait(200);
+    await until(() => changed !== undefined, 15);
+    await wait(200);
     stop();
+    const followed = useColorScheme();
+    unbind();
     expect(changed !== undefined, 'no change reported after ' + before);
     expect(changed !== before, 'reported ' + changed + ' again');
     expect(port!.current() === changed, 'current() disagrees');
+    expect(followed === changed, 'useColorScheme() stayed ' + followed);
     return before + ' -> ' + changed;
   });
   if (form === 'phone') {

@@ -47,12 +47,11 @@ export function runAndroidTV(loadApp, options = {}) {
         }),
         videoSurface: videoSurface(root, canvas),
       });
-      const unbindInput = bindAndroidInput(
-        bridge,
-        canvas.android,
+      const unbindInput = bindAndroidInput(bridge, canvas.android, {
+        form: 'tv',
         history,
-        back,
-      );
+        dispatcher: back,
+      });
       return () => {
         unbindInput();
         stopViewport();

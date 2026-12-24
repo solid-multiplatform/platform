@@ -3,6 +3,7 @@ import { Canvas } from '@nativescript/canvas';
 import { bindRemote } from '@solid-multiplatform/platform/nativescript';
 import { installServices } from '@solid-multiplatform/platform/services';
 import { appleServices } from '../nativescript/providers/apple/manifest.ts';
+import { bindAppleTextPreferences } from '../nativescript/providers/apple/accessibility.ts';
 import { liveDelegateHook } from '../apple/delegate.mjs';
 import { captureAppleLinks } from '../apple/links.mjs';
 import { runNativeApp } from '../nativescript/boot.mjs';
@@ -38,6 +39,8 @@ export function runAppleTV(loadApp, options = {}) {
       // Menu is Back: it runs the dispatcher the screen history registers
       // with, and goes Home only when nothing took it.
       const remote = bindRemote(bridge, Application.ios.window, { back });
+      // Text size and Increase Contrast: useTextScale, useHighContrast.
+      const stopText = bindAppleTextPreferences();
       // The system's overscan safe area in scene units; the scene keeps its
       // design size.
       const stopViewport = bindTVViewport(
@@ -48,6 +51,7 @@ export function runAppleTV(loadApp, options = {}) {
       );
       return () => {
         stopViewport();
+        stopText();
         remote.unbind();
         removeServices();
         unbindPlatform();

@@ -25,13 +25,19 @@ function currentValue(key as string) as float
     return m.top.translation[1]
 end function
 
+' A request's value lands in translation even when motionX/motionY already
+' holds it: JS may have written translation itself since.
 sub writeValue(key as string, value as float)
     if key = "alpha" then
         m.top.opacity = value
     else if key = "x" then
         m.top.motionX = value
+        position = m.top.translation
+        m.top.translation = [value, position[1]]
     else
         m.top.motionY = value
+        position = m.top.translation
+        m.top.translation = [position[0], value]
     end if
 end sub
 
@@ -89,11 +95,13 @@ sub requestMotion(key as string, request as object)
     action = request.action
     immediate = false
     if action = "start" then
-        ' A new run starts from what is on screen now, unless the request
-        ' says where from (a run played again starts where it first did).
+        ' JS says where the run starts (request.from); without it the run
+        ' takes over from what is on screen now.
         if request.from <> invalid then value = request.from
-        writeValue(key, value)
         armAnimation(key, channel)
+        ' After the old run was released: stopping it put the field back to
+        ' its first key.
+        writeValue(key, value)
         channel.interp.keyValue = [value, request.to]
         channel.anim.duration = request.duration
         channel.anim.easeFunction = request.easing
@@ -108,20 +116,28 @@ sub requestMotion(key as string, request as object)
         if channel.anim <> invalid and channel.anim.state = "running" then channel.anim.control = "pause"
     else if action = "resume" then
         if channel.anim <> invalid and channel.anim.state = "paused" then channel.anim.control = "resume"
-    else
-        if channel.anim = invalid then
-            channel.changing = false
-            return
+    else if action = "snap" then
+        ' A JS write: it lands whether or not this axis has animated.
+        value = request.to
+        if channel.anim <> invalid then
+            ' Pin both keys before stop, which otherwise resets to the span's start.
+            channel.interp.keyValue = [value, value]
+            channel.anim.control = "stop"
         end if
-        if action = "snap" then value = request.to
-        ' Pin both keys before stop, which otherwise resets to the span's start.
-        channel.interp.keyValue = [value, value]
-        channel.anim.control = "stop"
         writeValue(key, value)
+    else if action = "stop" then
+        ' Held where it is on screen.
+        if channel.anim <> invalid then
+            channel.interp.keyValue = [value, value]
+            channel.anim.control = "stop"
+            writeValue(key, value)
+        end if
     end if
     channel.changing = false
-    ' A running start is reported by the state observer; publishing the
-    ' pre-start state here would settle the JS controller before the run.
+    ' A snap is JS's own write: there is nothing to report. A running start
+    ' is reported by the state observer; publishing the pre-start state here
+    ' would settle the JS controller before the run.
+    if action = "snap" then return
     if channel.anim <> invalid and (action <> "start" or immediate) then
         publishState(key, channel.anim.state)
     end if

@@ -87,7 +87,6 @@ export const ANDROID_PREVIEW_SERVICES: readonly ServiceName[] = [
   'biometrics',
   'camera',
   'filePicker',
-  'keyEvents',
 ];
 
 /**

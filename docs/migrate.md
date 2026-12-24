@@ -225,3 +225,24 @@ Also changed:
 - **`dismissKeyboard()`** (new) hides the keyboard and ends editing in the focused field, from anywhere. Hosts provide it as the `softKeyboard` service (Android, iOS, the browser); elsewhere it does nothing.
 - **`KeyboardAvoidingView` makes room for the part of it the keyboard covers**, not the keyboard's whole height, and keeps its `y`. A view that ends above the keyboard does not change. `position` moves the children (in an inner box) with the keyboard; `padding` keeps the frame and ends the children's box at the keyboard (it was the same as `height`); `height` shrinks the frame. `keyboardVerticalOffset` now adds space between the content and the keyboard, as in React Native; it used to take space away. Inside a `Screen` (which avoids the keyboard already) it does nothing: put it in a `Screen` with `avoidKeyboard={false}`, or outside one.
 - **Removed: `revealAboveKeyboard`, `keyboardAwareBounds` and `useKeyboard().availableHeight` / `.insets`.** Nothing used them. `useKeyboard()` returns `visible`, `height` and `animation`; its type is now `SoftKeyboard`. For a field in a fixed layout, a `Screen` keeps it above the keyboard; for your own surface, read `keyboard()` and `keyboardAnimation()`.
+
+## Theme: sizes per UI family, read live
+
+A breaking change to the theme's sizes and to the size of every framework control.
+
+The theme had one set of type sizes for every target (body 24, label 20, title 34, headline 48), and each overlay had sizes of its own, two of them chosen by whether the host had a remote. The theme is now sized for the UI family, `phone`, `tablet`, `tv` or `desktop` (`useUiFamily()`), times the OS text scale, and every control reads its sizes from it. See [Theming](/essentials/theming.md#sizes-per-ui-family).
+
+- **Type is smaller off the TV.** Body text is 14 on the desktop and the web, 16 on Android, 17 on iOS and 29 on a TV. To keep the old sizes, set them in your theme; sizes a theme sets are kept on every family and scaled by the text scale:
+
+  ```ts
+  const theme = defineTheme({
+    typography: { body: 24, label: 20, title: 34, headline: 48 },
+  });
+  ```
+
+- **`Theme` has `family` and `metrics`.** `metrics` holds `minTarget`, `controlHeight`, `rowHeight`, `menuWidth`, `dialogWidth`, `focusRing` and `gutter`. Both are filled in for the family when a provider resolves the theme. A `Theme` you write out in full, without `defineTheme`, needs them to type-check (spread a built-in theme to get them), and keeps its own `typography` on every family.
+- **Control sizes follow the family.** `Button` is `metrics.controlHeight` high (32 on the desktop, 44 on iOS, 48 on Android, 72 on a TV), where it was 54. The default `height` of `Select`, `Checkbox` and `Radio`, and a `RadioGroup`'s row, is `controlHeight` (was 48), and their default `width` is `metrics.menuWidth`, never wider than the safe area less a `metrics.gutter` on each side (was 280 for `Select`, 240 for `Checkbox` and `Radio`, 320 for `RadioGroup`). `GestureAlternatives` buttons are `controlHeight` high (were 44), as wide as that default in a column and half of it in a row (were 180 and 120). `Popover` defaults to `menuWidth` by five rows (was 280 by 240), `Tooltip` to at most `menuWidth` (was 320) and `Drawer` to `menuWidth` plus 80 (was 360). Menu rows are `metrics.rowHeight` (were 56, or 72 with a remote). Pass `width` and `height` where a layout depends on the old sizes.
+- **`Tooltip` is drawn in the theme's colours:** the text colour as its fill and the background colour for its label. It was a fixed dark panel with light text in every theme.
+- **The focus ring is `metrics.focusRing.width`:** 4 on a TV, 2 elsewhere. It was 2 everywhere.
+- **A `ThemeProvider` without `theme` inside another provider keeps the outer theme.** It went back to the platform's light or dark theme. Pass `theme` to replace the outer theme, or `family` to size a part of the scene for another family.
+- **`Button`, `Text` and the controls follow a theme that changes while they are on screen** in their sizes and in the colours they set as props. Colours in a `style`, `$focus` and the other states included, are still the ones the control was created with.

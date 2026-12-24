@@ -5,6 +5,7 @@ import { supports } from '../sdk/capabilities.js';
 import { InsetScope, allEdges, type Edge } from '../sdk/insets.js';
 import { avoidKeyboard, dismissKeyboard } from '../sdk/keyboard.js';
 import { useTheme } from '../sdk/theme.jsx';
+import { DesignUnits } from '../sdk/themeScope.js';
 import { insets, keyboard, windowSize } from '../sdk/viewport.js';
 import { Column } from './Column.jsx';
 import {
@@ -65,6 +66,16 @@ export interface ScreenProps extends Omit<ColumnProps, 'padding' | 'scale'> {
  * inside does not apply them again.
  */
 export function Screen(props: ScreenProps): JSX.Element {
+  // The screen scales its content by the design size wherever it is drawn,
+  // a portal included: the theme read inside it is in design units.
+  return (
+    <DesignUnits>
+      <ScreenFrame {...props} />
+    </DesignUnits>
+  );
+}
+
+function ScreenFrame(props: ScreenProps): JSX.Element {
   const scope = useContext(AppScope);
   const theme = () => useTheme();
   const [local, rest] = splitProps(props, [

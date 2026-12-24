@@ -6,6 +6,7 @@ import {
   keepNativeScriptBackCallbackOff,
 } from '../nativescript/back.android.ts';
 import { bindSceneTouch } from '../nativescript/touch.mjs';
+import { bindAndroidInput } from '../android-tv/input.android.ts';
 import { lightBarGlyphs } from './bar-glyphs.mjs';
 import { Application, Utils } from '@nativescript/core';
 import { installServices } from '@solid-multiplatform/platform/services';
@@ -36,16 +37,23 @@ export function runAndroid(loadApp, options = {}) {
           ...services,
           form: 'phone',
           app: Application.android,
+          keyTarget: bridge,
         }),
         videoSurface: videoSurface(root, canvas),
       });
       Utils.android.setDarkModeHandler({ handler: lightBarGlyphs });
       const viewport = bindMobileViewport(root, 'android');
       const touch = bindSceneTouch(canvas, 'android');
+      // A keyboard, D-pad or gamepad: the TV's key path. Back stays with
+      // bindAndroidBack.
+      const unbindKeys = bindAndroidInput(bridge, canvas.android, {
+        form: 'phone',
+      });
       return {
         input: touch.input,
         dispose() {
           stopBack();
+          unbindKeys();
           touch.dispose();
           viewport.dispose();
           unbindDisplay();
