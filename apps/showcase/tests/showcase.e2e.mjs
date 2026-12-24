@@ -563,8 +563,10 @@ async function interactive(browser) {
   await page
     .getByRole('tooltip', { name: 'A tooltip never takes focus' })
     .waitFor({ state: 'attached', timeout: 3000 });
-  // Over the tooltip (bottom placement) is the text field's button.
-  await click(page, { x: 172, y: 596 });
+  // Over the tooltip (bottom placement) is the text field's button. The
+  // checkbox, radios and select above it are the desktop family's 32 high,
+  // so the button is at y 500 to 548 and the tooltip at 500 to 528.
+  await click(page, { x: 172, y: 512 });
   await page.waitForFunction(
     () => document.activeElement?.tagName === 'INPUT',
     undefined,
@@ -831,13 +833,14 @@ async function interactive(browser) {
   await expectFocus(page, 'button:Virtual list', 'Back from the virtual list');
 
   // A paragraph: a drag selects it, the cursor is an I-beam, and Control+C
-  // copies the selected text through the clipboard service.
+  // copies the selected text through the clipboard service. The drag runs
+  // through the middle of its line (body text, 14 on the web, from y 668).
   await click(page, homeTile(SECTIONS.indexOf('Text')));
   await expectFocus(page, 'button:Back', 'the text screen');
-  await page.mouse.move(40, 690);
+  await page.mouse.move(33, 678);
   await expectCursor(page, 'text', 'hovering selectable text');
   await page.mouse.down();
-  await page.mouse.move(600, 690, { steps: 10 });
+  await page.mouse.move(600, 678, { steps: 10 });
   await page.mouse.up();
   await page.keyboard.press('Control+c');
   // WebKit grants the clipboard permission to nobody in an unattended run

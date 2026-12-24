@@ -1,7 +1,7 @@
 import { createMemo, createSignal, type JSX } from 'solid-js';
 import type { ElementNode } from '../core/elementNode.js';
 import { sceneRect } from '../core/utils.js';
-import { focusRing, useTheme } from '../sdk/theme.jsx';
+import { focusRing, useThemeAccessor } from '../sdk/theme.jsx';
 import { Menu } from './Menu.jsx';
 
 const valueOf = <T,>(value: T | (() => T)): T =>
@@ -16,7 +16,9 @@ export interface SelectOption<T> {
 export interface SelectProps<T> {
   x?: number;
   y?: number;
+  /** The trigger's width. A menu's width when omitted. */
   width?: number;
+  /** The trigger's height. The UI family's control height when omitted. */
   height?: number;
   value: T | (() => T);
   options: readonly SelectOption<T>[];
@@ -33,10 +35,20 @@ export interface SelectProps<T> {
  * This is the Flutter `DropdownButton` / HTML `<select>` shape.
  */
 export function Select<T>(props: SelectProps<T>): JSX.Element {
-  const theme = () => useTheme();
+  const theme = useThemeAccessor();
   const [open, setOpen] = createSignal(false);
-  const width = () => props.width ?? 280;
-  const height = () => props.height ?? 48;
+  const width = () => props.width ?? theme().metrics.menuWidth;
+  const height = () => props.height ?? theme().metrics.controlHeight;
+  const fontSize = () => theme().typography.body;
+  const inset = () => theme().spacing(4);
+  // The arrow is two bars, not a glyph: no font has to carry it. Each bar
+  // is a little over half the type size and turns about its centre; the
+  // right one ends `inset` from the trigger's edge.
+  const bar = () => Math.round(fontSize() * 0.6);
+  const thickness = () => Math.max(2, Math.round(fontSize() / 8));
+  const reach = () => bar() * Math.SQRT1_2 * 0.5;
+  const rightBar = () => width() - inset() - reach();
+  const leftBar = () => rightBar() - bar() * 0.6;
   const selected = () =>
     props.options.find((option) =>
       Object.is(option.value, valueOf(props.value)),
@@ -70,7 +82,6 @@ export function Select<T>(props: SelectProps<T>): JSX.Element {
         height={height()}
         color={theme().colors.surfaceRaised}
         borderRadius={theme().radius.small}
-        // Read once, when the trigger is created.
         style={/* @once */ focusRing(theme())}
         ariaLabel={props.label}
         ariaValueText={props.label ? selected()?.label : undefined}
@@ -79,31 +90,34 @@ export function Select<T>(props: SelectProps<T>): JSX.Element {
         cursorStyle="pointer"
       >
         <text
-          x={14}
-          y={(height() - theme().typography.label) / 2}
-          width={width() - 48}
+          x={inset()}
+          y={(height() - fontSize()) / 2}
+          width={Math.max(
+            0,
+            leftBar() - reach() - theme().spacing(2) - inset(),
+          )}
           contain="width"
-          fontSize={theme().typography.label}
+          maxLines={1}
+          fontSize={fontSize()}
           color={selected() ? theme().colors.text : theme().colors.textMuted}
         >
           {selected()?.label ?? props.placeholder ?? 'Select'}
         </text>
-        {/* The arrow is two bars, not a glyph: no font has to carry it. */}
         <view
           skipFocus
-          x={width() - 31}
-          y={height() / 2 - 1}
-          width={10}
-          height={2}
+          x={leftBar() - bar() / 2}
+          y={(height() - thickness()) / 2}
+          width={bar()}
+          height={thickness()}
           rotation={Math.PI / 4}
           color={theme().colors.textMuted}
         />
         <view
           skipFocus
-          x={width() - 25}
-          y={height() / 2 - 1}
-          width={10}
-          height={2}
+          x={rightBar() - bar() / 2}
+          y={(height() - thickness()) / 2}
+          width={bar()}
+          height={thickness()}
           rotation={-Math.PI / 4}
           color={theme().colors.textMuted}
         />

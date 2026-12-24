@@ -147,8 +147,9 @@ v.describe('accessibility scale and contrast', () => {
     setTextScale(1.5);
     v.expect(useTextScale()).toBe(1.5);
     v.expect(scaled(20)).toBe(30);
-    v.expect(themeFor('light', false).typography.body).toBe(36);
-    v.expect(useTheme().typography.body).toBe(36);
+    // The desktop family's body (14 on the web) times the scale.
+    v.expect(themeFor('light', false).typography.body).toBe(21);
+    v.expect(useTheme().typography.body).toBe(21);
     setTextScale(9);
     v.expect(useTextScale()).toBe(3);
     setTextScale(0.1);
