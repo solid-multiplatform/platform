@@ -36,7 +36,7 @@ Run from the repository root:
 corepack pnpm install --frozen-lockfile
 corepack pnpm build      # renderer, then platform
 corepack pnpm test       # renderer + platform (vitest, jsdom) + video
-corepack pnpm lint       # prettier check + oxlint (type-aware)
+corepack pnpm lint       # prettier check + oxlint (type-aware); build first
 ```
 
 From `packages/platform`:
@@ -50,7 +50,7 @@ bash tests/cli/projects-smoke.sh              # pack, init an app, build web/Tiz
 node bench/run.mjs --arms C --modes time,count --runs 3 --out <dir>
 ```
 
-Type-aware lint needs `packages/platform/examples/roku` installed (`corepack pnpm install --frozen-lockfile` there; a plain install rewrites its lockfile) because its tsconfig extends a Roku SDK file.
+Type-aware lint reads types from `packages/*/dist`, so build before linting, and it needs `packages/platform/examples/roku` installed (`corepack pnpm install --frozen-lockfile` there; a plain install rewrites its lockfile) because its tsconfig extends a Roku SDK file. `prelint` stops with the command to run when either is missing.
 
 ## How things fit
 
