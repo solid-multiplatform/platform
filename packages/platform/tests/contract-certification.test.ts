@@ -32,11 +32,16 @@ v.describe('Roku certification gate', () => {
       packageBytes: 4 * 1024 * 1024 + 1,
     });
     v.expect(result.pass).toBe(false);
-    v.expect(result.failures.map((failure) => failure.metric)).toEqual([
-      'launchMs',
-      'sceneSwitchMs',
-      'keyResponseMs',
-      'packageBytes',
+    v.expect(result.failures).toEqual([
+      { metric: 'launchMs', actual: 15_001, limit: 15_000, reason: 'over' },
+      { metric: 'sceneSwitchMs', actual: 3_001, limit: 3_000, reason: 'over' },
+      { metric: 'keyResponseMs', actual: 251, limit: 250, reason: 'over' },
+      {
+        metric: 'packageBytes',
+        actual: 4 * 1024 * 1024 + 1,
+        limit: 4 * 1024 * 1024,
+        reason: 'over',
+      },
     ]);
   });
 
@@ -58,4 +63,32 @@ v.describe('Roku certification gate', () => {
       }).failures,
     ).toHaveLength(4);
   });
+
+  v.it('fails every metric an empty file does not measure', () => {
+    const result = checkRokuCertification({});
+    v.expect(result.pass).toBe(false);
+    v.expect(result.failures).toEqual(
+      (
+        ['launchMs', 'sceneSwitchMs', 'keyResponseMs', 'packageBytes'] as const
+      ).map((metric) => ({
+        metric,
+        actual: NaN,
+        limit: ROKU_CERTIFICATION_BUDGETS[metric],
+        reason: 'missing',
+      })),
+    );
+  });
+
+  v.it(
+    'counts a string, NaN, null or Infinity as missing, not as a pass',
+    () => {
+      for (const value of ['1200', 'fast', NaN, null, Infinity]) {
+        const result = checkRokuCertification({ ...passing, launchMs: value });
+        v.expect(result.pass).toBe(false);
+        v.expect(result.failures).toEqual([
+          { metric: 'launchMs', actual: NaN, limit: 15_000, reason: 'missing' },
+        ]);
+      }
+    },
+  );
 });
