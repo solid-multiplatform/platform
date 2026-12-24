@@ -620,6 +620,24 @@
             "note": "Decided in core, in one place, and covered by `packages/platform/tests/contract-reduced-motion.test.tsx` in jsdom; no test turns the preference on on a target."
           },
           "cells": {}
+        },
+        {
+          "id": "text-scale",
+          "feature": "System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`)",
+          "default": {
+            "status": "unavailable",
+            "note": "No host reads the system's text size or contrast setting; an app can call `setTextScale` and `setHighContrast` itself."
+          },
+          "cells": {
+            "ios": {
+              "status": "preview",
+              "note": "Dynamic Type (UIKit's own scale for body text) and Increase Contrast, applied at launch and on every change (`hosts/nativescript/providers/apple/accessibility.ts`). The services probe's `textScale` and `highContrast` checks (`packages/platform/tests/cli/apple-smoke.sh`) have not run in CI yet. Bold Text is read but has no SDK signal."
+            },
+            "apple-tv": {
+              "status": "preview",
+              "note": "The same provider as iOS. On tvOS the services probe only reports whether the text size and contrast settings are followed (a simulator may not honour them), and fails unless the default text size gives a scale of 1. It has not run in CI yet. Bold Text is read but has no SDK signal."
+            }
+          }
         }
       ]
     },
@@ -1216,11 +1234,13 @@
             },
             "ios": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads deviceMemoryGb in a simulator)"
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads deviceMemoryGb in a simulator)",
+              "note": "`subscribe` reports UIKit's memory warning as `critical`. The services probe's `memoryWarning` check has not run in CI yet, and nothing in the SDK frees memory on it yet."
             },
             "apple-tv": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe reads deviceMemoryGb in a simulator)"
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe reads deviceMemoryGb in a simulator)",
+              "note": "`subscribe` reports UIKit's memory warning as `critical`. The services probe's `memoryWarning` check has not run in CI yet, and nothing in the SDK frees memory on it yet."
             },
             "desktop-linux": {
               "status": "tested",
