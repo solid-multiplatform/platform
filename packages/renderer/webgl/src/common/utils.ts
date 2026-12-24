@@ -72,15 +72,45 @@ export function isBase64Image(src: string): boolean {
   return src.lastIndexOf('data:', 0) === 0;
 }
 
-/** A base64 `data:` URI as a Blob of its MIME type (ported from 1.10). */
+/**
+ * A `data:` URI as a Blob of its MIME type (ported from 1.10): a base64
+ * body decoded, any other body percent-decoded (RFC 2397). A malformed
+ * body throws.
+ */
 export function dataURIToBlob(dataURI: string): Blob {
-  dataURI = dataURI.replace(/^data:/, '');
-  const match = dataURI.match(/image\/[^;]+/);
+  const comma = dataURI.indexOf(',');
+  const header = dataURI.slice(5, comma);
+  const body = dataURI.slice(comma + 1);
+  const match = header.match(/image\/[^;]+/);
   const type = match === null ? '' : match[0];
-  const byteCharacters = atob(dataURI.replace(/^[^,]+,/, ''));
-  const bytes = new Uint8Array(byteCharacters.length);
+  // Each char a byte: atob's output, or the body with %XX as byte XX.
+  const chars = /;base64$/i.test(header) ? atob(body) : percentDecode(body);
+  const bytes = new Uint8Array(chars.length);
   for (let i = 0; i < bytes.length; i++) {
-    bytes[i] = byteCharacters.charCodeAt(i);
+    bytes[i] = chars.charCodeAt(i);
   }
   return new Blob([bytes], { type });
+}
+
+/**
+ * `body` with every `%XX` as the char of code XX: a string of bytes, unlike
+ * decodeURIComponent, which reads the escapes as UTF-8 text and throws on
+ * any other byte. A `%` without two hex digits throws.
+ */
+function percentDecode(body: string): string {
+  let out = '';
+  for (let i = 0; i < body.length; i++) {
+    const c = body.charAt(i);
+    if (c !== '%') {
+      out += c;
+      continue;
+    }
+    const hex = body.slice(i + 1, i + 3);
+    if (/^[0-9a-fA-F]{2}$/.test(hex) === false) {
+      throw new URIError('malformed data URI');
+    }
+    out += String.fromCharCode(parseInt(hex, 16));
+    i += 2;
+  }
+  return out;
 }
