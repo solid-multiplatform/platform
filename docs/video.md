@@ -194,6 +194,9 @@ stop();
 ```
 
 - `load` resolves when the source can play. It is paused, at `startAt` or at the start. Loading again releases the source before.
+- `load(source, { play: true })` opens the source playing, in one command: a channel change never shows it paused on the way. Where the system allows playback only from a gesture, it rejects with `autoplay-blocked` and leaves the source loaded and paused. `<Video autoplay>` loads this way.
+- `seek` holds the position inside `snapshot.seekableRange`, and for a live stream no further than `snapshot.liveEdge`.
+- `retry()` loads the source again where it was, with the audio and text tracks selected as they were. It plays on if the source was playing or if the failure interrupted playback. It works on a source in `error` or in any loaded state; with no source it rejects with `invalid-state`.
 - Every method returns a promise. It resolves when the engine has accepted the command. The snapshot shows the result when the engine gets there, which on some engines is a moment later.
 - `play` at the end of a source starts it again from the beginning.
 - `stop` releases the source; the player is `idle` and can load again. `dispose` releases the engine; after it every call but `dispose` rejects.
@@ -206,8 +209,8 @@ A source is the media itself:
 | `type`     | The MIME type, when the URL's extension does not say: `application/vnd.apple.mpegurl`, `video/mp4`. |
 | `headers`  | Request headers for the media. Needs the `headers` capability.                                      |
 | `drm`      | A licence per key system: `{ widevine: { licenseUrl } }`. Needs that system in `capabilities.drm`.  |
-| `startAt`  | Where to start, in seconds.                                                                         |
-| `live`     | A live stream.                                                                                      |
+| `startAt`  | Where to start, in seconds. Ignored for a live stream: it starts at the live edge.                  |
+| `live`     | A hint that the stream is live, for the engine to use before it knows. `snapshot.live` is the fact. |
 | `metadata` | Title, artist, album, and artwork for the engine's system media session.                            |
 
 On supported Apple devices, a FairPlay source uses `drm.fairplay` with HTTPS
@@ -236,14 +239,39 @@ onCleanup(player.subscribe(setSnapshot));
 | ---------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `state`                                  | `idle`, `loading`, `playing`, `paused`, `buffering`, `ended`, `error`, `disposed`             |
 | `position`, `duration`, `buffered`       | Seconds. `duration` is `null` while unknown and for a live stream.                            |
-| `seekable`, `live`                       | What the loaded source allows.                                                                |
+| `positionAt`                             | `performance.now()` when `position` was true, in milliseconds.                                |
+| `seekableRange`, `seekable`              | `{ start, end }` that `seek` can reach, or `null`; `seekable` says it has some length.        |
+| `live`, `liveEdge`                       | The engine found the source live, and where it plays a live stream from.                      |
 | `rate`, `volume`, `muted`                | What the app set. They are kept across sources.                                               |
 | `audioTracks`, `textTracks`, `qualities` | What the source offers. Tracks the device cannot play are not listed.                         |
 | `audioTrack`, `textTrack`, `quality`     | The selected ids. `textTrack` is `null` with captions off, `quality` when the engine chooses. |
 | `pip`, `autoPip`, `backgroundAudio`      | Whether the video is in a picture-in-picture window, and the two settings.                    |
-| `error`                                  | `{ code, message }` while `state` is `error`.                                                 |
+| `error`                                  | `{ code, message, status }` while `state` is `error`.                                         |
 
 A player that is not playing schedules nothing: no timer and no poll runs while it is loaded and paused, or idle.
+
+### A progress bar between snapshots
+
+An engine reports the position a few times a second at most. While `state` is `playing`, the position now is
+
+```ts
+snapshot.position +
+  (snapshot.rate * (performance.now() - snapshot.positionAt)) / 1000;
+```
+
+so a progress bar can move on each frame it already draws, without a timer of its own. The core stamps `positionAt` when an engine reports a position or the state changes, and when the rate changes while playing it moves `position` on to that moment, so the clock goes on without a jump.
+
+### Live streams
+
+A live stream has `live` true and `duration` null. With DVR, `seekableRange` is the window the playlist still holds. Its `start` and `end` grow while the stream plays, and `position` and `liveEdge` are on the same timeline. `liveEdge` is a little behind `end`: where the engine plays from without stalling. `seekToLive()` moves to the live edge as the engine knows it at that moment; on a source that is not live it rejects with `unsupported`.
+
+A paused live stream loads nothing, so its snapshot keeps the window and the live edge it had when it paused; `seekToLive()` still goes to the edge as it is now. When it plays again after the window has moved past the paused position, it plays from inside the window: the browser engine from the live edge, the fake player from the window's start. The browser engine reads such a stream again (hls.js 1.7.3 cannot follow its alternate audio into a window that has left everything it held), and the timeline then starts again from the window it reads: `position`, `seekableRange` and `liveEdge` jump together.
+
+| Engine                 | Live, window and live edge                                                                                                                          |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Browser (HLS)          | Read from hls.js's playlist (`liveSyncPosition`, the first fragment). Chromium's `video.seekable` keeps the buffered start, so it is not used.      |
+| Browser, file          | `duration` Infinity marks a live stream; the window is `video.seekable`.                                                                            |
+| Media3, AVPlayer, Roku | Through `adaptPlayer`: a file has `{ 0, duration }`, a live stream no window and no live edge yet, so `seek` and `seekToLive` reject `unsupported`. |
 
 ### Playback callback cadence
 
@@ -306,6 +334,7 @@ Two kinds, both rejections:
 | `unauthorized`       | The origin refused the request.                                  |
 | `not-found`          | The URL no longer serves the media: missing, or expired.         |
 | `unsupported-format` | The device cannot decode the container or a codec.               |
+| `drm`                | The key system refused the licence or could not decrypt.         |
 | `autoplay-blocked`   | The browser allows playback only from a user gesture.            |
 | `not-allowed`        | The system allows this only from a user gesture, or not now.     |
 | `engine-unavailable` | The engine is not part of this build.                            |
@@ -313,7 +342,21 @@ Two kinds, both rejections:
 | `seek-failed`        | The position is not a number, or the engine could not seek.      |
 | `unknown`            | Anything else.                                                   |
 
-A `load` that fails leaves the player in `error` with the same code in `snapshot.error`. An `aborted` operation changes nothing: something newer is already in its place.
+A `load` that fails leaves the player in `error` with the same code in `snapshot.error`. An `aborted` operation changes nothing: something newer is already in its place. When an HTTP response failed, `error.status` is its status, on the rejection and in `snapshot.error`. `retry()` loads the source again.
+
+The browser engine types a failure by what failed:
+
+| Failure                                                     | Code                                                                                                                                         |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| An HTTP response 401 or 403 (playlist, segment, licence)    | `unauthorized`, with `status`                                                                                                                |
+| An HTTP response 404 or 410                                 | `not-found`, with `status`                                                                                                                   |
+| Another HTTP response of 400 or more                        | `network`, with `status`                                                                                                                     |
+| No response                                                 | `network`                                                                                                                                    |
+| A playlist or segment hls.js cannot parse, an unknown codec | `unsupported-format`                                                                                                                         |
+| A key system error, a licence the key system refuses        | `drm`                                                                                                                                        |
+| A media error in hls.js                                     | recovered twice (the second time with the audio codec swapped); one more within 10 s of that is `load-failed`, a later one is recovered anew |
+
+A file the element refuses (`MEDIA_ERR_SRC_NOT_SUPPORTED`) is read once more with a one-byte ranged request to find the status. A 200 there means `unsupported-format`. hls.js retries a failed segment itself, so a short outage does not reach the player.
 
 ```ts
 import {
@@ -350,6 +393,8 @@ player.advance(5);
 // player.snapshot.position === 5
 ```
 
+`live: { [src]: seconds }` makes a source live with a window of that length; `advance` moves its window and its live edge in any loaded state. `player.outage(true)` fails playing and loading with `network` until `player.outage(false)`.
+
 ## Check an engine
 
 `playerConformance` returns the cases every player passes, as plain `{ name, run }` objects for any test runner:
@@ -360,4 +405,4 @@ import { playerConformance } from '@solid-multiplatform/video/conformance';
 for (const c of playerConformance(harness)) test(c.name, c.run);
 ```
 
-The harness gives a fresh player, a source that plays, one that cannot be loaded, and `elapse(seconds)`: wait that long on a real engine, step the clock on a simulated one. With `scheduled()`, the suite also checks that a paused player holds no timer. In this repository the cases run against the fake player, against the browser engine in Chromium and Firefox with a media file and with an HLS stream (`packages/platform/tests/webgl/video.test.tsx`, `video-stream.test.tsx`), against `NativePlayer` with a simulated driver (`packages/video/tests/contract.test.mjs`) and against the Roku adapter with a simulated host bridge (`packages/platform/tests/roku-video-contract.test.mjs`).
+The harness gives a fresh player, a source that plays, one that cannot be loaded, and `elapse(seconds)`: wait that long on a real engine, step the clock on a simulated one. With `scheduled()`, the suite also checks that a paused player holds no timer. With `missingCode`, it checks the code of the source that cannot be loaded. With `live`, a live source with DVR, it checks the moving window, seeks held in it, the live edge and a pause longer than the window. With `outage: { begin, end }`, it checks that an outage during playback ends in `network` and that `retry` resumes near the position with the tracks kept. In this repository the cases run against the fake player, against the browser engine in Chromium and Firefox with a media file and with an HLS stream (`packages/platform/tests/webgl/video.test.tsx`, `video-stream.test.tsx`), against `NativePlayer` with a simulated driver (`packages/video/tests/contract.test.mjs`) and against the Roku adapter with a simulated host bridge (`packages/platform/tests/roku-video-contract.test.mjs`).

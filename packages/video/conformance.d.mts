@@ -1,4 +1,4 @@
-import type { Player, Source } from './contract.mjs';
+import type { Player, PlayerErrorCode, Source } from './contract.mjs';
 
 export interface PlayerConformanceHarness {
   /** A fresh player with nothing loaded. The case disposes it. */
@@ -10,6 +10,22 @@ export interface PlayerConformanceHarness {
   source: Source;
   /** A source that cannot be loaded: a URL that serves nothing. */
   missing: Source;
+  /** When given, the code `missing` must fail with: `not-found` for a 404. */
+  missingCode?: PlayerErrorCode;
+  /**
+   * A live source with a window that can be seeked in, longer than a second.
+   * When given, the window, the seeks and the live edge are checked.
+   */
+  live?: Source;
+  /**
+   * Takes the connection to `source` down and brings it back. When given,
+   * playback must fail with `network` while it is down, and `retry` go on
+   * where it failed, with the same tracks, once it is back.
+   */
+  outage?: {
+    begin(): void | Promise<void>;
+    end(): void | Promise<void>;
+  };
   /**
    * Lets `seconds` of playback pass and the engine report. A real engine
    * waits that long; a simulated one steps its clock.

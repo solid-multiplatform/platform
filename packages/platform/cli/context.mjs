@@ -7,6 +7,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
@@ -81,6 +82,7 @@ export function createContext(overrides = {}) {
     exists: existsSync,
     readdir: (dir) => (existsSync(dir) ? readdirSync(dir) : []),
     readFile: (file) => readFileSync(file, 'utf8'),
+    fileSize: (file) => statSync(file, { throwIfNoEntry: false })?.size,
     writeFile(file, data) {
       mkdirSync(path.dirname(file), { recursive: true });
       writeFileSync(file, data);

@@ -84,7 +84,7 @@ export default function App() {
 - `Button` is as wide as its label. A remote's OK key, Enter, a mouse click and a tap all call `onPress`, and a screen reader sees a button with that label.
 - `List` moves focus through its items with the arrow keys and reports the one that was activated.
 - `usePlugins` gives the plugins of the target being built. Nothing is passed into `App`.
-- `TextField` is a labelled field: focus it and press Enter and the host's keyboard takes over. `SearchField` is the same with a search keyboard. No `Controls` wrapper and no coordinates.
+- `TextField` is a labelled field: press Enter (OK on a remote) or tap it and the host's keyboard takes over. `SearchField` is the same with a search keyboard. No `Controls` wrapper and no coordinates.
 
 There is no `mount` function. The CLI generates each target's entry in `targets/<target>/work`, and that entry starts the component on the target's host with the fonts, design size and theme from `solid-platform.config.json`. Roku is no exception: its entry calls `startApp(rokuHost(...), App, options)` and adds the remote's media keys to the key map. [The app API](/app-api.md) lists every component, hook and setting.
 
@@ -131,7 +131,7 @@ Run `corepack pnpm build <target>` from the app directory. The target must be li
 - `tizen`, `webos`, `vizio` run the same Vite build. Output: the app directory `targets/<target>/dist`. Vizio's is the web assets it serves.
 - `corepack pnpm platform package tizen` and `package webos` build, then package. Tizen gets a `config.xml`; when `signing.tizen.profile` (or `TIZEN_SECURITY_PROFILE`) names a signing profile, the Tizen CLI produces a signed WGT. webOS gets an `appinfo.json` and `ares-package` writes an IPK to `dist-package`. The manifests take `id`, `displayName`, `version`, `icons` and the `tizen` and `webos` settings from `solid-platform.config.json`; see [Browser TVs](/targets/browser-tv.md#what-the-manifests-declare).
 - `build <tizen|webos|vizio> --legacy` (and `package <tizen|webos> --legacy`) builds the Canvas 2D variant for old browser engines into `dist-legacy`. `--legacy` is rejected for every other target.
-- `roku` runs the Roku SDK build and zips it. Output: `targets/roku/dist-roku/solid-multiplatform.zip`. It needs `python3`.
+- `roku` runs the Roku SDK build and zips it. Output: `targets/roku/dist-roku/solid-multiplatform.zip`. It needs `python3`. The manifest takes `version`, `icons` and `splash` from `solid-platform.config.json` (Roku needs exact image sizes), and `corepack pnpm platform package roku` signs the build on the configured Roku; see [Roku](/targets/roku.md#build).
 - `android` and `android-tv` run `ns build android`. They need JDK 21 and the Android SDK.
 - `ios` and `apple-tv` run `ns build ios` or `ns build tvos` for the simulator. They need macOS and Xcode.
 - `desktop` builds `targets/desktop/work/bundle/app.hbc` with the desktop host's CLI, then runs it in the native Hermes runtime. Install the host first with `solid-platform add desktop`; see [Desktop](/targets/desktop.md).

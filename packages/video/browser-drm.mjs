@@ -44,7 +44,8 @@ export async function browserKeySystems() {
 /**
  * Answers the licence requests of `video` with `keys` from `license`, until
  * the returned function is called: it closes the sessions. A failure goes to
- * `onError`, once per request.
+ * `onError`, once per request: `unauthorized` when the licence server
+ * answers 401 or 403, `network` when it cannot be reached, `drm` otherwise.
  */
 export function protect(video, keys, license, onError) {
   const abort = new AbortController();
@@ -63,41 +64,40 @@ export function protect(video, keys, license, onError) {
     try {
       session = keys.createSession();
     } catch (cause) {
-      report(
-        new PlayerError(
-          'load-failed',
-          'Unable to create the DRM session',
-          cause,
-        ),
-      );
+      report(new PlayerError('drm', 'Unable to create the DRM session', cause));
       return;
     }
     const message = async (event) => {
+      let response;
       try {
-        const response = await fetch(license.licenseUrl, {
+        response = await fetch(license.licenseUrl, {
           method: 'POST',
           headers,
           body: event.message,
           signal: abort.signal,
         });
-        if (!response.ok)
-          throw new PlayerError(
+      } catch (cause) {
+        return report(
+          new PlayerError('network', 'The DRM license server failed', cause),
+        );
+      }
+      if (!response.ok)
+        return report(
+          new PlayerError(
             response.status === 401 || response.status === 403
               ? 'unauthorized'
-              : 'load-failed',
+              : 'drm',
             'The DRM license request returned HTTP ' + response.status,
-          );
+            undefined,
+            response.status,
+          ),
+        );
+      try {
         const key = await response.arrayBuffer();
         if (!abort.signal.aborted) await session.update(key);
       } catch (cause) {
         report(
-          cause instanceof PlayerError
-            ? cause
-            : new PlayerError(
-                'load-failed',
-                'Unable to install the DRM license',
-                cause,
-              ),
+          new PlayerError('drm', 'Unable to install the DRM license', cause),
         );
       }
     };
@@ -108,7 +108,7 @@ export function protect(video, keys, license, onError) {
       .catch((cause) =>
         report(
           new PlayerError(
-            'load-failed',
+            'drm',
             'Unable to create the DRM license request',
             cause,
           ),
