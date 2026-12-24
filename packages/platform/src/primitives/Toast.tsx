@@ -1,7 +1,7 @@
 import { Show, createEffect, onCleanup, type JSX } from 'solid-js';
-import { focusRing, useTheme } from '../sdk/theme.jsx';
-import { viewport } from '../sdk/viewport.js';
+import { focusRing, useThemeAccessor } from '../sdk/theme.jsx';
 import { Portal } from './portal.jsx';
+import { overlayRoom } from './utils/overlayRoom.js';
 
 export interface ToastProps {
   visible: boolean | (() => boolean);
@@ -28,7 +28,8 @@ export interface ToastProps {
  * runs out the time that was left.
  */
 export function Toast(props: ToastProps): JSX.Element {
-  const theme = () => useTheme();
+  // The toast is drawn at the window's origin: its sizes are in window units.
+  const theme = useThemeAccessor('window');
   const visible = () =>
     typeof props.visible === 'function' ? props.visible() : props.visible;
 
@@ -79,35 +80,37 @@ export function Toast(props: ToastProps): JSX.Element {
   });
   onCleanup(stop);
 
+  // A banner of one control's height and margins, at most two menus wide,
+  // in the safe room (the viewport less the safe area and the keyboard).
+  const margin = () => theme().spacing(6);
   const rect = () => {
-    const v = viewport();
-    const safeWidth =
-      v.width - v.insets.safeArea.left - v.insets.safeArea.right;
-    const width = Math.max(0, Math.min(560, safeWidth - 48));
-    const height = 72;
-    const bottom =
-      v.height -
-      Math.max(v.insets.safeArea.bottom, v.insets.ime.bottom) -
-      height -
-      24;
+    const room = overlayRoom();
+    const width = Math.max(
+      0,
+      Math.min(2 * theme().metrics.menuWidth, room.width - 2 * margin()),
+    );
+    const height = theme().metrics.controlHeight + 2 * theme().spacing(3);
+    const bottom = room.y + room.height - height - margin();
     return {
-      x: v.insets.safeArea.left + (safeWidth - width) / 2,
+      x: room.x + (room.width - width) / 2,
       y:
         (props.position ?? 'bottom') === 'top'
-          ? v.insets.safeArea.top + 24
-          : Math.max(v.insets.safeArea.top + 24, bottom),
+          ? room.y + margin()
+          : Math.max(room.y + margin(), bottom),
       width,
       height,
     };
   };
+  const fontSize = () => theme().typography.body;
   // The action sits at the trailing end, as wide as its label (estimated
   // from its length) and never more than a third of the banner.
-  const actionHeight = 48;
+  const actionHeight = () => theme().metrics.controlHeight;
   const actionWidth = () =>
     props.actionLabel
       ? Math.min(
           Math.floor(rect().width / 3),
-          Math.ceil(props.actionLabel.length * 18 * 0.6) + 32,
+          Math.ceil(props.actionLabel.length * fontSize() * 0.6) +
+            2 * theme().spacing(4),
         )
       : 0;
 
@@ -124,27 +127,27 @@ export function Toast(props: ToastProps): JSX.Element {
           onMouseClick={() => true}
         >
           <text
-            x={20}
-            y={20}
-            width={rect().width - 40 - (actionWidth() ? actionWidth() + 8 : 0)}
-            fontSize={22}
+            x={theme().spacing(5)}
+            y={(rect().height - fontSize()) / 2}
+            width={
+              rect().width -
+              2 * theme().spacing(5) -
+              (actionWidth() ? actionWidth() + theme().spacing(2) : 0)
+            }
+            fontSize={fontSize()}
             color={theme().colors.text}
           >
             {props.message}
           </text>
           {props.actionLabel ? (
             <view
-              x={rect().width - 12 - actionWidth()}
-              y={(rect().height - actionHeight) / 2}
+              x={rect().width - theme().spacing(3) - actionWidth()}
+              y={(rect().height - actionHeight()) / 2}
               width={actionWidth()}
-              height={actionHeight}
+              height={actionHeight()}
               borderRadius={theme().radius.small}
-              // Read once, when the toast is shown.
               style={
-                /* @once */ {
-                  ...focusRing(theme()),
-                  color: 0x00000000,
-                }
+                /* @once */ { ...focusRing(theme()), color: 0x00000000 }
               }
               role="button"
               ariaLabel={props.actionLabel}
@@ -169,11 +172,12 @@ export function Toast(props: ToastProps): JSX.Element {
             >
               <text
                 x={0}
-                y={(actionHeight - 18) / 2}
+                y={(actionHeight() - fontSize()) / 2}
                 width={actionWidth()}
                 contain="width"
+                maxLines={1}
                 textAlign="center"
-                fontSize={18}
+                fontSize={fontSize()}
                 color={theme().colors.primary}
               >
                 {props.actionLabel}

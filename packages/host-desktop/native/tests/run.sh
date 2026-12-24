@@ -2,8 +2,11 @@
 # Runs the runtime's own tests: scripts it executes and judges itself, plus
 # checks here of what it prints and how it exits. Tests with a window need a
 # display; on Linux they run in a virtual framebuffer with software GL unless
-# SOLID_DESKTOP_VIRTUAL=0 asks for the real one. SOLID_DESKTOP_HEADLESS_ONLY=1
-# skips them when the window tests run separately with ANGLE.
+# SOLID_DESKTOP_VIRTUAL=0 asks for the real one. SOLID_DESKTOP_VIDEO_DRIVER
+# names SDL's video driver on Linux: x11 (the default) on that framebuffer;
+# anything else, such as wayland, on the display the caller started (CI's
+# headless Weston), with software GL. SOLID_DESKTOP_HEADLESS_ONLY=1 skips the
+# window tests when they run separately with ANGLE.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 # Git Bash and MSYS on Windows report MINGW*/MSYS*; the executable ends .exe.
@@ -16,10 +19,13 @@ bin="${1:-$here/../target/release/$exe}"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
+driver=${SOLID_DESKTOP_VIDEO_DRIVER:-x11}
 windowed() {
   case "$system" in
     Linux*)
-      if [[ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" || "${SOLID_DESKTOP_VIRTUAL:-1}" == 1 ]]; then
+      if [[ "$driver" != x11 ]]; then
+        SDL_VIDEODRIVER=$driver LIBGL_ALWAYS_SOFTWARE=1 "$@"
+      elif [[ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" || "${SOLID_DESKTOP_VIRTUAL:-1}" == 1 ]]; then
         SDL_VIDEODRIVER=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24" "$@"
       else
         "$@"
@@ -109,6 +115,13 @@ case "$system" in
     expect "$scratch/out" '^SOLID_STATS \{"ms":[0-9.]+,"wakeups":[0-9]+,"frames":0,"presents":0,'
     ;;
 esac
+
+# The build says where it came from: a commit, or `unknown` without git.
+"$bin" --version >"$scratch/out"
+expect "$scratch/out" '^solid-desktop [0-9]+\.[0-9]+\.[0-9]+ ([0-9a-f]{12}|unknown)$'
+# Without a display: diagnostics starts SDL's video, and here it need not.
+env -u DISPLAY -u WAYLAND_DISPLAY "$bin" --diagnostics >"$scratch/out"
+expect "$scratch/out" '^commit ([0-9a-f]{12}|unknown)$'
 
 if [[ "${SOLID_DESKTOP_HEADLESS_ONLY:-0}" != 1 ]]; then
   windowed "$bin" "$here/first-frame.js"
