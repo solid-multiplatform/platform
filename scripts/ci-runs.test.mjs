@@ -434,8 +434,10 @@ test('this repository: what CI runs and what it skips', () => {
   ]);
   assert.ok(jobs('packages/platform/tests/webgl/ps4-host.test.tsx').length);
   assert.ok(jobs('packages/platform/tests/focus-visibility.test.tsx').length);
-  // The title bar test is skipped in the suite and may fail as its own step.
-  assert.deepEqual(jobs('packages/host-desktop/tests/chrome/run.mjs'), []);
+  // The suite skips the title bar test; it blocks as its own step.
+  assert.deepEqual(jobs('packages/host-desktop/tests/chrome/run.mjs'), [
+    'desktop-runtime.yml: linux',
+  ]);
   assert.deepEqual(jobs('packages/platform/tests/cli/desktop-smoke.sh'), [
     'desktop-runtime.yml: linux',
   ]);
