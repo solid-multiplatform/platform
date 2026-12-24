@@ -26,6 +26,9 @@ for (const c of sceneConformance({
   scheduled,
   // No image fixtures yet: Canvas fails three image cases (no failure
   // reason, so no 'http'/404 or 'decode'; a src replaced in the same task
-  // still reports loaded), and the suite has no way to declare a gap.
+  // still reports loaded). With the fixtures they go in `gaps`, each with
+  // the finding that tracks it.
 }))
-  test('Canvas backend: ' + c.name, c.run);
+  if (c.gap === undefined) test('Canvas backend: ' + c.name, c.run);
+  // A known gap fails until it is fixed, and then turns the run red.
+  else test.fails(`Canvas backend: ${c.name} (gap ${c.gap})`, c.run);
