@@ -38,13 +38,17 @@ const OFFSET = NOW - UPTIME;
 performance.now = () => NOW;
 
 /** The canvas view, the Android classes the binding uses, and its reads. */
-function fakeView({ density = 2, scrollFactor = 128 } = {}) {
+function fakeView({
+  density = 2,
+  scrollFactor = 128,
+  uptime = () => UPTIME,
+} = {}) {
   const reads = { density: 0 };
   const listener = function (body) {
     return body;
   };
   globalThis.android = {
-    os: { SystemClock: { uptimeMillis: () => UPTIME } },
+    os: { SystemClock: { uptimeMillis: uptime } },
     view: {
       View: {
         OnTouchListener: listener,
@@ -230,6 +234,43 @@ test('one listener takes the whole gesture, in scene units, reading the density 
     ['up', 0, { x: 50, y: 20, time: 68 + OFFSET }],
     ['cancelAll'],
   ]);
+});
+
+test("a gesture's samples are as far apart as its events, whatever the clocks read", () => {
+  // uptimeMillis() is truncated to the millisecond: the difference between
+  // the clocks, read at any moment, is OFFSET plus up to 1 ms.
+  let uptime = 0;
+  const fake = fakeView({ density: 1, uptime: () => Math.floor(uptime) });
+  const saved = performance.now;
+  performance.now = () => uptime + OFFSET;
+  try {
+    const scope = recorder();
+    bindAndroidPointer(fake.view, scope);
+    /** An event stamped `time`, handled when the uptime is `handled`. */
+    const event = (action, time, handled) => {
+      uptime = handled;
+      fake.touch(motion({ action, time }));
+    };
+    event(DOWN, 100, 100.95);
+    event(MOVE, 108, 108.02);
+    event(MOVE, 116, 116.9);
+    // The up often has its last move's time; a clock read per event would
+    // stamp it 0.85 ms before that move.
+    event(UP, 116, 117.05);
+    const times = scope.calls.map((call) => call[2].time);
+    assert.deepEqual(
+      times.map((time) => Math.round((time - times[0]) * 1e6) / 1e6),
+      [0, 8, 16, 16],
+    );
+    // Within 1 ms of the event's time on the performance.now() clock.
+    assert.ok(Math.abs(times[0] - (100 + OFFSET)) < 1);
+    // The next gesture reads the clocks again.
+    event(DOWN, 200, 200.1);
+    const next = scope.calls.at(-1)[2].time;
+    assert.ok(Math.abs(next - (200 + OFFSET)) < 1);
+  } finally {
+    performance.now = saved;
+  }
 });
 
 /** A move of two pointers with three older samples in its history. */

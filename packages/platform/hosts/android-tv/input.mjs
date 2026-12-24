@@ -42,8 +42,14 @@ const keys = new Map([
   [127, 'MediaPause'],
   [130, 'MediaRecord'],
 ]);
-// KEYCODE_0 to KEYCODE_9.
-for (let code = 7; code <= 16; code++) keys.set(code, String(code - 7));
+
+/**
+ * KEYCODE_0 to KEYCODE_9 as the digit, for a remote whose key map types
+ * nothing with them. A keyboard's digit keys are what they type: Shift+1 is
+ * `!`, as in a browser.
+ */
+const digit = (code) =>
+  code >= 7 && code <= 16 ? String(code - 7) : undefined;
 
 /**
  * Keys that are one action however long they are held: their native repeats
@@ -65,7 +71,7 @@ const META_META_ON = 0x10000;
 const META_COMMAND_MASK = 0x7000 | 0x32 | 0x70000;
 
 /** The DOM key name of an Android key code the scene receives by its code. */
-export const androidKey = (code) => keys.get(code);
+export const androidKey = (code) => keys.get(code) ?? digit(code);
 
 /** KeyBridge's modifier bits (SHIFT, CTRL, ALT, META) from Android's meta state. */
 export const modifiersOf = (meta) =>
@@ -147,7 +153,7 @@ export function createInputController(bridge) {
       return handled || consumed.has(code) || arrow;
     }
     const meta = event.getMetaState();
-    const name = keys.get(code) ?? typed(event, meta);
+    const name = keys.get(code) ?? typed(event, meta) ?? digit(code);
     if (name === undefined) return false;
     // Another code for the same key is down (OK and Enter): one press.
     if (bridge.isDown(name)) return arrow;
@@ -198,8 +204,10 @@ export function bindViewKeys(view, input, focusableInTouchMode) {
   if (focusableInTouchMode) view.setFocusableInTouchMode(true);
   // From Android 8 a focused view with no focused look of its own is drawn
   // with the system's highlight over it: over the whole scene, which draws
-  // its own focus.
-  view.setDefaultFocusHighlightEnabled?.(false);
+  // its own focus. The method is in the runtime's bindings on every version
+  // (they come from the compile SDK) and throws below API 26.
+  if (android.os.Build.VERSION.SDK_INT >= 26)
+    view.setDefaultFocusHighlightEnabled(false);
   const keyListener = new View.OnKeyListener({
     onKey: (_view, code, event) => input.key(code, event),
   });

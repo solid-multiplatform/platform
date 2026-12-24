@@ -85,7 +85,11 @@ export interface Point {
   time?: number;
 }
 
-/** What a host calls with pointer input. Points are in scene coordinates. */
+/**
+ * What a host calls with pointer input. Points are in scene coordinates. A
+ * host may pass the same point object again with new values (the Android
+ * host does, to allocate nothing per event): a sink copies what it keeps.
+ */
 export interface PointerSink {
   /** A pointer went down. True when it landed on something. */
   down(id: number, point: Point): boolean;

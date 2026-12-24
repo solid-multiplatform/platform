@@ -148,6 +148,21 @@ test('a letter is the character it types: Shift gives the capital, Ctrl the lett
     types: (state) => (state & 0x2 ? 64 : 113),
   });
   assert.deepEqual(brief(altGr.events), ['keydown @', 'keyup @']);
+  // A keyboard's digit row is what it types; a remote's digit that types
+  // nothing is still its digit.
+  const digits = scene();
+  const one = (state) => (state & 0x1 ? 33 : 49);
+  digits.press(8, { types: one });
+  digits.press(8, { meta: SHIFT_LEFT, types: one });
+  digits.press(8);
+  assert.deepEqual(brief(digits.events), [
+    'keydown 1',
+    'keyup 1',
+    'keydown !',
+    'keyup !',
+    'keydown 1',
+    'keyup 1',
+  ]);
 });
 
 test('unknown codes, Back and keys that type no character stay with the system', () => {
@@ -301,13 +316,15 @@ test("the TV's Back runs the app's Back key handler first", () => {
 
 /**
  * The canvas view and the Android classes bindViewKeys uses. `sdk` below 26
- * has no default focus highlight to turn off.
+ * has no default focus highlight to turn off: NativeScript's bindings still
+ * have the method (they come from the compile SDK), and calling it throws.
  */
 function fakeView({ sdk = 36 } = {}) {
   const listener = function (body) {
     return body;
   };
   globalThis.android = {
+    os: { Build: { VERSION: { SDK_INT: sdk } } },
     view: {
       View: {
         OnKeyListener: listener,
@@ -356,11 +373,14 @@ function fakeView({ sdk = 36 } = {}) {
       return true;
     },
   };
-  if (sdk >= 26)
-    view.setDefaultFocusHighlightEnabled = function (on) {
-      assert.equal(this, view);
-      view.highlight = on;
-    };
+  view.setDefaultFocusHighlightEnabled = function (on) {
+    if (sdk < 26)
+      throw new Error(
+        'java.lang.NoSuchMethodError: setDefaultFocusHighlightEnabled',
+      );
+    assert.equal(this, view);
+    view.highlight = on;
+  };
   return { view, tree };
 }
 
@@ -417,8 +437,9 @@ test('on a phone the canvas is not focusable in touch mode: it never takes the I
   assert.equal(view.inTouchMode, false);
   assert.equal(view.highlight, false);
   unbind();
-  // Android 6 and 7 have no default highlight.
+  // Android 6 and 7 have no default highlight, and no method to turn it off.
   const old = fakeView({ sdk: 23 }).view;
   bindViewKeys(old, scene().input, false)();
   assert.equal(old.focusable, true);
+  assert.equal(old.highlight, undefined);
 });

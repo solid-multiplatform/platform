@@ -171,7 +171,12 @@ export function mount(
   _input?: unknown,
   host?: { target?: string; keys?: EventTarget; back?: BackDispatcher },
 ) {
-  if (host?.target === 'android' && Application.android.startActivity?.getIntent().getBooleanExtra('solidLayoutProbe', false))
+  if (
+    host?.target === 'android' &&
+    Application.android.startActivity
+      ?.getIntent()
+      .getBooleanExtra('solidLayoutProbe', false)
+  )
     return mountMobileScene(fontRoot, host);
   const form = host?.target === 'android-tv' ? 'tv' : 'phone';
   const mount = ++sceneMounts;
@@ -391,8 +396,9 @@ export function mount(
       const target = peekService('keyEvents')!.target();
       const record = recorder(id);
       const listener = (event: any) =>
-        record({ type: event.type, key: event.key });
+        record({ type: event.type, key: event.key, repeat: event.repeat });
       target.addEventListener('keydown', listener);
+      target.addEventListener('keyup', listener);
       const layer = createShortcuts([
         {
           combo: 'ArrowDown',
@@ -401,6 +407,7 @@ export function mount(
       ]);
       subscriptions.set('keys', () => {
         target.removeEventListener('keydown', listener);
+        target.removeEventListener('keyup', listener);
         layer.dispose();
       });
       return RECORDING;

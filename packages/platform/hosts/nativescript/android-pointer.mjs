@@ -54,8 +54,10 @@ export const HOVER_ID = -1;
  * change relays the window), never per event. A press's samples carry
  * `time`: the event's time on the `performance.now()` clock. Android stamps
  * events with `SystemClock.uptimeMillis()`; the offset between the two clocks
- * is read once per event and added to every sample of that event, so the
- * clocks never mix. The newest sample of each move is forwarded (see
+ * is read at the gesture's first down and added to every sample of the
+ * gesture, so the clocks never mix and the intervals are the events'. The
+ * point object is reused from one call to the next (the scope copies what it
+ * keeps). The newest sample of each move is forwarded (see
  * {@link REPLAY_HISTORY}).
  *
  * A mouse press with no primary button (the secondary or middle button) is
@@ -94,6 +96,14 @@ export function bindAndroidPointer(
   // is not a primary press is ignored to its end.
   let mouse = false;
   let ignored = false;
+  // performance.now() minus SystemClock.uptimeMillis(), read at each
+  // gesture's first down. uptimeMillis() is truncated to the millisecond, so
+  // the difference read per event would move by up to 1 ms from one event to
+  // the next: an up stamped before the move it follows, and noise in every
+  // interval. Read once per gesture, the intervals between its samples are
+  // exactly the MotionEvent intervals; both clocks are monotonic and do not
+  // drift apart within a gesture.
+  let offset = performance.now() - clock.uptimeMillis();
 
   const onTouch = (_view, event) => {
     const action = event.getActionMasked();
@@ -105,9 +115,9 @@ export function bindAndroidPointer(
     if (action === ACTION_DOWN) {
       mouse = event.getToolType(0) === TOOL_TYPE_MOUSE;
       ignored = mouse && (event.getButtonState() & BUTTON_PRIMARY) === 0;
+      offset = performance.now() - clock.uptimeMillis();
     }
     if (ignored) return true;
-    const offset = performance.now() - clock.uptimeMillis();
     if (action === ACTION_MOVE) {
       const count = event.getPointerCount();
       if (replayHistory) {
