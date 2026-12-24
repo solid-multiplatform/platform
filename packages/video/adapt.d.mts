@@ -2,12 +2,11 @@ import type { DrmSystem, Player, PlayerError } from './contract.mjs';
 import type {
   Player as UpstreamPlayer,
   PlayerCapabilities as UpstreamCapabilities,
-} from './upstream/index.js';
+} from './core.mjs';
 
 /**
- * A player of the vendored shape: the package root's `createPlayer` result,
- * or a `NativePlayer` (`createAndroidPlayer`, `createApplePlayer`,
- * `createRokuPlayer`).
+ * A player of the vendored shape: a `NativePlayer` (`createAndroidPlayer`,
+ * `createApplePlayer`, `createRokuPlayer`).
  */
 export type Engine = Omit<UpstreamPlayer, 'capabilities'> & {
   readonly capabilities: Omit<UpstreamCapabilities, 'platform'> & {

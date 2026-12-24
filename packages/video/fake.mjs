@@ -1,9 +1,11 @@
 /**
- * A player with no engine, for tests: it implements the contract directly,
- * has every capability unless told otherwise, and its clock moves only when
- * the test calls `advance`. It schedules nothing.
+ * A player with no engine, for tests: a driver behind `createPlayer`, so a
+ * test of the fake exercises the contract's core. It has every capability
+ * unless told otherwise, and its clock moves only when the test calls
+ * `advance`. It schedules nothing.
  */
-import { CapabilityError, IDLE_SNAPSHOT, PlayerError } from './contract.mjs';
+import { PlayerError } from './contract.mjs';
+import { createPlayer } from './player.mjs';
 
 const EVERYTHING = {
   engine: 'fake',
@@ -19,104 +21,37 @@ const EVERYTHING = {
   autoPip: true,
   backgroundAudio: true,
 };
-const LOADED = ['playing', 'paused', 'buffering', 'ended'];
 
 export function createFakePlayer(options = {}) {
   const duration = options.duration ?? 10;
   const failures = options.failures ?? {};
-  const capabilities = Object.freeze({
-    ...EVERYTHING,
-    ...options.capabilities,
-  });
   const lists = {
-    audioTracks: Object.freeze(options.audioTracks ?? []),
-    textTracks: Object.freeze(options.textTracks ?? []),
-    qualities: Object.freeze(options.qualities ?? []),
+    audioTracks: options.audioTracks ?? [],
+    textTracks: options.textTracks ?? [],
+    qualities: options.qualities ?? [],
   };
-  const listeners = new Set();
-  let snapshot = IDLE_SNAPSHOT;
-  let generation = 0;
+  // The report of the source in place; none between sources.
+  let report = null;
+  let pip = () => {};
+  const tell = (patch) => report?.(patch);
 
-  const set = (patch) => {
-    let changed = false;
-    for (const key in patch) if (patch[key] !== snapshot[key]) changed = true;
-    if (!changed) return;
-    snapshot = Object.freeze({ ...snapshot, ...patch });
-    for (const listener of Array.from(listeners)) listener(snapshot);
-  };
-  // What the app set stays; everything about the source goes.
-  const unloaded = (state) => ({
-    ...IDLE_SNAPSHOT,
-    state,
-    rate: snapshot.rate,
-    volume: snapshot.volume,
-    muted: snapshot.muted,
-    autoPip: snapshot.autoPip,
-    backgroundAudio: snapshot.backgroundAudio,
-  });
-  const need = (capability) => {
-    if (!capabilities[capability]) throw new CapabilityError(capability);
-  };
-  const alive = () => {
-    if (snapshot.state === 'disposed')
-      throw new PlayerError('invalid-state', 'The player is disposed');
-  };
-  const loaded = () => {
-    alive();
-    if (!LOADED.includes(snapshot.state))
-      throw new PlayerError('invalid-state', 'No source is loaded');
-  };
-  const listed = (list, id) => {
-    if (!list.some((item) => item.id === id))
-      throw new PlayerError('unsupported', 'The source has no ' + id);
-  };
-
-  return {
-    capabilities,
-    get snapshot() {
-      return snapshot;
+  const player = createPlayer({
+    capabilities: { ...EVERYTHING, ...options.capabilities },
+    connect(listener) {
+      pip = listener;
     },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    /** Lets `seconds` of playback pass. Does nothing unless playing. */
-    advance(seconds) {
-      if (snapshot.state !== 'playing') return;
-      const position = snapshot.position + seconds * snapshot.rate;
-      if (snapshot.duration !== null && position >= snapshot.duration)
-        set({ position: snapshot.duration, state: 'ended' });
-      else set({ position });
-    },
-
-    async load(source) {
-      if (source.headers && Object.keys(source.headers).length) need('headers');
-      if (
-        source.drm &&
-        !Object.keys(source.drm).some((system) =>
-          capabilities.drm.includes(system),
-        )
-      )
-        throw new CapabilityError('drm');
-      alive();
-      const started = ++generation;
-      set(unloaded('loading'));
+    async load(request, signal, reporter) {
+      report = null;
       await null;
-      if (started !== generation)
-        throw new PlayerError(
-          'aborted',
-          'A later load, stop or dispose took its place',
-        );
-      const code = failures[source.src];
-      if (code) {
-        const error = new PlayerError(code, 'Cannot load ' + source.src);
-        set({ state: 'error', error: { code, message: error.message } });
-        throw error;
-      }
-      const live = source.live === true;
-      set({
+      if (signal.aborted) return;
+      const code = failures[request.src];
+      if (code) throw new PlayerError(code, 'Cannot load ' + request.src);
+      report = reporter;
+      const live = request.live;
+      // Ready at once: one snapshot for the source, as `paused`.
+      tell({
         state: 'paused',
-        position: live ? 0 : Math.min(source.startAt ?? 0, duration),
+        position: live ? 0 : Math.min(request.startAt, duration),
         duration: live ? null : duration,
         seekable: !live,
         live,
@@ -124,90 +59,35 @@ export function createFakePlayer(options = {}) {
         audioTrack: lists.audioTracks[0]?.id ?? null,
       });
     },
-    async play() {
-      loaded();
-      set({
-        state: 'playing',
-        position: snapshot.state === 'ended' ? 0 : snapshot.position,
-      });
+    play: () => tell({ state: 'playing' }),
+    pause: () => tell({ state: 'paused' }),
+    seek: (seconds) => tell({ position: seconds }),
+    stop() {
+      report = null;
     },
-    async pause() {
-      loaded();
-      set({ state: 'paused' });
+    dispose() {
+      report = null;
     },
-    async seek(seconds) {
-      loaded();
-      if (!Number.isFinite(seconds))
-        throw new PlayerError('seek-failed', 'Not a position: ' + seconds);
-      if (!snapshot.seekable)
-        throw new PlayerError('unsupported', 'The source is not seekable');
-      set({ position: Math.max(0, Math.min(seconds, snapshot.duration)) });
-    },
-    async stop() {
-      alive();
-      generation++;
-      set(unloaded('idle'));
-    },
-    async dispose() {
-      if (snapshot.state === 'disposed') return;
-      generation++;
-      set(unloaded('disposed'));
-      listeners.clear();
-    },
+    setRate() {},
+    setVolume() {},
+    setMuted() {},
+    selectAudioTrack: (id) => tell({ audioTrack: id }),
+    selectTextTrack: (id) => tell({ textTrack: id }),
+    selectQuality: (id) => tell({ quality: id }),
+    enterPip: () => pip({ pip: true }),
+    exitPip: () => pip({ pip: false }),
+    setAutoPip() {},
+    setBackgroundAudio() {},
+  });
 
-    async setRate(rate) {
-      need('rate');
-      alive();
-      set({ rate });
-    },
-    async setVolume(level) {
-      need('volume');
-      alive();
-      set({ volume: Math.max(0, Math.min(1, level)) });
-    },
-    async setMuted(muted) {
-      need('mute');
-      alive();
-      set({ muted: !!muted });
-    },
-    async selectAudioTrack(id) {
-      need('audioTracks');
-      loaded();
-      listed(snapshot.audioTracks, id);
-      set({ audioTrack: id });
-    },
-    async selectTextTrack(id) {
-      need('textTracks');
-      loaded();
-      if (id !== null) listed(snapshot.textTracks, id);
-      set({ textTrack: id });
-    },
-    async selectQuality(id) {
-      need('quality');
-      loaded();
-      if (id !== null) listed(snapshot.qualities, id);
-      set({ quality: id });
-    },
-
-    async enterPip() {
-      need('pip');
-      loaded();
-      set({ pip: true });
-    },
-    async exitPip() {
-      need('pip');
-      alive();
-      set({ pip: false });
-    },
-    async setAutoPip(enabled) {
-      need('autoPip');
-      alive();
-      set({ autoPip: !!enabled });
-    },
-    async setBackgroundAudio(enabled) {
-      need('backgroundAudio');
-      alive();
-      set({ backgroundAudio: !!enabled });
-    },
+  /** Lets `seconds` of playback pass. Does nothing unless playing. */
+  player.advance = (seconds) => {
+    const s = player.snapshot;
+    if (s.state !== 'playing') return;
+    const position = s.position + seconds * s.rate;
+    if (s.duration !== null && position >= s.duration)
+      tell({ position: s.duration, state: 'ended' });
+    else tell({ position });
   };
+  return player;
 }

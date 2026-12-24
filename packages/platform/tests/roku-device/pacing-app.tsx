@@ -2,19 +2,25 @@
 // it with launch parameters (contentId=pacing, case, seconds) and reads the
 // samples it prints.
 //
-// What is measured is a PROXY: a deadline-corrected setTimeout loop records
-// performance.now() (Date.now() where the engine has no performance.now) on
-// the JavaScript thread, and the renderer's `idle` event is timestamped. The
-// firmware's real frame timing is the Perfetto render/swapBuffers slices on
-// the SceneGraph render thread, which an app cannot read (docs/performance.md).
+// The real frame timing is the Perfetto render/swapBuffers slices on the
+// SceneGraph render thread, which the runner records (launch parameter
+// trace=1); the app then runs nothing of its own while the workload runs, so
+// the trace measures the workload alone. Without a trace the app measures a
+// PROXY: a deadline-corrected setTimeout loop records performance.now()
+// (Date.now() where the engine has no performance.now) on the JavaScript
+// thread, a 1 s sampler prints it, and the renderer's `idle` event is
+// timestamped (docs/performance.md).
 //
 // Cases:
 //   steady     the scrolling poster rail, native x animation
 //   animation  the rail plus a 30-node native alpha batch
 //   block      the animation case plus one deliberate 1000 ms JavaScript block
+//   idle       the scene, still, after it has settled: no input, no probe
 //
-// Every marker is prefixed PACING. The app prints one SAMPLE line per second,
-// then SUMMARY and DONE. It never prints a device address or identifier.
+// Every marker is prefixed PACING. START carries the device's wall clock at
+// the window's start (`wall`, Date.now()), which the runner maps onto the
+// trace. With the probe the app prints one SAMPLE line per second; then
+// SUMMARY and DONE. It never prints a device address or identifier.
 import {
   createRenderer,
   setRendererFactory,
@@ -26,6 +32,8 @@ import {
   BLOCK_AT_MS,
   BLOCK_MS,
   DEFAULT_SECONDS,
+  IDLE_SECONDS,
+  IDLE_SETTLE_MS,
   PERIOD_MS,
   RAIL,
   RAIL_TRAVEL,
@@ -147,7 +155,15 @@ rokuHost().launch((context) => {
     log('NO_PARAMS');
     return () => {};
   }
-  const seconds = Math.max(1, Number(params.seconds) || DEFAULT_SECONDS);
+  const seconds = Math.max(
+    1,
+    Number(params.seconds) ||
+      (pacingCase === 'idle' ? IDLE_SECONDS : DEFAULT_SECONDS),
+  );
+  // The probe and its sampler are work of their own: not while Perfetto
+  // records, and never in the idle case, which measures a scene doing nothing.
+  const tracing = params.trace === '1';
+  const probing = !tracing && pacingCase !== 'idle';
 
   const frames: number[] = [];
   const idle: number[] = [];
@@ -177,8 +193,9 @@ rokuHost().launch((context) => {
   let sampleAt = 0;
   let idleAt = 0;
 
-  // The renderer's `idle` fires after a JS flush, not on a render-thread
-  // frame: it is a commit-cadence signal, not a display signal.
+  // The renderer's `idle` fires once per settle (nothing dirty, nothing
+  // animating), not on a render-thread frame. The idle case expects none in
+  // its window; an animated case, about one per hand-over between runs.
   renderer.on('idle', () => {
     if (!running) return;
     const at = now() - startedAt;
@@ -278,7 +295,8 @@ rokuHost().launch((context) => {
 
   const finish = () => {
     if (!running) return;
-    emitSample();
+    const wallEnd = Date.now();
+    if (probing) emitSample();
     running = false;
     if (probeTimer !== undefined) clearTimeout(probeTimer);
     if (blockTimer !== undefined) clearTimeout(blockTimer);
@@ -292,6 +310,7 @@ rokuHost().launch((context) => {
           idle: idle.length,
           blocks,
           durationMs: round(now() - startedAt),
+          wallEnd,
           periodMs: round(PERIOD_MS),
         }),
     );
@@ -299,31 +318,38 @@ rokuHost().launch((context) => {
   };
 
   // Let the first scene settle before the measured window opens.
-  setTimeout(() => {
-    startedAt = now();
-    running = true;
-    log(
-      'START ' +
-        JSON.stringify({
-          case: pacingCase,
-          seconds,
-          periodMs: round(PERIOD_MS),
-          railCards: RAIL.cards,
-          batchNodes: batch.length,
-        }),
-    );
-    startProbe();
-    sampler = setInterval(emitSample, 1000);
-    if (pacingCase === 'steady') {
-      void scrollRail();
-    } else {
-      void scrollRail();
-      void pulseBatch();
-      if (pacingCase === 'block')
-        blockTimer = setTimeout(runBlock, BLOCK_AT_MS);
-    }
-    endTimer = setTimeout(finish, seconds * 1000);
-  }, 300);
+  setTimeout(
+    () => {
+      startedAt = now();
+      running = true;
+      log(
+        'START ' +
+          JSON.stringify({
+            case: pacingCase,
+            seconds,
+            periodMs: round(PERIOD_MS),
+            railCards: RAIL.cards,
+            batchNodes: batch.length,
+            probe: probing,
+            wall: Date.now(),
+          }),
+      );
+      if (probing) {
+        startProbe();
+        sampler = setInterval(emitSample, 1000);
+      }
+      if (pacingCase === 'steady') {
+        void scrollRail();
+      } else if (pacingCase !== 'idle') {
+        void scrollRail();
+        void pulseBatch();
+        if (pacingCase === 'block')
+          blockTimer = setTimeout(runBlock, BLOCK_AT_MS);
+      }
+      endTimer = setTimeout(finish, seconds * 1000);
+    },
+    pacingCase === 'idle' ? IDLE_SETTLE_MS : 300,
+  );
 
   return () => {
     running = false;
