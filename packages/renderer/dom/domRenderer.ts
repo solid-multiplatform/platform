@@ -10,7 +10,11 @@ import { EventEmitter } from '../webgl/exports/utils.js';
 import { easingFunction, type Easing } from '../common/easing.js';
 import { Spring } from '../common/spring.js';
 import { EFFECT_KINDS, NO_COMPOSITOR_PROPS } from '../common/effects.js';
-import type { SceneCapabilities } from '../contracts.js';
+import type {
+  SceneCapabilities,
+  SceneFailedPayload,
+  SceneLoadedPayload,
+} from '../contracts.js';
 import { Config } from './config.js';
 import { domTextGeometry } from './textGeometry.js';
 import type {
@@ -1024,7 +1028,7 @@ function updateNodeStyles(node: DOMNode | DOMText) {
           node.imgEl.removeAttribute('src');
 
           node.imgEl.addEventListener('load', () => {
-            const payload: lng.NodeTextureLoadedPayload = {
+            const payload: SceneLoadedPayload = {
               type: 'texture',
               dimensions: {
                 w: node.imgEl!.naturalWidth,
@@ -1063,7 +1067,7 @@ function updateNodeStyles(node: DOMNode | DOMText) {
             const failedSrc =
               node.imgEl?.dataset.pendingSrc || node.lazyImagePendingSrc || '';
 
-            const payload: lng.NodeTextureFailedPayload = {
+            const payload: SceneFailedPayload = {
               type: 'texture',
               error: new Error(`Failed to load image: ${failedSrc}`),
             };
@@ -1145,7 +1149,7 @@ function updateNodeStyles(node: DOMNode | DOMText) {
         node.imgEl.removeAttribute('src');
 
         node.imgEl.addEventListener('load', () => {
-          const payload: lng.NodeTextureLoadedPayload = {
+          const payload: SceneLoadedPayload = {
             type: 'texture',
             dimensions: {
               w: node.imgEl!.naturalWidth,
@@ -1181,7 +1185,7 @@ function updateNodeStyles(node: DOMNode | DOMText) {
           const failedSrc =
             node.imgEl?.dataset.pendingSrc || node.lazyImagePendingSrc || '';
 
-          const payload: lng.NodeTextureFailedPayload = {
+          const payload: SceneFailedPayload = {
             type: 'texture',
             error: new Error(`Failed to load image: ${failedSrc}`),
           };
@@ -2517,10 +2521,24 @@ export class DOMRendererMain implements IRendererMain {
   //   >;
   // }
 
-  /** CSS draws the effects this backend can make. */
+  /**
+   * CSS draws the effects this backend can make. Of the image contract it
+   * implements nothing beyond the payload shapes: jsdom loads no image.
+   */
   readonly capabilities: SceneCapabilities = {
     effects: DOM_EFFECTS,
     compositorProps: NO_COMPOSITOR_PROPS,
+    images: {
+      placeholderSrc: false,
+      fallbackSrc: false,
+      placeholderHash: false,
+      fade: false,
+      decodeToSize: false,
+      cancel: false,
+      prefetch: false,
+      trim: false,
+      intrinsicSize: false,
+    },
   };
 
   createShader(

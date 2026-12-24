@@ -13,6 +13,7 @@ import {
   ST_CONTENT_READY,
   ST_DEFER_TEXTURE,
   ST_HIDDEN,
+  ST_LOADED_REPORTED,
   ST_PRELOAD,
   ST_PRELOAD_QUEUED,
   ST_PRELOAD_WANT,
@@ -24,6 +25,7 @@ import {
   visibilityOf,
 } from '../nodes/NodeFlags.js';
 import {
+  KIND_COLOR,
   KIND_IMAGE,
   KIND_SUB,
   TX_FAILED,
@@ -90,13 +92,9 @@ export class TextureNodes {
     store.onUploaded = (rec) => this.notify(rec, true);
     store.onFreed = (rec) => this.freed(rec);
     store.onHeld = (rec) => this.held(rec);
-    store.onFailed = (rec, final) => {
-      if (final === true) {
-        this.notify(rec, false);
-      } else {
-        this.failedHandles(rec);
-      }
-    };
+    // Failed for good only: an attempt with a retry to come tells nobody,
+    // node or handle (scene contract R5).
+    store.onFailed = (rec) => this.notify(rec, false);
   }
 
   /**
@@ -267,7 +265,13 @@ export class TextureNodes {
     }
   }
 
-  /** RendererCore.releaseNode: a destroyed node lets go of its records. */
+  /**
+   * Node `id` lets go of its records and their wants, at once: destroyed
+   * (RendererCore.releaseNode), or left with nothing to show (`src` set to
+   * null or '', `texture` to null: scene contract R1), wherever it is, so
+   * that a node out of bounds or hidden, whose resolve waits, holds no
+   * record either.
+   */
   release(id: number): void {
     this.switchSource(id, NULL);
     const s = this.nodes;
@@ -442,11 +446,14 @@ export class TextureNodes {
   }
 
   /**
-   * Point node `id`'s source at `rec`. Its wants move with it. The old
-   * image stays on screen until the new one is uploaded (spec 9.4), unless
-   * nothing was showing or the new one is already there or failed. A node
-   * whose textureOptions ask for preventCleanup marks the record and its
-   * pixels (a SubTexture's sheet) when it takes them.
+   * Point node `id`'s source at `rec`. Its wants move with it, and it is a
+   * new assignment: its `loaded` reports again (R4). The node draws the new
+   * record at once (R3): an uploaded one (a memory hit) in this frame,
+   * otherwise its placeholder colour, or nothing, until it is uploaded. With
+   * `textureOptions.keepPrevious` an uploaded image it shows stays on screen
+   * until the new one is uploaded or fails (spec 9.4). A node whose
+   * textureOptions ask for preventCleanup marks the record and its pixels
+   * (a SubTexture's sheet) when it takes them.
    */
   private switchSource(id: number, rec: number): void {
     const s = this.nodes;
@@ -455,6 +462,7 @@ export class TextureNodes {
     const wants = (state & ST_WANT) !== 0;
     const preload = (state & ST_PRELOAD_WANT) !== 0;
     const old = s.i32[id * I_STRIDE + I_SOURCE_TEXTURE]!;
+    s.u32[id * I_STRIDE + I_STATE] = state & ~ST_LOADED_REPORTED;
     if (old !== NULL) {
       store.removeOwner(old, id);
       store.unref(old);
@@ -493,6 +501,8 @@ export class TextureNodes {
     const uploaded = store.state[pixels] === TX_UPLOADED;
     const failed = store.failedForGood(pixels);
     if (
+      options !== null &&
+      options.keepPrevious === true &&
       shown !== NULL &&
       shown !== pixels &&
       store.state[shown] === TX_UPLOADED &&
@@ -842,12 +852,12 @@ export class TextureNodes {
   /**
    * Decoded `rec` waits for room (doNotExceedCriticalThreshold): the nodes
    * asking for it, directly or through a SubTexture, stop showing the old
-   * image they kept mid-switch (spec 9.4). Shown, it stays wanted, and its
-   * bytes may be the only room a cleanup can make for `rec`, so the new
-   * image would wait behind the one it replaces for good. Such a node shows
-   * `rec`'s pixels, as back() does: its placeholder color or nothing until
-   * they arrive, as 1.10 did on every swap (never its color, which a node
-   * showing no texture at all would draw).
+   * image keepPrevious kept mid-switch (spec 9.4). Shown, it stays wanted,
+   * and its bytes may be the only room a cleanup can make for `rec`, so the
+   * new image would wait behind the one it replaces for good. Such a node
+   * shows `rec`'s pixels, as back() does: its placeholder color or nothing
+   * until they arrive, as every node without keepPrevious does (never its
+   * color, which a node showing no texture at all would draw).
    */
   private held(rec: number): void {
     const store = this.store;
@@ -872,28 +882,6 @@ export class TextureNodes {
         s.markDirty(id, DIRTY_TEXTURE);
       }
       id = s.i32[id * I_STRIDE + I_OWNER_NEXT]!;
-    }
-  }
-
-  /**
-   * A failure with a retry to come: the handles hear of it (1.10 emitted
-   * `failed` on every attempt); the nodes wait for the outcome.
-   */
-  private failedHandles(rec: number): void {
-    const store = this.store;
-    const error = store.errors[rec];
-    const handle = store.handles[rec] as EventEmitter | null;
-    if (handle !== null) {
-      this.events.queue(handle, 'failed', error);
-    }
-    const subs = store.subs[rec]!;
-    if (subs !== null) {
-      for (let i = 0; i < subs.length; i++) {
-        const sub = store.handles[subs[i]!] as EventEmitter | null;
-        if (sub !== null) {
-          this.events.queue(sub, 'failed', error);
-        }
-      }
     }
   }
 
@@ -929,27 +917,48 @@ export class TextureNodes {
   }
 
   /**
-   * Node `id`'s loaded event, with its source's size; a side of 1 is
-   * skipped (1.10). Like the node's failed and freed, it is queued only
-   * for a node listening to it as it is raised (1.10 emitted it then):
-   * most nodes listen to nothing, and the payload is two objects.
+   * Node `id`'s loaded event for its source `rec`, with the source's size
+   * (scene contract R4): any size, 1 px too, once per source the node
+   * switched to (ST_LOADED_REPORTED, which switchSource clears), so a
+   * texture freed while the node was away and uploaded again on its return
+   * does not report again. A colour texture, a generated 1 x 1 with no load
+   * to report, never does (1.10's rule, which skipped any side of 1, kept
+   * these out and 1 px images with them). Like the node's failed and freed,
+   * it is queued only for a node listening to it as it is raised (1.10
+   * emitted it then): most nodes listen to nothing, and the payload is two
+   * objects.
    */
   private loaded(id: number, rec: number): void {
-    const node = this.nodes.handles[id] as EventEmitter;
+    const s = this.nodes;
+    const state = s.u32[id * I_STRIDE + I_STATE]!;
+    const store = this.store;
+    if (
+      (state & ST_LOADED_REPORTED) !== 0 ||
+      store.kind[store.pixelsOf(rec)] === KIND_COLOR
+    ) {
+      return;
+    }
+    s.u32[id * I_STRIDE + I_STATE] = state | ST_LOADED_REPORTED;
+    const node = s.handles[id] as EventEmitter;
     if (node.hasListener('loaded') === false) {
       return;
     }
     this.measure(rec);
-    if (this.dimW > 1 && this.dimH > 1) {
-      this.events.queue(node, 'loaded', {
-        type: 'texture',
-        dimensions: { w: this.dimW, h: this.dimH },
-      });
-    }
+    this.events.queue(node, 'loaded', {
+      type: 'texture',
+      dimensions: { w: this.dimW, h: this.dimH },
+    });
   }
 
+  /**
+   * Node `id`'s source failed for good (R5). A recovery after it (the
+   * record loads again) is reported: the `loaded` bit goes.
+   */
   private failedNode(id: number, pixels: number): void {
-    const node = this.nodes.handles[id] as EventEmitter;
+    const s = this.nodes;
+    s.u32[id * I_STRIDE + I_STATE] =
+      s.u32[id * I_STRIDE + I_STATE]! & ~ST_LOADED_REPORTED;
+    const node = s.handles[id] as EventEmitter;
     if (node.hasListener('failed') === true) {
       this.events.queue(node, 'failed', {
         type: 'texture',

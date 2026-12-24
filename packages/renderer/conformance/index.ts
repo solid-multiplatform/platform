@@ -16,6 +16,7 @@ import {
   type SceneRenderer,
   type SceneTextNode,
 } from '../contracts.js';
+import { imageConformance } from './images.js';
 
 export interface ConformanceHarness {
   /** A fresh renderer with an empty root. */
@@ -39,6 +40,12 @@ export interface ConformanceHarness {
    * day it is fixed. A name that is no case throws.
    */
   gaps?: Record<string, string>;
+  /**
+   * Image URLs the backend can load, for the image cases (images.ts): a
+   * 64 x 32 PNG, a 1 x 1 PNG, a .png that answers 404, and a .png of bytes
+   * that are no image. Without them only the capability case runs.
+   */
+  images?: { wide: string; pixel: string; missing: string; corrupt: string };
 }
 
 export interface ConformanceCase {
@@ -228,7 +235,6 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
   ) =>
     cases.push({
       name,
-      gap: h.gaps === undefined ? undefined : h.gaps[name],
       async run() {
         const renderer = h.create();
         try {
@@ -1366,10 +1372,13 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
     },
   );
 
-  if (h.gaps !== undefined)
-    for (const name in h.gaps)
-      if (!cases.some((c) => c.name === name))
+  const all = cases.concat(imageConformance(h));
+  const gaps = h.gaps;
+  if (gaps !== undefined) {
+    for (const c of all) c.gap = gaps[c.name];
+    for (const name in gaps)
+      if (!all.some((c) => c.name === name))
         throw new Error(`scene conformance: the gap "${name}" is no case`);
-
-  return cases;
+  }
+  return all;
 }

@@ -22,8 +22,10 @@ import {
   type RequestPort,
   type Store,
 } from '../../sdk/services.js';
+import { subscribeLocationMoves } from '../web-history.js';
 
-// A browser without the Vibration API has no haptics: a silent no-op.
+// The web host installs haptics only where `navigator.vibrate` exists
+// (./device.manifest.ts); a host that installs it anyway gets a no-op.
 const vibrateWeb = (milliseconds: number): void => {
   if (typeof navigator.vibrate === 'function') navigator.vibrate(milliseconds);
 };
@@ -129,10 +131,11 @@ export const lifecycle: LifecyclePort = {
     ),
 };
 
+/** One link per move of the location: a hash Back raises two events. */
 export const links: LinksPort = {
   initial: () => location.href,
   subscribe: (listener) =>
-    onWindow(['popstate', 'hashchange'], () => listener(location.href)),
+    subscribeLocationMoves(() => listener(location.href)),
 };
 
 export const connectivity: ConnectivityPort = {

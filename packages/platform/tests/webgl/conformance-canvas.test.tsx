@@ -24,6 +24,10 @@ for (const c of sceneConformance({
   settle,
   childrenOf: (node) => (node as unknown as { children: SceneNode[] }).children,
   scheduled,
+  // No image fixtures yet: Canvas fails three image cases (no failure
+  // reason, so no 'http'/404 or 'decode'; a src replaced in the same task
+  // still reports loaded). With the fixtures they go in `gaps`, each with
+  // the finding that tracks it.
 }))
   if (c.gap === undefined) test('Canvas backend: ' + c.name, c.run);
   // A known gap fails until it is fixed, and then turns the run red.

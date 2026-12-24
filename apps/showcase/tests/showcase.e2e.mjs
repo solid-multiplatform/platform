@@ -79,13 +79,27 @@ const WEB_SERVICES = [
   // web.ts itself: it needs the host's root and renderer
   'videoSurface',
 ].sort();
-// A TV's browser host leaves out the phone's services (`tvWebServices`).
+// A TV's browser host leaves out the phone's services, and every browser host
+// leaves out what the browser cannot back (`browserDeviceServices` in
+// packages/platform/src/hosts/web-services/device.manifest.ts): haptics
+// without a vibration motor (none on a desktop), keepAwake without the Screen
+// Wake Lock API. Narrowed to this browser by `installedHere` below.
 const INSTALLED =
   target === 'web'
     ? WEB_SERVICES
     : WEB_SERVICES.filter(
         (name) => !['haptics', 'orientation', 'systemBars'].includes(name),
       );
+const installedHere = async (page) => {
+  const absent = await page.evaluate(() => [
+    ...(typeof navigator.vibrate === 'function' &&
+    matchMedia('(pointer: coarse)').matches
+      ? []
+      : ['haptics']),
+    ...('wakeLock' in navigator ? [] : ['keepAwake']),
+  ]);
+  return INSTALLED.filter((name) => !absent.includes(name));
+};
 
 // Browser policy, not the service: Chromium is granted the clipboard through
 // the context above; an unattended Firefox needs user activation to write it,
@@ -1018,13 +1032,14 @@ async function probe(browser) {
 
   // The registry: what is installed is what the manifests say, and the table
   // has a row for all of it.
-  assert.deepEqual(result.installedServices, INSTALLED);
+  const installedServices = await installedHere(page);
+  assert.deepEqual(result.installedServices, installedServices);
   for (const name of result.installedServices)
     assert.ok(name in result.services, `${name} is missing from the table`);
 
   const lines = [];
   for (const [name, outcome] of Object.entries(result.services)) {
-    const installed = INSTALLED.includes(name);
+    const installed = installedServices.includes(name);
     const expected = !installed ? 'unavailable' : (EXPECTED[name]?.[0] ?? 'ok');
     assert.equal(
       outcome.status,

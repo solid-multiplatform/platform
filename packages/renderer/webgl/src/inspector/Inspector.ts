@@ -555,8 +555,9 @@ export class Inspector {
       onUploaded(rec);
       this.metricsOf(rec).loaded++;
     };
-    textures.onFailed = (rec, final) => {
-      onFailed(rec, final);
+    // Failed for good only (the attempts before are its retry count).
+    textures.onFailed = (rec) => {
+      onFailed(rec);
       this.metricsOf(rec).failed++;
     };
     textures.onFreed = (rec) => {
