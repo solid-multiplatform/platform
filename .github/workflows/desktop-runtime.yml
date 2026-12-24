@@ -14,8 +14,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# A newer push to a pull request supersedes its older run. Every commit or
+# tag pushed keeps its own run, so each merged commit gets a result.
 concurrency:
-  group: desktop-runtime-${{ github.event.pull_request.number || github.ref }}
+  group: desktop-runtime-${{ github.event.pull_request.number || format('{0}@{1}', github.ref, github.sha) }}
   cancel-in-progress: true
 env:
   # Hermes, branch static_h, at the commit the runtime was built and tested
