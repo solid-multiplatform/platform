@@ -7,6 +7,7 @@ import type { RendererMainSettings } from '@solid-multiplatform/renderer';
 import { createNativeContext } from './gl-context.mjs';
 import { httpArrayBuffer } from './http-buffer.android';
 import { bindDisplayRefreshRate } from './refresh-rate.mjs';
+import { createPresentation, offscreenCanvas } from './presentation.mjs';
 import {
   currentDisplayRefreshRate,
   display,
@@ -17,6 +18,24 @@ let surface: Canvas;
 let tvSurface = false;
 let webgl2 = true;
 const glOptions = { threaded: true, desynchronized: false };
+/** The bound scene context's presentation (see presentation.mjs). */
+let presentation: ReturnType<typeof createPresentation> | undefined;
+
+/**
+ * Runs the latest `tick` on the main thread's next vsync, through one
+ * reused Choreographer callback.
+ */
+function vsyncPoster(): (tick: () => void) => void {
+  let run = () => {};
+  let callback: android.view.Choreographer.FrameCallback | undefined;
+  return (tick) => {
+    run = tick;
+    callback ??= new android.view.Choreographer.FrameCallback({
+      doFrame: () => run(),
+    });
+    android.view.Choreographer.getInstance().postFrameCallback(callback);
+  };
+}
 
 /** NativeScript's application object, as the Android providers read it. */
 const androidApp = (): AndroidApp | undefined =>
@@ -35,9 +54,21 @@ const refreshRate = (): number => {
 
 /** The root uses the native view; probes and SVG rasterization get private canvases. */
 export class AndroidPlatform extends TvPlatform {
-  override present(): void {
-    // Android presents the native surface after each frame.
+  /**
+   * The loop's next frame, through the global `requestAnimationFrame` (the
+   * canvas plugin's hold-back wrapper over NativeScript's); a request also
+   * starts the plugin's presentation if the scene was idle.
+   */
+  override requestAnimationFrame(callback: (time: number) => void): number {
+    presentation?.frameRequested();
+    return super.requestAnimationFrame(callback);
   }
+
+  /** The renderer went idle: presentation stops once its last frame is swapped. */
+  override present(): void {
+    presentation?.idle();
+  }
+
   /**
    * The panel's frame period (1000 / refresh rate): the uncapped loop's
    * nominal step after a wake, so a 120 Hz panel steps 8.33 ms there, not
@@ -104,11 +135,14 @@ export class AndroidPlatform extends TvPlatform {
         : {}),
       canvas: surface as any,
       forceWebGL2: webgl2,
+      // present() is how the host learns that the scene went idle.
+      presentOnIdle: true,
     };
   }
 
+  /** A private canvas, never shown: its context presents nothing. */
   override createCanvas(): HTMLCanvasElement {
-    return document.createElement('canvas');
+    return offscreenCanvas(document.createElement('canvas'));
   }
 
   override createImage(): HTMLImageElement {
@@ -160,11 +194,32 @@ export class AndroidPlatform extends TvPlatform {
 export function bindAndroidCanvas(canvas: Canvas, isTV = false) {
   tvSurface = isTV;
   surface = canvas;
+  // A canvas keeps its first context: this is the one the renderer gets.
   const selected = createNativeContext(canvas, glOptions);
   webgl2 = selected.webgl2;
+  const context: { continuousRenderMode: boolean } = selected.gl.native;
+  const own = createPresentation({
+    setContinuous: (on: boolean) => {
+      context.continuousRenderMode = on;
+    },
+    postVsync: vsyncPoster(),
+  });
+  presentation = own;
+  // The renderer's pause has no platform hook: stop with the app instead.
+  const suspend = () => own.suspend();
+  const resume = () => own.resume();
+  Application.on('suspend', suspend);
+  Application.on('resume', resume);
   setDefaultPlatform(AndroidPlatform);
   // Ask for the panel's highest mode and follow it until unbound. Without
   // the request Android keeps the window at the display's default (60 Hz)
   // mode even on a 120 Hz panel.
-  return bindDisplayRefreshRate(canvas);
+  const unbindDisplay = bindDisplayRefreshRate(canvas);
+  return () => {
+    Application.off('suspend', suspend);
+    Application.off('resume', resume);
+    unbindDisplay();
+    own.dispose();
+    if (presentation === own) presentation = undefined;
+  };
 }
