@@ -72,6 +72,22 @@ export default defineConfig(() => ({
           name: 'host',
           include: ['tests/host/**/*.test.{ts,tsx}'],
           isolate: true,
+          // Packages of a device build, for a test that loads a host's
+          // launcher and mocks what it uses of them.
+          alias: {
+            '@nativescript/core': new URL(
+              './tests/stubs/nativescript.ts',
+              import.meta.url,
+            ).pathname,
+            '@nativescript/canvas': new URL(
+              './tests/stubs/nativescript.ts',
+              import.meta.url,
+            ).pathname,
+            '@roku-sdk/rsg-ts/runtime': new URL(
+              './tests/webgl/scenegraph-sdk/runtime.ts',
+              import.meta.url,
+            ).pathname,
+          },
         },
       },
     ],
