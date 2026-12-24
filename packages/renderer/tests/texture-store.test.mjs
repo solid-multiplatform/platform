@@ -1,0 +1,221 @@
+// The WebGL texture records without a GPU or a network (spec 9): the load
+// order, final failures, the LRU, the grace period, and what a node's src
+// write does to its records. The store runs with no retry timer (schedule
+// null, unless a test plays the timers) and no GL sink; a test plays the
+// loader and the uploader itself.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { NodeStore } from '../dist/webgl/src/core/nodes/NodeStore.js';
+import { NULL } from '../dist/webgl/src/core/nodes/NodeFlags.js';
+import {
+  I_SOURCE_TEXTURE,
+  I_STRIDE,
+  I_TEXTURE,
+} from '../dist/webgl/src/core/nodes/NodeLayout.js';
+import {
+  KIND_IMAGE,
+  TX_FAILED,
+  TX_FREED,
+  TX_IDLE,
+  TX_QUEUED,
+  TX_UPLOADED,
+  TextureStore,
+} from '../dist/webgl/src/core/textures/TextureStore.js';
+import {
+  GRACE_PERIOD,
+  MemoryManager,
+} from '../dist/webgl/src/core/textures/MemoryManager.js';
+import { FrameEvents } from '../dist/webgl/src/core/FrameEvents.js';
+import { EventEmitter } from '../dist/webgl/src/common/EventEmitter.js';
+import { RendererCore } from '../dist/webgl/src/core/RendererCore.js';
+import { imageError } from '../dist/webgl/src/platform/Platform.js';
+
+function image(store, src) {
+  return store.create(KIND_IMAGE, { src }, src);
+}
+
+/** The loader's and the uploader's part: `rec` decoded and uploaded at `bytes`. */
+function upload(store, rec, bytes) {
+  assert.equal(store.nextQueued(), rec, 'the record is next to load');
+  store.decoded(rec, null, 10, 10, false);
+  assert.equal(store.nextDecoded(), rec, 'the record is next to upload');
+  store.uploaded(rec, bytes);
+}
+
+function memory(store, criticalThreshold) {
+  return new MemoryManager(store, new FrameEvents(), new EventEmitter(), {
+    criticalThreshold,
+    targetThresholdLevel: 0.5,
+    baselineMemoryAllocation: 0,
+    cleanupInterval: 5000,
+    doNotExceedCriticalThreshold: false,
+    debugLogging: false,
+  });
+}
+
+test('a viewport want loads before a margin want', () => {
+  const store = new TextureStore(new NodeStore());
+  const margin = image(store, 'margin.png');
+  const view = image(store, 'view.png');
+  store.want(margin, false);
+  store.want(view, true);
+  assert.equal(store.nextQueued(), view);
+  assert.equal(store.nextQueued(), margin);
+  assert.equal(store.nextQueued(), NULL);
+
+  // A margin record a node in the viewport wants moves ahead too.
+  const later = image(store, 'later.png');
+  const promoted = image(store, 'promoted.png');
+  store.want(later, false);
+  store.want(promoted, false);
+  store.promote(promoted);
+  assert.equal(store.nextQueued(), promoted);
+  assert.equal(store.nextQueued(), later);
+});
+
+test('a record nobody wants any more leaves the queue unloaded', () => {
+  const store = new TextureStore(new NodeStore());
+  const gone = image(store, 'gone.png');
+  const kept = image(store, 'kept.png');
+  store.want(gone, true);
+  store.want(kept, true);
+  assert.equal(store.pending, 2);
+  store.unwant(gone);
+  assert.equal(store.nextQueued(), kept, 'the unwanted record is skipped');
+  assert.equal(store.nextQueued(), NULL);
+  assert.equal(store.state[gone], TX_IDLE, 'back to idle, never loading');
+  assert.equal(store.pending, 1, 'only the loading record is pending');
+});
+
+test('a load is failed for good, and told, once its retries have run out (R5)', () => {
+  const store = new TextureStore(new NodeStore());
+  const timers = [];
+  store.schedule = (callback) => timers.push(callback);
+  const told = [];
+  store.onFailed = (rec) => told.push(rec);
+  const rec = image(store, 'flaky.png');
+  store.want(rec, true);
+  for (let attempt = 1; attempt <= store.maxRetries; attempt++) {
+    assert.equal(store.nextQueued(), rec, `attempt ${attempt} starts`);
+    store.failed(rec, imageError('network', 'no response'));
+    assert.equal(told.length, 0, `nobody told after attempt ${attempt}`);
+    assert.equal(store.failedForGood(rec), false);
+    timers.shift()();
+  }
+  assert.equal(store.nextQueued(), rec, 'the last attempt starts');
+  const last = imageError('http', 'HTTP 503', 503);
+  store.failed(rec, last);
+  assert.deepEqual(told, [rec], 'told once, when final');
+  assert.equal(store.state[rec], TX_FAILED);
+  assert.equal(store.failedForGood(rec), true);
+  assert.equal(store.errors[rec], last, 'the last error is kept, with its reason');
+  assert.equal(timers.length, 0, 'no retry timer left');
+  // Wanted again, a final failure stays final: no load, no second report.
+  store.unwant(rec);
+  store.want(rec, true);
+  assert.equal(store.nextQueued(), NULL);
+  assert.deepEqual(told, [rec]);
+});
+
+test('a cleanup frees the least recently wanted texture first', () => {
+  const store = new TextureStore(new NodeStore());
+  store.now = () => 10 * GRACE_PERIOD;
+  const [a, b, c] = ['a.png', 'b.png', 'c.png'].map((src) => {
+    const rec = image(store, src);
+    store.ref(rec);
+    store.want(rec, true);
+    upload(store, rec, 100);
+    return rec;
+  });
+  // Let go of in the order b, c, a: b is the least recently wanted.
+  store.unwant(b);
+  store.unwant(c);
+  store.unwant(a);
+  // 300 bytes in use; a target of 250 frees one 100-byte texture.
+  memory(store, 500).cleanup(false);
+  assert.equal(store.state[b], TX_FREED, 'b freed first');
+  assert.equal(store.state[c], TX_UPLOADED);
+  assert.equal(store.state[a], TX_UPLOADED);
+  assert.equal(store.loadedBytes, 200);
+  // Wanted again, a texture leaves the LRU: a full cleanup spares it.
+  store.want(a, true);
+  memory(store, 500).cleanup(true);
+  assert.equal(store.state[c], TX_FREED);
+  assert.equal(store.state[a], TX_UPLOADED, 'a wanted texture is never freed');
+});
+
+test('a cleanup keeps an unwanted texture within its grace period', () => {
+  const store = new TextureStore(new NodeStore());
+  let now = 0;
+  store.now = () => now;
+  store.time = 0;
+  const rec = image(store, 'young.png');
+  store.ref(rec);
+  store.want(rec, true);
+  upload(store, rec, 100);
+  store.unwant(rec);
+  const manager = memory(store, 400);
+  now = GRACE_PERIOD - 1;
+  manager.cleanup(true);
+  assert.equal(store.state[rec], TX_UPLOADED, 'kept within the grace period');
+  now = GRACE_PERIOD;
+  manager.cleanup(true);
+  assert.equal(store.state[rec], TX_FREED, 'freed once it is over');
+});
+
+/** A headless scene with one 50 x 50 node in view; the walk resolves its src. */
+function scene(props = {}) {
+  const core = new RendererCore({ appWidth: 100, appHeight: 100 });
+  const node = core.createNode({ w: 50, h: 50, parent: core.root, ...props });
+  return { core, node, store: core.textures, s: core.nodes };
+}
+
+test('src null drops the node’s references and wants at once (R1)', () => {
+  for (const props of [{}, { alpha: 0, textureOptions: { preload: true } }]) {
+    const { core, node, store, s } = scene(props);
+    node.src = 'poster.png';
+    core.update();
+    const rec = s.i32[node.id * I_STRIDE + I_SOURCE_TEXTURE];
+    assert.notEqual(rec, NULL, 'the src resolved to a record');
+    assert.equal(store.state[rec], TX_QUEUED);
+    assert.ok(store.refCount[rec] > 0, 'referenced');
+    assert.ok(store.wantCount[rec] > 0, 'wanted');
+    node.src = null;
+    // Before any frame: nothing holds the record.
+    assert.equal(store.refCount[rec], 0, 'references after src = null');
+    assert.equal(store.wantCount[rec], 0, 'wants after src = null');
+    assert.equal(s.i32[node.id * I_STRIDE + I_SOURCE_TEXTURE], NULL);
+    assert.equal(s.i32[node.id * I_STRIDE + I_TEXTURE], NULL);
+    core.update();
+    assert.equal(store.wantCount[rec], 0, 'wants after the next frame');
+    // '' clears as null does, and a new src is wanted again.
+    node.src = 'poster.png';
+    core.update();
+    assert.ok(store.wantCount[rec] > 0, 'wanted again');
+    node.src = '';
+    assert.equal(store.wantCount[rec], 0, "wants after src = ''");
+    assert.equal(store.refCount[rec], 0, "references after src = ''");
+  }
+});
+
+test('src and texture: the last write wins, both ways (R1)', () => {
+  const { core, node, s } = scene();
+  const source = () => s.i32[node.id * I_STRIDE + I_SOURCE_TEXTURE];
+  const texture = core.createTexture('ImageTexture', { src: 'texture.png' });
+  node.src = 'poster.png';
+  core.update();
+  const poster = source();
+  node.texture = texture;
+  core.update();
+  assert.equal(source(), texture.id, 'texture written after src');
+  node.src = 'poster.png';
+  core.update();
+  assert.equal(source(), poster, 'the same src written after the texture');
+  node.texture = texture;
+  core.update();
+  assert.equal(source(), texture.id, 'the same texture written after src');
+  node.src = null;
+  core.update();
+  assert.equal(source(), NULL, 'src = null after the texture clears it');
+  assert.equal(node.texture, null);
+});

@@ -22,7 +22,7 @@ import type { DomRendererMainSettings } from '@solid-multiplatform/renderer/dom'
 */
 
 export { isDev, DOM_RENDERING, SHADERS_ENABLED } from './env.js';
-import { DOM_RENDERING } from './env.js';
+import { DOM_RENDERING, isDev } from './env.js';
 
 /**
  * True when the DOM renderer is both built in (`DOM_RENDERING`) and turned on
@@ -110,6 +110,15 @@ export interface Config {
    */
   preventDefaultOnHandledKeys: boolean;
   taskDelay?: number;
+  /**
+   * Development builds only: after each layout flush, report text, pointer
+   * targets and images the layout put outside their clip or panel, and text
+   * drawn past its box, once per finding. `'warn'` (the default in a
+   * development build) logs with `console.warn`, `'error'` with
+   * `console.error` (it never throws), `false` turns it off. Production
+   * builds strip the audit. See `auditOverflow`.
+   */
+  overflowAudit: false | 'warn' | 'error';
   convertToShader: (_node: ElementNode, v: StyleEffects) => SceneShader;
   stateOrder?: DollarString[];
 }
@@ -153,6 +162,7 @@ export const Config: Config = {
   repeatingKeys: ['Up', 'Down', 'Left', 'Right'],
   keyUpReliable: true,
   preventDefaultOnHandledKeys: false,
+  overflowAudit: isDev ? 'warn' : false,
   rendererOptions: {},
   stateOrder: [],
 };

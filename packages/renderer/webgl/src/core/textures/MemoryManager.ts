@@ -228,7 +228,10 @@ export class MemoryManager {
     this.criticalCleanupRequested = true;
   }
 
-  /** renderer.memoryInfo() (1.10 getMemoryInfo). */
+  /**
+   * renderer.memoryInfo() (1.10 getMemoryInfo, the scene contract's
+   * SceneMemoryInfo): `pending` counts the images on their way.
+   */
   info(): MemoryInfo {
     const store = this.store;
     return {
@@ -239,6 +242,7 @@ export class MemoryManager {
       renderableTexturesLoaded: store.wantedCount,
       loadedTextures: store.loadedCount,
       baselineMemoryAllocation: this.baselineMemoryAllocation,
+      pending: store.pending,
     };
   }
 
