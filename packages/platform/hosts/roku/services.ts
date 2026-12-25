@@ -273,6 +273,13 @@ export function createRokuLaunch(
   let afterPlayback = false;
   let unsubscribe: (() => void) | undefined;
   const misuse = (message: string) => reportError('ROKU_LAUNCH', message);
+  // Any other value would leave no way to complete the launch.
+  if (mode !== 'first-frame' && mode !== 'manual') {
+    misuse(
+      `launch: ${String(mode)} is not 'first-frame' or 'manual'; the first frame completes the launch`,
+    );
+    mode = 'first-frame';
+  }
   const complete = () => {
     if (done) return;
     done = true;

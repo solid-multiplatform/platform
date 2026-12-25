@@ -240,6 +240,23 @@ v.describe('a boot error', () => {
     });
 });
 
+v.it(
+  'an unknown mode is reported and the first frame completes the launch',
+  () => {
+    // A plain-JavaScript app or a config with a typo: without the fallback no
+    // mode completed the launch, and the firmware never got the beacon.
+    const { firstFrame, port, video } = launch('Manual' as RokuLaunchMode);
+    v.expect(video.listeners.size).toBe(0);
+    port.ready();
+    v.expect(beacons).toEqual([]);
+    firstFrame();
+    v.expect(beacons).toEqual(['AppLaunchComplete']);
+    v.expect(reported).toEqual([
+      "ROKU_LAUNCH launch: Manual is not 'first-frame' or 'manual'; the first frame completes the launch",
+    ]);
+  },
+);
+
 v.it('a dialog call after the first frame names the mode', () => {
   const { firstFrame, port } = launch();
   firstFrame();

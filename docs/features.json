@@ -1612,7 +1612,7 @@
           "cells": {
             "roku": {
               "status": "preview",
-              "note": "The certification beacons: `AppLaunchComplete` on the scene's first frame, or with `rokuHost({ launch: 'manual' })` on the app's `launchReady()` (or on the video's first `playing` state with `after: 'playback'`), and `AppDialogInitiate`/`AppDialogComplete` for `launchDialog()`. Tested on fakes only (`tests/host-roku/launch.test.ts`, `tests/host/roku-launch-anchor.test.tsx`); no device run has read the beacons yet."
+              "note": "The certification beacons: `AppLaunchComplete` on the scene's first frame, or with `rokuHost({ launch: 'manual' })` on the app's `launchReady()` (or on the video's first `playing` state with `after: 'playback'`), and `AppDialogInitiate`/`AppDialogComplete` for `launchDialog()`. Tested on fakes only (`tests/host-roku/launch.test.ts`, `tests/host/roku-launch-anchor.test.tsx`, `tests/host/roku-launch-scene.test.tsx`); no device run has read the beacons yet."
             },
             "android,android-tv": {
               "status": "unavailable",

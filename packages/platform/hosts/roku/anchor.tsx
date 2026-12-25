@@ -280,12 +280,15 @@ export function createAnchor(
         } catch (error) {
           handleBootError(error);
         }
-        // The first screen is up once the scene has written its first frame
-        // (the launch is complete then unless the app completes it); a boot
-        // error has no frame to wait for. Solid defers an error handler to
-        // the end of the effect it is caught in, so `handleBootError` may not
-        // have run yet for a throw in `run` itself: `launched` is left to it.
-        if (scene && stop && !failed) scene.once('idle', firstFrame);
+        // The first screen is up once the scene has written the app's first
+        // render (`reprocessUpdates` runs after the pending writes); the
+        // launch is complete then unless the app completes it. Not on the
+        // first `idle`: that is a settled scene, and a run that loops (a
+        // loading spinner) holds it for good. A boot error has no frame to
+        // wait for. Solid defers an error handler to the end of the effect
+        // it is caught in, so `handleBootError` may not have run yet for a
+        // throw in `run` itself: `launched` is left to it.
+        if (scene && stop && !failed) scene.reprocessUpdates(firstFrame);
         else launch.complete();
       });
       onCleanup(() => {

@@ -21,21 +21,22 @@ vi.mock('@roku-sdk/solid', async () => {
     onMount: solid.onMount,
   };
 });
-// The scene: only its `idle` event matters here.
+// The scene: only when it has written the pending updates (its first frame)
+// matters here. tests/host/roku-launch-scene.test.tsx runs the real one.
 vi.mock('@solid-multiplatform/renderer/roku', () => ({
   SceneGraphRenderer: class {
-    static last: { idle(): void } | undefined;
-    private listeners: (() => void)[] = [];
+    static last: { frame(): void } | undefined;
+    private written: (() => void)[] = [];
     constructor() {
       (this.constructor as { last?: unknown }).last = this;
     }
-    once(event: string, listener: () => void) {
-      if (event === 'idle') this.listeners.push(listener);
+    reprocessUpdates(callback: () => void) {
+      this.written.push(callback);
     }
-    idle() {
-      const listeners = this.listeners;
-      this.listeners = [];
-      for (const listener of listeners) listener();
+    frame() {
+      const written = this.written;
+      this.written = [];
+      for (const callback of written) callback();
     }
   },
 }));
@@ -48,7 +49,7 @@ vi.mock('@roku-sdk/rsg-ts/runtime', () => ({
 const { createAnchor } = await import('../../hosts/roku/anchor.js');
 const { SceneGraphRenderer } =
   (await import('@solid-multiplatform/renderer/roku')) as unknown as {
-    SceneGraphRenderer: { last?: { idle(): void } };
+    SceneGraphRenderer: { last?: { frame(): void } };
   };
 
 let beacons: string[];
@@ -84,7 +85,7 @@ type Setup = (
 
 /**
  * Mounts the anchor as SceneGraph would, with `app` as the app's start.
- * Returns the scene's idle and the video layer's input field.
+ * Returns the scene's first frame and the video layer's input field.
  */
 function mount(
   options: Parameters<typeof createAnchor>[1],
@@ -110,7 +111,7 @@ function mount(
     );
   });
   return {
-    idle: () => SceneGraphRenderer.last!.idle(),
+    frame: () => SceneGraphRenderer.last!.frame(),
     videoState: (state: string) =>
       setVideoEvent(JSON.stringify({ type: 'state', state, seq: ++seq })),
   };
@@ -119,7 +120,7 @@ function mount(
 test('by default the first frame completes the launch, once', () => {
   const scene = mount({});
   expect(beacons).toEqual([]);
-  scene.idle();
+  scene.frame();
   expect(beacons).toEqual(['AppLaunchComplete']);
   launchReady();
   expect(beacons).toEqual(['AppLaunchComplete']);
@@ -127,7 +128,7 @@ test('by default the first frame completes the launch, once', () => {
 
 test("launch: 'manual' waits for the app's launchReady()", () => {
   const scene = mount({ launch: 'manual' });
-  scene.idle();
+  scene.frame();
   expect(beacons).toEqual([]);
   launchDialog('start');
   launchDialog('end');
@@ -142,7 +143,7 @@ test("launch: 'manual' waits for the app's launchReady()", () => {
 
 test("launchReady({ after: 'playback' }) waits for the video layer to play", () => {
   const scene = mount({ launch: 'manual' });
-  scene.idle();
+  scene.frame();
   launchReady({ after: 'playback' });
   scene.videoState('buffering');
   expect(beacons).toEqual([]);
@@ -179,7 +180,7 @@ for (const mode of ['first-frame', 'manual'] as const)
       expect(reported).toHaveLength(1);
       expect(reported[0]).toMatch(/^ROKU_BOOT_ERROR .*could not start/);
       // A first frame (the error screen's) sends nothing more.
-      SceneGraphRenderer.last?.idle();
+      SceneGraphRenderer.last?.frame();
       launchReady();
       expect(beacons).toEqual(['AppLaunchComplete']);
     });
