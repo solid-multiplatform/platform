@@ -56,6 +56,7 @@ case "$system" in
     "$bin" --headless "$here/memory.js" read "$scratch/16mb.bin"
     "$bin" --headless "$here/memory.js" decode
     "$bin" --headless "$here/memory.js" copy
+    "$bin" --headless "$here/memory.js" photos
     "$bin" --headless "$here/memory.js" cancel
     ;;
 esac

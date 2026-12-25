@@ -7,7 +7,8 @@
 //   image): how many and the largest, against the source and the box;
 // - whether the renderer asks for display-size decodes
 //   (capabilities.images.decodeToSize) and its memoryInfo();
-// - the frame intervals while the wall scrolls and its posters load;
+// - the frame intervals while the wall scrolls and its posters load, and
+//   the CPU time the JavaScript thread takes a frame meanwhile;
 // - the process's peak and resident memory at the end;
 // - loaded and failed events.
 //
@@ -103,26 +104,36 @@ function scroll(from: number, to: number): Promise<number[]> {
   });
 }
 
-function memory(): Promise<{ peakMb: number; rssMb: number }> {
-  return new Promise((resolve, reject) =>
-    __solid.readText('/proc/self/status', (error, text) => {
-      if (error !== null) return reject(error);
-      const field = (name: string): number =>
-        Number(new RegExp(`^${name}:\\s+(\\d+) kB`, 'm').exec(text!)![1]) /
-        1024;
-      resolve({ peakMb: field('VmHWM'), rssMb: field('VmRSS') });
-    }),
+const proc = (file: string): Promise<string> =>
+  new Promise((resolve, reject) =>
+    __solid.readText(`/proc/${file}`, (error, text) =>
+      error === null ? resolve(text!) : reject(error),
+    ),
   );
+/** A number of /proc/self/status. */
+const status = async (name: string): Promise<number> =>
+  Number(
+    new RegExp(`^${name}:\\s+(\\d+)`, 'm').exec(await proc('self/status'))![1],
+  );
+/**
+ * The CPU time the JavaScript thread, the process's first, has had, in ms:
+ * unlike an interval it does not grow because other processes want the CPU.
+ */
+async function scriptCpuMs(): Promise<number> {
+  const pid = await status('Pid');
+  return Number((await proc(`self/task/${pid}/schedstat`)).split(' ')[0]) / 1e6;
 }
 
 async function run(): Promise<void> {
   // The first screen loads, then the wall goes by and comes back.
   await sleep(1500);
   const passes: number[][] = [];
+  const cpuBefore = await scriptCpuMs();
   const until = performance.now() + Number(seconds) * 1000;
   do {
     passes.push(await scroll(0, WALL - VIEW), await scroll(WALL - VIEW, 0));
   } while (performance.now() < until);
+  const cpuMs = (await scriptCpuMs()) - cpuBefore;
   // The first screen again, from the HTTP cache.
   await sleep(2000);
   const intervals = passes.flatMap((starts) =>
@@ -148,7 +159,9 @@ async function run(): Promise<void> {
       max: Math.max(...intervals),
     },
     over1_5: intervals.filter((gap) => gap > periodMs * 1.5).length,
-    ...(await memory()),
+    scriptCpuMsPerFrame: cpuMs / (intervals.length + 2),
+    peakMb: (await status('VmHWM')) / 1024,
+    rssMb: (await status('VmRSS')) / 1024,
   };
   console.log('POSTERS ' + JSON.stringify(result));
   __solid.exit(0);

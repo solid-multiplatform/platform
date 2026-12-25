@@ -11,6 +11,11 @@
 //                                as the `<img>` fallback of the host does:
 //                                the copies are the collector's own, so a
 //                                few of them at once, not all 40
+//   memory.js photos             200 decodes of a 3000 x 2000 PNG (24 MB of
+//                                pixels each), six at a time, each closed
+//                                when it arrives: resident memory ends where
+//                                it began, since freed pixels go back to the
+//                                system rather than to the allocator's heaps
 //   memory.js cancel             50 decodes of that PNG to 1024 x 1024,
 //                                each cancelled, every other one before it
 //                                can start and the rest 10 ms into it: none
@@ -107,6 +112,43 @@ function decodeLoop(started, copy) {
   );
 }
 
+function photoLoop(started) {
+  __solid.readFile(
+    __solid.appDir + '/fixtures/quadrants.png',
+    function (error, encoded) {
+      if (error) return fail(error);
+      var left = 200;
+      var running = 0;
+      function next() {
+        if (left === 0) {
+          if (running > 0) return;
+          return memory(function (now) {
+            check(
+              'resident memory ends within 32 MB of where it began',
+              now.rss - started.rss < 32,
+              Math.round(started.rss) +
+                ' MB, then ' +
+                Math.round(now.rss) +
+                ' MB',
+            );
+            finish(400, started);
+          });
+        }
+        left--;
+        running++;
+        __solid.decodeImage(encoded, {}, function (error, image) {
+          if (error) return fail(error);
+          check('decoded size', image.data.length === 24000000);
+          image.close();
+          running--;
+          next();
+        });
+      }
+      for (var i = 0; i < 6; i++) next();
+    },
+  );
+}
+
 function cancelLoop(started) {
   __solid.readFile(
     __solid.appDir + '/fixtures/solid-4096.png',
@@ -163,6 +205,7 @@ memory(function (started) {
   if (phase === 'read') readLoop(started);
   else if (phase === 'decode') decodeLoop(started, false);
   else if (phase === 'copy') decodeLoop(started, true);
+  else if (phase === 'photos') photoLoop(started);
   else if (phase === 'cancel') cancelLoop(started);
-  else fail('usage: memory.js read <file> | decode | copy | cancel');
+  else fail('usage: memory.js read <file> | decode | copy | photos | cancel');
 });

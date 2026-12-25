@@ -594,7 +594,18 @@ unsafe extern "C" fn cancel_decode(env: napi_env, info: napi_callback_info) -> n
     undefined(env)
 }
 
+/// Has the C library map a buffer of 1 MB or more on its own and unmap it
+/// when it is freed. By default glibc raises that size to the largest
+/// buffer it has seen freed (up to 32 MB), so after one image the next ones
+/// come from its heaps, which keep a freed image's pages resident.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn unmap_freed_pixels() {
+    unsafe { libc::mallopt(libc::M_MMAP_THRESHOLD, 1 << 20) };
+}
+
 pub unsafe fn install(env: napi_env, host: napi_value) {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    unmap_freed_pixels();
     let mut function = ptr::null_mut();
     napi_create_function(env, c"close".as_ptr(), NAPI_AUTO_LENGTH, close, ptr::null_mut(), &mut function);
     CLOSE.set(reference(env, function));
