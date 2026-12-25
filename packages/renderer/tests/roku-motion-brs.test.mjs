@@ -3,7 +3,7 @@
 // must not drift: every field, sub and request action named in the component's
 // .xml and .brs is in the model, and the other way round, and every request
 // field, state field and action the renderer sends (roku/motion/channel.ts) is
-// one the component has.
+// one the component and the model read.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -74,4 +74,17 @@ test('what the renderer sends is what the component reads', () => {
   for (const field of [...named, ...outputs]) assert.ok(field in fields, `${field} is no field of the component`);
   const sent = sorted([...channel.matchAll(/action: '(\w+)'/g)].map((match) => match[1]));
   assert.deepEqual(sent, brsActions());
+});
+
+test('the request fields the renderer sets are the ones the component and the model read', () => {
+  const set = sorted([
+    ...[...channel.matchAll(/\{ (serial), (action): op\.action \}/g)].flatMap((match) => [match[1], match[2]]),
+    ...[...channel.matchAll(/\brequest\.(\w+) =/g)].map((match) => match[1]),
+  ]);
+  const model = readFileSync(new URL('./fakes/solid-motion-group.mjs', import.meta.url), 'utf8');
+  const read = (source) => sorted([...source.matchAll(/\brequest\.(\w+)/g)].map((match) => match[1]));
+  // The baked curve (motion/curve.ts): keys, the bases and their weights, the time, the loop.
+  assert.deepEqual(set, ['a', 'action', 'b', 'from', 'key', 'loop', 'ms', 'serial', 'to', 'v']);
+  assert.deepEqual(read(brs), set);
+  assert.deepEqual(read(model), set);
 });
