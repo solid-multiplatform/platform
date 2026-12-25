@@ -41,8 +41,13 @@ import {
   enterFullscreen,
   exitFullscreen,
 } from '@solid-multiplatform/platform/media';
+import {
+  locale as sceneLocale,
+  useTextScale,
+} from '@solid-multiplatform/platform/i18n';
 import { request } from '@solid-multiplatform/platform/network';
 import { createPermissions } from '@solid-multiplatform/platform/permissions';
+import { bindPreferences } from '@solid-multiplatform/platform/preferences';
 import { SafeArea } from '@solid-multiplatform/platform/primitives';
 import {
   sensorAvailable,
@@ -278,6 +283,9 @@ export function mount(
         locale: config.getLocales().get(0).toLanguageTag(),
         fontScale: config.fontScale,
         density: config.densityDpi,
+        // What the scene has of them: the host updates both in place.
+        textScale: useTextScale(),
+        sceneLocale: sceneLocale(),
       };
     },
     // The software keyboard, raised by a native text field of the probe's
@@ -389,6 +397,7 @@ export function mount(
     },
     locale: () => peekService('locale')?.current(),
     colorScheme: () => peekService('colorScheme')?.current(),
+    preferences: () => peekService('preferences')?.get() ?? null,
     'colorScheme-subscribe': (_args, id) => {
       const record = recorder(id, {
         current: peekService('colorScheme')?.current(),
@@ -837,6 +846,9 @@ export function mount(
   scene.on('idle', () =>
     android.util.Log.i('SolidScene', 'idle ' + ++sceneIdles),
   );
+  // The system's text size and motion settings, as `mountApp` binds them
+  // for an app: this probe mounts itself.
+  const unbindPreferences = bindPreferences();
   // The window in one colour, edge to edge, and the safe area in another:
   // the driver finds both in a screenshot. Numbers, not "#rrggbbaa": the
   // generated webpack configuration does not convert colour strings.
@@ -847,7 +859,12 @@ export function mount(
       color={0x101820ff}
     >
       <SafeArea mode="margin" style={{ color: 0x1f6f5cff }} />
-      <text x={48} y={viewport().insets.safeArea.top + 48} color={0xffffffff}>
+      <text
+        x={48}
+        y={viewport().insets.safeArea.top + 48}
+        fontSize={Math.round(32 * useTextScale())}
+        color={0xffffffff}
+      >
         Android service probe
       </text>
     </view>
@@ -857,6 +874,7 @@ export function mount(
     for (const name of Array.from(subscriptions.keys())) stop(name);
     stopSession?.();
     restoreBars?.();
+    unbindPreferences();
     removeServices();
     dispose();
   };

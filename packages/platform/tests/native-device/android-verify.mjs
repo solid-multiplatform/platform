@@ -868,6 +868,43 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
         .map((event) => event.scheme)
         .join(', ')}; none after dispose`;
     },
+    async preferences() {
+      const current = await app.step('preferences');
+      expect(
+        typeof current?.textScale === 'number' &&
+          typeof current.reducedMotion === 'boolean',
+        'unexpected value ' + JSON.stringify(current),
+      );
+      if (shared)
+        return `${JSON.stringify(current)} (shared device: settings left alone)`;
+      // Font size and Remove animations, then the service's reading of them.
+      const saved = (key) => {
+        const value = tryShell(`settings get ${key}`).trim();
+        restoring(key, () =>
+          shell(
+            value === 'null' || value === ''
+              ? `settings delete ${key}`
+              : `settings put ${key} ${value}`,
+          ),
+        );
+        return Number(value);
+      };
+      const from = saved('system font_scale');
+      saved('global animator_duration_scale');
+      const scale = near(from, 1.3, 0.001) ? 1 : 1.3;
+      shell(`settings put system font_scale ${scale}`);
+      shell('settings put global animator_duration_scale 0');
+      const next = await until(
+        'the service read the new settings',
+        async () => {
+          const read = await app.step('preferences');
+          return near(read?.textScale, scale, 0.001) && read.reducedMotion
+            ? read
+            : false;
+        },
+      );
+      return `textScale ${current.textScale} -> ${next.textScale}, reducedMotion ${current.reducedMotion} -> ${next.reducedMotion}`;
+    },
     async audio() {
       // A focus stack entry names its owner as `-- pack: <package>`.
       const held = () => tryShell('dumpsys audio').includes(`pack: ${id}`);

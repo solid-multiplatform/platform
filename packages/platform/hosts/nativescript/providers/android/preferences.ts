@@ -2,6 +2,7 @@ import type {
   Preferences,
   PreferencesPort,
 } from '../../../../src/sdk/preferences.js';
+import { configurationOf, onConfigurationChanged } from './configuration.js';
 import { mainHandler, sdk, type AndroidApp } from './runtime.js';
 
 /** `Configuration.FONT_WEIGHT_ADJUSTMENT_UNDEFINED`. */
@@ -29,12 +30,13 @@ const same = (a: Preferences, b: Preferences): boolean =>
  * text, and reduced motion as an animator duration scale of 0 (Remove
  * animations).
  *
- * `subscribe` holds, only while it has listeners, a component callback on
- * the application (font scale and weight), content observers on the two
- * settings and, on API 34 and later, a contrast listener; a listener is
- * called when a value changed. An activity without `fontScale` in its
- * `configChanges` is recreated on a text size change: the app's next mount
- * reads it.
+ * `subscribe` holds, only while it has listeners, the application's shared
+ * configuration callback (`configuration.ts`: font scale and weight),
+ * content observers on the two settings and, on API 34 and later, a
+ * contrast listener; a listener is called when a value changed. The host's
+ * activity handles `fontScale` changes itself, so a text size change
+ * reaches the scene in place; a bold text change recreates the activity and
+ * the app's next mount reads it.
  */
 export function preferences(app: AndroidApp): PreferencesPort {
   const context = app.context;
@@ -61,7 +63,7 @@ export function preferences(app: AndroidApp): PreferencesPort {
     }
   };
   const get = (): Preferences => {
-    const config = context.getResources().getConfiguration();
+    const config = configurationOf(app);
     const result: Preferences = {
       // A Java float: 1.3 arrives as 1.2999999523162842.
       textScale: Math.round(config.fontScale * 1000) / 1000,
@@ -92,11 +94,7 @@ export function preferences(app: AndroidApp): PreferencesPort {
   };
   const start = (): (() => void) => {
     last = get();
-    const callbacks = new android.content.ComponentCallbacks({
-      onConfigurationChanged: changed,
-      onLowMemory() {},
-    });
-    context.registerComponentCallbacks(callbacks);
+    const stopConfiguration = onConfigurationChanged(app, changed);
     Observer ??= android.database.ContentObserver.extend({
       onChange: () => settingChanged?.(),
     });
@@ -118,7 +116,7 @@ export function preferences(app: AndroidApp): PreferencesPort {
     }
     return () => {
       if (settingChanged === changed) settingChanged = undefined;
-      context.unregisterComponentCallbacks(callbacks);
+      stopConfiguration();
       resolver().unregisterContentObserver(observer);
       if (contrast) uiMode().removeContrastChangeListener(contrast);
     };

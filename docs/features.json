@@ -674,12 +674,12 @@
             },
             "android": {
               "status": "preview",
-              "note": "Font scale, bold text (API 31+) and contrast from the `preferences` service (`hosts/nativescript/providers/android/preferences.ts`), at start and on every change. The activity is recreated on a font-scale change (its `configChanges` do not list `fontScale`). Tested with stand-ins in jsdom; not run on an emulator yet. No primitive reads `useBoldText()` yet."
+              "note": "Font scale, bold text (API 31+) and contrast from the `preferences` service (`hosts/nativescript/providers/android/preferences.ts`), applied at launch and on every change. The activity handles `fontScale` changes itself, so the text grows in place; a bold text change recreates it. The probe's `activityRecreation` check (`packages/platform/tests/native-device/android-viewport.mjs`) saw the scene text grow at font scale 1.3 on phone and TV emulators with the launcher's earlier font-scale binding; it has not been re-run on this provider, and no CI job runs it. No primitive reads `useBoldText()` yet."
             },
             "android-tv": {
               "status": "device",
               "evidence": "docs/evidence/2026-12-24-android-tv-preferences.md (API 36 TV emulator: font scale 1.5 at launch, then 1.3 and 1 while running, reached `useTextScale()` and resized the theme's title text)",
-              "note": "Bold text and contrast were not changed on the device (jsdom stand-ins only). No primitive reads `useBoldText()` yet."
+              "note": "The activity handles `fontScale` changes itself. Bold text and contrast were not changed on the device (jsdom stand-ins only). No primitive reads `useBoldText()` yet."
             },
             "ios": {
               "status": "preview",

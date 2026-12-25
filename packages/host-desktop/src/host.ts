@@ -30,7 +30,7 @@ import {
   updateViewport,
   zeroInsets,
 } from '@solid-multiplatform/platform/viewport';
-import { backKeys } from './back.js';
+import { backKeys, isBackButton } from './back.js';
 import { desktopEditors } from './editor.js';
 import { onNative } from './events.js';
 import type { FieldStyle } from './field.jsx';
@@ -38,7 +38,6 @@ import { KeySource, keyboardEvent } from './keys.js';
 import { DesktopPlatform, windowMetrics } from './platform.js';
 import { desktopPointers } from './pointer.js';
 import { desktopSemantics } from './semantics.js';
-import { primaryModifier } from './services/device.js';
 import { desktopServices } from './services/manifest.js';
 import { reportReducedMotion } from './services/preferences.js';
 import {
@@ -267,7 +266,7 @@ export function launchDesktop(
   const motion = motionReader();
   if (motionAtStart === undefined) motion.read();
   const stopScheme = bindColorScheme();
-  const editors = desktopEditors(primaryModifier(), options.field);
+  const editors = desktopEditors(__solid.system.info().os, options.field);
   // Nothing native starts for it until the app registers a node.
   const semantics = desktopSemantics();
   // The router's stack: a desktop window has no browser history. Back
@@ -314,9 +313,9 @@ export function launchDesktop(
     onNative('expose', () =>
       (getRenderer() as SceneRenderer | undefined)?.requestRender(),
     ),
-    // The mouse's back button (X1), on its release as browsers act on it.
+    // The mouse's back button, on its release as browsers act on it.
     onNative('pointerup', (event) => {
-      if (event.pointerType === 'mouse' && event.button === 3) back.handle();
+      if (isBackButton(event)) back.handle();
     }),
     // The user, or the app's own title bar, asked to close the window: the
     // app may keep it open.

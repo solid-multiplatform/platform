@@ -8,6 +8,7 @@
 import { GridLayout } from '@nativescript/core';
 import { getRenderer } from '@solid-multiplatform/platform';
 import { Cutout } from '@solid-multiplatform/renderer/webgl/shaders';
+import { sceneToHost } from './scene-units.mjs';
 
 /**
  * Shows or hides the scene. A SurfaceView canvas (Android) hides the
@@ -61,9 +62,7 @@ export function nativeVideoSurface(root, canvas) {
           container.width = '100%';
           container.height = '100%';
         } else if (placed) {
-          // Scene units to the layout's own (density-independent) units: one
-          // to one on a phone, half on a 1920-unit TV stage drawn at 960 dp.
-          const scale = root.getActualSize().width / getRenderer().root.w;
+          const scale = sceneToHost(root, getRenderer);
           container.marginLeft = placed.x * scale;
           container.marginTop = placed.y * scale;
           container.width = placed.width * scale;
