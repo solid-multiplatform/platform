@@ -170,6 +170,37 @@ Then use the family name:
 The DOM backend used by unit tests takes web fonts instead:
 `{ fontFamily, fontUrl }`.
 
+## Characters a font lacks
+
+An atlas holds the characters it was made with. In a browser and on browser TVs
+the WebGL backend draws any other character with a system font, so a Japanese or
+Russian title needs no atlas of its own:
+
+- The character is drawn once, in the renderer's `fallbackFontFamily` (a CSS
+  font list, `'sans-serif'` by default) and the weight of the font it stands in
+  for. It then scales, clips and takes `color` like any other glyph.
+- A frame draws a few new characters at most (16, or about 3 ms). A text with
+  more has its size and its lines at once, and the characters still to come
+  appear over the next frames. Nothing runs once they are drawn.
+- A font in the list that the page loads itself must be loaded before the text
+  is laid out.
+- Characters are drawn one by one, left to right. Arabic letters are not joined,
+  Hebrew and Arabic are not reordered, and scripts whose letters combine, such
+  as Devanagari, are not shaped.
+- Colour emoji are blank and keep their room. A development build warns once for
+  each character it cannot draw.
+
+```tsx
+startApp(webHost(), App, {
+  renderer: { fallbackFontFamily: "'Noto Sans JP', sans-serif" },
+});
+```
+
+`renderer.capabilities.textFallback` says whether the backend does this. It is
+false on Android, iOS, tvOS and desktop, where such a character is blank, and on
+Roku, where text is drawn with the app's own font files. Put the characters
+those targets need in the atlas or the font file.
+
 ## Rich text with measured wrapping
 
 Use `RichText` when one paragraph needs several fonts or colours. Give it a width in scene units. The component measures the spans, wraps them together, then draws the resulting runs. The container defaults to the measured height. Set `maxLines` and `ellipsis` for a compact preview, or use `onLayout` to place another control below the result.

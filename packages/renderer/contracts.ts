@@ -703,6 +703,13 @@ export interface SceneCapabilities {
   readonly compositorProps: readonly (keyof SceneAnimatableProps)[];
   /** What the backend does of the image contract. Absent: it predates it. */
   readonly images?: SceneImageCapabilities;
+  /**
+   * A glyph the font lacks draws from a system font: a title in any script
+   * the system can draw reads the same here as on a backend that draws text
+   * with the system's text stack. False: it draws as the font's fallback
+   * glyph (a space in a production build).
+   */
+  readonly textFallback: boolean;
 }
 
 /** Renderer events. `idle` fires when a frame ends with nothing left to draw. */

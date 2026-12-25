@@ -24,6 +24,7 @@ import {
   applyProfile,
   CORE_PROFILES,
   safeAreaOf,
+  type Edges,
   type Profile,
   type ProfileId,
 } from './profiles.ts';
@@ -35,6 +36,10 @@ export interface AuditScreenOptions {
   root?: ElementNode;
   rules?: OverflowAuditOptions['rules'];
   tolerance?: number;
+  /** The platform's least target (44 on iOS, 48 on Android): turns on `small-target`. */
+  minTarget?: number;
+  /** Where text and targets must stay; default the profile's safe area (`safeAreaOf`). */
+  safe?: Edges;
 }
 
 /** Audits the mounted scene at rest. */
@@ -48,9 +53,10 @@ export function auditScreen(o: AuditScreenOptions = {}): OverflowReport {
       width: p?.width ?? current.width,
       height: p?.height ?? current.height,
     },
-    safe: p === undefined ? current.insets.safeArea : safeAreaOf(p),
+    safe: o.safe ?? (p === undefined ? current.insets.safeArea : safeAreaOf(p)),
     rules: o.rules,
     tolerance: o.tolerance,
+    minTarget: o.minTarget,
   });
 }
 
@@ -103,6 +109,10 @@ export interface OverflowMatrixOptions {
   /** Describe each profile's size without resizing the scene (`applyProfile`). */
   fixedScene?: boolean;
   rules?: OverflowAuditOptions['rules'];
+  /** `auditScreen`'s: the least target at every profile of the run. */
+  minTarget?: number;
+  /** `auditScreen`'s `safe` at each profile (a platform's title-safe zone). */
+  safe?: (p: Profile) => Edges;
   settle?: () => Promise<void>;
 }
 
@@ -139,7 +149,15 @@ export async function runOverflowMatrix(
         await entry.act();
         await settle();
       }
-      reports.set(p.id, auditScreen({ profile: p, rules: o.rules }));
+      reports.set(
+        p.id,
+        auditScreen({
+          profile: p,
+          rules: o.rules,
+          minTarget: o.minTarget,
+          safe: o.safe?.(p),
+        }),
+      );
     } finally {
       // Disposes and removes what the entry left at the root (the unit
       // project shares one scene).

@@ -24,6 +24,8 @@
  * - AOSP frameworks/native VelocityTracker.cpp `ASSUME_POINTER_STOPPED_TIME`
  *   40 ms and frameworks/base ScrollView.java ACTION_DOWN (primary): a
  *   stopped finger releases at rest; a touch-down stops momentum.
+ * - The UIKit documentation, `UIScrollView.isPagingEnabled` (primary): a
+ *   paging scroll view "stops on multiples of the scroll view's bounds".
  */
 import { gates, isGated } from './provenance.mjs';
 import {
@@ -42,6 +44,13 @@ const DECODE =
 const HEADER = 'UIKit SDK header UIScrollView.h';
 const REPLICA =
   "Telegram-iOS CoreList CoreListDemo/ScrollPhysics, the decode's replica of UIScrollView";
+const PAGING_DOC = 'UIKit documentation, UIScrollView';
+
+/**
+ * Traces store times to the microsecond (format.mjs makeTrace): a time read
+ * back is that of the frame or the arrival it was made from within this, ms.
+ */
+const TRACE_TIME = 1e-3;
 
 /** Every constant the model uses. */
 export const constants = Object.freeze({
@@ -63,6 +72,11 @@ export const constants = Object.freeze({
   stoppedAfterMs: 40,
   /** A release at or above this speed counts toward repeated-flick acceleration. */
   fastScrollSpeed: 0.6,
+  /**
+   * How long a touch inside a scroll view waits before its content sees it
+   * (`delaysContentTouches`), in ms: provisional, the length is undocumented.
+   */
+  pressDelayMs: 150,
 });
 
 /** @type {Record<string, Provenance>} */
@@ -229,6 +243,71 @@ export const components = Object.freeze({
         source: DECODE,
         at: '§7 UIScrollViewPanGestureRecognizer directional lock 20/70 degrees',
         note: 'decoded; agrees for a drag within 20 degrees of an axis',
+      },
+    ],
+  },
+  'pan-hysteresis': {
+    grade: 'provisional',
+    cite: [
+      {
+        source: DECODE,
+        at: 'open question: UIPanGestureRecognizer hysteresis',
+        note: 'whether UIScrollView keeps the touched point under the finger once its pan begins, or lags it by the hysteresis as AOSP ScrollView does (it subtracts TOUCH_SLOP), is undecoded: modelled without a lag, awaiting a trace',
+      },
+    ],
+  },
+  'press-delay': {
+    grade: 'provisional',
+    cite: [
+      {
+        source: 'UIKit documentation, UIScrollView (Overview)',
+        at: 'delaysContentTouches',
+        note: '"it temporarily intercepts a touch-down event by starting a timer": the behaviour is documented, its length is not; 150 ms awaits a trace',
+      },
+    ],
+  },
+  'page-stride': {
+    grade: 'primary',
+    cite: [
+      {
+        source: PAGING_DOC,
+        at: 'isPagingEnabled',
+        note: '"the scroll view stops on multiples of the scroll view\'s bounds when the user scrolls": a page is one viewport long',
+      },
+    ],
+  },
+  'page-target': {
+    grade: 'primary',
+    cite: [
+      {
+        source: 'WWDC 2018 session 803 "Designing Fluid Interfaces"',
+        at: 'project(initialVelocity:decelerationRate:)',
+        note: 'a release that ends on one of several targets goes to the target nearest its projection at the normal deceleration rate: the page nearest the projected end',
+      },
+      {
+        source: DECODE,
+        at: '§5 paging snap',
+        note: 'target = round(projected / stride) * stride, clamped to the bounds',
+      },
+    ],
+  },
+  'page-limit': {
+    grade: 'provisional',
+    cite: [
+      {
+        source: DECODE,
+        at: 'open question: _getPagingDecelerationOffset',
+        note: "a release moves at most one page from the page the touch went down on: what iOS users see, neither documented nor in the decode's target, awaiting a trace",
+      },
+    ],
+  },
+  'page-curve': {
+    grade: 'provisional',
+    cite: [
+      {
+        source: DECODE,
+        at: 'open question: _getPagingDecelerationOffset',
+        note: 'how UIKit flies to a page is undecoded: the snap curve (an exponential that lands on the page), awaiting a trace',
       },
     ],
   },
@@ -513,18 +592,40 @@ function integrate(x, v, min, max, o) {
 
 /**
  * A snap release (provisional curve): toward the slot nearest UIKit's
- * projected target, on an exponential that lands on it; from rest, or a
- * slot behind the release, a glide at the fast rate.
+ * projected target.
  * @param {number} x @param {number} v @param {number} min @param {number} max @param {number} slot
  */
 function snapFlight(x, v, min, max, slot) {
-  /** @type {Set<string>} */
-  const used = new Set(['snap-target', 'snap-curve']);
   const projected = x + projectedDistance(v);
   const target = Math.min(
     max,
     Math.max(min, Math.round(projected / slot) * slot),
   );
+  return glide(x, v, target, new Set(['snap-target', 'snap-curve']));
+}
+
+/**
+ * A paging release: toward the page nearest the projected end, at most one
+ * page from `from`, the page the touch went down on (provisional limit),
+ * on the snap curve (provisional).
+ * @param {number} x @param {number} v @param {number} min @param {number} max
+ * @param {number} stride @param {number} from
+ */
+function pageFlight(x, v, min, max, stride, from) {
+  const used = new Set(['page-stride', 'page-target', 'page-curve']);
+  const nearest = Math.round((x + projectedDistance(v)) / stride);
+  const page = Math.min(from + 1, Math.max(from - 1, nearest));
+  if (page !== nearest) used.add('page-limit');
+  return glide(x, v, Math.min(max, Math.max(min, page * stride)), used);
+}
+
+/**
+ * The flight to a snap target or a page: an exponential that lands on it
+ * (provisional); from rest, or a target behind the release, a glide at the
+ * fast rate.
+ * @param {number} x @param {number} v @param {number} target @param {Set<string>} used
+ */
+function glide(x, v, target, used) {
   const distance = target - x;
   const flies =
     Math.abs(v) >= constants.minimumFling &&
@@ -560,11 +661,18 @@ function snapFlight(x, v, min, max, slot) {
  * What a UIScrollView does with `script`: the content offset at any time on
  * the script's clock. `frames` are the display frames the input arrives on
  * (null: each sample arrives at its event time), `hz` the display's maximum
- * rate (the hand-off frame).
+ * rate (the hand-off frame). `arrivals` gives the time each sample reached
+ * the app instead (harness B records them), one per sample. `slop` > 0: a
+ * touch's drag starts at its first sample farther than that from where it
+ * went down, and moves the content from there (the recognizer's
+ * hysteresis, as the implementation applied it: an input condition, like
+ * the arrivals); a touch that never leaves it is a tap. `paging` (or the
+ * script's `layout.paging`): releases go to a page one viewport long.
  * @param {GestureScript} s
  * @param {{
  *   content?: number, viewport?: number, start?: number, snap?: number,
  *   frames?: number[] | null, hz?: number, bounces?: boolean, rate?: number,
+ *   arrivals?: number[], slop?: number, paging?: boolean,
  * }} [o]
  * @returns {ScrollReference}
  */
@@ -573,13 +681,18 @@ export function simulate(s, o = {}) {
   const viewport = o.viewport ?? s.layout.viewport;
   const start = o.start ?? s.layout.start;
   const slot = o.snap ?? s.layout.snap ?? 0;
+  const paging = o.paging ?? s.layout.paging ?? false;
   const bounces = o.bounces ?? true;
   const rate = o.rate ?? constants.decelerationRate;
   const hz = o.hz ?? 60;
   const frame = 1000 / hz;
   const min = 0;
   const max = Math.max(0, content - viewport);
-  const when = arrivals(s, o.frames ?? null);
+  if (o.arrivals !== undefined && o.arrivals.length !== s.samples.length)
+    throw new Error(
+      `uikit-scroll: ${o.arrivals.length} arrivals for the ${s.samples.length} samples of ${s.id}`,
+    );
+  const when = o.arrivals ?? arrivals(s, o.frames ?? null);
   /** @type {Set<string>} */
   const used = new Set();
   /** @type {[number, string][]} */
@@ -593,14 +706,11 @@ export function simulate(s, o = {}) {
    */
   /** @type {Segment[]} */
   const timeline = [{ t: -Infinity, value: start }];
-  /**
-   * Traces store times to the microsecond (format.mjs makeTrace): a sample
-   * read at a frame's rounded time still sees what arrived on that frame.
-   * @param {number} t
-   */
+  /** What a frame at `t` draws: all that arrived by it. @param {number} t */
   const segmentAt = (t) => {
     let found = /** @type {Segment} */ (timeline[0]);
-    for (const segment of timeline) if (segment.t <= t + 1e-3) found = segment;
+    for (const segment of timeline)
+      if (segment.t <= t + TRACE_TIME) found = segment;
     return found;
   };
   /** @param {number} t */
@@ -632,10 +742,17 @@ export function simulate(s, o = {}) {
     return shown;
   };
 
+  const slop = o.slop ?? 0;
   let anchorOffset = start;
   let anchorPos = 0;
   let lastMoveAt = -Infinity;
   let moved = false;
+  // The touch's drag has begun (it left the slop); where it went down.
+  let dragging = false;
+  let downPos = 0;
+  let downCross = 0;
+  // The page the content showed when the touch went down (paging).
+  let downPage = 0;
   // Fast releases caught in flight in a row (decode §4, repeated flicks).
   let streak = 0;
   /** @param {number} pos */
@@ -655,10 +772,16 @@ export function simulate(s, o = {}) {
     if (x.phase === 'down') {
       events.push([t, 'down']);
       // A touch-down stops the content where it is drawn: on the frame the
-      // screen shows when the touch arrives.
+      // screen shows when the touch arrives. A flight no frame has drawn yet
+      // (released and caught between two frames) is stopped where the finger
+      // left the content: its first step is the next frame's.
       const shown = shownAt(t);
-      const caught = movingAt(shown);
-      const value = valueAt(caught ? shown : t);
+      const flown = /** @type {Segment} */ (timeline[timeline.length - 1]);
+      const undrawn = 'flight' in flown && shown + TRACE_TIME < flown.t;
+      const caught = undrawn || movingAt(shown);
+      const value = undrawn
+        ? /** @type {{ value: number }} */ (timeline[timeline.length - 2]).value
+        : valueAt(caught ? shown : t);
       if (caught) {
         const edge = value < min ? min : value > max ? max : undefined;
         used.add(edge === undefined ? 'catch' : 'catch-out-of-bounds');
@@ -675,12 +798,23 @@ export function simulate(s, o = {}) {
         anchorOffset = value;
       }
       timeline.push({ t, value });
+      downPage = Math.round(value / viewport);
       anchorPos = x.pos;
       lastMoveAt = x.t;
       moved = false;
+      dragging = slop <= 0;
+      downPos = x.pos;
+      downCross = x.cross ?? 0;
       return;
     }
     if (x.phase === 'move') {
+      if (!dragging) {
+        if (Math.hypot(x.pos - downPos, (x.cross ?? 0) - downCross) <= slop)
+          return;
+        // The drag starts here: the content moves from this sample on.
+        dragging = true;
+        anchorPos = x.pos;
+      }
       used.add('drag');
       timeline.push({ t, value: dragged(x.pos) });
       lastMoveAt = x.t;
@@ -690,21 +824,25 @@ export function simulate(s, o = {}) {
     // A release: up, or cancel, which UIKit releases the same way (decode §3).
     events.push([t, x.phase === 'cancel' ? 'cancel' : 'release']);
     if (x.phase === 'cancel') used.add('cancel');
-    const value = dragged(x.pos);
+    // A touch that never left the slop is a tap: the content stays.
+    const tap = !dragging;
+    const value = dragged(tap ? anchorPos : x.pos);
     timeline.push({ t, value });
     // The content moves against the finger.
-    let v = -(x.v ?? 0);
+    let v = tap ? 0 : -(x.v ?? 0);
     if (moved && v === 0 && x.t - lastMoveAt > constants.stoppedAfterMs)
       used.add('stopped-pointer');
     if (v !== 0) used.add('minimum-fling');
     if (Math.abs(v) < constants.minimumFling) v = 0;
     streak = Math.abs(v) >= constants.fastScrollSpeed ? streak + 1 : 0;
     const outside = value < min || value > max;
-    if (!outside && v === 0 && slot === 0) return;
+    if (!outside && v === 0 && slot === 0 && !paging) return;
     const flight =
-      slot > 0 && !outside
-        ? snapFlight(value, v, min, max, slot)
-        : integrate(value, v, min, max, { bounces, rate });
+      outside || (slot === 0 && !paging)
+        ? integrate(value, v, min, max, { bounces, rate })
+        : paging
+          ? pageFlight(value, v, min, max, viewport, downPage)
+          : snapFlight(value, v, min, max, slot);
     for (const id of flight.used) used.add(id);
     // The hand-off: at release the integrator steps one display frame at once.
     used.add('handoff');
@@ -732,11 +870,23 @@ export function simulate(s, o = {}) {
 /**
  * The reference for an implementation trace of a gesture script
  * (`compare.mjs --model uikit-scroll`): the trace names its `script`; its
- * `meta` gives the display rate (`hz`, `drops`), the harness (`'A'` arrives
- * input on frames) and the layout, which `layout` overrides. A trace of the
- * cross axis (`meta.track === 'cross'`) is compared with 0: the axis lock.
+ * `meta` gives the display rate (`hz`, `drops`), the harness and the layout,
+ * which `layout` overrides. Harness `'A'` arrives input on the frames of
+ * `hz` and `drops`. Harness `'B'` (real input, traces/touch.ts) gives the
+ * frames the browser drew (the trace's own sample times) and
+ * `meta.arrivals`, the time each script sample reached the scene, so the
+ * model answers the input the browser delivered, when it delivered it. Its
+ * `meta.slop` is the scene recognizer's: each drag starts where the scene's
+ * did (`simulate`'s `slop`). `followFromDown` instead takes each drag from
+ * where the finger went down, as if UIKit's content kept the touched point
+ * under the finger: that judges the hysteresis, which is undecoded, so it
+ * reports only (component `pan-hysteresis`). A trace of the cross axis
+ * (`meta.track === 'cross'`) is compared with 0: the axis lock.
  * @param {import('../traces/format.mjs').Trace} trace
- * @param {{ layout?: { content?: number, viewport?: number, start?: number }, bounces?: boolean }} [o]
+ * @param {{
+ *   layout?: { content?: number, viewport?: number, start?: number },
+ *   bounces?: boolean, followFromDown?: boolean,
+ * }} [o]
  * @returns {ScrollReference}
  */
 export function referenceFor(trace, o = {}) {
@@ -764,14 +914,31 @@ export function referenceFor(trace, o = {}) {
           trace.samples[trace.samples.length - 1]
         )[0]
       : 0;
+  const real = meta.harness === 'B';
   const frames =
     meta.harness === 'A'
       ? frameTimes(
           { hz, drops: /** @type {Drops | null} */ (meta.drops ?? null) },
           Math.max(lastT, s.samples[s.samples.length - 1]?.t ?? 0) + 1000,
         )
-      : null;
-  return simulate(s, {
+      : real
+        ? trace.samples.map(([t]) => t)
+        : null;
+  /** @type {number[] | undefined} */
+  let arrived;
+  if (real) {
+    const a = meta.arrivals;
+    if (
+      !Array.isArray(a) ||
+      !a.every((x) => typeof x === 'number' && Number.isFinite(x))
+    )
+      throw new Error(
+        `uikit-scroll: harness B trace ${trace.id} has no meta.arrivals (one time per script sample)`,
+      );
+    arrived = a;
+  }
+  const slop = typeof meta.slop === 'number' ? meta.slop : 0;
+  const reference = simulate(s, {
     content: o.layout?.content ?? meta.content,
     viewport: o.layout?.viewport ?? meta.viewport,
     start: o.layout?.start ?? meta.start,
@@ -779,5 +946,14 @@ export function referenceFor(trace, o = {}) {
     frames,
     hz,
     bounces: o.bounces,
+    arrivals: arrived,
+    slop: o.followFromDown ? 0 : slop,
   });
+  if (!o.followFromDown || slop <= 0) return reference;
+  const components = [...reference.components, 'pan-hysteresis'].sort();
+  return {
+    ...reference,
+    components,
+    gated: gates(owner.provenance.grade) && isGated(owner, components),
+  };
 }

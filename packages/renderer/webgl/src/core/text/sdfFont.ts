@@ -56,7 +56,10 @@ export type KerningTable = Record<
  * pair (-1 when it starts none, or its id is 0, which 1.10 read as no
  * glyph before), and `kern`, its row when it is the second glyph of one,
  * or null: by the first glyph's column, where the pair's amount is in the
- * font's `kernAmounts`, 0 where the two make no pair.
+ * font's `kernAmounts`, 0 where the two make no pair. `texture` is 0 for a
+ * glyph of the font's atlas (or one without ink), GLYPH_UNDRAWN for one the
+ * glyph source has measured but not drawn yet, else the glyph page (a
+ * texture record id, never 0) it was drawn onto, its UVs there.
  */
 export class GlyphRecord {
   readonly xadvance: number;
@@ -70,6 +73,7 @@ export class GlyphRecord {
   readonly v2: number;
   readonly kernColumn: number;
   readonly kern: KerningRow | null;
+  readonly texture: number;
 
   constructor(
     glyph: SdfGlyph,
@@ -77,6 +81,7 @@ export class GlyphRecord {
     kern: KerningRow | null,
     invAtlasWidth: number,
     invAtlasHeight: number,
+    texture = 0,
   ) {
     this.xadvance = glyph.xadvance;
     this.xoffset = glyph.xoffset;
@@ -91,7 +96,34 @@ export class GlyphRecord {
     this.v2 = v + glyph.height * invAtlasHeight;
     this.kernColumn = kernColumn;
     this.kern = kern;
+    this.texture = texture;
   }
+}
+
+/** GlyphRecord.texture: the glyph has its advance, but its ink is not drawn yet. */
+export const GLYPH_UNDRAWN = -1;
+
+/**
+ * Where a font finds a glyph its atlas lacks (GlyphFallback), in two steps:
+ * its advance when text is measured, so a text's geometry is final from its
+ * first layout, and its ink when a layout places it, as time allows.
+ */
+export interface GlyphSource {
+  /**
+   * The glyph for `code`, which `font`'s tables lack, with its advance and
+   * no ink yet (GLYPH_UNDRAWN). It is put in the tables (setGlyph), so this
+   * is asked once per font and code point, from the measure and layout
+   * loops' missing-glyph branch (missingGlyph). Null: no system font here.
+   */
+  glyph(font: SdfFont, code: number): GlyphRecord | null;
+  /**
+   * `glyph` (GLYPH_UNDRAWN) with its ink, which the tables then hold;
+   * `glyph` itself, with `incomplete` set, when this frame has no time left
+   * to draw it: the layout is made again later. The advance never changes.
+   */
+  draw(font: SdfFont, code: number, glyph: GlyphRecord): GlyphRecord;
+  /** A glyph of this layout had to wait: layoutText clears and reads it. */
+  incomplete: boolean;
 }
 
 /** A kerning row: Uint32Array for a font of 65536 pairs or more. */
@@ -132,6 +164,16 @@ export interface SdfFont {
    * has been given for (warnMissingGlyph). Null in production.
    */
   readonly missing: Set<number> | null;
+  /**
+   * What draws a glyph the atlas lacks (the renderer's GlyphFallback, set
+   * when the font is loaded); null: the fallback glyph stands in.
+   */
+  glyphSource: GlyphSource | null;
+  /**
+   * The tables hold a glyph of `glyphSource`'s. Until then every glyph is
+   * the atlas's, and layoutText reads no glyph's texture.
+   */
+  hasSourceGlyphs: boolean;
 }
 
 /**
@@ -317,15 +359,60 @@ export function parseSdfFont(
     fallback: pages[0]![FALLBACK_GLYPH]!,
     kernAmounts,
     missing: isProductionEnvironment === true ? null : new Set<number>(),
+    glyphSource: null,
+    hasSourceGlyphs: false,
   };
 }
 
 /**
+ * Put `glyph`, the glyph source's, in `font`'s tables as the glyph of
+ * `code`: the measure and layout loops find it from now on.
+ */
+export function setGlyph(
+  font: SdfFont,
+  code: number,
+  glyph: GlyphRecord,
+): void {
+  if (code > 0xffff) {
+    font.astral.set(code, glyph);
+  } else {
+    const pages = font.pages;
+    let page = pages[code >> 8]!;
+    if (page === EMPTY_PAGE) {
+      page = EMPTY_PAGE.slice();
+      pages[code >> 8] = page;
+    }
+    page[code & 255] = glyph;
+  }
+  font.hasSourceGlyphs = true;
+}
+
+/**
+ * The glyph for `code`, which `font`'s tables lack: the measure and layout
+ * loops' missing-glyph branch. The glyph source's, else the fallback glyph,
+ * which a development build warns about (warnMissingGlyph); null when the
+ * font has no fallback either.
+ */
+export function missingGlyph(font: SdfFont, code: number): GlyphRecord | null {
+  const source = font.glyphSource;
+  if (source !== null) {
+    const glyph = source.glyph(font, code);
+    if (glyph !== null) {
+      return glyph;
+    }
+  }
+  if (isProductionEnvironment === false) {
+    warnMissingGlyph(font, code);
+  }
+  return font.fallback;
+}
+
+/**
  * Development builds: warn, once per font and code point, that the font's
- * atlas has no glyph for `code`, which then draws as the fallback ('?'
- * here, a space in production). The measure and layout loops call it
- * behind `isProductionEnvironment === false`, a build-time constant, so a
- * production build has neither the call nor the set.
+ * atlas has no glyph for `code` and no system font drew one, so it is
+ * blank in production. Called behind `isProductionEnvironment === false`, a
+ * build-time constant, so a production build has neither the call nor the
+ * set.
  */
 export function warnMissingGlyph(font: SdfFont, code: number): void {
   const missing = font.missing;
@@ -343,9 +430,10 @@ export function warnMissingGlyph(font: SdfFont, code: number): void {
       : String.fromCharCode(code);
   console.warn(
     `Font ${font.name} has no glyph for U+${'0000'.slice(hex.length)}${hex} ` +
-      `${JSON.stringify(char)}: it draws as '?', and as a space in production ` +
-      "builds. Add it to the font's MSDF atlas (packages/platform/scripts/" +
-      'sdf-atlas.mjs adds glyphs from a TTF).',
+      `${JSON.stringify(char)}, and no system font drew one (this host has ` +
+      'no glyph fallback, or the glyph is in colour): it is blank in ' +
+      "production builds. Add it to the font's MSDF atlas " +
+      '(packages/platform/scripts/sdf-atlas.mjs adds glyphs from a TTF).',
   );
 }
 
@@ -449,10 +537,7 @@ export function measureRange(
     }
     let glyph: GlyphRecord | null = pages[code >> 8]![code & 255]!;
     if (glyph === null) {
-      if (isProductionEnvironment === false) {
-        warnMissingGlyph(font, code);
-      }
-      glyph = font.fallback;
+      glyph = missingGlyph(font, code);
       if (glyph === null) {
         return 0;
       }
@@ -483,10 +568,7 @@ export function measureRange(
       glyph = pages[code >> 8]![code & 255]!;
     }
     if (glyph === null) {
-      if (isProductionEnvironment === false) {
-        warnMissingGlyph(font, code);
-      }
-      glyph = font.fallback;
+      glyph = missingGlyph(font, code);
       if (glyph === null) {
         continue;
       }
