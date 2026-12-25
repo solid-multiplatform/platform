@@ -80,7 +80,7 @@ export default function App() {
 }
 ```
 
-- `Screen` fills the viewport, keeps its children inside the safe area and above the software keyboard, and stacks them. No coordinates and no viewport arithmetic: the same file runs on a TV, in a browser window and on a phone.
+- `Screen` fills the viewport, keeps its children inside the safe area and the focused one above the software keyboard, and stacks them. No coordinates and no viewport arithmetic: the same file runs on a TV, in a browser window and on a phone.
 - `Button` is as wide as its label. A remote's OK key, Enter, a mouse click and a tap all call `onPress`, and a screen reader sees a button with that label.
 - `List` moves focus through its items with the arrow keys and reports the one that was activated.
 - `usePlugins` gives the plugins of the target being built. Nothing is passed into `App`.

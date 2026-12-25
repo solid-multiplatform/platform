@@ -16,6 +16,7 @@ import {
   currentDisplayRefreshRate,
   display,
 } from '../nativescript/providers/android/display.ts';
+import { ensureHttpCache } from '../nativescript/providers/android/http-cache.ts';
 import type { AndroidApp } from '../nativescript/providers/android/runtime.ts';
 
 let surface: Canvas;
@@ -120,6 +121,7 @@ export class AndroidPlatform extends TvPlatform {
         url.startsWith('file:') ? url.split(/[?#]/)[0]! : url,
         type,
       );
+    ensureHttpCache(Application.android.context);
     const response = await Http.request({ url, method: 'GET', timeout: 20000 });
     if (response.statusCode < 200 || response.statusCode >= 300)
       throw new Error(

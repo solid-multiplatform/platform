@@ -1036,19 +1036,30 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; a routed GET gives its status, headers and body; a 404 resolves)"
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; a routed GET gives its status, headers and body; a 404 resolves; a response held 3 s rejects with TimeoutError at timeoutMs 300 and with AbortError at once on abort)",
+              "note": "The deadline, abort, redirect and header rules are also tested on every host's provider with its platform faked: packages/platform/tests/request-conformance.test.ts."
             },
             "tizen,webos,vizio,ps4,desktop-windows,desktop-macos": {
               "status": "preview"
             },
+            "android": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: TimeoutError at its deadline, AbortError at once, UTF-8 text and JSON and a binary body read back unchanged, a relative redirect followed and given as is with `redirect: 'manual'`, a response kept 600 s reaches the server once for two requests, and a poster once for two renderer loads across a restart)",
+              "note": "HttpURLConnection on NativeScript's pool with the shared HTTP cache (`HttpResponseCache`, 64 MiB). First run on 2026-12-24, on an API 36 phone emulator: TimeoutError after 2008 ms for timeoutMs 2000, AbortError at once after the abort. Also tested with the Java classes faked: packages/platform/tests/request-conformance.test.ts."
+            },
+            "android-tv": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks request on an API 36 TV emulator: TimeoutError at its deadline, AbortError at once, UTF-8 text and JSON and a binary body read back unchanged, a relative redirect followed and given as is with `redirect: 'manual'`, a response kept 600 s reaches the server once for two requests, and a poster once for two renderer loads across a restart)",
+              "note": "HttpURLConnection on NativeScript's pool with the shared HTTP cache (`HttpResponseCache`, 64 MiB). First run on 2026-12-24: TimeoutError after 2004 ms for timeoutMs 2000, AbortError 1 ms after the abort. Run again in review with the body and redirect cases: TimeoutError after 2003 ms, AbortError 0 ms after the abort, 70 000 bytes and non-ASCII text unchanged (before the review's fix the text came back as Latin-1). Also tested with the Java classes faked: packages/platform/tests/request-conformance.test.ts."
+            },
             "roku": {
               "status": "device",
-              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a public HTTPS page returns 200 and a missing host fails; HOST RESULT passed=48 failed=0)",
-              "note": "Since that run, an abort or a `timeoutMs` deadline rejects at once and the firmware's later answer is dropped (the firmware's fetch takes no signal), headers may be a `Headers` object or pairs, and the input may be a `URL` object (sent as its address) or the firmware's own `Request` (sent as is when the call adds nothing to it). An abort while the firmware's fetch was on its way rejected with `AbortError` on the TV (docs/evidence/2026-12-24-roku-host-capabilities.md); the deadline, the input and header forms are unit-tested only."
+              "evidence": "docs/evidence/2026-12-24-roku-request.md (TCL 50S435, Roku OS 16.1.4; a page returns 200 with its headers read in any case, a 404 resolves, a missing host rejects with TypeError, timeoutMs 2000 rejects with TimeoutError at 1989 ms, an abort rejects with AbortError at once, a redirect is followed)",
+              "note": "The firmware's request cannot be cancelled: after a deadline or an abort its answer is dropped. It has no redirect option, so `redirect: 'manual'` and `'error'` reject with TypeError. The input may be a `URL` object or the firmware's own `Request`, sent as is when the call adds nothing to it. An abort also rejected with AbortError in the host suite on the TV (docs/evidence/2026-12-24-roku-host-capabilities.md). Also tested on a faked firmware: packages/platform/tests/request-conformance.test.ts and packages/platform/tests/host-roku/services.test.ts."
             },
             "desktop-linux": {
               "status": "tested",
-              "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a fetch over the host's request service)"
+              "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a fetch over the host's request service, including its deadline and abort)"
             }
           }
         },
@@ -1418,6 +1429,27 @@
             "ios": {
               "status": "tested",
               "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); generated phone app changed and restored status bar visibility, status bar glyph style and home indicator auto-hide preference on the simulator)"
+            }
+          }
+        },
+        {
+          "id": "service-softKeyboard",
+          "feature": "`softKeyboard` (`src/sdk/keyboard.ts`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "web,tizen,webos,vizio,ps4": {
+              "status": "preview",
+              "note": "`dismissKeyboard()` and a tap on a Screen's empty space blur the focused `input` or `textarea` (the scene's editor), which closes the browser's keyboard. Unit test with jsdom: `tests/contract-keyboard-avoidance.test.tsx`. Not run on a phone browser or a TV."
+            },
+            "android,android-tv": {
+              "status": "preview",
+              "note": "`WindowInsetsControllerCompat.hide(ime())` on the foreground activity's window and `clearFocus()` on its focused view, so the native field's blur fires. Fake-AndroidX unit test: `tests/android-services.test.ts`. Not run on a device."
+            },
+            "ios": {
+              "status": "preview",
+              "note": "`endEditing(true)` on the scene view's window. Fake-UIKit unit test: `tests/native/ios-viewport.test.mjs`. Not run on a simulator."
             }
           }
         },

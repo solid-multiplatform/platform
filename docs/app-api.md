@@ -65,12 +65,15 @@ Every target, Roku included, starts the default export through `startApp` on its
 
 ### Screen
 
-The root of a screen. It fills the viewport with the theme's background, keeps its children inside the safe area and above the software keyboard (`useViewport().keyboardInset`), lays them out as a column and moves focus between them with up and down. The geometry is computed when the viewport changes, never per frame.
+The root of a screen. It fills the viewport with the theme's background, keeps its children inside the safe area, lays them out as a column and moves focus between them with up and down. The geometry is computed when the viewport changes, never per frame. The software keyboard does not change it: when the keyboard comes up, the screen moves up with it just enough to keep the focused element in view, in one animation with the keyboard's timing.
 
 - `padding` (default `theme.spacing(8)`): space between the safe area and the content.
 - `gap` (default `theme.spacing(6)`): space between children.
 - `designSize` (default: the config's, on TV targets): lay the children out in this coordinate space and scale it to the viewport.
 - `fit` (default `extend`): what to do when the viewport's aspect ratio differs from the design's.
+- `safeAreaEdges` (default all four): the safe-area edges the screen keeps its content clear of; children read the others from `useInsets()`.
+- `avoidKeyboard` (default `true`): keep the focused element above the software keyboard.
+- `dismissKeyboardOnTap` (default: on touch hosts): while the keyboard is up, a tap on the screen's empty space dismisses it.
 
 It also takes the props of `Column`.
 
