@@ -463,8 +463,10 @@ v.test('text with a fixed width and contain in a flex row', async () => {
   dispose();
 });
 
+// core-engine-04 (flipped in layout-u01): an authored size is the app's and
+// is kept. Before, the getter read the backend's measured width.
 v.test(
-  'a width on a text without contain is replaced by the layout',
+  'a width on a text without contain is kept, not replaced by the layout',
   async () => {
     let row!: ElementNode;
     let text!: ElementNode;
@@ -480,10 +482,9 @@ v.test(
     ));
     await settle();
 
-    // The 300 is only the size before the first layout.
-    expectBox(text, 0, 0, 145.08, LINE_30);
-    expectBox(after, 155.08, 0, 69.51, LINE_30); // 145.08 + 10
-    expectBox(row, 0, 0, 224.59, LINE_30);
+    expectBox(text, 0, 0, 300, LINE_30);
+    expectBox(after, 310, 0, 69.51, LINE_30); // 300 + 10
+    expectBox(row, 0, 0, 379.51, LINE_30);
 
     dispose();
   },
