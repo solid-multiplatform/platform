@@ -22,8 +22,8 @@ const dir = path.join(path.sep, 'app', 'targets', 'tizen');
  * The generated config's imports, and its object as Vite would receive it:
  * the plugins are stand-ins that record their arguments.
  */
-function generated(target, profile, dev = false) {
-  const text = viteConfig({ target, dir, profile, dev });
+function generated(target, profile, dev = false, host = undefined) {
+  const text = viteConfig({ target, dir, profile, dev, host });
   const imports = [...text.matchAll(/^import .* from '([^']+)';$/gm)].map(
     (m) => m[1],
   );
@@ -226,6 +226,17 @@ test('the project lives in work/: root, public files, output and __DEV__ follow 
     '@solid-multiplatform/platform',
     '@solid-multiplatform/renderer',
   ]);
+  // It listens on Vite's default (localhost) unless `dev web --host` asks
+  // for a network; a build has no server.
+  assert.equal(dev.config.server, undefined);
+  assert.deepEqual(
+    generated('web', profile('web'), true, '0.0.0.0').config.server,
+    { host: '0.0.0.0' },
+  );
+  assert.equal(
+    generated('web', profile('web'), false, '0.0.0.0').config.server,
+    undefined,
+  );
 });
 
 test('the page: the app title, the entry, and the web manifest only on the web', () => {

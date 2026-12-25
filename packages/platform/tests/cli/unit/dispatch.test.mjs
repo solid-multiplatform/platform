@@ -11,7 +11,14 @@ import {
 import { commandNames, help, runCli } from '../../../cli/cli.mjs';
 import { targets, targetNames } from '../../../cli/targets/index.mjs';
 import { available } from '../../../cli/files.mjs';
-import { allTargets, config, machine, stubbedApp } from './helpers.mjs';
+import {
+  allTargets,
+  aresBin,
+  aresInstalled,
+  config,
+  machine,
+  stubbedApp,
+} from './helpers.mjs';
 
 const verbs = ['run', 'package', 'devices', 'logs', 'screenshot'];
 
@@ -75,7 +82,7 @@ test('a command a target does not implement exits 2 with one line naming both', 
     ['logs', 'web'],
     ['screenshot', 'desktop', 'shot.png'],
     ['package', 'vizio'],
-    ['run', 'tizen'],
+    ['logs', 'ps4'],
     ['devices', 'web'],
     ['screenshot', 'ios', 'shot.png'],
   ];
@@ -153,6 +160,39 @@ test('build, dev and plugins run reach the pipeline through the registry', async
   ]);
 });
 
+test('--host reaches the web dev server; other dev sessions and non-browser runs refuse what they would drop', async () => {
+  const m = machine();
+  assert.equal(await m.cli('dev', 'web', '--host'), 0);
+  assert.equal(await m.cli('dev', 'web', '--host=192.0.2.9'), 0);
+  assert.deepEqual(m.calls, [
+    ['build', 'web', { dev: true, host: '0.0.0.0' }],
+    ['build', 'web', { dev: true, host: '192.0.2.9' }],
+  ]);
+  for (const [argv, message] of [
+    [
+      ['dev', 'android', '--host'],
+      '--host serves the dev server of web; dev android takes no --host',
+    ],
+    [
+      ['run', 'android', '--legacy'],
+      '--legacy and --backend choose a browser build; run android takes neither',
+    ],
+    [
+      ['run', 'roku', '--backend', 'canvas'],
+      '--legacy and --backend choose a browser build; run roku takes neither',
+    ],
+  ]) {
+    const refused = machine();
+    assert.equal(await refused.cli(...argv), 1, argv.join(' '));
+    assert.deepEqual(refused.err, [message]);
+    assert.deepEqual(refused.calls, []);
+  }
+  // A browser target's run builds with the flags it was given.
+  const tv = machine();
+  assert.equal(await tv.cli('run', 'vizio', '--backend', 'canvas'), 1);
+  assert.deepEqual(tv.calls, [['build', 'vizio', { dev: false, backend: 'canvas' }]]);
+});
+
 test('--backend is webgl or canvas; anything else is a usage error before the build', async () => {
   for (const argv of [
     ['build', 'tizen', '--backend', 'gl'],
@@ -185,6 +225,7 @@ test('build makes a TV app directory only; package builds it, then packages it',
   const tv = () => {
     const written = [];
     const m = machine({
+      texts: aresInstalled,
       exec: () => ({ status: 0 }),
       writeFile: (file) => written.push(file),
     });
@@ -209,7 +250,10 @@ test('build makes a TV app directory only; package builds it, then packages it',
   // Tizen without a signing profile: the manifest, no `tizen package`.
   // webOS: the manifest, then ares-package.
   assert.equal(p.calls.length, 3);
-  assert.ok(p.calls[2].includes('ares-package'));
+  assert.deepEqual(p.calls[2].slice(0, 2), [
+    process.execPath,
+    aresBin('ares-package'),
+  ]);
   assert.deepEqual(p.written, [
     '/app/targets/tizen/dist/config.xml',
     '/app/targets/webos/dist-legacy/appinfo.json',

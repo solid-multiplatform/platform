@@ -22,6 +22,13 @@ test -f assets/fonts/Lato-OFL.txt
 code=0; node "$scratch/package/cli/main.mjs" logs web 2>"$scratch/refused.log" || code=$?
 [[ $code -eq 2 ]] && grep -Fq 'web does not implement logs' "$scratch/refused.log"
 node "$scratch/package/cli/main.mjs" doctor web tizen webos vizio
+# logs and screenshot of Tizen and webOS read the TV's web inspector: the
+# packed client against a DevTools endpoint, current Chromium and the
+# protocol 1.1 of Chromium 38 (webOS 3).
+node "$framework/tests/cli/tv-inspector-smoke.mjs" --client "$scratch/package/cli/tv-inspector.mjs"
+if [[ "$(uname -s)/$(uname -m)" == Linux/x86_64 ]]; then
+  bash "$framework/tests/cli/chromium38.sh" --inspector --client "$scratch/package/cli/tv-inspector.mjs"
+fi
 node --input-type=module -e '
   import assert from "node:assert/strict";
   import {readFileSync} from "node:fs";
