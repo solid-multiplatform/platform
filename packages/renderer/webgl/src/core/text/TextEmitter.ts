@@ -34,9 +34,8 @@ const WHITE = 0xffffffff;
  * nothing is cached between frames. A node's glyphs form one op run keyed
  * by (SDF program, atlas texture, clip record), so the glyphs of
  * consecutive cards on one atlas merge into one op whatever their size or
- * alpha; a layout with glyphs on glyph pages (its `textures`) starts a new
- * run where the texture changes, so only a change of script splits it.
- * Stores only: nothing is allocated per frame.
+ * alpha; a layout with glyphs on glyph pages (its `textures`) makes a run
+ * per texture. Stores only: nothing is allocated per frame.
  */
 export class TextEmitter {
   private readonly nodes: NodeStore;

@@ -1,6 +1,6 @@
 import { isProductionEnvironment } from '../../common/flags.js';
 import type { Platform, RasterizedGlyph } from '../../platform/Platform.js';
-import { Shelf, type PageSink } from '../textures/AtlasPages.js';
+import { Shelf } from '../textures/AtlasPages.js';
 import type { TextureStore } from '../textures/TextureStore.js';
 import { sdfByte, signedDistances } from './glyphSdf.js';
 import {
@@ -12,8 +12,13 @@ import {
   type SdfFont,
 } from './sdfFont.js';
 
-/** A glyph page's side in texels: 1 MiB of RGBA, about a hundred CJK glyphs at 42 px. */
-export const GLYPH_PAGE_SIZE = 512;
+/**
+ * The first glyph page's side in texels: 1 MiB of one channel, about 450
+ * CJK glyphs at 42 px. The pages after it are twice as wide (4 MiB, about
+ * 1800): a text costs a draw op per page its glyphs are on, so the few
+ * thousand characters a CJK app shows must not spread over many.
+ */
+export const GLYPH_PAGE_SIZE = 1024;
 /** Glyphs drawn from a system font per frame at most. */
 export const GLYPHS_PER_FRAME = 16;
 /** ms of a frame those may take: the first always runs, the others while under it. */
@@ -25,15 +30,32 @@ export type GlyphPlatform = Pick<
   'measureGlyph' | 'rasterizeGlyph' | 'now'
 >;
 
-/** A glyph page: its texture record, its pixels (kept for a re-upload), its free space. */
+/** Where glyph pages go: GlBackend implements it. */
+export interface GlyphSink {
+  /** A page as texture `id`: `size` x `size` one-channel texels, all 0. */
+  createGlyphPage(id: number, size: number): void;
+  /** `w` x `h` texels at `x`, `y` of page `id`; `w` is a multiple of 4. */
+  uploadGlyph(
+    id: number,
+    x: number,
+    y: number,
+    texels: Uint8Array,
+    w: number,
+    h: number,
+  ): void;
+}
+
+/** A glyph page: its texture record, its side, its texels (kept for a re-upload), its free space. */
 export class GlyphPage {
   readonly rec: number;
+  readonly size: number;
   readonly bytes: Uint8Array;
   readonly shelf: Shelf;
 
   constructor(rec: number, size: number) {
     this.rec = rec;
-    this.bytes = new Uint8Array(size * size * 4);
+    this.size = size;
+    this.bytes = new Uint8Array(size * size);
     this.shelf = new Shelf(size, size);
   }
 }
@@ -103,9 +125,10 @@ function blank(code: number, xadvance: number, texture: number): GlyphRecord {
  * blank and marks the layout `incomplete`; TextNodes lays the text out again
  * next frame. Nothing is queued or scheduled here.
  *
- * Pages are GLYPH_PAGE_SIZE squares of RGBA, shelf-packed, made through the
- * texture store (createPage counts their memory, which no cleanup frees)
- * and the GL backend (`sink`; none headless, where pages are CPU only).
+ * Pages are one-channel squares (GLYPH_PAGE_SIZE), shelf-packed, shared by
+ * every font, made through the texture store (createPage counts their
+ * memory, which no cleanup frees) and the GL backend (`sink`; none
+ * headless, where pages are CPU only).
  * Colour glyphs (emoji) are not drawn: they keep their room, blank.
  * Characters are drawn one by one: no shaping (Arabic joining, Indic
  * reordering) and no bidi.
@@ -116,7 +139,7 @@ export class GlyphFallback implements GlyphSource {
   /** The CSS font-family list glyphs are drawn with (fallbackFontFamily). */
   family = 'sans-serif';
   /** Where pages are uploaded (the GL backend); null: CPU pages only. */
-  sink: PageSink | null = null;
+  sink: GlyphSink | null = null;
   /** Glyphs drawn per frame at most. */
   perFrame = GLYPHS_PER_FRAME;
   /** ms of drawing per frame after which no further glyph is drawn in it. */
@@ -125,6 +148,7 @@ export class GlyphFallback implements GlyphSource {
   rasterized = 0;
   incomplete = false;
   readonly pages: GlyphPage[] = [];
+  /** The first page's side; the others are twice it. */
   readonly pageSize: number;
 
   private readonly store: TextureStore;
@@ -239,6 +263,8 @@ export class GlyphFallback implements GlyphSource {
     const range = data.distanceField.distanceRange;
     const pad = Math.ceil(range / 2);
     const w = iw + 2 * pad;
+    // Rows of whole 4-byte words, as GL reads them; the shelf rounds alike.
+    const stride = (w + 3) & ~3;
     const h = ih + 2 * pad;
     const page = this.place(w, h);
     if (page === null) {
@@ -254,27 +280,19 @@ export class GlyphFallback implements GlyphSource {
       alpha.set(src.subarray(from, from + iw), (row + pad) * w + pad);
     }
     const distances = signedDistances(alpha, w, h);
-    const pixels = new Uint8Array(w * h * 4);
-    const bytes = page.bytes;
-    const stride = this.pageSize * 4;
+    const texels = new Uint8Array(stride * h);
     for (let row = 0; row < h; row++) {
-      const at = (y + row) * stride + x * 4;
+      const o = row * stride;
       for (let col = 0; col < w; col++) {
-        const i = row * w + col;
-        const byte = sdfByte(distances[i]!, range);
-        const o = i * 4;
-        pixels[o] = byte;
-        pixels[o + 1] = byte;
-        pixels[o + 2] = byte;
-        pixels[o + 3] = 255;
+        texels[o + col] = sdfByte(distances[row * w + col]!, range);
       }
-      bytes.set(pixels.subarray(row * w * 4, (row + 1) * w * 4), at);
+      page.bytes.set(texels.subarray(o, o + stride), (y + row) * page.size + x);
     }
     const sink = this.sink;
     if (sink !== null) {
-      sink.uploadSubImage(page.rec, x, y, pixels, w, h, false);
+      sink.uploadGlyph(page.rec, x, y, texels, stride, h);
     }
-    const inv = 1 / this.pageSize;
+    const inv = 1 / page.size;
     return new GlyphRecord(
       {
         id: code,
@@ -305,14 +323,14 @@ export class GlyphFallback implements GlyphSource {
         return page;
       }
     }
-    const size = this.pageSize;
+    const size = pages.length === 0 ? this.pageSize : this.pageSize * 2;
     if (w > size || h > size) {
       return null;
     }
-    const rec = this.store.createPage(size, size, size * size * 4);
+    const rec = this.store.createPage(size, size, size * size);
     const sink = this.sink;
     if (sink !== null) {
-      sink.createPage(rec, size, size);
+      sink.createGlyphPage(rec, size);
     }
     const page = new GlyphPage(rec, size);
     page.shelf.alloc(w, h);

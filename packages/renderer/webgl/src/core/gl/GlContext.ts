@@ -18,6 +18,7 @@ export const ZERO = 0;
 export const ONE = 1;
 export const ONE_MINUS_SRC_ALPHA = 0x0303;
 export const RGBA = 0x1908;
+export const LUMINANCE = 0x1909;
 export const TEXTURE_MAG_FILTER = 0x2800;
 export const TEXTURE_MIN_FILTER = 0x2801;
 export const TEXTURE_WRAP_S = 0x2802;
@@ -270,14 +271,31 @@ export class GlContext {
    * Allocate `w` x `h` RGBA texels in `texture`, with no pixels: WebGL
    * zero-fills them, so an atlas page starts transparent.
    */
-  texStorage(texture: WebGLTexture, w: number, h: number): void {
+  texStorage(
+    texture: WebGLTexture,
+    w: number,
+    h: number,
+    format: number = RGBA,
+  ): void {
     this.bindTexture(texture);
-    this.gl.texImage2D(TEXTURE_2D, 0, RGBA, w, h, 0, RGBA, UNSIGNED_BYTE, null);
+    this.gl.texImage2D(
+      TEXTURE_2D,
+      0,
+      format,
+      w,
+      h,
+      0,
+      format,
+      UNSIGNED_BYTE,
+      null,
+    );
   }
 
   /**
    * Upload `source` into the region of `texture` at `x`, `y`: an image-like
-   * source, or `w` x `h` RGBA bytes. `premultiply` as for texImage.
+   * source, or `w` x `h` pixels of bytes in the texture's `format` (rows
+   * start every 4 bytes, GL's default alignment). `premultiply` as for
+   * texImage.
    */
   texSubImage(
     texture: WebGLTexture,
@@ -287,6 +305,7 @@ export class GlContext {
     w: number,
     h: number,
     premultiply: boolean,
+    format: number = RGBA,
   ): void {
     const gl = this.gl;
     this.bindTexture(texture);
@@ -302,7 +321,7 @@ export class GlContext {
         y,
         w,
         h,
-        RGBA,
+        format,
         UNSIGNED_BYTE,
         source as ArrayBufferView,
       );

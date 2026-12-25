@@ -63,6 +63,7 @@ interface Internals {
     rasterized: number;
     perFrame: number;
     timeBudget: number;
+    pages: { rec: number }[];
   };
 }
 const internals = renderer as unknown as Internals;
@@ -293,14 +294,14 @@ v.test(
 );
 
 v.test(
-  "mixed 'Tokyo \u6771\u4eac': the Latin glyphs stay on the atlas, one texture change at the script boundary",
+  'mixed scripts: the Latin glyphs stay on the atlas, one op for it and one for the glyph page however they alternate',
   { timeout: 60000 },
   async () => {
     let label!: ElementNode;
     const dispose = render(() => (
       <view width={1920} height={1080} color={0x000000ff}>
         <text ref={label} x={40} y={40} fontSize={SIZE} color={0xffffffff}>
-          {'Tokyo \u6771\u4eac \u6771'}
+          {'To\u6771kyo \u4eac \u6771'}
         </text>
       </view>
     ));
@@ -313,7 +314,71 @@ v.test(
       v.expect(runs[0]).toEqual([atlas, 5]);
       v.expect(runs[1]![0]).not.toBe(atlas);
       v.expect(runs[1]![1]).toBe(3);
+      v.expect(Object.values(inkPerCharacter(label))).not.toContain(false);
     } finally {
+      dispose();
+    }
+  },
+);
+
+v.test(
+  'when a page is full the next draws too, and titles on one page merge into one op',
+  { timeout: 60000 },
+  async () => {
+    const glyphs = internals.glyphs;
+    const { perFrame, timeBudget } = glyphs;
+    glyphs.perFrame = Infinity;
+    glyphs.timeBudget = Infinity;
+    // More ideographs than the first page has room for, then twelve titles
+    // of the last ones.
+    let filler = '';
+    for (let i = 0; i < 700; i++) filler += String.fromCharCode(0x6000 + i);
+    const labels: ElementNode[] = [];
+    let dispose = render(() => (
+      <view width={1920} height={1080} color={0x000000ff}>
+        <text fontSize={20} maxWidth={1900} color={0xffffffff}>
+          {filler}
+        </text>
+      </view>
+    ));
+    try {
+      await settle();
+      dispose();
+      v.expect(glyphs.pages.length).toBe(2);
+      dispose = render(() => (
+        <view width={1920} height={1080} color={0x000000ff}>
+          {Array.from({ length: 12 }, (_, i) => (
+            <text
+              ref={labels[i]}
+              x={40 + (i % 4) * 300}
+              y={40 + Math.floor(i / 4) * 80}
+              fontSize={28}
+              color={0xffffffff}
+            >
+              {filler.slice(640 + i * 5, 645 + i * 5)}
+            </text>
+          ))}
+        </view>
+      ));
+      await settle();
+      for (const label of labels) {
+        v.expect(Object.values(inkPerCharacter(label))).toEqual(
+          Array(5).fill(true),
+        );
+      }
+      const { ops } = internals;
+      const titles = new Set(labels.map(idOf));
+      const onPage: number[] = [];
+      for (let i = 0; i < ops.length; i++) {
+        if (titles.has(ops.node[i]!)) {
+          v.expect(ops.texture[i]).toBe(glyphs.pages[1]!.rec);
+          onPage.push(ops.count[i]!);
+        }
+      }
+      v.expect(onPage).toEqual([60]);
+    } finally {
+      glyphs.perFrame = perFrame;
+      glyphs.timeBudget = timeBudget;
       dispose();
     }
   },

@@ -99,8 +99,8 @@ function textStack({ size = 24, cost = 0, colour = [] } = {}) {
 }
 
 /** A headless core whose glyph fallback draws with a stand-in text stack, and a font on it. */
-function setup(options) {
-  const core = new RendererCore({ appWidth: 1920, appHeight: 1080 });
+function setup(options, settings = {}) {
+  const core = new RendererCore({ appWidth: 1920, appHeight: 1080, ...settings });
   const stack = textStack(options);
   core.glyphs.platform = stack;
   const font = parseSdfFont('Test', structuredClone(data), undefined);
@@ -109,8 +109,8 @@ function setup(options) {
 }
 
 /** A core with the font 'Test' loaded (its atlas never arrives headless: text lays out and waits to draw). */
-async function loaded(options, atlas = data) {
-  const { core, stack } = setup(options);
+async function loaded(options, atlas = data, settings = {}) {
+  const { core, stack } = setup(options, settings);
   core.fonts.fetch = async () => structuredClone(atlas);
   core.loadFont({ fontFamily: 'Test', atlasUrl: 't.png', atlasDataUrl: 't.json' });
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -147,10 +147,10 @@ test('a glyph the atlas lacks is drawn once, at the design size, and found from 
   assert.equal(measureText('\u6771', font, 0), 30);
   assert.equal(core.glyphs.rasterized, 1);
   assert.equal(stack.measured.length, measured);
-  // The glyph's texture: a glyph page, the atlas's glyphs 0; a text in the
-  // atlas alone carries no array.
+  // The glyphs' textures: the atlas's 0, together, then the glyph page; a
+  // text in the atlas alone carries no array.
   const page = core.glyphs.pages[0].rec;
-  assert.deepEqual([...layout.textures], [0, page, 0]);
+  assert.deepEqual([...layout.textures], [0, 0, page]);
   assert.equal(before.textures, null);
   assert.equal(layoutText(props('aa a'), font, 'optical').textures, null);
 });
@@ -172,8 +172,8 @@ test('the glyph is an SDF on a page: padded, placed by its ink box, the edge at 
   const store = core.textures;
   const page = core.glyphs.pages[0];
   assert.equal(store.kind[page.rec], KIND_PAGE);
-  assert.equal(store.bytes[page.rec], pageSize * pageSize * 4, 'counted by its bytes');
-  assert.equal(page.bytes.length, pageSize * pageSize * 4);
+  assert.equal(store.bytes[page.rec], pageSize * pageSize, 'one channel, counted by its bytes');
+  assert.equal(page.bytes.length, pageSize * pageSize);
   // Quad: the ink box (24) padded by half the range (2) a side, as the
   // atlas's cells are.
   const f = layout.f32;
@@ -192,11 +192,10 @@ test('the glyph is an SDF on a page: padded, placed by its ink box, the edge at 
   const x = Math.round(f[4] * pageSize);
   const y = Math.round(f[5] * pageSize);
   assert.equal(Math.round(f[6] * pageSize) - x, 28);
-  const at = (cx, cy) => page.bytes[((y + cy) * pageSize + x + cx) * 4];
+  const at = (cx, cy) => page.bytes[(y + cy) * pageSize + x + cx];
   assert.ok(at(0, 0) < 64, `corner ${at(0, 0)}`);
   assert.equal(at(14, 14), 255);
   assert.equal((at(1, 14) + at(2, 14)) / 2, 128);
-  assert.equal(page.bytes[((y + 14) * pageSize + x + 14) * 4 + 3], 255);
 });
 
 test('at most the per-frame budget is drawn in a frame; the rest is blank, its room kept', () => {
@@ -232,19 +231,133 @@ test('the time budget: the first glyph of a frame always, the next only within 3
   assert.equal(layout.pending, true);
 });
 
-test('pages fill and a new one is made; a glyph larger than a page is not drawn', () => {
+test('pages fill and a larger one is made; a glyph larger than a page is not drawn', () => {
   const { core, font } = setup({ size: 200 });
-  core.glyphs.perFrame = 100;
-  layoutText(props(cjk(6)), font, 'optical');
-  // 204 x 204 cells: two a row, two rows a page.
-  assert.equal(core.glyphs.pages.length, 2);
-  const big = setup({ size: 600 });
+  core.glyphs.perFrame = 1000;
+  // 204 x 204 cells: 25 on the first page, 100 on the second.
+  layoutText(props(cjk(25)), font, 'optical');
+  assert.deepEqual(core.glyphs.pages.map((p) => p.size), [GLYPH_PAGE_SIZE]);
+  layoutText(props(cjk(125)), font, 'optical');
+  assert.deepEqual(core.glyphs.pages.map((p) => p.size), [GLYPH_PAGE_SIZE, GLYPH_PAGE_SIZE * 2]);
+  const big = setup({ size: GLYPH_PAGE_SIZE });
   big.core.glyphs.perFrame = 100;
   const layout = layoutText(props('a\u6771'), big.font, 'optical');
   assert.equal(big.core.glyphs.pages.length, 0);
   // Production build: the fallback is the space, an advance and no quad.
   assert.equal(layout.glyphCount, 1);
   assert.equal(layout.pending, false);
+});
+
+test('a text draws one op per texture, however its scripts mix and whichever pages its characters are on', async () => {
+  const { core } = await loaded({ size: 40 });
+  // Headless the atlas never arrives: say it is up, so the text draws.
+  const font = core.fonts.get('Test');
+  font.ready = true;
+  const glyphs = core.glyphs;
+  glyphs.perFrame = Infinity;
+  // A CJK app's session: it has met a thousand characters.
+  core.measureText({ text: cjk(1000), fontFamily: 'Test', fontSize: 20 });
+  assert.equal(glyphs.pages.length, 2);
+  // 40 titles, their characters spread over all of them, latin between.
+  let seed = 7;
+  const random = (n) => (seed = (seed * 48271) % 0x7fffffff) % n;
+  for (let i = 0; i < 40; i++) {
+    let text = '';
+    for (let k = 0; k < 8; k++) {
+      text += String.fromCharCode(0x4e00 + random(1000)) + (k % 3 === 0 ? 'a' : '');
+    }
+    core.createTextNode({
+      text,
+      fontFamily: 'Test',
+      fontSize: 20,
+      x: (i % 8) * 220,
+      y: Math.floor(i / 8) * 60,
+      parent: core.root,
+    });
+  }
+  settle(core);
+  const { ops, nodes } = core;
+  let glyphCount = 0;
+  const perNode = new Map();
+  for (let i = 0; i < ops.length; i++) {
+    glyphCount += ops.count[i];
+    perNode.set(ops.node[i], (perNode.get(ops.node[i]) ?? 0) + 1);
+  }
+  assert.equal(glyphCount, 40 * 11);
+  // The atlas and the two pages, for each title at most.
+  assert.ok(Math.max(...perNode.values()) <= 3);
+  // Grouped, a glyph keeps its own place: x rises within each texture.
+  for (const state of nodes.texts) {
+    if (!state) continue;
+    const { textures, f32, glyphCount: n } = state.layout;
+    for (let i = 1; i < n; i++) {
+      if (textures[i] === textures[i - 1]) assert.ok(f32[i * 8] > f32[(i - 1) * 8]);
+    }
+    const xs = Array.from({ length: n }, (_, i) => f32[i * 8]).sort((a, b) => a - b);
+    assert.equal(new Set(xs).size, n);
+  }
+});
+
+test('a stream that fills in the middle of a mixed text keeps each glyph on its texture and in its place', async () => {
+  const { core } = await loaded({}, data, { quadBufferSize: 16 });
+  const font = core.fonts.get('Test');
+  font.ready = true;
+  core.glyphs.perFrame = Infinity;
+  const seen = [];
+  const read = (stream, ops) => {
+    for (let i = 0; i < ops.length; i++) {
+      for (let q = 0; q < ops.count[i]; q++) {
+        seen.push([ops.texture[i], Math.round(stream.f32[(ops.start[i] + q) * 24])]);
+      }
+    }
+  };
+  core.onFlush = read;
+  // 'a' (20 px) and an ideograph (30 px), twenty times.
+  const text = [...cjk(20)].map((c) => 'a' + c).join('');
+  core.createTextNode({ text, fontFamily: 'Test', fontSize: 42, parent: core.root });
+  core.update();
+  read(core.stream, core.ops);
+  assert.equal(core.flushes, 2);
+  const page = core.glyphs.pages[0].rec;
+  const at = (texture, x) => Array.from({ length: 20 }, (_, i) => [texture, i * 50 + x]);
+  // The ideograph's quad: past the 'a', its left (1) less the pad (2).
+  assert.deepEqual(seen, [...at(font.rec, 0), ...at(page, 19)]);
+});
+
+test('a text rewritten every frame while its glyphs wait is listed once, and settles', async () => {
+  const { core } = await loaded();
+  const node = core.createTextNode({ text: cjk(40), fontFamily: 'Test', fontSize: 42, parent: core.root });
+  for (let i = 0; i < 10; i++) {
+    core.update();
+    node.text = cjk(40, 0x5000 + i * 40);
+    assert.ok(core.textNodes.glyphWaits.length <= 1);
+  }
+  assert.equal(settle(core), 3);
+  assert.equal(core.nodes.texts[node.id].layout.glyphCount, 40);
+  assert.equal(core.textNodes.glyphWaits.length, 0);
+});
+
+test('a page goes to the GPU as one channel, in rows of whole 4-byte words', () => {
+  const { core, font } = setup({ size: 25 });
+  const calls = [];
+  core.glyphs.sink = {
+    createGlyphPage: (id, size) => calls.push(['page', id, size]),
+    uploadGlyph: (id, x, y, texels, w, h) => calls.push(['glyph', id, x, y, texels, w, h]),
+  };
+  layoutText(props(cjk(2)), font, 'optical');
+  const [page] = core.glyphs.pages;
+  assert.deepEqual(calls[0], ['page', page.rec, GLYPH_PAGE_SIZE]);
+  assert.equal(calls.length, 3);
+  for (const [, id, x, y, texels, w, h] of calls.slice(1)) {
+    assert.equal(id, page.rec);
+    // 25 and the pad on both sides, 29, in rows of 32.
+    assert.deepEqual([w, h, texels.length], [32, 29, 32 * 29]);
+    // The bytes kept for a re-upload are what was uploaded.
+    for (let row = 0; row < h; row++) {
+      const at = (y + row) * page.size + x;
+      assert.deepEqual(page.bytes.subarray(at, at + w), texels.subarray(row * w, (row + 1) * w));
+    }
+  }
 });
 
 test('a glyph the platform cannot draw (a colour emoji) is blank, keeps its room and is not asked for again', () => {

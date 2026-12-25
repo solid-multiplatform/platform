@@ -129,9 +129,9 @@ test('a glyph the glyph source draws gives no warning; one it cannot draw warns 
   const seen = warnings(() => {
     for (let i = 0; i < 3; i++) {
       const layout = layoutText(props('a\u6771\u2014a'), font, 'optical');
-      // 'a', the drawn glyph, '?' and 'a'.
+      // 'a', '?' and 'a', then the drawn glyph (grouped by texture).
       assert.equal(layout.glyphCount, 4);
-      assert.deepEqual([...layout.textures], [0, 7, 0, 0]);
+      assert.deepEqual([...layout.textures], [0, 0, 0, 7]);
     }
   });
   assert.equal(seen.length, 1, seen.join('\n'));

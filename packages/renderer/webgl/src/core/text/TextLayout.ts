@@ -1097,8 +1097,9 @@ export interface TextLayout {
   readonly glyphCount: number;
   /**
    * Each glyph's texture, by glyph: 0 for the font's atlas, else the glyph
-   * page it is on (GlyphRecord.texture). Null when every glyph is on the
-   * atlas: text in the atlas alone carries no array.
+   * page it is on (GlyphRecord.texture), the glyphs of one texture together
+   * (groupByTexture). Null when every glyph is on the atlas: text in the
+   * atlas alone carries no array.
    */
   readonly textures: Int32Array | null;
   /**
@@ -1150,6 +1151,40 @@ export function inkExceedsBox(
     boxX + layout.inkRight > boxW + slack ||
     boxY + layout.inkBottom > boxH + slack
   );
+}
+
+/**
+ * Reorder the `n` glyphs in `f32` and `textures` so that each texture's are
+ * together, in the order the textures first come, each keeping its own
+ * order: a text then draws one op per texture, however its scripts mix and
+ * whichever pages its characters are on. They share one colour, so where
+ * two overlap the order does not show.
+ */
+function groupByTexture(
+  f32: Float32Array,
+  textures: Int32Array,
+  n: number,
+): void {
+  // Copies (TypedArray.prototype.slice is above the Chrome 38 floor).
+  const glyphs = new Float32Array(f32.subarray(0, n * GLYPH_WORDS));
+  const from = new Int32Array(textures.subarray(0, n));
+  const seen: number[] = [];
+  let k = 0;
+  for (let i = 0; i < n; i++) {
+    const texture = from[i]!;
+    if (seen.indexOf(texture) !== -1) {
+      continue;
+    }
+    seen.push(texture);
+    for (let j = i; j < n; j++) {
+      if (from[j] !== texture) {
+        continue;
+      }
+      const o = j * GLYPH_WORDS;
+      f32.set(glyphs.subarray(o, o + GLYPH_WORDS), k * GLYPH_WORDS);
+      textures[k++] = texture;
+    }
+  }
 }
 
 /**
@@ -1307,6 +1342,9 @@ export function layoutText(
       x += glyph.xadvance + letterSpacing;
       prev = glyph.kernColumn;
     }
+  }
+  if (textures !== null) {
+    groupByTexture(f32, textures, glyphCount);
   }
   return {
     f32,
