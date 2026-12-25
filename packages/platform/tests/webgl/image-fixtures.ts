@@ -24,6 +24,12 @@ export const halvesFixture = fixture('halves.png');
 /** 32 x 32, solid green (a placeholder fitted by its own size). */
 export const squareFixture = fixture('square.png');
 
+/**
+ * 256 x 384 (98304 pixels), solid orange: a poster. `poster(i)` is the
+ * same file under a URL of its own, so each is a texture of its own.
+ */
+export const posterFixture = (i: number) => `${fixture('poster.png')}?i=${i}`;
+
 /** A gate: closed until opened, then open for good. */
 class Gate {
   open = false;

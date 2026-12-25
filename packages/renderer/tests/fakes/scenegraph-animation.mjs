@@ -60,6 +60,8 @@ export function interpolatorFields() {
 
 const lerp = (a, b, t) => a + (b - a) * t;
 
+const MAX_TIMER_MS = 0x7fffffff;
+
 /** A colour as 0xRRGGBBAA, from a number or a "0xRRGGBBAA"/"#RRGGBBAA" string. */
 function colorBits(value) {
   if (typeof value === 'number') return value >>> 0;
@@ -147,8 +149,15 @@ export function createAnimations(thread) {
   function arm(anim) {
     const at = anim.run.startAt + lengthMs(anim);
     if (anim.fields.repeat) return;
-    if (thread.manual()) ends.set(anim, at);
-    else anim.run.timer = thread.arm(() => thread.pass(() => finish(anim)), Math.max(0, at - thread.now()));
+    if (thread.manual()) {
+      ends.set(anim, at);
+      return;
+    }
+    // A timer holds at most 2^31 - 1 ms and runs a longer one at once: an end
+    // further away is armed for that long, and armed again then.
+    const wait = Math.max(0, at - thread.now());
+    anim.run.timer =
+      wait > MAX_TIMER_MS ? thread.arm(() => arm(anim), MAX_TIMER_MS) : thread.arm(() => thread.pass(() => finish(anim)), wait);
   }
 
   function disarm(anim) {

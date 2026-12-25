@@ -129,6 +129,18 @@ function mount(
           })),
         ),
       ),
+    /**
+     * The end of an open, as components/SolidVideo.brs reports it: `ready`
+     * in the state the source starts in (no `state` event before it), then
+     * its tracks.
+     */
+    videoReady: (state: 'playing' | 'paused') =>
+      setVideoEvent(
+        JSON.stringify([
+          { type: 'ready', state, position: 0, duration: 60, seq: ++seq },
+          { type: 'tracks', audio: [], text: [], seq: ++seq },
+        ]),
+      ),
   };
 }
 
@@ -161,6 +173,24 @@ test("launchReady({ after: 'playback' }) waits for the video layer to play", () 
   scene.frame();
   launchReady({ after: 'playback' });
   scene.videoState('buffering');
+  expect(beacons).toEqual([]);
+  scene.videoState('playing');
+  expect(beacons).toEqual(['AppLaunchComplete']);
+});
+
+test('a deep link that opens playing signals on the ready that ends the open', () => {
+  const scene = mount({ launch: 'manual' });
+  scene.frame();
+  launchReady({ after: 'playback' });
+  scene.videoReady('playing');
+  expect(beacons).toEqual(['AppLaunchComplete']);
+});
+
+test('a source that opens paused is waited for until it plays', () => {
+  const scene = mount({ launch: 'manual' });
+  scene.frame();
+  launchReady({ after: 'playback' });
+  scene.videoReady('paused');
   expect(beacons).toEqual([]);
   scene.videoState('playing');
   expect(beacons).toEqual(['AppLaunchComplete']);

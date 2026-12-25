@@ -6,8 +6,8 @@ export function chooseMotionDefaults(
   { target, inputs }: PlatformCapabilities,
   compositorProps: SceneCapabilities['compositorProps'],
 ): SceneTransitionOptions {
-  // A fade can finish on a compositor that advertises alpha. Use a curve
-  // SceneGraph maps to its native outCubic on Roku.
+  // A fade can finish on a compositor that advertises alpha (on Roku, the
+  // render thread plays it).
   if (target === 'roku' || compositorProps.includes('alpha'))
     return { type: 'fade', duration: 150, easing: 'ease-out-cubic' };
 

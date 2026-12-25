@@ -44,4 +44,8 @@ step prod-strip node scripts/lab/checks/prod-strip.mjs
 step burndown-check node packages/platform/tests/verify/burndown.mjs check
 step burndown-test node --test packages/platform/tests/verify/burndown.test.mjs
 
+# Reference traces: the models' goldens and provenance, the scripts, the
+# trace format and the comparator, under plain Node.
+step traces-self-test node packages/platform/tests/verify/traces/compare.mjs --self-test
+
 echo "gates: ok in $(seconds $(($(now_us) - started))) s"
