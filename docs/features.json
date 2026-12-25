@@ -32,7 +32,7 @@
             },
             "tizen,webos,vizio": {
               "status": "preview",
-              "note": "Same backend as web. The generated Tizen build is only smoke-run in desktop Chromium; no TV hardware."
+              "note": "Same backend as web; the default backend of a TV build. The generated builds are smoke-run in desktop Chromium, and the WebGL build at the webOS 3 floor (`webos.minVersion: \"3\"`) in Chromium 38 under Xvfb; no TV hardware."
             },
             "ps4": {
               "status": "tested",
@@ -85,11 +85,11 @@
             },
             "tizen,webos,vizio": {
               "status": "preview",
-              "note": "`build <target> --legacy`. The Tizen legacy build is only smoke-run in desktop Chromium."
+              "note": "`build <target> --backend canvas`, or `--legacy` for Chromium 38. The generated builds are smoke-run in desktop Chromium, and the Tizen and webOS legacy builds in Chromium 38 under Xvfb with their font loaded; no TV hardware."
             },
             "ps4": {
               "status": "preview",
-              "note": "`build ps4 --legacy` produces the Canvas 2D variant. No test drives a generated PS4 legacy build; the backend itself is tested on web."
+              "note": "`build ps4 --backend canvas` or `--legacy` produces the Canvas 2D variant. No test drives a generated PS4 Canvas build; the backend itself is tested on web."
             }
           }
         },

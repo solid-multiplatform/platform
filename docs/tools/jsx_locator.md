@@ -45,8 +45,10 @@ export default defineConfig(({ mode }) => ({
 }));
 ```
 
-Keep the other options that your target's `vite.config.mjs` already has. An
-app created by `solid-platform init` has one in `targets/web`.
+Keep the other options your Vite config already has. This is for a Vite
+project you configure yourself: for `web` and the browser TVs the CLI writes
+`targets/<target>/work/vite.config.mjs` on every build, and that config takes
+no extra plugins.
 
 ## What the transform does
 

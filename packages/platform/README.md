@@ -34,7 +34,7 @@ Compile JSX with Solid in universal mode and `jsxImportSource: '@solid-multiplat
 - The package root: `createRenderer`, `Config`, `ElementNode`, `loadFonts`, `activeElement` and Solid's control flow.
 - `/app`: the one import an application needs (above). `/app/entry`: what a generated entry calls to start an `src/app.tsx` component with the project's settings; app code never imports it.
 - `/primitives`: `Row`, `Column`, `Grid`, virtual and lazy lists and more. `/primitives/router`: the router bindings.
-- `/host`: `startApp` and the `HostDefinition` contract. `/host/web` and `/host/dom`: the hosts that implement it. `/roku`, `/android`, `/android-tv`, `/ios`, `/apple-tv`, `/browser-tv`: per-target host code.
+- `/host`: `startApp` and the `HostDefinition` contract. `/host/web` and `/host/dom`: the hosts that implement it. `/roku`, `/android`, `/android-tv`, `/ios`, `/apple-tv`, `/browser-tv/input`, `/browser-tv/canvas`: per-target host code.
 - `/services`: the service registry. `/services/web`: the browser providers. Each SDK module has its own subpath, for example `/device`, `/media`, `/geolocation`, `/theme`.
 - `/focusManager`, `/shaders`, `/devtools`.
 

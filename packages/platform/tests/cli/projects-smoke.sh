@@ -8,6 +8,16 @@ tar -xzf "$scratch"/solid-multiplatform-platform-*.tgz -C "$scratch"
 node "$scratch/package/cli/main.mjs" init "$scratch/smoke-app" --targets web,desktop,roku,tizen,webos,vizio,ps4
 cd "$scratch/smoke-app"
 test -f solid-platform.config.json
+# Each build writes its own Vite config and page; init copies none, and the
+# Canvas 2D build's font file comes with the starter.
+test ! -e "$framework/cli/templates/web/tv-vite.config.mjs"
+test ! -e "$framework/cli/templates/web/ps4-vite.config.mjs"
+for tv in web tizen webos vizio ps4; do
+  test ! -e "targets/$tv/vite.config.mjs"
+  test ! -e "targets/$tv/index.html"
+done
+test -f assets/fonts/Lato-Regular.ttf
+test -f assets/fonts/Lato-OFL.txt
 # A command a target does not implement is refused with exit code 2.
 code=0; node "$scratch/package/cli/main.mjs" logs web 2>"$scratch/refused.log" || code=$?
 [[ $code -eq 2 ]] && grep -Fq 'web does not implement logs' "$scratch/refused.log"
@@ -118,10 +128,27 @@ node "$tv_check" targets/tizen/dist
 grep -Fq 'required_version="6.5"' targets/tizen/dist/config.xml
 grep -Fq '<name>Smoke &amp; &quot;Co&quot; &lt;TV&gt;</name>' targets/tizen/dist/config.xml
 grep -Fq '<tizen:privilege name="http://developer.samsung.com/privilege/productinfo"/>' targets/tizen/dist/config.xml
+# tizen.minVersion lowers the syntax floor of the WebGL build to that TV's
+# engine, and the package requires that Tizen.
+set_min_version() {
+  node --input-type=module -e '
+    import {readFileSync, writeFileSync} from "node:fs";
+    const config = JSON.parse(readFileSync("solid-platform.config.json"));
+    config[process.argv[1]].minVersion = process.argv[2];
+    writeFileSync("solid-platform.config.json", JSON.stringify(config, null, 2));
+  ' "$@"
+}
+set_min_version tizen 4.0
+corepack pnpm build tizen
+grep -Fq "chrome >= 56" targets/tizen/work/vite.config.mjs
+node "$framework/tests/cli/browser-smoke.mjs" targets/tizen/dist --tv
+corepack pnpm platform package tizen
+grep -Fq 'required_version="4.0"' targets/tizen/dist/config.xml
+cp "$scratch/config.json" solid-platform.config.json
 corepack pnpm build tizen --legacy
 node "$framework/tests/cli/browser-smoke.mjs" targets/tizen/dist-legacy --tv --video
 if [[ "$(uname -s)/$(uname -m)" == Linux/x86_64 ]]; then
-  bash "$framework/tests/cli/chromium38.sh" targets/tizen/dist-legacy
+  bash "$framework/tests/cli/chromium38.sh" targets/tizen/dist-legacy --font Lato
 fi
 for tv in webos vizio; do
   cp plugins/greeting/web/index.mjs "plugins/greeting/$tv/index.mjs"
@@ -170,8 +197,22 @@ if [[ "$(uname -s)/$(uname -m)" == Linux/x86_64 ]]; then
   manifest=$(find "$package_root" -name appinfo.json -print -quit)
   test -n "$manifest"
   node "$tv_check" "$(dirname "$manifest")"
-  bash "$framework/tests/cli/chromium38.sh" "$(dirname "$manifest")"
+  bash "$framework/tests/cli/chromium38.sh" "$(dirname "$manifest")" --font Lato
 fi
+# WebGL at the webOS 3 floor: the bundle parses on Chromium 38 and the host
+# starts; it paints where the engine offers WebGL.
+set_min_version webos 3
+corepack pnpm build webos --backend webgl
+node "$framework/tests/cli/browser-smoke.mjs" targets/webos/dist --tv
+if [[ "$(uname -s)/$(uname -m)" == Linux/x86_64 ]]; then
+  bash "$framework/tests/cli/chromium38.sh" targets/webos/dist --webgl
+fi
+cp "$scratch/config.json" solid-platform.config.json
+# Canvas 2D at the default floor, in the TV's font.
+corepack pnpm build vizio --backend canvas
+grep -Fq "fontUrl: './fonts'" targets/vizio/work/main.ts
+test -f targets/vizio/dist/fonts/Lato-Regular.ttf
+node "$framework/tests/cli/browser-smoke.mjs" targets/vizio/dist --tv
 # The PS4's empty-space click is Select, not a no-op.
 cp plugins/greeting/web/index.mjs plugins/greeting/ps4/index.mjs
 corepack pnpm build ps4

@@ -6,7 +6,7 @@ The scene contract of [Solid Multiplatform](https://github.com/solid-multiplatfo
 
 - `/contracts`: the scene contract every backend satisfies: `SceneRenderer`, `SceneNode`, `SceneTextNode` and the `RenderState` values.
 - `/webgl`: the WebGL scene renderer with SDF text, on a browser or native WebGL surface. The package root exposes the same API.
-- `/canvas`: the Canvas 2D renderer and Canvas text. Pass `CanvasRenderer` as `renderEngine` and `[CanvasTextRenderer]` as `fontEngines`, as `useCanvas()` in the platform package does.
+- `/canvas`: the Canvas 2D renderer and Canvas text. Pass `CanvasRenderer` as `renderEngine` and `[CanvasTextRenderer]` as `fontEngines`, as `canvasHost` in the platform package does.
 - `/roku`: the Roku SceneGraph renderer. Give the root group to `new SceneGraphRenderer(settings, root, hostCallbacks)`. Install the optional Roku SDK peers on this target.
 - `/dom`: a DOM backend for unit tests in jsdom. Not a production renderer.
 - `/conformance`: `sceneConformance(harness)`, behaviour cases that run against any backend under any test runner.
