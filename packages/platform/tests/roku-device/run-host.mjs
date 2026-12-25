@@ -287,6 +287,15 @@ try {
     /^HOST FETCH missing (rejected|status=(0|[45]\d\d) ok=false)/.test(missing),
     missing,
   );
+  const deadline = line(/^HOST FETCH deadline /);
+  const deadlineMs = Number(/ms=(\d+)$/.exec(deadline)?.[1]);
+  check(
+    'fetch rejects with TimeoutError at its deadline (2000 ms)',
+    /^HOST FETCH deadline rejected TimeoutError /.test(deadline) &&
+      deadlineMs >= 1800 &&
+      deadlineMs < 2600,
+    deadline,
+  );
   const abort = line(/^HOST FETCH abort /);
   check(
     'an aborted request rejects with AbortError',

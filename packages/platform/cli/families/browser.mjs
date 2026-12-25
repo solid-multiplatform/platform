@@ -85,8 +85,9 @@ export function browserTarget(name, summary) {
   // manifest and runs the vendor's packaging tool.
   if (name === 'tizen' || name === 'webos')
     target.package = (ctx, options) => {
-      buildTarget(ctx, name, { legacy: options.legacy });
-      packageTV(ctx, name, { legacy: options.legacy === true });
+      const build = { legacy: options.legacy, backend: options.backend };
+      buildTarget(ctx, name, build);
+      packageTV(ctx, name, build);
     };
   return target;
 }

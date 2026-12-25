@@ -80,11 +80,11 @@ export default function App() {
 }
 ```
 
-- `Screen` fills the viewport, keeps its children inside the safe area and above the software keyboard, and stacks them. No coordinates and no viewport arithmetic: the same file runs on a TV, in a browser window and on a phone.
+- `Screen` fills the viewport, keeps its children inside the safe area and the focused one above the software keyboard, and stacks them. No coordinates and no viewport arithmetic: the same file runs on a TV, in a browser window and on a phone.
 - `Button` is as wide as its label. A remote's OK key, Enter, a mouse click and a tap all call `onPress`, and a screen reader sees a button with that label.
 - `List` moves focus through its items with the arrow keys and reports the one that was activated.
 - `usePlugins` gives the plugins of the target being built. Nothing is passed into `App`.
-- `TextField` is a labelled field: focus it and press Enter and the host's keyboard takes over. `SearchField` is the same with a search keyboard. No `Controls` wrapper and no coordinates.
+- `TextField` is a labelled field: press Enter (OK on a remote) or tap it and the host's keyboard takes over. `SearchField` is the same with a search keyboard. No `Controls` wrapper and no coordinates.
 
 There is no `mount` function. The CLI generates each target's entry in `targets/<target>/work`, and that entry starts the component on the target's host with the fonts, design size and theme from `solid-platform.config.json`. Roku is no exception: its entry calls `startApp(rokuHost(...), App, options)` and adds the remote's media keys to the key map. [The app API](/app-api.md) lists every component, hook and setting.
 
@@ -97,22 +97,22 @@ living-room/
   tsconfig.json               jsxImportSource: @solid-multiplatform/platform
   src/
     app.tsx                   the app: a default-exported component
-  assets/fonts/               the Lato MSDF font; every atlas here is loaded
+  assets/fonts/               Lato: the MSDF atlas every WebGL build loads, and the .ttf a Canvas 2D build loads
   plugins/                    created by "plugin new"
   vendor/                     the packed platform and renderer archives (init)
   targets/
-    web/                      package.json, index.html, vite.config.mjs, public/
+    web/                      package.json, public/
     <target>/work/            generated on every build; do not edit
 ```
 
-You write code in `src/` and `plugins/`. Each `targets/<target>` directory is a small project of its own with its own install. The CLI regenerates `targets/<target>/work` on every build and refuses to delete a `work` directory it did not create.
+You write code in `src/` and `plugins/`. Each `targets/<target>` directory is a small project of its own with its own install. The CLI regenerates `targets/<target>/work` on every build and refuses to delete a `work` directory it did not create. For `web` and the browser TVs that includes the Vite config and the page (`work/vite.config.mjs`, `work/index.html`); a `vite.config.mjs` or `index.html` an older `init` left in `targets/<target>` is not read, and the build prints one line saying so.
 
 ### Target variants
 
 One adaptive screen is the default. When a target needs its own layout, add a file with a suffix next to the shared one, such as `app.tv.tsx` beside `app.tsx`, or `screens/Home.mobile.tsx` beside `screens/Home.tsx`, and import the module as usual (`./screens/Home`). Before a build, the CLI copies `src/` into the target's `work/src` and picks one file per module by suffix:
 
 - the exact target first (`Home.roku.tsx`),
-- then its family: `tv` for `roku`, `apple-tv`, `android-tv`, `tizen`, `webos` and `vizio`; `mobile` for `android` and `ios`; `desktop` for a desktop build,
+- then its family: `tv` for `roku`, `apple-tv`, `android-tv`, `tizen`, `webos`, `vizio` and `ps4`; `mobile` for `android` and `ios`; `desktop` for a desktop build,
 - then the file without a suffix.
 
 `web` has no family: it takes `Home.web.tsx` or the file without a suffix. Ask the CLI which file a target gets:
@@ -127,10 +127,10 @@ corepack pnpm platform explain roku app
 
 Run `corepack pnpm build <target>` from the app directory. The target must be listed in `solid-platform.config.json`. A listed target without a project in `targets/<target>` gets one on its first build, which prints one line saying so.
 
-- `web` runs `vite build` in `targets/web`. Output: `targets/web/dist`.
-- `tizen`, `webos`, `vizio` run the same Vite build. Output: the app directory `targets/<target>/dist`. Vizio's is the web assets it serves.
+- `web` runs `vite build --config work/vite.config.mjs` in `targets/web`. Output: `targets/web/dist`.
+- `tizen`, `webos`, `vizio` and `ps4` run the same Vite build. Output: the app directory `targets/<target>/dist`. Vizio's is the web assets it serves. The bundle parses on Chromium 85 (2022 TVs) unless `tizen.minVersion` or `webos.minVersion` names an older TV, and WebGL draws it unless `--backend canvas` picks Canvas 2D; see [Browser TVs](/targets/browser-tv.md#what-it-is-built-from).
 - `corepack pnpm platform package tizen` and `package webos` build, then package. Tizen gets a `config.xml`; when `signing.tizen.profile` (or `TIZEN_SECURITY_PROFILE`) names a signing profile, the Tizen CLI produces a signed WGT. webOS gets an `appinfo.json` and `ares-package` writes an IPK to `dist-package`. The manifests take `id`, `displayName`, `version`, `icons` and the `tizen` and `webos` settings from `solid-platform.config.json`; see [Browser TVs](/targets/browser-tv.md#what-the-manifests-declare).
-- `build <tizen|webos|vizio> --legacy` (and `package <tizen|webos> --legacy`) builds the Canvas 2D variant for old browser engines into `dist-legacy`. `--legacy` is rejected for every other target.
+- `build <tizen|webos|vizio|ps4> --legacy` (and `package <tizen|webos> --legacy`) builds Canvas 2D for Chromium 38, the oldest webOS engine, into `dist-legacy`. `--legacy` and `--backend` are rejected for every other target.
 - `roku` runs the Roku SDK build and zips it. Output: `targets/roku/dist-roku/solid-multiplatform.zip`. It needs `python3`. The manifest takes `version`, `icons` and `splash` from `solid-platform.config.json` (Roku needs exact image sizes), and `corepack pnpm platform package roku` signs the build on the configured Roku; see [Roku](/targets/roku.md#build).
 - `android` and `android-tv` run `ns build android`. They need JDK 21 and the Android SDK.
 - `ios` and `apple-tv` run `ns build ios` or `ns build tvos` for the simulator. They need macOS and Xcode.

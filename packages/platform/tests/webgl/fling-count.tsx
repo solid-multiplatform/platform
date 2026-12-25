@@ -51,15 +51,13 @@ async function fling(
     return timeout.call(window, handler, ms, ...args);
   }) as typeof window.setTimeout;
 
-  // The drag runs on a clock of its own, so both flings leave the finger at
-  // the same speed; from the release on, time is real.
-  let dragTime: number | undefined = 0;
+  // The drag carries event times of its own, so both flings leave the
+  // finger at the same speed; from the release on, time is real.
   let settled!: () => void;
   const rest = new Promise<void>((resolve) => (settled = resolve));
   content.x = 0;
   const engine = createScrollEngine({
     axis: 'x',
-    now: () => dragTime ?? performance.now(),
     raf: (callback) => {
       if (counting) count.engineFrames++;
       return window.requestAnimationFrame(callback);
@@ -72,23 +70,20 @@ async function fling(
     onSettle: () => settled(),
     driver: driven
       ? {
-          animate: (offset, duration, easing) =>
-            content.animate({ x: -offset }, { duration, easing }).start(),
+          animate: (offset, duration, easing, role) =>
+            content.animate({ x: -offset }, { duration, easing, role }).start(),
           read: () => -(content.x || 0),
         }
       : undefined,
   });
   try {
     engine.layout(contentWidth, 1_000);
-    engine.dragAxis('start', 0);
-    for (let i = 1; i <= 3; i++) {
-      dragTime = i * 16;
-      engine.dragAxis('move', (-distance * i) / 3);
-    }
-    dragTime = undefined;
+    engine.dragAxis('start', 0, 0);
+    for (let i = 1; i <= 3; i++)
+      engine.dragAxis('move', (-distance * i) / 3, i * 16);
     counting = true;
     const released = performance.now();
-    engine.dragAxis('end', -distance);
+    engine.dragAxis('end', -distance, 48);
     await rest;
     count.ms = performance.now() - released;
     counting = false;

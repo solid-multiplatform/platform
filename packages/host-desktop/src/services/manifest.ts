@@ -23,6 +23,7 @@
 // there is no such rule. They are functions that return the port at once all
 // the same, because several SDK functions (`deviceMemory`, `createI18n`,
 // `bindColorScheme`, `createShortcuts`) are synchronous.
+import { boundedFetch } from '@solid-multiplatform/platform/network';
 import type { ProviderMap } from '@solid-multiplatform/platform/services';
 import { connectivity, connectivityAvailable } from './connectivity.js';
 import {
@@ -64,7 +65,7 @@ export function desktopServices(app: DesktopApp): ProviderMap {
     locale,
     settings: () => settings(app.id),
     fileSystem: () => fileSystem(app.id),
-    request: () => ({ fetch: desktopFetch }),
+    request: () => ({ fetch: boundedFetch(desktopFetch) }),
     links,
     ...(notificationsAvailable()
       ? { notifications: () => notifications(app.name ?? app.id) }

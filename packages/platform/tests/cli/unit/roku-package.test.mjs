@@ -51,7 +51,7 @@ function rokuMachine({ size = 300_000, sign, ...extra } = {}) {
 test('package roku builds, sideloads, signs on the device and writes the .pkg', async () => {
   const m = rokuMachine();
   assert.equal(await m.cli('package', 'roku'), 0);
-  assert.deepEqual(m.calls, [['build', 'roku', false, false]]);
+  assert.deepEqual(m.calls, [['build', 'roku', { dev: false }]]);
   assert.deepEqual(m.device, [
     ['sideload', dist + '/solid-multiplatform.zip'],
     ['sign', { appName: 'demo-app-1.2.3', password: 'sentinel-signing' }],
@@ -136,7 +136,7 @@ test('an over-budget ZIP fails package and only warns in build', async () => {
 
   const built = rokuMachine({ size: budget + 1 });
   assert.equal(await built.cli('build', 'roku'), 0);
-  assert.deepEqual(built.calls, [['build', 'roku', false, false]]);
+  assert.deepEqual(built.calls, [['build', 'roku', { dev: false }]]);
   assert.deepEqual(built.err, [
     `Warning: targets/roku/dist-roku/solid-multiplatform.zip is ${budget + 1} bytes (4.00 MiB), over the Roku package budget of ${budget} bytes (4.00 MiB); \`solid-platform package roku\` refuses it.`,
   ]);

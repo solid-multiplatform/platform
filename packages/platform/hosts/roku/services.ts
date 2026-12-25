@@ -10,6 +10,7 @@ import {
 } from '@roku-sdk/rsg-ts/runtime';
 import type { DeviceInfo } from '@solid-multiplatform/platform/device';
 import type { LaunchPort } from '@solid-multiplatform/platform/launch';
+import { boundedFetch } from '@solid-multiplatform/platform/network';
 import type {
   ProviderMap,
   Store,
@@ -86,15 +87,131 @@ interface FirmwareRequestInit {
   headers?: Record<string, string>;
   body?: string;
 }
-/** What the `request` service takes: the firmware's fields, a signal and a deadline. */
-interface RokuRequestInit {
-  method?: string;
-  /** A plain record, header pairs, or a `Headers` object. */
-  headers?: unknown;
-  body?: string;
-  signal?: AbortSignal | null;
-  /** Rejects with a `TimeoutError` after this many milliseconds; not finite, never. */
-  timeoutMs?: number;
+/** The firmware's Response (rsg-sdk fetch-spec-deviations.md RS1-RS6). */
+interface FirmwareResponse {
+  status: number;
+  ok: boolean;
+  headers: { keys(): string[]; get(name: string): string | null | undefined };
+  text(): Promise<string>;
+}
+
+/**
+ * Headers as the plain record the firmware's `Request` takes (it throws on
+ * pairs and its own `Headers` cannot be iterated: `fetch-spec-deviations.md`
+ * H2, H8), names in lower case. Repeated names are joined as `Headers` joins
+ * them.
+ */
+function headerRecord(headers: unknown): Record<string, string> {
+  const record: Record<string, string> = {};
+  const add = (name: string, value: unknown): void => {
+    const key = name.toLowerCase();
+    record[key] = Object.prototype.hasOwnProperty.call(record, key)
+      ? record[key] + ', ' + String(value)
+      : String(value);
+  };
+  if (Array.isArray(headers)) {
+    for (const [name, value] of headers as [string, unknown][])
+      add(name, value);
+    return record;
+  }
+  const list = headers as {
+    keys?(): Iterable<string>;
+    get?(name: string): string | null | undefined;
+  };
+  if (typeof list.keys === 'function' && typeof list.get === 'function') {
+    // The firmware's `keys()` is an array, the standard's an iterator.
+    for (const name of Array.from(list.keys())) {
+      const value = list.get(name);
+      if (value != null) add(name, value);
+    }
+    return record;
+  }
+  for (const name of Object.keys(headers as object))
+    add(name, (headers as Record<string, unknown>)[name]);
+  return record;
+}
+
+/**
+ * The firmware's fetch as the `request` service's transport. The firmware
+ * takes no signal (A1-A3), so `boundedFetch` drops an aborted request's late
+ * result; it has no redirect option (RQ2), so only `follow` is accepted; it
+ * sends a string body only. Its headers match names by case (H3) and its
+ * Response lacks most of the standard's members (RS4), so the response
+ * given is a small one of the standard's shape, its body read as text
+ * before it is given, within the deadline.
+ */
+async function firmwareFetch(
+  input: RequestInfo | URL,
+  init: RequestInit,
+): Promise<Response> {
+  // A firmware Request carries its address; a URL object is one.
+  const made =
+    typeof input === 'object' &&
+    typeof (input as { url?: unknown }).url === 'string';
+  const url = made ? (input as { url: string }).url : String(input);
+  if ((init.redirect ?? 'follow') !== 'follow')
+    throw new TypeError(
+      `The Roku firmware follows redirects; redirect "${init.redirect}" is not available`,
+    );
+  if (init.body != null && typeof init.body !== 'string')
+    throw new TypeError('The Roku firmware sends a string body only');
+  const scope = globalThis as unknown as {
+    fetch(request: unknown): Promise<FirmwareResponse>;
+    Request(url: string, init: FirmwareRequestInit): unknown;
+  };
+  // Only what the firmware's Request reads, and only what was given.
+  const sent: FirmwareRequestInit = {};
+  if (init.method) sent.method = init.method.toUpperCase();
+  if (init.headers) sent.headers = headerRecord(init.headers);
+  if (init.body != null) sent.body = init.body;
+  // A URL, or a firmware Request the call adds nothing to, is sent as is.
+  const raw = await (Object.keys(sent).length
+    ? scope.fetch(scope.Request(url, sent))
+    : scope.fetch(made ? input : url));
+  const body = await raw.text();
+  const headers = new Map<string, string>();
+  for (const name of raw.headers.keys()) {
+    const value = raw.headers.get(name);
+    if (value != null) headers.set(name.toLowerCase(), value);
+  }
+  const view = {
+    get: (name: string) => headers.get(name.toLowerCase()) ?? null,
+    has: (name: string) => headers.has(name.toLowerCase()),
+    forEach(each: (value: string, name: string, parent: unknown) => void) {
+      headers.forEach((value, name) => each(value, name, view));
+    },
+    keys: () => headers.keys(),
+    values: () => headers.values(),
+    entries: () => headers.entries(),
+    [Symbol.iterator]: () => headers.entries(),
+  };
+  let used = false;
+  const read = <T>(as: (text: string) => T): Promise<T> => {
+    if (used)
+      return Promise.reject(new TypeError('The body has already been read'));
+    used = true;
+    try {
+      return Promise.resolve(as(body));
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  };
+  return {
+    status: raw.status,
+    ok: raw.ok,
+    statusText: '',
+    url,
+    redirected: false,
+    type: 'basic',
+    headers: view,
+    get bodyUsed() {
+      return used;
+    },
+    text: () => read((text) => text),
+    json: () => read((text) => JSON.parse(text) as unknown),
+    arrayBuffer: () =>
+      read((text) => new TextEncoder().encode(text).buffer as ArrayBuffer),
+  } as unknown as Response;
 }
 interface RokuRuntime {
   getRuntimeSingletonSync<T>(name: string): T;
@@ -283,96 +400,6 @@ function unseal(hex: string): string {
   let utf8 = '';
   for (let i = 0; i < bytes.length; i++) utf8 += String.fromCharCode(bytes[i]!);
   return decodeURIComponent(escape(utf8));
-}
-
-/**
- * Headers as the plain record the firmware's `Request` takes (it throws on
- * pairs and its own `Headers` cannot be iterated: `fetch-spec-deviations.md`
- * H2, H8). Pairs that repeat a name are joined as `Headers` joins them.
- */
-function headerRecord(headers: unknown): Record<string, string> {
-  const record: Record<string, string> = {};
-  if (Array.isArray(headers)) {
-    for (const [name, value] of headers as [string, unknown][])
-      record[name] = Object.prototype.hasOwnProperty.call(record, name)
-        ? record[name] + ', ' + String(value)
-        : String(value);
-    return record;
-  }
-  const list = headers as {
-    keys?(): Iterable<string>;
-    get?(name: string): string | null | undefined;
-  };
-  if (typeof list.keys === 'function' && typeof list.get === 'function') {
-    // The firmware's `keys()` is an array, the standard's an iterator.
-    for (const name of Array.from(list.keys())) {
-      const value = list.get(name);
-      if (value != null) record[name] = value;
-    }
-    return record;
-  }
-  for (const name of Object.keys(headers as object))
-    record[name] = String((headers as Record<string, unknown>)[name]);
-  return record;
-}
-
-/**
- * The firmware's `fetch`, which takes no signal (RQ2): an abort or the
- * deadline rejects at once and the firmware's later answer is dropped (the
- * transfer itself runs to its end). Nothing is left listening once the
- * request settles.
- */
-function rokuFetch(
-  input: string | URL | { url: string },
-  given?: RokuRequestInit | null,
-): Promise<unknown> {
-  const init = given ?? {};
-  const { signal, timeoutMs } = init;
-  if (signal?.aborted) return Promise.reject(signal.reason);
-  return new Promise((resolve, reject) => {
-    // A firmware Request carries its address; a URL object is one.
-    const made =
-      typeof input === 'object' &&
-      typeof (input as { url?: unknown }).url === 'string';
-    const url = made ? (input as { url: string }).url : String(input);
-    const scope = globalThis as unknown as {
-      fetch(request: unknown): Promise<unknown>;
-      Request(url: string, init: FirmwareRequestInit): unknown;
-    };
-    // Only what the firmware's Request reads, and only what was given.
-    const request: FirmwareRequestInit = {};
-    if (init.method) request.method = init.method;
-    if (init.headers) request.headers = headerRecord(init.headers);
-    if (init.body !== undefined) request.body = init.body;
-    const answer = Object.keys(request).length
-      ? scope.fetch(scope.Request(url, request))
-      : scope.fetch(made ? input : url);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const settle = () => {
-      signal?.removeEventListener('abort', abort);
-      if (timer !== undefined) clearTimeout(timer);
-    };
-    const abort = () => {
-      settle();
-      reject(signal!.reason);
-    };
-    signal?.addEventListener('abort', abort);
-    if (Number.isFinite(timeoutMs))
-      timer = setTimeout(() => {
-        settle();
-        reject(new DOMException('The operation timed out', 'TimeoutError'));
-      }, timeoutMs);
-    answer.then(
-      (response) => {
-        settle();
-        resolve(response);
-      },
-      (error: unknown) => {
-        settle();
-        reject(error);
-      },
-    );
-  });
 }
 
 /**
@@ -597,8 +624,7 @@ export function rokuServices(
         },
       };
     },
-    // The firmware's fetch takes one argument, a URL or a Request.
-    request: () => ({ fetch: rokuFetch as unknown as typeof fetch }),
+    request: () => ({ fetch: boundedFetch(firmwareFetch) }),
     keyEvents: () => ({
       target: () => keys as unknown as EventTarget,
     }),

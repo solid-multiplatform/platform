@@ -92,7 +92,7 @@ Haptics: `impact(style)`, `vibrate(milliseconds)`, `selectionFeedback()` (a tick
 
 Declared in `src/sdk/services.ts` (`@solid-multiplatform/platform/services`):
 
-- `settings`, `secureStorage`, `lifecycle`, `connectivity`, `links`, `notifications`, `push`, `jobs`, `request`
+- `settings`, `secureStorage`, `lifecycle`, `connectivity`, `links`, `notifications`, `push`, `jobs`, `request` (see [Network requests](#network-requests))
 
 Media and files:
 
@@ -122,6 +122,50 @@ App shell:
 - `launch`: `src/sdk/launch.ts` (`/launch`). `launchReady()` says the launch is complete: the home screen, or the screen a deep link opened, has its content and takes input; `launchReady({ after: 'playback' })` says it is complete once the video plays. `launchDialog('start' | 'end')` marks a dialog the user answers before home (sign-in, profile choice). Both do nothing where `launch` is `unavailable`, so shared app code calls them on every target. Only Roku provides it, as its certification beacons ([Roku](/targets/roku.md#launch-beacons)).
 - `menus`: `src/sdk/menus.ts` (`/menus`)
 - `updateDelivery`, `updateSource`: `src/sdk/update.ts` (`/update`)
+
+## Network requests
+
+`request(input, init)` from `@solid-multiplatform/platform/network` sends an HTTP request through the host's `request` service and behaves the same on every target. The port's own `fetch` (`loadService('request')`) is the same function.
+
+```ts
+import { request } from '@solid-multiplatform/platform/network';
+
+export async function loadShows(signal: AbortSignal): Promise<unknown> {
+  const response = await request('https://api.example.com/shows', {
+    timeoutMs: 10_000,
+    signal,
+  });
+  if (!response.ok) throw new Error('HTTP ' + response.status);
+  return response.json();
+}
+```
+
+Every host makes the service with `boundedFetch(transport)` from the same module, which gives each request these rules:
+
+- **Deadline.** `timeoutMs` (default 30 000) bounds the whole request, body included. Past it the promise rejects with an error named `TimeoutError`. `Infinity` sets no deadline; a `timeoutMs` that is not a positive number rejects with a `TypeError`.
+- **Abort.** When `signal` aborts, the promise rejects at once with the signal's reason, an `AbortError` unless you passed another reason to `abort()`. A signal that is already aborted rejects before anything is sent. The host cancels the transfer where it can (web, desktop); elsewhere (Android, Roku) the transfer runs out and its result is dropped. A request settles once, and never after its abort or its deadline.
+- **Redirects.** `redirect: 'follow'` (the default) follows at most 20 redirects. `'error'` rejects a redirect with a `TypeError`. `'manual'` resolves with the redirect itself, its status and `Location` readable, on Android and desktop; a browser instead resolves with an `opaqueredirect` response (status 0, no headers). The Roku firmware has no redirect option, so there `'manual'` and `'error'` reject with a `TypeError` and redirects are the firmware's to follow.
+- **Errors.** Every HTTP status resolves (`ok` is false outside 200-299). A request that gets no response (no network, a refused connection, a bad certificate, a body the host cannot send) rejects with a `TypeError`.
+- **Headers.** Header names match in any case, in the headers you send and in `response.headers`.
+- **Whole responses.** The body is in memory when the promise resolves, so reading it cannot stall past the deadline. This service does not stream; use `download` for large files.
+- **Cache.** `cache` selects as in `fetch`: `'default'` uses the host's HTTP cache where it has one, `'no-store'` bypasses it, `'reload'` goes to the network and stores the answer, `'no-cache'` revalidates a stored answer, `'force-cache'` takes a stored answer however old.
+- **Nothing left behind.** Once the promise has settled, no timer of the request and no listener on your signal remains.
+
+What carries the request, and which HTTP cache backs `cache`, per host:
+
+| Host                | Transport                                                                                                                                | Cancels in flight | HTTP cache                                                                                                                                                                                                                                                                                                           |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web and browser TVs | The browser's `fetch`; the body is read before the response is given                                                                     | Yes               | The browser's                                                                                                                                                                                                                                                                                                        |
+| Android, Android TV | `HttpURLConnection` on NativeScript's worker pool (`org.nativescript.widgets.Async.Http`); redirects followed hop by hop by the provider | No                | `HttpResponseCache`, 64 MiB in the app's cache directory, installed by the first request. The renderer's image and data loads use the same cache, so a poster seen before comes from disk, also after a restart. The cache modes are sent as the `Cache-Control` and `Pragma` request headers `fetch` sends for them |
+| Roku                | The firmware's `fetch`                                                                                                                   | No                | None known: the cache modes select nothing                                                                                                                                                                                                                                                                           |
+| Desktop             | The runtime's HTTP client                                                                                                                | Yes               | None: every request goes to the network                                                                                                                                                                                                                                                                              |
+| iOS, tvOS           | No `request` service yet                                                                                                                 |                   |                                                                                                                                                                                                                                                                                                                      |
+
+Limits of each transport:
+
+- Android: a body is a string, `URLSearchParams`, an `ArrayBuffer` or a view of one; a `Request` that carries a body of its own is refused with a `TypeError` (pass the body in `init`). `PATCH` is refused by `HttpURLConnection`. Only `http:` and `https:` URLs. The response is NativeScript's `Response`; its `text()` and `json()` decode UTF-8 as `fetch` does (the provider replaces the runtime's, which reads one character per byte).
+- Roku: a body is a string. The response has `text()`, `json()` and `arrayBuffer()` (the UTF-8 bytes of the text, so a binary body does not survive), no `clone()`, `blob()` or `formData()`, and an empty `statusText`. After a redirect the firmware followed, `url` is the URL requested, `redirected` is false, and the headers include those of the redirect responses, `Location` among them (seen on a TV, [record](evidence/2026-12-24-roku-request.md)).
+- Desktop: only `http:` and `https:` URLs.
 
 ## Providers on the web
 

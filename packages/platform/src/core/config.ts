@@ -1,8 +1,6 @@
-import { wantsReducedMotion } from './motionPreference.js';
 import type { RendererMainSettings } from '@solid-multiplatform/renderer';
 import type {
   TextProps,
-  AnimationSettings,
   DollarString,
   StyleEffects,
 } from './intrinsicTypes.js';
@@ -50,7 +48,12 @@ export interface Config {
   domRendererEnabled: boolean;
   keyDebug: boolean;
   focusHistoryDebug: number;
-  animationSettings?: AnimationSettings;
+  /**
+   * The app's switch for every animation: false lands every transition and
+   * `animate()` at once, except runs that continue a gesture (role
+   * `gesture`). It does not read the user's reduced-motion preference: that
+   * is the motion policy's other input (`core/motion/policy.ts`).
+   */
   animationsEnabled: boolean;
   fontSettings: Partial<TextProps>;
   /**
@@ -123,7 +126,6 @@ export interface Config {
   stateOrder?: DollarString[];
 }
 
-let applicationAnimations = true;
 export const defaultFontSettings: Partial<TextProps> = {
   fontFamily: 'Ubuntu',
   fontSize: 100,
@@ -135,16 +137,7 @@ export const Config: Config = {
   focusDebug: false,
   keyDebug: false,
   focusHistoryDebug: 0,
-  get animationsEnabled() {
-    return applicationAnimations && !wantsReducedMotion();
-  },
-  set animationsEnabled(enabled: boolean) {
-    applicationAnimations = enabled;
-  },
-  animationSettings: {
-    duration: 250,
-    easing: 'ease-in-out',
-  },
+  animationsEnabled: true,
   convertToShader: defaultConvertToShader,
   setActiveElement: (elm) => setActiveElementSignal(elm),
   fontSettings: defaultFontSettings,

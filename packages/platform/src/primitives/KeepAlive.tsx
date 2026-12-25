@@ -2,6 +2,7 @@ import { Route, RoutePreloadFuncArgs, RouteProps } from '@solidjs/router';
 import * as s from 'solid-js';
 import { ElementNode, activeElement } from '@solid-multiplatform/platform';
 import { chainFunctions } from './utils/chainFunctions.js';
+import { motion } from '../core/motion/tokens.js';
 
 export interface KeepAliveElement {
   id: string;
@@ -96,7 +97,8 @@ function wrapChildren(
       }),
     () => setIsAlive?.(true),
   );
-  const transition = props.transition || { alpha: true };
+  // Shown and hidden by alpha: the platform's fade.
+  const transition = props.transition || { alpha: motion().fade };
 
   return (
     <view

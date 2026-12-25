@@ -147,16 +147,19 @@ export function checkTargets(root, requested) {
   }
 }
 
-// Vite watches the author's files while serving only the selected target tree.
-export function variantUpdates(target) {
+// The Vite plugin of a generated browser build (cli/vite-config.mjs), whose
+// root is targets/<target>/work. Vite watches the author's files while
+// serving only the selected target tree. `floor` is the Chromium major a
+// build with plugin-legacy parses on.
+export function variantUpdates(target, floor) {
   let legacyRoot;
   return {
     name: 'solid-platform-variants',
     configResolved(config) {
-      if (config.mode === 'legacy' && tvBrowsers.includes(target))
+      if (floor !== undefined && config.command === 'build')
         legacyRoot = config.root;
     },
-    // Vite 8's legacy plugin compiles app chunks for Chrome 38, then
+    // Vite 8's legacy plugin compiles app chunks for the floor, then
     // bundles its SystemJS/polyfill loader separately. Rolldown emits
     // arrow functions into that loader before any polyfill can run.
     generateBundle: {
@@ -181,7 +184,7 @@ export function variantUpdates(target) {
             presets: [
               [
                 fromLegacy.resolve('@babel/preset-env'),
-                { targets: { chrome: '38' }, modules: false },
+                { targets: { chrome: String(floor) }, modules: false },
               ],
             ],
             babelrc: false,
@@ -204,8 +207,8 @@ export function variantUpdates(target) {
       },
     },
     configureServer(server) {
-      const source = path.resolve(server.config.root, '../../src'),
-        dest = path.join(server.config.root, 'work/src');
+      const source = path.resolve(server.config.root, '../../../src'),
+        dest = path.join(server.config.root, 'src');
       let files = stageSources(source, dest, target);
       server.watcher.add(source);
       const refresh = (_, file) => {

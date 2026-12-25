@@ -122,6 +122,19 @@ export function keyboardFromNotification(userInfo, view) {
 }
 
 /**
+ * The `softKeyboard` port: `endEditing(true)` on the view's window resigns
+ * the first responder (the native field being edited), which hides the
+ * keyboard and fires the field's blur.
+ */
+export function iosSoftKeyboard(view) {
+  return {
+    dismiss() {
+      view.window?.endEditing(true);
+    },
+  };
+}
+
+/**
  * Publishes an iPhone or iPad window: its size, safe area and kinds when
  * UIKit changes the view's safe area (`observe`, the safe-area observer
  * view), and the keyboard from `UIKeyboardWillChangeFrameNotification`,

@@ -31,52 +31,60 @@ export function appModule(work) {
   };
 }
 
+// Where a target keeps the fonts it loads.
+const fontDir = (target) =>
+  target === 'roku' ? 'targets/roku/fonts' : 'assets/fonts';
+
 // Without `app.fonts`, every font of the project is loaded: an MSDF atlas in
-// assets/fonts, or on Roku a font file in targets/roku/fonts. The family is
-// the file name up to its first hyphen or dot (Lato-Regular.msdf.json: Lato).
-function projectFonts(root, target) {
+// assets/fonts, on Roku a font file in targets/roku/fonts, and in a Canvas 2D
+// build a font file in assets/fonts. The family is the file name up to its
+// first hyphen or dot (Lato-Regular.msdf.json: Lato).
+function projectFonts(root, target, files) {
   const configured = project(root).app.fonts;
   if (configured) return configured;
-  const dir = path.join(
-    root,
-    target === 'roku' ? 'targets/roku/fonts' : 'assets/fonts',
-  );
-  const suffix = target === 'roku' ? /\.(ttf|otf)$/ : /\.json$/;
+  const dir = path.join(root, fontDir(target));
+  const suffix = !files
+    ? /\.json$/
+    : target === 'roku'
+      ? /\.(ttf|otf)$/
+      : /\.(ttf|otf|woff2?)$/i;
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((name) => suffix.test(name))
     .sort()
     .map((name) => ({
       family: name.split(/[-.]/)[0],
-      ...(target === 'roku'
-        ? { file: name }
-        : { atlas: name.replace(suffix, '') }),
+      ...(files ? { file: name } : { atlas: name.replace(suffix, '') }),
     }));
 }
 
 /**
  * The `settings` argument of `appEntry` for `target`, as source text, with
  * the imports it needs. `fontRoot` is a JavaScript expression for where the
- * target serves assets/fonts; without it (Canvas 2D) no atlas is loaded.
- * `iconBase` is the URL the target serves the staged icons from.
+ * target serves assets/fonts. `iconBase` is the URL the target serves the
+ * staged icons from. `backend` `canvas` loads font files rather than atlases;
+ * `fonts` counts the fonts the settings load.
  */
-export function appSettings(root, target, fontRoot, iconBase) {
+export function appSettings(root, target, fontRoot, iconBase, backend) {
   const { designSize, theme } = project(root).app;
+  const files = target === 'roku' || backend === 'canvas';
   const imports = [];
   const fonts = [];
-  for (const [i, font] of projectFonts(root, target).entries()) {
+  for (const [i, font] of projectFonts(root, target, files).entries()) {
     const family = JSON.stringify(font.family);
-    if (target === 'roku') {
-      // Roku draws text from font files, which the bundle imports.
-      if (
-        !font.file ||
-        !existsSync(path.join(root, 'targets/roku/fonts', font.file))
-      )
+    if (files) {
+      if (!font.file || !existsSync(path.join(root, fontDir(target), font.file)))
         continue;
-      imports.push(
-        `import font${i} from ${JSON.stringify('../fonts/' + font.file)};`,
-      );
-      fonts.push(`{ fontFamily: ${family}, fontUrl: font${i} }`);
+      if (target === 'roku') {
+        // Roku draws text from font files, which the bundle imports.
+        imports.push(
+          `import font${i} from ${JSON.stringify('../fonts/' + font.file)};`,
+        );
+        fonts.push(`{ fontFamily: ${family}, fontUrl: font${i} }`);
+      } else
+        fonts.push(
+          `{ fontFamily: ${family}, fontUrl: ${fontRoot} + ${JSON.stringify('/' + font.file)} }`,
+        );
     } else if (font.atlas && fontRoot) {
       const url = (ext) =>
         `${fontRoot} + ${JSON.stringify('/' + font.atlas + ext)}`;
@@ -94,6 +102,7 @@ export function appSettings(root, target, fontRoot, iconBase) {
   return {
     imports: imports.join('\n'),
     settings: `{ ${settings.join(', ')} }`,
+    fonts: fonts.length,
   };
 }
 
