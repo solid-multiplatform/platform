@@ -5,7 +5,6 @@ import {
   type RendererMainSettings,
 } from '@solid-multiplatform/renderer/canvas';
 import * as shaders from '@solid-multiplatform/renderer/canvas/shaders';
-import { setRendererFactory } from '../core/lightningInit.js';
 import { Config, defaultFontSettings } from '../core/config.js';
 import type { FontLoadOptions } from '../core/intrinsicTypes.js';
 import type { HostDefinition, HostRendererSettings } from '../host.js';
@@ -23,7 +22,7 @@ function useSystemFont() {
 function createCanvasRenderer(
   settings: HostRendererSettings,
   options: Partial<RendererMainSettings>,
-  root: string | HTMLElement,
+  root: HTMLElement,
 ) {
   const { appWidth, appHeight, deviceLogicalPixelRatio, boundsMargin } =
     settings || {};
@@ -52,23 +51,8 @@ const loadCanvasFonts = (scene: RendererMain, fonts: FontLoadOptions[]) =>
     ),
   ).then(() => undefined);
 
-export function useCanvas(options: Partial<RendererMainSettings> = {}) {
-  useSystemFont();
-  let scene: RendererMain;
-  setRendererFactory(
-    (settings, root) => {
-      if (typeof root !== 'string' && !(root instanceof HTMLElement)) {
-        throw new TypeError('Canvas requires an element or element ID.');
-      }
-      scene = createCanvasRenderer(settings, options, root);
-      return scene;
-    },
-    (fonts) => loadCanvasFonts(scene, fonts),
-  );
-}
-
 /**
- * The web host on the Canvas 2D backend, for browsers too old for WebGL 2:
+ * The web host on the Canvas 2D backend, for engines without a usable WebGL:
  * the same keys, pointer, semantics and services as `webHost`.
  */
 export function canvasHost(

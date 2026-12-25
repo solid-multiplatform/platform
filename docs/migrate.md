@@ -49,7 +49,7 @@ These still carry the old project's name on `main`. Use them as they are. They w
 ## Removed or changed
 
 - `render` is not exported from the package root. Call `createRenderer()` and use the `render` it returns, or use `startApp` from `@solid-multiplatform/platform/host`. See [Starting an app](/essentials/render.md).
-- The renderer settings `renderEngine` and `fontEngines` are ignored, with a console warning. The WebGL backend has one engine and SDF text. The Canvas 2D backend is a separate entry (`useCanvas()` from `@solid-multiplatform/platform/browser-tv/canvas`).
+- The renderer settings `renderEngine` and `fontEngines` are ignored, with a console warning. The WebGL backend has one engine and SDF text. The Canvas 2D backend is a separate host (`canvasHost` from `@solid-multiplatform/platform/browser-tv/canvas`), which `build <target> --backend canvas` starts a browser TV on.
 - `renderer.stage.shManager.registerShaderType(...)` still works through an alias that warns. Call `renderer.registerShaderType(...)`.
 - There is one flex engine. The `VITE_USE_NEW_FLEX` switch is gone.
 - `HashRouter`, `KeepAlive` and `KeepAliveRoute` are exported from `@solid-multiplatform/platform/primitives/router`, not from the package root.
@@ -176,6 +176,37 @@ The WebGL backend already behaved as below. The others changed to match it, and 
 - **Roku: `repeat` is the number of plays.** It was the number of plays after the first, so `repeat: 2` played three times. Subtract one from a `repeat` written for Roku.
 - **Roku: `stopMethod: 'reverse'`** plays to the target, then back to the start, and stops. It used to do nothing until `stop()` was called, which then animated back. Call `animate()` towards the starting value where you relied on that.
 - **Roku: `ease`, `ease-in`, `ease-out` and `ease-in-out` are the CSS curves.** They were quadratic curves; `ease` was the same curve as `ease-in-out`, and is now the CSS one, which starts fast. For the old `ease`, use `ease-in-out`. The names `easeIn`, `quadOut`, `cubicInOut` and the like are unchanged.
+
+## Motion: one vocabulary and one gate
+
+Every timing the framework uses comes from the motion tokens of the platform
+family (`motion()` from `@solid-multiplatform/platform/motion`), and one
+policy decides what the user's reduced-motion preference and the app's switch
+do. See [Transitions](/essentials/transitions.md#motion-tokens).
+
+- `Config.animationSettings` is gone. `transition: true` and `animate()`
+  without settings use `motion().standard`. To change it for the app, call
+  `setMotion({ standard: { duration: 250, easing: 'ease-in-out' } })` before
+  render; an element's own `animationSettings` still win.
+- `transition()` from `@solid-multiplatform/platform/motion` is gone. Use
+  `node.animate(props, motion().standard).start()`; a new run on a prop takes
+  it over at the speed it has, so nothing needs stopping first.
+- The theme's `motion: { fast, normal, slow }` field is gone (nothing read
+  it), and so is `motion` in `defineTheme` overrides. Use `motion()` tokens.
+- `Config.animationsEnabled` is the app's switch only: it no longer reads
+  `false` under reduced motion, and `false` now also lands `animate()`
+  (except `role: 'gesture'` runs). Read `viewport().reducedMotion` for the
+  preference.
+- Under reduced motion, alpha and colour fade instead of landing, and focus
+  scrolling keeps animating (see
+  [Reduced motion](/essentials/transitions.md#reduced-motion)). Give a fling
+  or a settle `role: 'gesture'` so it keeps running.
+- Row and Column scroll on `motion().scroll` in both directions; the four
+  direction curves are gone. `defaultTransitionBack`, `defaultTransitionForward`,
+  `defaultTransitionUp` and `defaultTransitionDown` are that token.
+- `withoutTransitions(fn)` also lands `animate()` calls made inside it.
+- `Marquee` scrolls three cycles per focus, holding 1500 ms at the start of
+  each, then shows the text ellipsized; it no longer loops while focused.
 
 ## `useTransition` attaches to an element
 

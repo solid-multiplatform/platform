@@ -209,6 +209,17 @@ unsafe extern "C" fn regions(env: napi_env, _info: napi_callback_info) -> napi_v
     array
 }
 
+/// `test.cursor()`: `{ name, changes }`, the cursor `window.setCursor` last
+/// showed (`none` when hidden) and how many times it changed the shape.
+unsafe extern "C" fn cursor(env: napi_env, _info: napi_callback_info) -> napi_value {
+    let (name, changes) = window::cursor();
+    let mut object = ptr::null_mut();
+    napi_create_object(env, &mut object);
+    napi_set_named_property(env, object, c"name".as_ptr(), string(env, name));
+    napi_set_named_property(env, object, c"changes".as_ptr(), number(env, changes as f64));
+    object
+}
+
 pub unsafe fn install(env: napi_env, host: napi_value) {
     let test = define_object(env, host, c"test");
     define_function(env, test, c"key", key);
@@ -220,4 +231,5 @@ pub unsafe fn install(env: napi_env, host: napi_value) {
     define_function(env, test, c"setScale", set_scale);
     define_function(env, test, c"hitTest", hit_test);
     define_function(env, test, c"regions", regions);
+    define_function(env, test, c"cursor", cursor);
 }

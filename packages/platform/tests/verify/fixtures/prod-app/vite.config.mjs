@@ -1,4 +1,4 @@
-// As the CLI's web template (cli/templates/web/vite.config.mjs) configures an
+// As the CLI's generated web config (cli/vite-config.mjs) configures an
 // app, resolving @solid-multiplatform/platform to its built package.
 import { defineConfig } from 'vite';
 import solid from 'vite-plugin-solid';

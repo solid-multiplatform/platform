@@ -15,7 +15,7 @@ corepack pnpm dev web      # Vite dev server
 corepack pnpm build web    # targets/web/dist
 ```
 
-The build needs the define `SOLIDTV_DOM_RENDERING: false` and Solid in universal mode with `moduleName: '@solid-multiplatform/platform'`. The generated `vite.config.mjs` sets both. `SOLIDTV_DOM_RENDERING` is a legacy name and will be renamed before 1.0.
+The build needs the define `SOLIDTV_DOM_RENDERING: false` and Solid in universal mode with `moduleName: '@solid-multiplatform/platform'`. The Vite config each build writes, `targets/web/work/vite.config.mjs`, sets both. `SOLIDTV_DOM_RENDERING` is a legacy name and will be renamed before 1.0.
 
 ## How it is tested
 

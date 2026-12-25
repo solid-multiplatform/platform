@@ -4,11 +4,35 @@
 // a hold or a drag (`createScenePointer`).
 //
 // This file is the whole of the desktop's pointer delivery.
+import type { CursorStyle } from '@solid-multiplatform/platform/cursor';
 import type {
   PointerSink,
   PointerSource,
 } from '@solid-multiplatform/platform/input';
 import { onNative } from './events.js';
+
+type NativeCursor = Parameters<
+  NonNullable<SolidNative['window']>['setCursor']
+>[0];
+
+/**
+ * The system cursor for each of the platform's styles. SDL has no grab hand
+ * and no magnifier: grabbing shows the move cursor, zooming the default.
+ */
+const CURSORS: Record<CursorStyle, NativeCursor> = {
+  default: 'default',
+  pointer: 'pointer',
+  text: 'text',
+  move: 'move',
+  grab: 'move',
+  grabbing: 'move',
+  'not-allowed': 'not-allowed',
+  wait: 'wait',
+  crosshair: 'crosshair',
+  none: 'none',
+  'zoom-in': 'default',
+  'zoom-out': 'default',
+};
 
 /**
  * Feeds `sink` until the returned function is called. Only the primary
@@ -42,8 +66,13 @@ function feedPointers(sink: PointerSink): () => void {
 
 /**
  * The window's pointers. Nothing is listened for until an app is mounted
- * with it. The runtime has no cursor shapes yet, so there is no `setCursor`.
+ * with it. The cursor follows the hovered node's `cursorStyle`: the scene
+ * asks when it changes, and the runtime calls SDL only for a new shape.
  */
 export function desktopPointers(): PointerSource {
-  return { connect: feedPointers };
+  return {
+    connect: feedPointers,
+    setCursor: (style) =>
+      __solid.window!.setCursor(CURSORS[style ?? 'default'] ?? 'default'),
+  };
 }

@@ -15,7 +15,6 @@ import {
   framework,
   json,
   project,
-  template,
   write,
   writeJson,
 } from './files.mjs';
@@ -95,7 +94,6 @@ export function frameworkDeps(root) {
 /** Writes targets/<target> for the app in `root`. */
 export function scaffoldTarget(root, target) {
   const dest = path.join(root, 'targets', target);
-  const name = project(root).name;
   if (target === 'desktop') {
     // The desktop target has no Node dependencies: its host package and
     // runtime are installed separately with `solid-platform add desktop`.
@@ -111,12 +109,13 @@ export function scaffoldTarget(root, target) {
   const dependencies = frameworkDeps(root);
   if (target !== 'web' && !tvBrowsers.includes(target))
     return device(root, target, dependencies);
+  // Vite and its plugins. Each build writes its Vite config and page into
+  // work/ (cli/vite-config.mjs) and runs Vite here.
   writeJson(path.join(dest, 'package.json'), {
     name: 'web-host',
     private: true,
     type: 'module',
     packageManager: packageManager(),
-    scripts: { build: 'vite build', dev: 'vite' },
     dependencies,
     devDependencies: {
       vite: '8.0.13',
@@ -131,19 +130,6 @@ export function scaffoldTarget(root, target) {
     path.join(dest, 'pnpm-workspace.yaml'),
     'onlyBuiltDependencies:\n  - esbuild\n',
   );
-  for (const file of ['index.html', 'vite.config.mjs', 'manifest.webmanifest'])
-    write(
-      path.join(dest, file),
-      template(
-        'web/' +
-          (file === 'vite.config.mjs' && tvBrowsers.includes(target)
-            ? target === 'ps4'
-              ? 'ps4-vite.config.mjs'
-              : 'tv-vite.config.mjs'
-            : file),
-        { APP_NAME: name, TARGET: target },
-      ),
-    );
   copy(
     path.join(framework, 'cli/templates/web/icon.png'),
     path.join(dest, 'public/icon.png'),

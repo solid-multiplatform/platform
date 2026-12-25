@@ -7,9 +7,10 @@ three ways to theme instead.
 ## Design tokens with `ThemeProvider`
 
 `@solid-multiplatform/platform/theme` has a `Theme` type with colors, spacing,
-radii, type sizes, control sizes and motion durations. `useThemeAccessor()`
-returns the current one as an accessor: call it where the component is
-created, and read `theme()` in JSX.
+radii, type sizes and control sizes. `useThemeAccessor()` returns the current
+one as an accessor: call it where the component is created, and read `theme()`
+in JSX. Timings are motion tokens, not theme values: see
+[Transitions](/essentials/transitions.md#motion-tokens).
 
 ```tsx
 import {

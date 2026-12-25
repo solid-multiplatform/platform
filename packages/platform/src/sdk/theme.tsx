@@ -93,7 +93,6 @@ export interface Theme {
   typography: ThemeTypography;
   /** The family's control sizes, derived from the type. */
   metrics: ThemeMetrics;
-  motion: { fast: number; normal: number; slow: number };
 }
 
 /** What a UI family's sizes are made of, at the default text size. */
@@ -246,7 +245,6 @@ const shared = {
   radius: { small: 4, medium: 8, large: 16 },
   typography: defaultTypography,
   metrics: metricsFor(desktop, 'desktop', defaultTypography, 1),
-  motion: { fast: 120, normal: 220, slow: 400 },
 };
 
 /** Light palette. Colours are 0xRRGGBBAA, matching Solid node props. */
