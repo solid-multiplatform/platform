@@ -112,8 +112,23 @@ function mount(
   });
   return {
     frame: () => SceneGraphRenderer.last!.frame(),
-    videoState: (state: string) =>
-      setVideoEvent(JSON.stringify({ type: 'state', state, seq: ++seq })),
+    /**
+     * One write of the video layer's input field, as
+     * components/SolidVideo.brs makes it: a JSON array of state events.
+     */
+    videoState: (...states: string[]) =>
+      setVideoEvent(
+        JSON.stringify(
+          states.map((state) => ({
+            type: 'state',
+            state,
+            position: 0,
+            duration: 60,
+            seq: ++seq,
+            source: 1,
+          })),
+        ),
+      ),
   };
 }
 
@@ -148,6 +163,17 @@ test("launchReady({ after: 'playback' }) waits for the video layer to play", () 
   scene.videoState('buffering');
   expect(beacons).toEqual([]);
   scene.videoState('playing');
+  expect(beacons).toEqual(['AppLaunchComplete']);
+});
+
+test('a write that carries several events is read in order', () => {
+  const scene = mount({ launch: 'manual' });
+  scene.frame();
+  scene.videoState('buffering', 'playing', 'paused');
+  launchReady({ after: 'playback' });
+  // The last state of the write is paused: wait for playing again.
+  expect(beacons).toEqual([]);
+  scene.videoState('buffering', 'playing');
   expect(beacons).toEqual(['AppLaunchComplete']);
 });
 

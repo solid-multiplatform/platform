@@ -64,9 +64,10 @@ function videoLayer() {
         listeners.delete(listener);
       };
     },
+    /** One write, as components/SolidVideo.brs makes it: an array of events. */
     state(state: string) {
       for (const listener of Array.from(listeners))
-        listener({ type: 'state', state, position: 0, duration: 60, seq: 1 });
+        listener([{ type: 'state', state, position: 0, duration: 60, seq: 1 }]);
     },
     send(event: unknown) {
       for (const listener of Array.from(listeners)) listener(event);

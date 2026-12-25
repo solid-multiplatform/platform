@@ -239,7 +239,11 @@ function signal(name: Beacon): void {
  */
 export type RokuLaunchMode = 'first-frame' | 'manual';
 
-/** The video layer's events as the anchor receives them; returns the unsubscribe. */
+/**
+ * The video layer's events as the anchor receives them, one write of its
+ * input field at a time (an array of events, or one); returns the
+ * unsubscribe.
+ */
 export type RokuVideoEvents = (
   listener: (event: unknown) => void,
 ) => () => void;
@@ -295,14 +299,17 @@ export function createRokuLaunch(
     signal('AppLaunchComplete');
   };
   if (mode === 'manual' && videoEvents)
-    unsubscribe = videoEvents((event) => {
-      const { type, state } = (event ?? {}) as {
-        type?: unknown;
-        state?: unknown;
-      };
-      if (type !== 'state') return;
-      playing = state === 'playing';
-      if (playing && afterPlayback) complete();
+    // components/SolidVideo.brs writes a JSON array of events per handler.
+    unsubscribe = videoEvents((events) => {
+      for (const event of Array.isArray(events) ? events : [events]) {
+        const { type, state } = (event ?? {}) as {
+          type?: unknown;
+          state?: unknown;
+        };
+        if (type !== 'state') continue;
+        playing = state === 'playing';
+        if (playing && afterPlayback) return complete();
+      }
     });
   return {
     port: {
