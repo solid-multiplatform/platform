@@ -20,6 +20,7 @@ import {
   stageMedia,
 } from './icons.mjs';
 import { buildWithPhoneBranding, pick } from './phone-branding.mjs';
+import { buildProfile, writeViteProject } from './vite-config.mjs';
 import { applyAndroidConfig } from './android-manifest.mjs';
 import { syncNativeAppLinks } from './native-links.mjs';
 import { applyAppleConfig } from './apple-plist.mjs';
@@ -28,6 +29,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { constants } from 'node:os';
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -129,14 +131,14 @@ function roku(work, plugins, dir) {
   );
 }
 
-// Browser targets start through startApp on the web host; browser TVs wrap it
-// for the fixed stage and the remote, and --legacy draws with Canvas 2D.
-// `app` is how src/app starts: a component (its default export), or the
-// `App` and `appOptions` exports of an app written before that.
-function browserEntry(target, legacy, name, fonts, app, settings) {
+// Browser targets start through startApp on the web host, or on its Canvas
+// 2D form; browser TVs wrap it for the fixed stage and the remote. `app` is
+// how src/app starts: a component (its default export), or the `App` and
+// `appOptions` exports of an app written before that.
+export function browserEntry(target, backend, name, fonts, app, settings) {
   const tv = tvBrowsers.includes(target);
   const options = `{ target: '${target}', namespace: ${JSON.stringify(name)} }`;
-  const base = legacy ? 'canvasHost' : 'webHost';
+  const base = backend === 'canvas' ? 'canvasHost' : 'webHost';
   const host =
     target === 'ps4'
       ? `ps4Host(${base}, ${options})`
@@ -147,7 +149,7 @@ function browserEntry(target, legacy, name, fonts, app, settings) {
 ${app.component ? "import { appEntry } from '@solid-multiplatform/platform/app/entry';" : "import { createComponent } from '@solid-multiplatform/platform';"}
 import { startApp } from '@solid-multiplatform/platform/host';
 ${
-  legacy
+  backend === 'canvas'
     ? "import { canvasHost } from '@solid-multiplatform/platform/browser-tv/canvas';"
     : "import { webHost } from '@solid-multiplatform/platform/host/web';"
 }
@@ -171,12 +173,29 @@ mount();
 ${tv ? '' : "if (import.meta.env.PROD && 'serviceWorker' in navigator) void registerServiceWorker({ url: './sw.js' });\n"}`;
 }
 
+// assets/fonts holds the MSDF atlases WebGL draws text from and the font
+// files Canvas 2D draws it from (and Roku, from targets/roku/fonts). A build
+// stages the font files only where they are loaded. `dest` is the build's
+// own: what an earlier build staged there (a Canvas build's font file, a
+// font since removed from assets/fonts) does not ship.
+function stageFonts(root, dest, canvas) {
+  rmSync(dest, { recursive: true, force: true });
+  const source = path.join(root, 'assets/fonts');
+  if (!existsSync(source)) return;
+  mkdirSync(path.dirname(dest), { recursive: true });
+  cpSync(source, dest, {
+    recursive: true,
+    filter: (file) => canvas || !/\.(ttf|otf|woff2?)$/i.test(file),
+  });
+}
+
 /** The targets `solid-platform dev` runs. */
 export const devTargets = ['web', 'desktop', 'android', 'ios'];
 
-function buildTarget(root, target, dev, legacy, device) {
-  if (legacy && !tvBrowsers.includes(target))
-    throw new Error('--legacy requires a browser TV or PS4 target');
+function buildTarget(root, target, { dev, legacy, backend, device }) {
+  // Checks --legacy and --backend before anything is written.
+  const profile = buildProfile(target, project(root), { legacy, backend });
+  const canvas = profile.backend === 'canvas';
   const dir = path.join(root, 'targets', target);
   const work = path.join(dir, 'work');
   if (existsSync(work) && !existsSync(path.join(work, '.generated')))
@@ -221,8 +240,7 @@ function buildTarget(root, target, dev, legacy, device) {
     const cli = requireHostDesktopCli(root);
     const out = path.join(work, 'bundle');
     const fonts = path.join(work, 'fonts');
-    if (existsSync(path.join(root, 'assets/fonts')))
-      copy(path.join(root, 'assets/fonts'), fonts);
+    stageFonts(root, fonts, false);
     const hasFonts = existsSync(fonts);
     if (dev === 'plugins') {
       // The plugin command fixture, run by the runtime without a window.
@@ -258,6 +276,7 @@ function buildTarget(root, target, dev, legacy, device) {
       'desktop',
       "'./fonts'",
       icons.base,
+      undefined,
       media?.base,
     );
     write(
@@ -328,9 +347,8 @@ function buildTarget(root, target, dev, legacy, device) {
   // table.
   const rokuFont =
     target === 'roku' && existsSync(path.join(dir, 'fonts/Lato-Regular.ttf'));
-  const fonts = legacy
-    ? 'undefined'
-    : target === 'roku'
+  const fonts =
+    target === 'roku'
       ? "'pkg:/fonts'"
       : browser
         ? "'./fonts'"
@@ -352,20 +370,28 @@ function buildTarget(root, target, dev, legacy, device) {
     ? appSettings(
         root,
         target,
-        legacy ? undefined : fonts,
+        fonts,
         iconPlace(target).base,
+        profile.backend,
         hasMedia(root) ? mediaPlace(target).base : undefined,
       )
     : undefined;
+  // Canvas 2D draws text from a font file; without one the TV's sans-serif
+  // lays the text out, with other widths than the WebGL build's.
+  if (canvas && settings?.fonts === 0)
+    console.warn(
+      `${target} (Canvas 2D): no font file (.ttf, .otf, .woff, .woff2) in assets/fonts, so text is drawn in the TV's sans-serif. Add the app's font there (\`init\` copies Lato-Regular.ttf).`,
+    );
   write(
     path.join(work, 'main.ts'),
     video +
       (browser
         ? browserEntry(
             target,
-            legacy,
+            profile.backend,
             project(root).name,
-            fonts,
+            // An app from before the component API loads atlases itself.
+            canvas ? 'undefined' : fonts,
             app,
             settings?.settings,
           )
@@ -423,10 +449,11 @@ export function mount(host = { target: '${target}' }) {
           `rokuHost({ namespace: ${JSON.stringify(project(root).name)} }).launch((context) => { setRendererFactory((settings) => context.createRenderer(settings), context.loadFonts); return mount({ target: 'roku', ...context }); });\n`
         : ''),
   );
-  if (target !== 'roku' && existsSync(path.join(root, 'assets/fonts')))
-    copy(
-      path.join(root, 'assets/fonts'),
+  if (target !== 'roku')
+    stageFonts(
+      root,
       browser ? path.join(dir, 'public/fonts') : path.join(work, 'fonts'),
+      canvas,
     );
   if (target === 'android-tv' || target === 'android') {
     android(root, work, plugins, target);
@@ -530,21 +557,18 @@ export function mount(host = { target: '${target}' }) {
   if (dev === true && (target === 'android' || target === 'ios'))
     return nativeDev(root, target, device, staged);
   if (target === 'apple-tv' || target === 'ios')
-    buildWithPhoneBranding(
-      root,
-      dir,
-      target,
-      [
-        'pnpm',
-        'exec',
-        'ns',
-        'build',
-        target === 'ios' ? 'ios' : 'tvos',
-        '--emulator',
-        '--env.production',
-        '--no-hmr',
-      ],
-    );
+    buildWithPhoneBranding(root, dir, target, [
+      'pnpm',
+      'exec',
+      'ns',
+      'build',
+      target === 'ios' ? 'ios' : 'tvos',
+      '--emulator',
+      '--env.production',
+      '--no-hmr',
+    ]);
+  else if (!browser)
+    buildWithPhoneBranding(root, dir, target, ['pnpm', dev ? 'dev' : 'build']);
   else {
     // The launcher icon the Tizen and webOS manifests name: the app's own,
     // else the template's that Vite copies from public/. Checked before the
@@ -552,23 +576,34 @@ export function mount(host = { target: '${target}' }) {
     const icon =
       (target === 'tizen' || target === 'webos') &&
       pick(project(root).icons, target);
-    if (
-      icon &&
-      !(/\.png$/i.test(icon) && existsSync(path.resolve(root, icon)))
-    )
+    if (icon && !(/\.png$/i.test(icon) && existsSync(path.resolve(root, icon))))
       throw new Error(
         `${project(root).source}: icons: the ${target} launcher icon must be a PNG file in the app: ${icon}`,
       );
-    buildWithPhoneBranding(
-      root,
-      dir,
+    // The Vite config and the page are the build's own, in work/; what an
+    // older init wrote beside them is not read.
+    const stale = [
+      'vite.config.mjs',
+      'index.html',
+      'manifest.webmanifest',
+    ].filter((file) => existsSync(path.join(dir, file)));
+    if (stale.length)
+      console.log(
+        `targets/${target}: ${stale.join(', ')} ${stale.length > 1 ? 'are' : 'is'} no longer read; each build writes its own into targets/${target}/work. Delete ${stale.length > 1 ? 'them' : 'it'}.`,
+      );
+    const { displayName, name } = project(root);
+    const vite = writeViteProject({
       target,
-      ['pnpm', dev ? 'dev' : 'build', ...(legacy ? ['--mode', 'legacy'] : [])],
-    );
+      dir,
+      profile,
+      dev: dev === true,
+      title: displayName ?? name,
+    });
+    command('corepack', ['pnpm', 'exec', 'vite', ...vite], dir);
     if (icon)
       copy(
         path.resolve(root, icon),
-        path.join(dir, legacy ? 'dist-legacy' : 'dist', 'icon.png'),
+        path.join(dir, profile.outDir, 'icon.png'),
       );
   }
 }
@@ -624,7 +659,13 @@ export function lockTarget(root, target) {
   throw new CliError(`Build already active: ${shown}.`);
 }
 
-export function build(root, target, dev = false, legacy = false, device) {
+/**
+ * Builds `target` of the app in `root`. `options`: `dev` serves or launches
+ * it after the build (`plugins` runs the desktop plugins); `legacy` and
+ * `backend` choose a browser TV's build; `device` is the phone a dev session
+ * runs on.
+ */
+export function build(root, target, options = {}) {
   const config = project(root);
   if (!config.targets.includes(target))
     throw new Error('Unknown target: ' + target);
@@ -657,7 +698,7 @@ export function build(root, target, dev = false, legacy = false, device) {
   };
   let session;
   try {
-    session = buildTarget(root, target, dev, legacy, device);
+    session = buildTarget(root, target, options);
   } catch (error) {
     release();
     throw stopped(error);

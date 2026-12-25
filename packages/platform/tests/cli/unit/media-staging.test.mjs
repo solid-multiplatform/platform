@@ -54,7 +54,7 @@ for (const [target, [dir, base]] of Object.entries(places)) {
     );
     // The scene is told where it is, as it is told where the icons are.
     assert.match(
-      appSettings(root, target, "'r'", 'icons-base', base).settings,
+      appSettings(root, target, "'r'", 'icons-base', undefined, base).settings,
       new RegExp(`media: ${JSON.stringify(base).replace(/[/.]/g, '\\$&')}`),
     );
   });
@@ -163,5 +163,6 @@ test('roku: a font only the target has (init’s starter) is still read from tar
   assert.deepEqual(appSettings(none, 'roku', "'pkg:/fonts'"), {
     imports: '',
     settings: '{ fonts: [] }',
+    fonts: 0,
   });
 });

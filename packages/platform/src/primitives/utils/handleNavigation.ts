@@ -2,34 +2,34 @@ import * as s from 'solid-js';
 import * as lng from '../../index.js';
 import * as lngp from '../index.js';
 import { clipBand, type ClipBand } from '../../sdk/reveal.js';
+import { motion as tokens, TRACKING } from '../../core/motion/tokens.js';
 
-export const defaultTransitionBack = {
-  x: {
-    duration: 180,
-    easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+// Focus scrolling in a Row or Column runs the platform's scroll token, one
+// curve for both directions: a reversal never changes curve (on Roku, never
+// leaves the compositor), and a press that takes a moving list over carries
+// its speed. Read when a press runs, so `setMotion` before render applies.
+const scrollX = {
+  get x() {
+    return tokens().scroll;
   },
 };
-
-export const defaultTransitionForward = {
-  x: {
-    duration: 180,
-    easing: 'cubic-bezier(0.2, 0, 0, 1)',
+const scrollY = {
+  get y() {
+    return tokens().scroll;
   },
 };
-
-export const defaultTransitionDown = {
-  y: {
-    duration: 300,
-    easing: 'cubic-bezier(0.2, 1, 0.8, 1)',
-  },
-};
-
-export const defaultTransitionUp = {
-  y: {
-    duration: 300,
-    easing: 'cubic-bezier(0.3, 0, 0.2, 1)',
-  },
-};
+/** A Row's `transitionLeft`: the platform's scroll token on `x`. */
+export const defaultTransitionBack: { readonly x: lng.AnimationSettings } =
+  scrollX;
+/** A Row's `transitionRight`: the platform's scroll token on `x`. */
+export const defaultTransitionForward: { readonly x: lng.AnimationSettings } =
+  scrollX;
+/** A Column's `transitionDown`: the platform's scroll token on `y`. */
+export const defaultTransitionDown: { readonly y: lng.AnimationSettings } =
+  scrollY;
+/** A Column's `transitionUp`: the platform's scroll token on `y`. */
+export const defaultTransitionUp: { readonly y: lng.AnimationSettings } =
+  scrollY;
 
 function idxInArray(idx: number, arr: readonly unknown[]): boolean {
   return idx >= 0 && idx < arr.length;
@@ -146,20 +146,25 @@ export const navigableForwardFocus: lng.ForwardFocusHandler = function () {
 type Transition = Record<string, unknown>;
 
 /** The settings of one tracking leg. Never changed once made. */
-type TrackingLeg = { easing: 'linear'; duration: number };
+type TrackingLeg = Readonly<lng.AnimationSettings>;
 
 /**
- * One leg per whole millisecond, shared: a backend keeps a running animation
- * and retargets it while it is handed the same settings object, so a leg is
- * never edited, and a held arrow's steady repeats reuse one.
+ * One leg per whole millisecond and role, shared: a backend keeps a running
+ * animation and retargets it while it is handed the same settings object,
+ * so a leg is never edited, and a held arrow's steady repeats reuse one.
  */
 const trackingLegs = new Map<number, TrackingLeg>();
+const ROLES = [undefined, 'ui', 'scroll', 'gesture'] as const;
 
-function trackingLeg(duration: number): TrackingLeg {
-  let leg = trackingLegs.get(duration);
+function trackingLeg(
+  duration: number,
+  role: lng.AnimationSettings['role'],
+): TrackingLeg {
+  const key = duration * ROLES.length + ROLES.indexOf(role);
+  let leg = trackingLegs.get(key);
   if (leg === undefined) {
-    leg = { easing: 'linear', duration };
-    trackingLegs.set(duration, leg);
+    leg = { easing: TRACKING.easing, duration, role };
+    trackingLegs.set(key, leg);
   }
   return leg;
 }
@@ -183,10 +188,13 @@ const navMotion = new WeakMap<lng.ElementNode, NavMotion>();
  * it. A press animates with `step` (the list's `transitionUp`, `Down`,
  * `Left` or `Right`) under the transition the app set, which wins for a prop
  * both name. A held arrow's repeats (`repeat`) track instead: each leg is
- * linear and lasts the time since the previous step, at most the configured
- * duration, so consecutive legs join at a constant speed rather than starting
- * an eased curve from rest on every repeat. Roku runs a linear leg natively.
- * A spring is left as it is: retargeted, it goes on at the speed it has.
+ * linear and lasts `TRACKING.lead` (1.5) times the time since the previous
+ * step, at most the configured duration, so a repeat that comes late (timer
+ * jitter, a slow frame) still finds the leg running and takes it over at
+ * its speed, rather than a list that has stopped. At a steady repeat rate
+ * the legs settle to exactly that rate's speed. A leg keeps the role of the
+ * settings it stands in for. Roku runs a linear leg natively. A spring is
+ * left as it is: retargeted, it goes on at the speed it has.
  *
  * The list keeps one transition object; a repeat allocates nothing.
  */
@@ -236,14 +244,17 @@ export function applyNavigationTransition(
         ? el.animationSettings
         : (setting as lng.AnimationSettings | undefined | false);
     // A spring already tracks: retargeted, it goes on at the speed it has.
-    if (repeat && setting && (!settings || settings.spring === undefined)) {
-      const duration = settings ? settings.duration : undefined;
-      const configured =
-        typeof duration === 'number'
-          ? duration
-          : (el.animationSettings?.duration ?? 250);
+    const configured = settings ? settings.duration : undefined;
+    if (
+      repeat &&
+      settings &&
+      settings.spring === undefined &&
+      configured !== undefined
+    ) {
+      const leg = elapsed * TRACKING.lead;
       applied[key] = trackingLeg(
-        Math.round(elapsed < configured ? elapsed : configured),
+        Math.round(leg < configured ? leg : configured),
+        settings.role,
       );
     } else {
       applied[key] = setting;

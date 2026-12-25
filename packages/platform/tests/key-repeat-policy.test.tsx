@@ -26,6 +26,7 @@ import { setActiveElement } from '../src/core/activeElement.js';
 import { Button } from '../src/primitives/Button.jsx';
 import { bindBackKey, createBackDispatcher } from '../src/sdk/shortcuts.js';
 import { setCapabilities } from '../src/sdk/capabilities.js';
+import { motion } from '../src/sdk/motion.js';
 import { KeyBridge } from '../src/hosts/nativescript/KeyBridge.js';
 import { bindBrowserTV } from '../hosts/web-tv/input.mjs';
 import { KeyTarget, flush, mount } from './contract-focus-helpers.js';
@@ -297,7 +298,7 @@ v.describe('a list tracks a held arrow', () => {
     ));
 
   v.it(
-    'Column: the first press eases, each repeat is a linear leg as long as the time since the last step',
+    'Column: the first press eases, each repeat is a linear leg half again as long as the time since the last step',
     async () => {
       const time = clock();
       let column!: lng.ElementNode;
@@ -322,7 +323,14 @@ v.describe('a list tracks a held arrow', () => {
         m.target.down('ArrowDown', { keyCode: 40, repeat: true });
         await flush();
         v.expect(column.transition).toBe(transition);
-        v.expect(transition.y).toEqual({ easing: 'linear', duration: 80 });
+        // 1.5 x 80 ms: a repeat up to 40 ms late still finds the leg
+        // running. The leg keeps the scroll role of the step it stands in
+        // for, so Reduced Motion keeps it moving.
+        v.expect(transition.y).toEqual({
+          easing: 'linear',
+          duration: 120,
+          role: 'scroll',
+        });
       }
       v.expect(focusedId()).toBe('c5');
 
@@ -351,7 +359,8 @@ v.describe('a list tracks a held arrow', () => {
     await flush();
     v.expect((column.transition as Record<string, unknown>).y).toEqual({
       easing: 'linear',
-      duration: 300,
+      duration: motion().scroll.duration,
+      role: 'scroll',
     });
   });
 
@@ -459,7 +468,8 @@ v.describe('a list tracks a held arrow', () => {
     await flush();
     v.expect((row.transition as Record<string, unknown>).x).toEqual({
       easing: 'linear',
-      duration: 80,
+      duration: 120,
+      role: 'scroll',
     });
     time.set(3000);
     m.target.down('ArrowLeft', { keyCode: 37 });
@@ -527,14 +537,17 @@ v.describe('a list tracks a held arrow', () => {
     m.target.down('ArrowDown', { keyCode: 40 });
     await flush();
     v.expect(focusedId()).toBe('g3');
-    v.expect((grid.transition as Record<string, unknown>).y).toBe(true);
+    v.expect((grid.transition as Record<string, unknown>).y).toBe(
+      motion().scroll,
+    );
     time.set(1090);
     m.target.down('ArrowDown', { keyCode: 40, repeat: true });
     await flush();
     v.expect(focusedId()).toBe('g6');
     v.expect((grid.transition as Record<string, unknown>).y).toEqual({
       easing: 'linear',
-      duration: 90,
+      duration: 135,
+      role: 'scroll',
     });
   });
 });

@@ -12,12 +12,14 @@ import { bindColorScheme, getRenderer } from '@solid-multiplatform/platform';
 // gradients) are shaders an app must otherwise register itself.
 import { registerDefaultShaders } from '@solid-multiplatform/platform/shaders';
 import type { KeyEventTarget } from '@solid-multiplatform/platform';
-import type {
-  Disposer,
-  HostContext,
-  HostDefinition,
-  WindowChrome,
+import {
+  createMemoryHistory,
+  type Disposer,
+  type HostContext,
+  type HostDefinition,
+  type WindowChrome,
 } from '@solid-multiplatform/platform/host';
+import { createBackDispatcher } from '@solid-multiplatform/platform/shortcuts';
 import {
   notifyChromeStateChange,
   setChromeRegionSink,
@@ -28,6 +30,7 @@ import {
   updateViewport,
   zeroInsets,
 } from '@solid-multiplatform/platform/viewport';
+import { backKeys } from './back.js';
 import { desktopEditors } from './editor.js';
 import { onNative } from './events.js';
 import type { FieldStyle } from './field.jsx';
@@ -61,6 +64,12 @@ export interface DesktopSurface {
   /** Pixels per scene unit. */
   readonly scale: number;
   setTitle(title: string): void;
+  /**
+   * The smallest the window can be made, in scene units at any display
+   * scale; 0 by 0 removes it. Set before start with `desktop.window` in the
+   * app's config, which the window has from its first frame.
+   */
+  setMinimumSize(width: number, height: number): void;
 }
 
 const surface: DesktopSurface = {
@@ -74,14 +83,19 @@ const surface: DesktopSurface = {
     return windowMetrics().scale;
   },
   setTitle: (title) => __solid.window!.setTitle(title),
+  setMinimumSize: (width, height) =>
+    __solid.window!.setMinimumSize(width, height),
 };
+
+type CloseListener = () => boolean | void;
 
 /**
  * The window's title bar, over the runtime's `__solid.window.chrome`. Its
  * mode is what the runtime started with; if a borderless window or its hit
- * test could not be made, the runtime says `native`.
+ * test could not be made, the runtime says `native`. `closing` holds the
+ * app's close listeners.
  */
-function windowChrome(): WindowChrome | undefined {
+function windowChrome(closing: CloseListener[]): WindowChrome | undefined {
   const native = __solid.window?.chrome;
   if (native === undefined) return undefined;
   return {
@@ -100,8 +114,35 @@ function windowChrome(): WindowChrome | undefined {
     setFullscreen: (fullscreen) => native.setFullscreen(fullscreen),
     requestClose: () => native.requestClose(),
     showSystemMenu: (x, y) => native.showSystemMenu(x, y),
+    onCloseRequest(listener) {
+      closing.push(listener);
+      return () => {
+        const at = closing.indexOf(listener);
+        if (at !== -1) closing.splice(at, 1);
+      };
+    },
   };
 }
+
+/**
+ * Whether the app keeps the window open: every close listener is asked, and
+ * any that returns false keeps it. One that throws does not: the user asked
+ * to close.
+ */
+function closeRefused(closing: readonly CloseListener[]): boolean {
+  let refused = false;
+  for (const listener of [...closing]) {
+    try {
+      if (listener() === false) refused = true;
+    } catch (error) {
+      console.error('Uncaught in a close listener:', error);
+    }
+  }
+  return refused;
+}
+
+/** The system's motion preference as last read; false until it answers. */
+let reducedMotion = false;
 
 function applyWindowSize(): void {
   const { width, height, scale } = windowMetrics();
@@ -110,18 +151,66 @@ function applyWindowSize(): void {
     height,
     scale,
     // A desktop window has no cutouts or bars inside it and no on-screen
-    // keyboard, and SDL does not report the system's motion preference.
+    // keyboard.
     safeArea: zeroInsets,
     keyboardInset: 0,
-    reducedMotion: false,
+    reducedMotion,
   });
 }
 
 /**
+ * Reads the system's motion preference off the JavaScript thread and puts
+ * it in the viewport when it changed. The app starts with the answer the
+ * runtime asked for as it opened the window; this asks again when the
+ * window gains focus or the system's theme changes (where a changed setting
+ * can show), and as the app starts when that first answer was late; nothing
+ * watches in between. One question is in flight at a time: one asked
+ * meanwhile is asked once more after it.
+ */
+function motionReader(): { read(): void; stop(): void } {
+  let reading = false;
+  let again = false;
+  let stopped = false;
+  const read = (): void => {
+    if (stopped) return;
+    if (reading) {
+      again = true;
+      return;
+    }
+    reading = true;
+    __solid.system.reducedMotion((error, reduced) => {
+      reading = false;
+      if (stopped) return;
+      if (
+        error === null &&
+        reduced !== undefined &&
+        reduced !== reducedMotion
+      ) {
+        reducedMotion = reduced;
+        applyWindowSize();
+      }
+      if (again) {
+        again = false;
+        read();
+      }
+    });
+  };
+  return {
+    read,
+    stop: () => {
+      stopped = true;
+    },
+  };
+}
+
+/**
  * Runs `run` in the window and returns what ends it: the app's disposer,
- * then the host's own. Closing the window calls it and ends the process.
- * The context has `semantics` where the runtime can tell assistive
- * technology.
+ * then the host's own. Closing the window calls it and ends the process,
+ * unless a listener of `chrome.onCloseRequest` keeps the window open; the
+ * system ending the app (a signal, the session) always does. The context
+ * has `semantics` where the runtime can tell assistive technology, an
+ * in-memory `history`, and the `back` dispatcher that the mouse's back
+ * button, Alt+Left (Cmd+[ on macOS) and a Back key deliver to.
  */
 export function launchDesktop(
   options: DesktopHostOptions,
@@ -133,7 +222,8 @@ export function launchDesktop(
   setDefaultPlatform(DesktopPlatform);
   if (options.title !== undefined) surface.setTitle(options.title);
 
-  const chrome = windowChrome();
+  const closing: CloseListener[] = [];
+  const chrome = windowChrome(closing);
   // Where the scene's title bar publishes what it measured. A host without a
   // window (or one whose runtime has no chrome) leaves it unset.
   const nativeChrome = __solid.window?.chrome;
@@ -150,19 +240,45 @@ export function launchDesktop(
       keys: keys as unknown as EventTarget,
     }),
   );
-  // Before the app runs: its layout reads the viewport from its first line.
+  // Before the app runs: its layout reads the viewport from its first line,
+  // and an app that animates its way in reads the motion preference there.
+  // A system that had not answered by now is asked again, and the
+  // preference follows when it does.
+  const motionAtStart = __solid.system.reducedMotion();
+  reducedMotion = motionAtStart ?? false;
   applyWindowSize();
+  const motion = motionReader();
+  if (motionAtStart === undefined) motion.read();
   const stopScheme = bindColorScheme();
   const editors = desktopEditors(primaryModifier(), options.field);
   // Nothing native starts for it until the app registers a node.
   const semantics = desktopSemantics();
+  // The router's stack: a desktop window has no browser history. Back
+  // comes from the window's affordances below; at the root it does nothing,
+  // since closing the window is what ends a desktop app.
+  const history = createMemoryHistory();
+  const back = createBackDispatcher();
+  const backKey = backKeys(back, __solid.window!.chrome.os);
 
   let stopped = false;
   let stopApp: Disposer | undefined;
   const key = (native: SolidInputEvent): void => {
     const event = keyboardEvent(native);
+    // Back's keys before anything else, as a browser's are.
+    if (
+      native.type === 'keydown' ? backKey.keydown(event) : backKey.keyup(event)
+    )
+      return;
     // A field that has the keyboard hears keys first, as an <input> does.
     if (!editors.handleKey(event)) keys.dispatchEvent(event);
+  };
+  // The app is disposed of, then the process ends.
+  const end = (): void => {
+    try {
+      stop();
+    } finally {
+      __solid.exit(0);
+    }
   };
   const stops = [
     onNative('keydown', key),
@@ -174,21 +290,28 @@ export function launchDesktop(
     onNative('focus', notifyChromeStateChange),
     onNative('blur', notifyChromeStateChange),
     onNative('windowstate', notifyChromeStateChange),
+    // Where a changed motion setting can show.
+    onNative('focus', motion.read),
+    onNative('theme', motion.read),
     // The window system dropped the window's contents: draw them again.
     onNative('expose', () =>
       (getRenderer() as SceneRenderer | undefined)?.requestRender(),
     ),
-    // The user closed the window, or the system asked the app to end: the
-    // app is disposed of, then the process ends.
-    onNative('close', () => {
-      try {
-        stop();
-      } finally {
-        __solid.exit(0);
-      }
+    // The mouse's back button (X1), on its release as browsers act on it.
+    onNative('pointerup', (event) => {
+      if (event.pointerType === 'mouse' && event.button === 3) back.handle();
     }),
+    // The user, or the app's own title bar, asked to close the window: the
+    // app may keep it open.
+    onNative('close', () => {
+      if (!closeRefused(closing)) end();
+    }),
+    // The system ends the app (a signal, the session ending, the macOS
+    // app menu's Quit): nothing can refuse it.
+    onNative('quit', end),
   ];
   const release = (): void => {
+    motion.stop();
     for (const stopListening of stops) stopListening();
     setChromeRegionSink(undefined);
     semantics?.dispose();
@@ -215,6 +338,8 @@ export function launchDesktop(
       // Listens for nothing until the app is mounted with it.
       pointer: desktopPointers(),
       text: editors,
+      history,
+      back,
       ...(semantics === undefined ? {} : { semantics }),
       ...(chrome === undefined ? {} : { chrome }),
       createRenderer: (settings) => {

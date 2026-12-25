@@ -126,7 +126,7 @@ describe('useTransition', () => {
     }
   });
 
-  test('reduced motion lands through ElementNode without backend animation', () => {
+  test('reduced motion: the slide lands at once and the exit fades', async () => {
     const previous = viewport();
     updateViewport({ ...previous, reducedMotion: true });
     const view = mountTransition(true, { type: 'slide-up' });
@@ -134,10 +134,13 @@ describe('useTransition', () => {
       const animate = vi.spyOn(ElementNode.prototype, 'animate');
       view.setWhen(false);
       expect(animate).toHaveBeenCalledTimes(1);
-      expect(animate.mock.results[0]?.value.state).toBe('stopped');
-      expect(view.element().alpha).toBe(0);
+      // Movement is replaced by a fade (HIG, Reduce Motion): y is there at
+      // once, alpha fades out, and the subtree leaves when it has.
       expect(view.element().y).toBe(64);
-      expect(view.transition.mounted()).toBe(false);
+      expect(view.element().alpha).toBeGreaterThan(0);
+      expect(view.transition.mounted()).toBe(true);
+      await vi.waitFor(() => expect(view.transition.mounted()).toBe(false));
+      expect(view.element().alpha).toBe(0);
     } finally {
       view.dispose();
       updateViewport(previous);
