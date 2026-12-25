@@ -15,7 +15,10 @@ test('layout is immediate and interrupted motion continues from the displayed bo
   let parent!: ElementNode;
   const dispose = render(() => (
     <view ref={parent}>
-      <LayoutTransition bounds={bounds()} duration={500}>
+      <LayoutTransition
+        bounds={bounds()}
+        motion={{ duration: 500, easing: 'ease-out' }}
+      >
         <view color={0x3969adff} />
       </LayoutTransition>
     </view>
@@ -26,12 +29,13 @@ test('layout is immediate and interrupted motion continues from the displayed bo
     const box = parent.children[0] as ElementNode;
     const content = box.children[0] as ElementNode;
     // core-engine-04 (flipped in layout-u01): the element reads where the
-    // motion is heading; what is painted now is the backend's value.
+    // motion is heading; what is painted now is the backend's value. Painted
+    // by the render offset: layout's x and y of the content stay 0.
     const live = (node: ElementNode) =>
       node.lng as unknown as Record<string, number>;
     const painted = () => ({
-      x: box.x + live(content).x!,
-      y: box.y + live(content).y!,
+      x: box.x + live(content).x! + live(content).translateX!,
+      y: box.y + live(content).y! + live(content).translateY!,
       width: content.width * live(content).scaleX!,
       height: content.height * live(content).scaleY!,
     });
@@ -55,8 +59,10 @@ test('layout is immediate and interrupted motion continues from the displayed bo
     expect(painted().y).toBeCloseTo(during.y, 5);
     expect(painted().width).toBeCloseTo(during.width, 5);
     expect(painted().height).toBeCloseTo(during.height, 5);
+    expect([content.x, content.y]).toEqual([0, 0]);
     await animate.mock.results[1]?.value.waitUntilStopped();
     expect(painted()).toEqual(last);
+    expect([content.translateX, content.translateY]).toEqual([0, 0]);
     await settle();
     const frames = frameCount();
     await new Promise<void>((resolve) => setTimeout(resolve, 100));
