@@ -19,6 +19,7 @@ import {
   DIRTY_INHERITED,
   DIRTY_LAYOUT,
   DIRTY_LOCAL,
+  DIRTY_SIZED,
   DIRTY_RENDERABLE,
   DIRTY_SHADER,
   DIRTY_TEXTURE,
@@ -239,8 +240,10 @@ export class ScenePass {
   textEmitted = 0;
   /**
    * Nodes whose world transform a walk recomposed since RendererCore's
-   * update() began (it zeroes it once a frame, not per walk): above 0, the
-   * frame moved something, and its uploads go by the busy budget.
+   * update() began (it zeroes it once a frame, not per walk), but for a
+   * size a texture gave a node (DIRTY_SIZED: contain, autosize), which
+   * moves nothing drawn: above 0, the frame moved something, and its
+   * uploads go by the busy budget.
    */
   movedThisFrame = 0;
   hooks: PassHooks;
@@ -573,7 +576,10 @@ export class ScenePass {
 
     if ((d & DIRTY_LOCAL) !== 0 || (inherit & INH_TRANSFORM) !== 0) {
       composeWorld(s, id, parent);
-      this.movedThisFrame++;
+      // A size its texture gave it (DIRTY_SIZED) is no move.
+      if ((d & DIRTY_SIZED) === 0 || (inherit & INH_TRANSFORM) !== 0) {
+        this.movedThisFrame++;
+      }
       state = s.u32[o + I_STATE]!;
       childMask |= INH_TRANSFORM;
       needVis = true;

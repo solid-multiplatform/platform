@@ -28,6 +28,11 @@ import {
 } from '../dist/webgl/src/core/textures/MemoryManager.js';
 import { Loader } from '../dist/webgl/src/core/textures/Loader.js';
 import { FrameEvents } from '../dist/webgl/src/core/FrameEvents.js';
+import { RendererCore } from '../dist/webgl/src/core/RendererCore.js';
+import {
+  I_SOURCE_TEXTURE,
+  I_STRIDE,
+} from '../dist/webgl/src/core/nodes/NodeLayout.js';
 import { EventEmitter } from '../dist/webgl/src/common/EventEmitter.js';
 
 /** A GL sink that records uploads; each one advances the clock by `cost` ms. */
@@ -357,4 +362,51 @@ test('decodedBytes stays the sum of the decoded records over any mix of decodes,
   }
   uploader.destroy();
   assert.equal(store.decodedBytes, 0);
+});
+
+test('an image arriving is no move: a contain or autosize node sized by its texture leaves the frame idle, a write or a moving parent makes it busy', () => {
+  const core = new RendererCore({ appWidth: 400, appHeight: 400 });
+  const store = core.textures;
+  const row = core.createNode({ w: 400, h: 200, parent: core.root });
+  const contain = core.createNode({
+    w: 100,
+    h: 100,
+    src: 'contain.png',
+    textureOptions: { resizeMode: { type: 'contain' } },
+    parent: row,
+  });
+  const autosize = core.createNode({
+    x: 150,
+    src: 'autosize.png',
+    autosize: true,
+    parent: row,
+  });
+  core.update();
+  assert.ok(core.scene.movedThisFrame > 0, 'the first frame composes everything');
+  core.update();
+  assert.equal(core.scene.movedThisFrame, 0, 'nothing written: nothing moved');
+  // Both images decode and upload (wide, so contain changes the transform).
+  for (const node of [contain, autosize]) {
+    const rec = core.nodes.i32[node.id * I_STRIDE + I_SOURCE_TEXTURE];
+    assert.equal(store.nextQueued(), rec);
+    store.decoded(rec, bitmap(200, 50), 200, 50, false);
+    assert.equal(store.nextDecoded(), rec);
+    store.uploaded(rec, 200 * 50 * 4);
+  }
+  core.update();
+  assert.equal(autosize.w, 200, 'autosize took the size');
+  assert.equal(
+    core.scene.movedThisFrame,
+    0,
+    'sized by their textures: the frame is not busy',
+  );
+  core.update();
+  assert.equal(core.scene.movedThisFrame, 0);
+  // A write moves the node; a moving parent moves its children.
+  contain.x = 10;
+  core.update();
+  assert.equal(core.scene.movedThisFrame, 1);
+  row.y = 5;
+  core.update();
+  assert.equal(core.scene.movedThisFrame, 3, 'the row and both images');
 });

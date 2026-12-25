@@ -176,6 +176,8 @@ These are WebGL's. Canvas and Roku have their own (see
 **Uploads keep the frame.** A decoded image goes to the GPU after a frame is
 drawn. A frame in which something moves is busy: a renderer animation runs,
 or a node was moved by a write (a finger drag writes positions every frame).
+An image that arrives and sizes its node (`contain`, `autosize`) moves
+nothing, so a still screen of such images fills at the idle rate.
 A busy frame uploads at most `busyUploadPixels` pixels (default 262144, a
 512 x 512 image). Its first upload may be twice that. A larger image waits at
 most 8 busy frames, then goes up alone in its frame. A frame in which nothing
