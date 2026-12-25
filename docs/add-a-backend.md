@@ -88,6 +88,10 @@ The cases check that:
 - a destroyed node leaves its parent;
 - `absX` and `absY` add every ancestor offset;
 - `renderState` is one of the `RenderState` values;
+- a clip window bounds the `renderState` of the children (also after the clip narrows, stops clipping or leaves the screen), clip margins widen it on the sides they name, and nested clip windows intersect;
+- a child is classified by its own box when its parent, which does not clip, is out of the window;
+- a node of zero size out of the window has its parent's state;
+- `inViewport` and `outOfViewport` fire once per change, from `Init` too for a listener attached at creation;
 - `animate` returns a controller that moves nothing until `start()` and then runs to its target, and `animateProp` starts at once and lands on its target;
 - every easing name follows its CSS curve at each sampled frame, and an easing function is applied to progress;
 - a colour animates channel by channel;

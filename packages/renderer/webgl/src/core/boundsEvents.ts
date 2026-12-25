@@ -14,27 +14,18 @@ import type { PassHooks } from './scene/ScenePass.js';
 import { I_STATE, I_STRIDE } from './nodes/NodeLayout.js';
 
 /**
- * 1.10's bounds events (`__emitBoundsEvents__`, spec 12.2): `inViewport`
- * when a node enters the viewport, `outOfViewport` when it leaves it (into
- * the bounds margin or out of bounds), with the 1.10 render states before
- * and after, and `renderable` when it starts or stops being drawn. The
- * scene pass raises them (`onVisibility`, which the texture system holds
- * and this chains, never replaces, and `onRenderable`); they are queued on
- * the frame's events, so no listener runs inside the walk (the Renderer
- * delivers them after the draw), and only for a node listening to the
- * event as it is raised. RendererCore installs them when the flag is on:
- * a build that defines it false drops this module.
- *
- * A subtree hidden by world alpha 0 is not visited, so its renderable
- * descendants hear `renderable` false from the hidden sweep (`onHidden`,
- * also the texture system's, chained), and their renderability goes with
- * the event: they are not drawn while hidden. The scene pass re-derives it
- * on the visit that shows them again (it raises DIRTY_RENDERABLE there in
- * a build with the flag on), so `onRenderable` tells true only if they are
- * renderable then, as 1.10, which propagated world alpha to every node,
- * told them. Once per transition: a hidden frame calls no hook.
+ * The scene contract's viewport events, always on: `inViewport` when a
+ * node's visibility becomes InViewport (from Init too), `outOfViewport`
+ * when it stops being InViewport (into the bounds margin or out of
+ * bounds), with the render states before and after. The scene pass raises
+ * them through `onVisibility`, which the texture system holds and this
+ * chains, never replaces, so they cost one call per visibility change and
+ * nothing for a node that keeps its visibility. Only a node listening to
+ * the event as it is raised has it queued on the frame's events, so no
+ * listener runs inside the walk (the Renderer delivers them after the
+ * draw).
  */
-export function installBoundsEvents(
+export function installViewportEvents(
   hooks: PassHooks,
   nodes: NodeStore,
   events: FrameEvents,
@@ -60,6 +51,29 @@ export function installBoundsEvents(
     };
     events.queue(node, name, payload);
   };
+}
+
+/**
+ * 1.10's `renderable` event (`__emitBoundsEvents__`, spec 12.2), outside
+ * the scene contract: a node starts or stops being drawn. The scene pass
+ * raises it (`onRenderable`); it is queued on the frame's events, only for
+ * a node listening to it. RendererCore installs it when the flag is on: a
+ * build that defines it false drops this function.
+ *
+ * A subtree hidden by world alpha 0 is not visited, so its renderable
+ * descendants hear `renderable` false from the hidden sweep (`onHidden`,
+ * also the texture system's, chained), and their renderability goes with
+ * the event: they are not drawn while hidden. The scene pass re-derives it
+ * on the visit that shows them again (it raises DIRTY_RENDERABLE there in
+ * a build with the flag on), so `onRenderable` tells true only if they are
+ * renderable then, as 1.10, which propagated world alpha to every node,
+ * told them. Once per transition: a hidden frame calls no hook.
+ */
+export function installRenderableEvents(
+  hooks: PassHooks,
+  nodes: NodeStore,
+  events: FrameEvents,
+): void {
   const tell = (id: number, renderable: boolean): void => {
     const node = nodes.handles[id] as EventEmitter | null;
     if (node === null || node.hasListener('renderable') === false) {

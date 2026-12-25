@@ -112,7 +112,10 @@ Appearance:
 - `hidden`: `true` sets `alpha` to 0.
 - `color`, and `colorTop`, `colorBottom`, `colorLeft`, `colorRight`, `colorTl`,
   `colorTr`, `colorBl`, `colorBr` for edge and corner gradients.
-- `clipping`: do not draw children outside the node's bounds.
+- `clipping`: do not draw descendants outside the node's bounds. An array
+  `[top, right, bottom, left]` grows the clip past the bounds by that much on
+  each side, for a focus ring that draws outside its card. A rotated node does
+  not clip; a development build warns.
 - `src`, `texture`, `textureOptions`, `autosize`: see
   [Images](/essentials/images.md).
 - `border`, `borderRadius`, `shadow`, `linearGradient`, `radialGradient`,

@@ -51,6 +51,20 @@ export enum CoreNodeRenderState {
   InViewport = 8,
 }
 
+let rotatedClipWarned = false;
+
+/** Development builds: once, that a rotated or skewed node cannot clip. */
+function warnRotatedClip(): void {
+  if (rotatedClipWarned === true) {
+    return;
+  }
+  rotatedClipWarned = true;
+  console.warn(
+    '[renderer] clipping on a rotated or skewed node does not clip: the ' +
+      "clip is axis-aligned, so its parent's clip applies to its children",
+  );
+}
+
 const NO_CLIPPING_RECT: ClipRect = {
   x: 0,
   y: 0,
@@ -844,6 +858,13 @@ export class CoreNode extends EventEmitter {
    * object lazily the first time one is needed.
    */
   public clippingRect: ClipRect = NO_CLIPPING_RECT;
+  /**
+   * The node clips and its global transform lets it scissor, so its own
+   * clip window bounds its descendants (`calculateClippingRect`). Only such
+   * a node out of bounds takes its subtree out of the update and the render
+   * list with it.
+   */
+  public closesWindow = false;
   public textureCoords?: TextureCoords;
   public updateShaderUniforms: boolean = false;
   public isRenderable = false;
@@ -1349,7 +1370,12 @@ export class CoreNode extends EventEmitter {
     //parent can be forced to ! because the root node update loop uses updateRoot which implies that
     //all other loops using this update method have a parent
     const parent = props.parent!;
-    let newRenderState: CoreNodeRenderState | null = null;
+    // Out of bounds and closing a clip window at the start of the pass: such
+    // a node defers its children below only while it stays so, so that the
+    // pass that takes it out, or makes it clip, still updates them.
+    const wasCulled =
+      this.renderState === CoreNodeRenderState.OutOfBounds &&
+      this.closesWindow === true;
     // Render state is derived, never stored as an update bit: it is raised
     // only by the Global and Clipping blocks below, both of which run in this
     // same pass. A local flag dedupes the `checkRenderBounds()` call when both
@@ -1435,25 +1461,17 @@ export class CoreNode extends EventEmitter {
     }
 
     if (checkRenderState === true) {
-      newRenderState = this.checkRenderBounds();
+      const newRenderState = this.checkRenderBounds();
 
       // Only a *changed* render state can change renderability. A node
       // translating inside the viewport re-derives the same classification
       // every frame, and `updateIsRenderable` would walk its whole input set
       // to reach the same answer — the dominant cost of a scroll frame.
+      // Applied at once, so that a child of zero size, which takes its
+      // parent's state, reads this one.
       if (newRenderState !== this.renderState) {
         updateType |= UpdateType.IsRenderable;
-
-        // if we're not going out of bounds, update the render state
-        // this is done so the update loop can finish before we mark a node
-        // as out of bounds
-        if (newRenderState !== CoreNodeRenderState.OutOfBounds) {
-          this.updateRenderState(newRenderState);
-        }
-      } else {
-        // Unchanged — clear it so the out-of-bounds tail below does not
-        // re-apply a state this node already holds.
-        newRenderState = null;
+        this.updateRenderState(newRenderState);
       }
     }
 
@@ -1524,8 +1542,15 @@ export class CoreNode extends EventEmitter {
       }
     }
 
-    if (this.renderState === CoreNodeRenderState.OutOfBounds) {
-      // Delay updating children until the node is in bounds.
+    if (
+      wasCulled === true &&
+      this.renderState === CoreNodeRenderState.OutOfBounds &&
+      this.closesWindow === true
+    ) {
+      // Delay updating children until the node is in bounds. Only a node
+      // that closes a clip window proves its subtree invisible: one that
+      // does not may have children painting past its box, inside the
+      // window they inherit, and they classify themselves.
       //
       // Only the blocks below this point are deferred: RecalcUniforms (the
       // shader update), Children, and SortZIndexChildren. Everything above —
@@ -1590,23 +1615,18 @@ export class CoreNode extends EventEmitter {
       // reorder z-index
       this.sortChildren();
     }
-
-    // If we're out of bounds, apply the render state now
-    // this is done so nodes can finish their entire update loop before
-    // being marked as out of bounds
-    if (newRenderState === CoreNodeRenderState.OutOfBounds) {
-      this.updateRenderState(newRenderState);
-      this.updateIsRenderable();
-    }
   }
 
   /**
    * Classify this node against its visible region.
    *
-   * The visible region is the viewport, narrowed by the node's clipping rect
-   * when a clipping ancestor (or the node itself) applies one. `clippingRect`
-   * is already the accumulated, parent-intersected rect maintained for the
-   * scissor, so culling reuses it rather than tracking a second bound.
+   * The visible region is the viewport, narrowed by the clipping rect of
+   * its parent when a clipping ancestor applies one: the node's own clip
+   * bounds its descendants, not itself (a clipping node just outside its
+   * parent's window is in its bounds margin, as any node there is). The
+   * parent's `clippingRect` is already the accumulated, parent-intersected
+   * rect maintained for the scissor, so culling reuses it rather than
+   * tracking a second bound.
    *
    * `InViewport` means the render bounds intersect that region; `InBounds`
    * means they intersect it grown by the stage preload margin
@@ -1629,7 +1649,8 @@ export class CoreNode extends EventEmitter {
     // (the scissor keeps them invisible) and preserves the preload runway for
     // clippers sitting just outside the viewport; do not "fix" it with an
     // empty-interval early-out without measuring the preload impact.
-    const cr = this.clippingRect;
+    const parent = this.parent;
+    const cr = parent === null ? NO_CLIPPING_RECT : parent.clippingRect;
     if (cr.valid === true) {
       if (cr.x > x1) {
         x1 = cr.x;
@@ -1686,18 +1707,21 @@ export class CoreNode extends EventEmitter {
       this.stage.requestRenderListUpdate();
     }
 
-    if (EMIT_BOUNDS_EVENTS) {
-      // Viewport entry/exit is the whole observable surface. `InBounds` stays
-      // internal: it exists so textures preload a margin ahead of the node
-      // scrolling on screen, which is engine bookkeeping rather than something
-      // an app acts on. Exit fires for InViewport -> InBounds and
-      // InViewport -> OutOfBounds alike.
-      if (renderState === CoreNodeRenderState.InViewport) {
+    // The scene contract's viewport events, always on: entry and exit are
+    // the whole observable surface. `InBounds` stays internal: it exists so
+    // textures preload a margin ahead of the node scrolling on screen, which
+    // is engine bookkeeping rather than something an app acts on. Exit fires
+    // for InViewport -> InBounds and InViewport -> OutOfBounds alike. No
+    // payload is built for a node nobody listens to.
+    if (renderState === CoreNodeRenderState.InViewport) {
+      if (this.hasListener('inViewport') === true) {
         this.emit('inViewport', {
           previous,
           current: renderState,
         } satisfies NodeViewportPayload);
-      } else if (previous === CoreNodeRenderState.InViewport) {
+      }
+    } else if (previous === CoreNodeRenderState.InViewport) {
+      if (this.hasListener('outOfViewport') === true) {
         this.emit('outOfViewport', {
           previous,
           current: renderState,
@@ -1906,6 +1930,14 @@ export class CoreNode extends EventEmitter {
     const { clipping } = props;
     const isRotated = gt!.tb !== 0 || gt!.tc !== 0;
     const nodeClips = clipping !== false && isRotated === false;
+    this.closesWindow = nodeClips;
+    if (
+      clipping !== false &&
+      isRotated === true &&
+      isProductionEnvironment === false
+    ) {
+      warnRotatedClip();
+    }
 
     // Common case: this node doesn't clip and no ancestor clip rect needs to
     // propagate. No node-owned rect is required, so point at the shared

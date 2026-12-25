@@ -38,7 +38,10 @@ import { MAX_QUADS, VertexStream } from './gl/VertexStream.js';
 import { OpList } from './gl/OpList.js';
 import { AnimationManager } from './animation/AnimationManager.js';
 import { FrameEvents } from './FrameEvents.js';
-import { installBoundsEvents } from './boundsEvents.js';
+import {
+  installRenderableEvents,
+  installViewportEvents,
+} from './boundsEvents.js';
 import { TextureStore } from './textures/TextureStore.js';
 import { TextureNodes } from './textures/TextureNodes.js';
 import {
@@ -296,10 +299,12 @@ export class RendererCore
       textureNodes.onVisibility(id, prev, next);
     this.hooks.onHidden = (id) => textureNodes.onHidden(id);
     this.hooks.onShown = (id) => textureNodes.onShown(id);
-    // 1.10's bounds events, chained after the texture system's visibility
-    // hook (roadmap 4.3); a build with the flag off drops them.
+    // The contract's viewport events, chained after the texture system's
+    // visibility hook (roadmap 4.3), always; 1.10's `renderable` event only
+    // in a build with the flag on.
+    installViewportEvents(this.hooks, this.nodes, this.events);
     if (EMIT_BOUNDS_EVENTS === true) {
-      installBoundsEvents(this.hooks, this.nodes, this.events);
+      installRenderableEvents(this.hooks, this.nodes, this.events);
     }
     const shaders = new ShaderRegistry(
       this.nodes,
