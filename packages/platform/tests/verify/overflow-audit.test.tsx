@@ -387,6 +387,43 @@ v.describe('overflow audit: geometry', () => {
     },
   );
 
+  v.it(
+    '(g2) unsafe: a target edge to edge across the safe area is judged by what it holds',
+    async () => {
+      const phone = profile('phone');
+      const restore = applyProfile(phone);
+      try {
+        await mount(() => (
+          <view width={390} height={844}>
+            {/* A modal barrier over the whole screen. */}
+            <view
+              width={390}
+              height={844}
+              color={0x000000cc}
+              onMouseClick={noop}
+            >
+              {/* A drawer panel: full height, under both bars. */}
+              <view width={300} height={844} onMouseClick={noop}>
+                <Label x={16} y={60} width={200} text="Library" />
+                <Label x={16} y={20} width={200} text="Under the bar" />
+              </view>
+            </view>
+            {/* A button, not edge to edge, half under the status bar. */}
+            <view x={300} y={20} width={60} height={44} onEnter={noop} />
+          </view>
+        ));
+        const report = auditScreen({ profile: phone });
+        v.expect(rules(report)).toEqual([
+          'unsafe:text by 27,0,0,0',
+          'unsafe:target by 27,0,0,0',
+        ]);
+        v.expect(report.findings[0]!.label).toBe('text "Under the bar"');
+      } finally {
+        restore();
+      }
+    },
+  );
+
   v.it('(h) a clipping node under a rotated parent does not clip', async () => {
     const [rotation, setRotation] = createSignal(Math.PI / 2);
     await mount(() => (
@@ -582,15 +619,61 @@ v.describe('overflow audit: geometry', () => {
       const keys = [...reports].flatMap(([scope, report]) =>
         overflowKeys('wide-button', scope, report),
       );
-      // 1000 wide: cut off below 1000, and inside the landscape notch insets.
+      // 1000 wide: cut off below 1000. Across the landscape notch insets it
+      // spans the safe area edge to edge, which `unsafe` leaves to its content.
       v.expect(keys).toEqual([
         'wide-button@phone-se:cut-off:target',
         'wide-button@phone:cut-off:target',
         'wide-button@phone-landscape:cut-off:target',
-        'wide-button@phone-landscape:unsafe:target',
         'wide-button@tablet:cut-off:target',
       ]);
       v.expect(rootNode.children.length).toBe(before);
+    },
+  );
+
+  v.it(
+    'runOverflowMatrix with animations off audits a scroll run at its target, then turns animations back on',
+    async () => {
+      // A scroll-role run keeps running under Reduced Motion: only the
+      // policy's 'off' lands it, so the drawn scene matches what the audit
+      // judges and never depends on timing.
+      const [x, setX] = createSignal(0);
+      let node!: ElementNode;
+      let drawnX = NaN;
+      const entry = {
+        id: 'scroll-run',
+        mount: () => (
+          <view
+            ref={node}
+            x={x()}
+            y={100}
+            width={100}
+            height={40}
+            onEnter={noop}
+            transition={{ x: { duration: 60_000, role: 'scroll' as const } }}
+          />
+        ),
+        async act() {
+          setX(5000);
+          await flush();
+          drawnX = (node.lng as unknown as { x: number }).x;
+        },
+      };
+      const phone = [profile('phone')];
+      const keys = (reports: Map<string, OverflowReport>) =>
+        overflowKeys('scroll-run', 'phone', reports.get('phone')!);
+      // The audit reads layout targets (core-engine-04), so it judges the run
+      // where it lands while the backend still draws it near 0.
+      v.expect(keys(await runOverflowMatrix(entry, phone))).toEqual([
+        'scroll-run@phone:cut-off:target',
+      ]);
+      v.expect(drawnX).toBeLessThan(5000);
+      setX(0);
+      v.expect(
+        keys(await runOverflowMatrix(entry, phone, { animations: false })),
+      ).toEqual(['scroll-run@phone:cut-off:target']);
+      v.expect(drawnX).toBe(5000);
+      v.expect(Config.animationsEnabled).toBe(true);
     },
   );
 });

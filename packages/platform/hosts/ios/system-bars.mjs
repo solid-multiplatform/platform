@@ -1,5 +1,6 @@
 import { GridLayout, Utils } from '@nativescript/core';
 import { IOSHelper } from '@nativescript/core/ui/core/view';
+import { keyControllerMethods } from './keys.ts';
 
 // Keep NativeScript's layout controller intact. A native UIKit container
 // answers the window preferences and embeds that controller as its child.
@@ -68,6 +69,12 @@ export function createPhoneRoot() {
       get prefersHomeIndicatorAutoHidden() {
         return this.sceneHomeHidden ?? false;
       },
+      // A hardware keyboard's presses come to the first responder: this
+      // controller, which hands them to the key bridge (keys.ts).
+      get canBecomeFirstResponder() {
+        return true;
+      },
+      ...keyControllerMethods,
     },
     { name: 'SolidPhoneSceneController' },
   );

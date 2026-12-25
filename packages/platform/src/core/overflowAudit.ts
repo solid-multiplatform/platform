@@ -12,7 +12,9 @@
  * - `spill`: content that is not cut off is drawn outside the nearest
  *   non-clipping ancestor that paints a surface (a colour, a gradient or a
  *   border). An authored `overflow: 'visible'` ends that ancestor's scope;
- * - `unsafe`: a visible text or pointer target is drawn outside the safe area;
+ * - `unsafe`: a visible text or pointer target is drawn outside the safe area
+ *   (a target that crosses the safe area edge to edge, a barrier or a sheet,
+ *   is judged by what it holds);
  * - `text-overflow`: a bounded text's measured lines are wider (or, with
  *   `contain: 'both'`, taller) than its box.
  *
@@ -174,9 +176,9 @@ function hiddenSubtree(node: ElementNode): boolean {
 
 /**
  * The backend's value differs from the node's target: an enter, exit or
- * layout transition is under way. The node's getters return the backend
- * value until layout keeps targets (layout-u01); from then on this compares
- * the two.
+ * layout transition is under way. The node's getters return layout targets
+ * (layout-u01) and the backend node holds the drawn value; this compares the
+ * two.
  */
 function inFlight(node: ElementNode): boolean {
   const drawn = node.lng as Partial<SceneNode>;
@@ -494,6 +496,17 @@ function report(
   });
 }
 
+/**
+ * A drawn box that crosses the safe area from edge to edge, left to right or
+ * top to bottom. A pointer target laid out so is a barrier, a drawer or sheet
+ * panel, a bar or a list row: platforms draw these to the screen's edges on
+ * purpose, it is reachable along its whole span, and what must stay clear of
+ * the bars is the text and the controls inside it, judged on their own.
+ */
+const edgeToEdge = (x0: number, y0: number, x1: number, y1: number) =>
+  (x0 <= safeL + tolerance && x1 >= safeR - tolerance) ||
+  (y0 <= safeT + tolerance && y1 >= safeB - tolerance);
+
 /** Applies the rules to the node `enter` just placed. */
 function judge(node: ElementNode, level: number): void {
   const isText = node._type === 'textNode';
@@ -530,6 +543,7 @@ function judge(node: ElementNode, level: number): void {
     ruleUnsafe &&
     legible &&
     drawn &&
+    !(isTarget && edgeToEdge(dx0, dy0, dx1, dy1)) &&
     counts(escape(dx0, dy0, dx1, dy1, safeL, safeT, safeR, safeB))
   ) {
     const box = rectOf(rx0, ry0, rx1, ry1);

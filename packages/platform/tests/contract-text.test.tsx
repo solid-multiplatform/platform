@@ -528,6 +528,31 @@ describe('contract: text is kept inside the box its parent reserved (DOM rendere
     dispose();
   });
 
+  it('an app `loaded` handler reads a text in a block parent already cut to its room', async () => {
+    mockTextMeasure();
+    let t!: lng.ElementNode;
+    const seen: unknown[] = [];
+    const dispose = renderer.render(() => (
+      <view width={200} height={100}>
+        <text
+          ref={t}
+          onEvent={{
+            loaded: (el: lng.ElementNode) => seen.push(raw(el).maxWidth),
+          }}
+        >
+          123456789012345678901234567890
+        </text>
+      </view>
+    ));
+    await waitForUpdate();
+    // Cut before the app hears the size, not by the parent's layout after
+    // it (a Marquee would start at the uncut width, then again).
+    expect(seen[0]).toBe(200);
+    expect(seen.every((w) => w === 200)).toBe(true);
+    expect(raw(t).maxWidth).toBe(200);
+    dispose();
+  });
+
   it('a text that fits keeps no bound', async () => {
     mockTextMeasure();
     let t!: lng.ElementNode;

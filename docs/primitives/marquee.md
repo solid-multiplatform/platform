@@ -25,17 +25,27 @@ export const Title = () => {
 };
 ```
 
-Drive `marquee` from focus. The animation runs only while `marquee` is `true`
-and the text overflows, so a row of unfocused titles schedules nothing.
+Drive `marquee` from focus. The text scrolls only while `marquee` is `true`
+and the text overflows, so a row of unfocused titles schedules nothing. It
+scrolls a few cycles, holding at the start of each, then stops and shows the
+text ellipsized, so a focused tile on an idle screen draws nothing. The count
+and the hold are the platform's marquee token (`motion().marquee`: 3 cycles,
+1500 ms; change them with `setMotion({ marquee: { cycles: 1 } })`). Turning
+`marquee` off and on again scrolls again.
+
+The marquee does not scroll when the user has asked for less motion, or when
+the app has turned animations off (`Config.animationsEnabled = false`): it is
+automatic, repeated motion. The text shows ellipsized instead.
 
 ## Marquee props
 
 `Marquee` accepts every `<view>` prop except `children`, plus:
 
 - `children`: the text.
-- `marquee` (`boolean`, required): scroll the text, or show it clipped.
+- `marquee` (`boolean`, required): scroll the text, or show it ellipsized.
 - `speed` (`number`, default `200`): pixels per second.
-- `delay` (`number`, default `1000`): milliseconds between two passes.
+- `delay` (`number`, default the marquee token's hold, 1500): milliseconds
+  held at the start of each cycle.
 - `scrollGap` (`number`, default half the container width): space between the
   end of the text and its next pass.
 - `easing` (`string`, default `'linear'`): easing of the scroll.
@@ -59,7 +69,7 @@ export const Title = (props: { focused: boolean }) => (
       clipWidth={400}
       marquee={props.focused}
       speed={200}
-      delay={1000}
+      delay={1500}
       scrollGap={24}
     >
       This is a long text that scrolls when it overflows the container.

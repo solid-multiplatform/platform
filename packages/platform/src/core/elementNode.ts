@@ -31,7 +31,8 @@ import {
 } from './utils.js';
 import { isDev, SHADERS_ENABLED } from './env.js';
 import { Config } from './config.js';
-import { wantsReducedMotion } from './motionPreference.js';
+import { planProp, planRun } from './motion/policy.js';
+import { motion } from './motion/tokens.js';
 import type {
   RendererMain,
   INode,
@@ -62,7 +63,6 @@ import {
   semanticsHook,
   type AccessibilityProps,
 } from './accessibility.js';
-import { transitionsSuspended } from './transitionScope.js';
 import {
   layoutQueue,
   laidOut,
@@ -249,11 +249,12 @@ const stoppedAnimation: SceneAnimationController = {
   waitUntilStopped: () => Promise.resolve(),
 };
 /**
- * What `animate()` returns while the user's reduced-motion preference is on:
- * `start()` puts the props on their targets at once and the run counts as
- * stopped, so `chain().start()` and any `waitUntilStopped()` caller go on.
- * An animation that ends where it began (a loop, `stopMethod: 'reverse'`)
- * moves nothing.
+ * What `animate()` returns when the motion policy lands its props (the app
+ * turned animations off, Reduced Motion for props that move, inside
+ * withoutTransitions): `start()` puts the props on their targets at once and
+ * the run counts as stopped, so `chain().start()` and any
+ * `waitUntilStopped()` caller go on. An animation that ends where it began
+ * (a loop, `stopMethod: 'reverse'`) moves nothing.
  */
 function landedAnimation(
   element: ElementNode,
@@ -306,6 +307,47 @@ function landedAnimation(
   };
   return controller;
 }
+/**
+ * What `animate()` returns when Reduced Motion splits a run: the props that
+ * move land at `start()` and the fading ones run. The controller is the
+ * run's, with the landed props written and restored alongside it.
+ */
+function splitAnimation(
+  landed: SceneAnimationController,
+  run: SceneAnimationController,
+): SceneAnimationController {
+  const controller: SceneAnimationController = {
+    get state() {
+      return run.state;
+    },
+    get progress() {
+      return run.progress;
+    },
+    get velocity() {
+      return run.velocity;
+    },
+    start() {
+      landed.start();
+      run.start();
+      return controller;
+    },
+    stop() {
+      run.stop();
+      return controller;
+    },
+    pause() {
+      run.pause();
+      return controller;
+    },
+    restore() {
+      run.restore();
+      landed.restore();
+      return controller;
+    },
+    waitUntilStopped: () => run.waitUntilStopped(),
+  };
+  return controller;
+}
 
 /** A text may exceed the box its parent reserved by this much, in design pixels. */
 const TEXT_FIT_TOLERANCE = 1;
@@ -332,54 +374,76 @@ function constrainTextChildren(node: ElementNode): boolean {
   let changed = false;
   for (let i = 0; i < children.length; i++) {
     const child = children[i]!;
-    if (!isElementText(child)) continue;
-    const measured = child.lng as { w?: number; h?: number };
-    const width = measured.w;
-    const height = measured.h;
-    if (!(typeof width === 'number' && width > 0)) continue;
-    // A backend reports `contain: 'none'` when the app gave none. A bound the
-    // app set is its own box; a bound this helper wrote is its to revise.
-    const contain = child.contain;
-    const containWidth = contain === 'width' || contain === 'both';
-    const containHeight = contain === 'height' || contain === 'both';
-    const appWidth =
-      containWidth || (!!child.maxWidth && child.maxWidth !== child._fitWidth);
-    const appHeight =
-      containHeight ||
-      (!!child.maxHeight && child.maxHeight !== child._fitHeight);
-    // Alignment can place an oversized child at a negative offset (a centred
-    // item wider than its line): the whole box is then the most it may take.
-    const availableWidth =
-      parentWidth -
-      Math.max(0, child.x || 0) -
-      paddingRight -
-      (child.marginRight || 0);
-    const availableHeight =
-      parentHeight -
-      Math.max(0, child.y || 0) -
-      paddingBottom -
-      (child.marginBottom || 0);
     if (
-      appWidth === false &&
-      availableWidth > 0 &&
-      width > availableWidth + TEXT_FIT_TOLERANCE &&
-      child.maxWidth !== availableWidth
-    ) {
-      child.maxWidth = availableWidth;
-      child._fitWidth = availableWidth;
+      isElementText(child) &&
+      constrainText(
+        child,
+        parentWidth,
+        parentHeight,
+        paddingRight,
+        paddingBottom,
+      )
+    )
       changed = true;
-    }
-    if (
-      appHeight === false &&
-      availableHeight > 0 &&
-      typeof height === 'number' &&
-      height > availableHeight + TEXT_FIT_TOLERANCE &&
-      child.maxHeight !== availableHeight
-    ) {
-      child.maxHeight = availableHeight;
-      child._fitHeight = availableHeight;
-      changed = true;
-    }
+  }
+  return changed;
+}
+
+/** One text of constrainTextChildren, in a parent of this box and padding. */
+function constrainText(
+  child: ElementText,
+  parentWidth: number,
+  parentHeight: number,
+  paddingRight: number,
+  paddingBottom: number,
+): boolean {
+  const measured = child.lng as { w?: number; h?: number };
+  const width = measured.w;
+  const height = measured.h;
+  if (!(typeof width === 'number' && width > 0)) return false;
+  // A backend reports `contain: 'none'` when the app gave none. A bound the
+  // app set is its own box; a bound this helper wrote is its to revise.
+  const contain = child.contain;
+  const containWidth = contain === 'width' || contain === 'both';
+  const containHeight = contain === 'height' || contain === 'both';
+  const appWidth =
+    containWidth || (!!child.maxWidth && child.maxWidth !== child._fitWidth);
+  const appHeight =
+    containHeight ||
+    (!!child.maxHeight && child.maxHeight !== child._fitHeight);
+  // Alignment can place an oversized child at a negative offset (a centred
+  // item wider than its line): the whole box is then the most it may take.
+  const availableWidth =
+    parentWidth -
+    Math.max(0, child.x || 0) -
+    paddingRight -
+    (child.marginRight || 0);
+  const availableHeight =
+    parentHeight -
+    Math.max(0, child.y || 0) -
+    paddingBottom -
+    (child.marginBottom || 0);
+  let changed = false;
+  if (
+    appWidth === false &&
+    availableWidth > 0 &&
+    width > availableWidth + TEXT_FIT_TOLERANCE &&
+    child.maxWidth !== availableWidth
+  ) {
+    child.maxWidth = availableWidth;
+    child._fitWidth = availableWidth;
+    changed = true;
+  }
+  if (
+    appHeight === false &&
+    availableHeight > 0 &&
+    typeof height === 'number' &&
+    height > availableHeight + TEXT_FIT_TOLERANCE &&
+    child.maxHeight !== availableHeight
+  ) {
+    child.maxHeight = availableHeight;
+    child._fitHeight = availableHeight;
+    changed = true;
   }
   return changed;
 }
@@ -1634,38 +1698,43 @@ export class ElementNode {
     }
   }
 
-  _sendToLightningAnimatable(name: string, value: number) {
-    if (
-      this.rendered &&
-      this.transition &&
-      immediateNode !== this &&
-      !transitionsSuspended() &&
-      Config.animationsEnabled &&
-      (this.transition === true ||
-        this.transition[name] ||
-        this.transition[getPropertyAlias(name)])
-    ) {
-      const animationSettings =
-        this.transition === true || this.transition[name] === true
-          ? undefined
-          : this.transition[name] ||
-            (this.transition[getPropertyAlias(name)] as
-              | undefined
-              | AnimationSettings);
+  /**
+   * Moves x or y by `delta` at once from where the backend has it now, mid-run
+   * too, and makes that the target, without starting a transition. The getter
+   * reads a run's target, so a Virtual window shift uses this to keep what is
+   * drawn in place. Where the backend keeps a run's start value until it stops
+   * (the Roku compositor), it moves from that.
+   */
+  shiftImmediate(name: 'x' | 'y', delta: number): void {
+    this.setImmediate(name, ((this.lng as SceneNode)[name] || 0) + delta);
+  }
 
-      // The first animated write: from now on the getter reads the target,
-      // not the backend's value on its way there.
-      if (this._targets === null) {
-        const slot = TARGET_SLOT[name];
-        if (slot !== undefined) (this._targets = newTargets())[slot] = value;
+  _sendToLightningAnimatable(name: string, value: number) {
+    const transition = this.transition;
+    if (this.rendered && transition && immediateNode !== this) {
+      const setting =
+        transition === true
+          ? true
+          : transition[name] || transition[getPropertyAlias(name)];
+      // `true` animates with the node's settings, else the standard token.
+      const settings = setting
+        ? planProp(name, setting === true ? this.animationSettings : setting)
+        : null;
+      if (settings !== null) {
+        // The first animated write: from now on the getter reads the target,
+        // not the backend's value on its way there.
+        if (this._targets === null) {
+          const slot = TARGET_SLOT[name];
+          if (slot !== undefined) (this._targets = newTargets())[slot] = value;
+        }
+        const result = (this.lng as SceneNode).animateProp(
+          name,
+          value,
+          settings,
+        );
+        this._fireAnimationEvents(name, value, result);
+        return result;
       }
-      const result = (this.lng as SceneNode).animateProp(
-        name,
-        value,
-        animationSettings || this.animationSettings || {},
-      );
-      this._fireAnimationEvents(name, value, result);
-      return result;
     }
 
     (this.lng as Record<string, unknown>)[name] = value;
@@ -1700,22 +1769,22 @@ export class ElementNode {
       if (isDev) console.log('NOT RENDERED! CANNOT ANIMATE');
       return stoppedAnimation;
     }
-    const settings = animationSettings || this.animationSettings || {};
-    // The one place the reduced-motion preference reaches a direct
-    // animation; the `transition` prop is gated by Config.animationsEnabled.
-    // A gesture's continuation (fling, bounce, snap glide) keeps its motion,
-    // as UIKit and Android keep scroll momentum. Motion's planRun replaces
-    // this check.
-    if (wantsReducedMotion() && settings.role !== 'gesture')
-      return landedAnimation(this, props, settings);
+    const settings = animationSettings || this.animationSettings;
+    // The motion policy decides what runs and what lands.
+    const plan = planRun(props, settings);
+    const { land, run } = plan;
+    const runSettings = plan.settings;
+    if (run === null) return landedAnimation(this, props, settings);
     // Reads return targets from here on, never the backend's value mid-run.
-    for (const name in props) pinTarget(this, name);
-    return new NodeAnimation(
+    for (const name in run) pinTarget(this, name);
+    const controller = new NodeAnimation(
       this,
-      (this.lng as SceneNode).animate(props, settings),
-      props,
-      landsOnTarget(settings),
+      (this.lng as SceneNode).animate(run, runSettings),
+      run,
+      landsOnTarget(runSettings),
     );
+    if (land === null) return controller;
+    return splitAnimation(landedAnimation(this, land, settings), controller);
   }
 
   chain(props: Partial<AnimateProps>, animationSettings?: AnimationSettings) {
@@ -1797,6 +1866,11 @@ export class ElementNode {
    * sized this image. One listener per node; it only marks the parent, so
    * the texts a frame measures cost their container one layout, in that
    * frame (the scheduler arms the renderer's `reprocessUpdates`).
+   *
+   * A text in a parent that is not flex keeps its place, so its room is
+   * known now: it is cut to it here, before the app's own `loaded` handlers
+   * read its size (a Marquee would start its run at the uncut width, then
+   * again at the cut one). The parent's layout finds nothing more to cut.
    */
   _layoutOnLoad() {
     const box = this._lbox;
@@ -1804,7 +1878,27 @@ export class ElementNode {
     box.flags |= LF_LOADED;
     (this.lng as SceneNode).on('loaded', () => {
       const parent = this._parent;
-      if (parent !== undefined) requestLayout(parent);
+      if (parent === undefined) return;
+      if (isElementText(this) && parent.display !== 'flex') {
+        const parentWidth = parent.width || 0;
+        if (parentWidth > 0) {
+          const [, paddingRight, paddingBottom] = paddingOf(parent);
+          // Every backend emits `loaded` after its own flush, outside layout.
+          beginLayout();
+          try {
+            constrainText(
+              this,
+              parentWidth,
+              parent.height || 0,
+              paddingRight,
+              paddingBottom,
+            );
+          } finally {
+            endLayout();
+          }
+        }
+      }
+      requestLayout(parent);
     });
   }
 
@@ -1954,8 +2048,12 @@ export class ElementNode {
     return this._states;
   }
 
-  get animationSettings(): AnimationSettings | undefined {
-    return this._animationSettings || Config.animationSettings;
+  /**
+   * The settings `transition: true` and `animate()` without settings use:
+   * the node's own, else the platform's standard motion token.
+   */
+  get animationSettings(): AnimationSettings {
+    return this._animationSettings || motion().standard;
   }
 
   set animationSettings(animationSettings: AnimationSettings | undefined) {
