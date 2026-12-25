@@ -3,8 +3,10 @@
  *
  * The Roku host owns one SceneGraph `Video` node, a layer of the scene below
  * the app's tree, and runs it from BrightScript
- * (`hosts/roku/components/SolidVideo.brs`). This driver talks to it through
- * two string fields of the SolidApp anchor:
+ * (`hosts/roku/components/SolidVideo.brs`). Its `videoSurface` service hands
+ * out that node: a surface's `container` is the bridge, and the surface
+ * places the node where the `<Video>` is. This driver talks to the node
+ * through the bridge, two string fields of the SolidApp anchor:
  *
  * - commands out: the commands of one turn of the event loop are written
  *   once, as one JSON array, each with a number that only grows (`seq`). The
@@ -28,7 +30,6 @@
  * node plays.
  */
 import { PlayerError } from './contract.mjs';
-import { bindMediaSession } from './media-session.mjs';
 import { createPlayer } from './player.mjs';
 
 // The commands of one turn of the event loop, per bridge: one field write.
@@ -378,35 +379,24 @@ function rokuDriver(bridge) {
   };
 }
 
-const ignore = (error) => {
-  if (error?.name !== 'PlayerError' && error?.name !== 'CapabilityError')
-    throw error;
-};
-
 /**
- * A player on the Roku host's `Video` layer. `host` is the bridge
- * `hosts/roku` installs (the default). With `mediaSession`, the remote's
- * transport keys (the host's `mediaSession` service) drive the player.
+ * A player on the Roku host's `Video` layer, over `bridge`: the `container`
+ * of a surface of the host's `videoSurface` service.
  */
-export function createRokuPlayer(options = {}) {
-  const bridge = options.host ?? globalThis.__smpRokuVideoHost;
+export function createRokuPlayer(bridge) {
   if (!bridge)
     throw new PlayerError(
       'engine-unavailable',
-      'No Roku video bridge: the Roku host installs one when the app starts',
+      "No Roku video bridge: a surface of the Roku host's videoSurface service has one",
     );
-  const player = createPlayer(rokuDriver(bridge));
-  const session = options.mediaSession && bridge.mediaSession;
-  if (session) {
-    const unbind = bindMediaSession(
-      player,
-      session,
-      options.mediaSession,
-      ignore,
-    );
-    player.subscribe((snapshot) => {
-      if (snapshot.state === 'disposed') unbind();
-    });
-  }
-  return player;
+  return createPlayer(rokuDriver(bridge));
 }
+
+/**
+ * The SceneGraph engine as the `videoPlayer` service of a Roku app:
+ * `installServices({ videoPlayer: rokuVideo })`. `<Video>` binds the
+ * remote's transport keys (the host's `mediaSession`) with its prop.
+ */
+export const rokuVideo = {
+  create: (surface) => createRokuPlayer(surface.container),
+};

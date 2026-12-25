@@ -5,7 +5,11 @@
  * (`activateNode`). A driver that needs the host's own input path (a system
  * Back, an IME) sends real keys instead.
  */
-import { getRenderer, type ElementNode } from '@solid-multiplatform/platform';
+import {
+  getRenderer,
+  imageStats,
+  type ElementNode,
+} from '@solid-multiplatform/platform';
 import {
   pressKey,
   type KeyEventLike,
@@ -27,7 +31,11 @@ export type Command =
   | { op: 'snapshot' }
   | { op: 'state' }
   | { op: 'waitIdle'; ms?: number }
-  | { op: 'mark'; name: string };
+  | { op: 'mark'; name: string }
+  /** The overflow audit of the scene as it is (automation/audit.ts). */
+  | { op: 'audit' }
+  /** Every unattended service probe (labs/services/probe.ts). */
+  | { op: 'probe' };
 
 export interface CommandResult {
   ok: boolean;
@@ -99,6 +107,8 @@ export function parseCommand(
     case 'back':
     case 'snapshot':
     case 'state':
+    case 'audit':
+    case 'probe':
       return { op: fields['op'] };
     default:
       return undefined;
@@ -110,13 +120,7 @@ interface FrameSource {
   off?(event: string, listener: () => void): void;
 }
 
-/**
- * Resolves once the scene has been still for `ms`: no frame for `ms` after
- * the renderer last reported `idle` (or after the call, on a backend that
- * reports neither). Its listeners and its timer exist only while it waits,
- * where the backend can remove listeners; where it cannot (the contract has
- * no `off` yet), one pair stays and does nothing between waits.
- */
+// The one pair of renderer listeners, shared by every wait.
 const waiters = new Set<() => void>();
 const ticked = new Set<() => void>();
 let attached: FrameSource | undefined;
@@ -139,15 +143,35 @@ function unlisten(): void {
   attached = undefined;
 }
 
+/** Images on their way, where the backend counts them. */
+const imagesPending = (): number => {
+  const stats = imageStats();
+  return stats.available ? (stats.pending ?? 0) : 0;
+};
+
+/**
+ * Resolves once the scene has been still for `ms`: no frame for `ms` after
+ * the renderer last reported `idle` (or after the call, on a backend that
+ * reports neither), and no image still on its way, which would draw when it
+ * arrives. With `mounted`, the wait for stillness starts once that settles:
+ * a route whose module is still loading draws nothing, and is not there yet.
+ * Its listeners and its timers exist only while it waits, where the backend
+ * can remove listeners; where it cannot (the contract has no `off` yet), one
+ * pair stays and does nothing between waits.
+ */
 export function waitIdle(
   ms = 200,
   limit = 10_000,
   source: FrameSource | undefined = getRenderer() as FrameSource | undefined,
+  mounted?: Promise<void>,
 ): Promise<CommandResult> {
   return new Promise((resolve) => {
     let quiet: ReturnType<typeof setTimeout> | undefined;
+    let begun = false;
+    let finished = false;
     const started = Date.now();
     const finish = (result: CommandResult) => {
+      finished = true;
       clearTimeout(quiet);
       clearTimeout(cap);
       waiters.delete(restart);
@@ -157,10 +181,10 @@ export function waitIdle(
     };
     const restart = () => {
       clearTimeout(quiet);
-      quiet = setTimeout(
-        () => finish({ ok: true, data: { waitedMs: Date.now() - started } }),
-        ms,
-      );
+      quiet = setTimeout(() => {
+        if (imagesPending() > 0) restart();
+        else finish({ ok: true, data: { waitedMs: Date.now() - started } });
+      }, ms);
     };
     const cancel = () => {
       clearTimeout(quiet);
@@ -168,13 +192,26 @@ export function waitIdle(
     };
     const cap = setTimeout(
       () =>
-        finish({ ok: false, reason: 'still drawing after ' + limit + ' ms' }),
+        finish({
+          ok: false,
+          reason: !begun
+            ? `the route did not mount in ${limit} ms`
+            : imagesPending() > 0
+              ? `${imagesPending()} image(s) still loading after ${limit} ms`
+              : `still drawing after ${limit} ms`,
+        }),
       limit,
     );
-    waiters.add(restart);
-    ticked.add(cancel);
-    if (source !== undefined) listen(source);
-    restart();
+    const begin = () => {
+      if (finished) return;
+      begun = true;
+      waiters.add(restart);
+      ticked.add(cancel);
+      if (source !== undefined) listen(source);
+      restart();
+    };
+    if (mounted === undefined) begin();
+    else void mounted.then(begin);
   });
 }
 
@@ -235,10 +272,27 @@ export function createCommands(
         case 'state':
           return { ok: true, data: appState(handle) };
         case 'waitIdle':
-          return waitIdle(command.ms);
+          return waitIdle(
+            command.ms,
+            undefined,
+            undefined,
+            handle.router.whenMounted(),
+          );
         case 'mark':
           protocol.shot(command.name);
           return { ok: true };
+        case 'audit': {
+          // Loaded on first use: a launch that never audits never
+          // evaluates the audit.
+          const { auditScene } = await import('./audit');
+          const summary = auditScene(handle.router.current().path);
+          handle.audit = summary;
+          return { ok: true, data: summary };
+        }
+        case 'probe': {
+          const { probeServices } = await import('../labs/services/probe');
+          return { ok: true, data: await probeServices() };
+        }
       }
     },
   };

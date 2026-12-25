@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { createRoot } from 'solid-js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   cacheBust,
@@ -70,6 +71,36 @@ describe('cacheBustableUrl', () => {
     expect(
       cacheBustableUrl(new Error('Importing a module script failed.')),
     ).toBeUndefined();
+  });
+});
+
+describe('mounting', () => {
+  // A viewer who leaves a route before its chunk arrives and comes back: the
+  // first mount's owner used to take the shared resource with it, and the
+  // route stayed empty for the rest of the session.
+  it('renders on a later mount when the first left while it was loading', async () => {
+    let arrive!: (mod: { default: () => string }) => void;
+    const Late = lazy(
+      () =>
+        new Promise<{ default: () => string }>(
+          (resolve) => (arrive = resolve),
+        ) as never,
+    ) as unknown as (props: object) => () => string | null;
+    const mount = () => createRoot((dispose) => ({ view: Late({}), dispose }));
+
+    const first = mount();
+    expect(first.view()).toBeNull();
+    first.dispose();
+    const second = mount();
+    arrive({ default: () => 'the page' });
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+    await Promise.resolve();
+    expect(second.view()).toBe('the page');
+    second.dispose();
+    // And at once from then on.
+    const third = mount();
+    expect(third.view()).toBe('the page');
+    third.dispose();
   });
 });
 

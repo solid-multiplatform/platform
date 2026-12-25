@@ -9,7 +9,7 @@ import { IconImage } from '@solid-multiplatform/platform/primitives';
 import { useTheme } from '@solid-multiplatform/platform/app';
 import {
   focusPath,
-  focusVisible,
+  isFocusVisible,
 } from '@solid-multiplatform/platform/focusManager';
 import { tabs, type TabDef, type TabId } from '../routes';
 import { useRouter } from './router';
@@ -131,15 +131,16 @@ export interface NavItemProps {
 
 /**
  * One destination. Enter, a click and a tap select it. The focus fill is
- * drawn only while focus is visible (a key or remote moved it), so a touch
- * or pointer host shows the active indicator and nothing else.
+ * drawn only while the host's policy draws focus (always on a TV; after a
+ * key elsewhere), so a touch or pointer host shows the active indicator and
+ * nothing else.
  */
 export function NavItem(props: NavItemProps): JSX.Element {
   const nav = useNav();
   const theme = () => useTheme();
   const [focused, setFocused] = createSignal(false);
   const active = () => nav.active() === props.tab.id;
-  const lit = () => focused() && focusVisible();
+  const lit = () => focused() && isFocusVisible();
   const stacked = () => props.layout === 'stacked';
   return (
     <view
