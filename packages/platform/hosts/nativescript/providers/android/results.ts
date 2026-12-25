@@ -107,14 +107,27 @@ export function startForResult(
   );
 }
 
-/** Shows the system permission prompt. Resolves once it has closed. */
+let prompt: Promise<unknown> = Promise.resolve();
+
+/**
+ * Shows the system permission prompt, after any other this module has open:
+ * an activity shows one at a time, and answers a request made meanwhile at
+ * once, unasked. Resolves once the prompt has closed: true with an answer,
+ * false when the system cancelled the request without one.
+ */
 export function promptPermissions(
   app: AndroidApp,
   names: readonly string[],
-): Promise<void> {
-  return request<unknown>(app, 'activityRequestPermissions', (activity, code) =>
-    activity.requestPermissions(strings(names), code),
-  ).then(() => undefined);
+): Promise<boolean> {
+  const show = (): Promise<boolean> =>
+    request<AndroidAppEvents['activityRequestPermissions']>(
+      app,
+      'activityRequestPermissions',
+      (activity, code) => activity.requestPermissions(strings(names), code),
+    ).then((data) => data.grantResults?.length !== 0);
+  const next = prompt.then(show, show);
+  prompt = next;
+  return next;
 }
 
 /** How many requests are waiting for an answer. For tests. */

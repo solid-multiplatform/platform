@@ -7,9 +7,15 @@
 // `shared` is for an emulator someone else is using: the checks that would
 // change a device-wide setting (battery override, wifi and data, night mode,
 // the virtual sensors) only read, and say so in their row.
-import { APP_LINK_HOST } from './android-probe.mjs';
+import {
+  APP_LINK_HOST,
+  focusedWindow,
+  inFront,
+  resumedActivity,
+} from './android-probe.mjs';
 import { checkMobileScene } from './mobile-scene/check.mjs';
 import { createServer } from 'node:http';
+import { createServer as createNetServer } from 'node:net';
 import { recreationCheck, viewportCheck } from './android-viewport.mjs';
 import {
   ANDROID_SERVICES,
@@ -69,6 +75,11 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
   const { adb, shell, tryShell } = emulator;
   const id = app.id;
   const rows = [];
+  /** Adds a finished row to the result and says so at once. */
+  const report = (row) => {
+    rows.push(row);
+    console.error(`${row.status.padEnd(14)} ${row.service}`);
+  };
   const restored = [];
   let restores = [];
   /** Registers how to put back what the running check changes. */
@@ -82,22 +93,50 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
         await undo();
         restored.push(name);
       } catch (error) {
-        rows.push({
-          service: 'restore ' + name,
-          gate: '',
-          status: 'fail',
-          detail: error.message.split('\n')[0],
-          ms: 0,
-        });
+        const row = { service: 'restore ' + name, gate: '', ms: 0 };
+        failed(row, error);
+        report(row);
       }
     }
   };
 
-  const topActivity = () =>
-    /(?:topResumedActivity|mResumedActivity|ResumedActivity)[=:]\s*ActivityRecord\{\S+ \S+ ([^\s/}]+)\/([^\s}]+)/.exec(
-      tryShell('dumpsys activity activities'),
-    ) ?? [];
+  const topActivity = () => resumedActivity(emulator);
   const onTop = () => topActivity()[1] === id;
+  /** Android lets only the app with input focus read the clipboard. */
+  const focused = () => focusedWindow(emulator).startsWith(id + '/');
+  /**
+   * Marks a row failed with the error, and with what was in front then: a
+   * dialog, a chooser or an overlay left by an earlier check shows there.
+   */
+  const failed = (row, error, status = 'fail') => {
+    row.status = status;
+    row.detail = `${error.message.split('\n')[0]} [${inFront(emulator)}]`;
+    console.error(`${row.service}: ${row.detail}`);
+  };
+  /**
+   * Runs one check into its row. What it changed is put back whether it
+   * passed or not, and after a failure the probe starts again: whatever
+   * state that left, the next check starts clean.
+   */
+  const run = async (row, check) => {
+    const started = Date.now();
+    const preview = row.gate === 'preview';
+    try {
+      row.detail = await check();
+      row.status = 'pass';
+    } catch (error) {
+      // A default service must be checked; a preview may be left out.
+      if (preview && error instanceof Skipped) {
+        row.status = 'not checked';
+        row.detail = error.message.split('\n')[0];
+      } else failed(row, error, preview ? 'preview failed' : 'fail');
+      await restore();
+      await app.restart().catch(() => {});
+    }
+    await restore();
+    row.ms = Date.now() - started;
+    report(row);
+  };
   /** Brings the probe back to the front through its own link channel. */
   const front = () =>
     // Asked again while another app's activity is still arriving on top.
@@ -240,6 +279,18 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
 
   const checks = {
     async clipboard() {
+      // Right after a start the system's starting window can still hold
+      // input focus, and without focus a read gives nothing.
+      await until('the probe window has input focus', focused);
+      // From Android 13 a copy shows System UI's clipboard overlay for a
+      // few seconds; the next check starts once it is gone.
+      restoring('clipboard overlay gone', () =>
+        until(
+          'the clipboard overlay gone',
+          () => !/ClipboardOverlay/.test(tryShell('dumpsys window windows')),
+          20000,
+        ),
+      );
       const text = 'probe clip ' + Date.now();
       expect(
         (await app.step('clipboard', { text })) === text,
@@ -252,6 +303,10 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       return 'round trip';
     },
     async share() {
+      // Whatever the chooser or its target leave, the next check starts with
+      // the probe in front.
+      restoring('probe in front after share', front);
+      await front();
       const name = app.send('share', { text: 'shared by verify' });
       // With several targets the chooser stays until it is answered; with
       // one, it starts that target and closes by itself (the TV emulator).
@@ -274,9 +329,20 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
         await front();
         return 'the chooser started its only target: shared';
       }
-      shell('input keyevent KEYCODE_BACK');
-      await until('chooser dismissed', onTop);
-      const answer = await app.wait(name);
+      // The answer comes as the chooser closes. A Back that arrives while it
+      // is still opening can be lost: pressed again until there is one.
+      const opened = chooser.split('/')[0];
+      const answer = await until(
+        'an answer once Back dismissed the chooser',
+        () => {
+          const given = app.read(name);
+          if (!given && topActivity()[1] === opened)
+            shell('input keyevent KEYCODE_BACK');
+          return given;
+        },
+        20000,
+        1500,
+      );
       expect(
         answer.ok && answer.value === 'dismissed',
         'answered ' + JSON.stringify(answer),
@@ -530,6 +596,75 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       await set({ restore: '1' }, {}, {});
       return `status / navigation were ${text(before)}: glyphs and visibility of each set, ${shared ? '' : 'glyphs kept across a system theme change, '}then restored`;
     },
+    // A rect at the left edge left to the app, in the window manager's
+    // record of where edge swipes are the app's; then given back.
+    async systemGestures() {
+      const excluded = () =>
+        [
+          ...(
+            /mSystemGestureExclusion=SkRegion\((.*)\)$/m.exec(
+              tryShell('dumpsys window displays'),
+            )?.[1] ?? ''
+          ).matchAll(/\((\d+),(\d+),(\d+),(\d+)\)/g),
+        ].map((rect) => rect.slice(1).join(','));
+      const rect = { x: 0, y: 320, width: 24, height: 96 };
+      restoring('system gestures', () => app.attempt('systemGestures'));
+      const scale = await app.step('systemGestures', rect);
+      const px = [
+        Math.floor(rect.x * scale),
+        Math.floor(rect.y * scale),
+        Math.ceil((rect.x + rect.width) * scale),
+        Math.ceil((rect.y + rect.height) * scale),
+      ].join(',');
+      await until(
+        `the window manager excludes ${px}`,
+        () => excluded().includes(px),
+        5000,
+      );
+      await app.step('systemGestures');
+      await until(
+        'the exclusion given back',
+        () => !excluded().includes(px),
+        5000,
+      );
+      return `${px} px excluded, then given back`;
+    },
+    // The keyboard the probe's own field raised goes down on
+    // `dismissKeyboard()`, as the input method service sees it (a TV's
+    // keyboard covers the window without an inset).
+    async softKeyboard() {
+      const shown = () =>
+        /\bmInputShown=true\b/.test(tryShell('dumpsys input_method'));
+      // The emulator has a hardware keyboard: the software one shows only
+      // with this setting, which a shared device keeps as it is.
+      const before = tryShell(
+        'settings get secure show_ime_with_hard_keyboard',
+      ).trim();
+      if (shared && before !== '1')
+        throw new Skipped(
+          'needs show_ime_with_hard_keyboard, not changed on a shared device',
+        );
+      if (!shared) {
+        restoring('show_ime_with_hard_keyboard', () =>
+          shell(
+            before === 'null'
+              ? 'settings delete secure show_ime_with_hard_keyboard'
+              : `settings put secure show_ime_with_hard_keyboard ${before}`,
+          ),
+        );
+        shell('settings put secure show_ime_with_hard_keyboard 1');
+      }
+      restoring('keyboard', () => app.attempt('keyboard', { show: '0' }));
+      await app.step('keyboard', { show: '1' });
+      await until('the keyboard up', shown, 15000);
+      await app.step('dismissKeyboard');
+      await until(
+        'the keyboard down after dismissKeyboard()',
+        () => !shown(),
+        15000,
+      );
+      return "the keyboard the probe's field raised went down on dismissKeyboard()";
+    },
     async openExternal() {
       const since = shell("date +'%m-%d %H:%M:%S.000'").trim();
       await app.step('openExternal', { url: 'https://example.com/' });
@@ -596,18 +731,24 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       const name = await record('connectivity-subscribe');
       await until('callback registered', () => callbacks() > base);
       let detail = 'shared device: wifi and data left alone';
-      const network = tryShell('dumpsys connectivity');
-      const active = /Active default network: (\d+)/.exec(network)?.[1];
-      const ethernet =
-        active &&
-        network
+      /** The system's default network: how it connects, and if to internet. */
+      const defaultNetwork = () => {
+        const dump = tryShell('dumpsys connectivity');
+        const current = /Active default network: (\d+)/.exec(dump)?.[1];
+        const line = dump
           .split('\n')
-          .some(
+          .find(
             (line) =>
-              line.includes('network{' + active + '}') &&
-              line.includes('Ethernet CONNECTED'),
+              line.includes(`network{${current}}`) &&
+              line.includes('Transports: '),
           );
-      if (ethernet) {
+        return {
+          transport: /Transports: (\w+)/.exec(line)?.[1],
+          internet: /\bINTERNET\b/.test(line),
+        };
+      };
+      const before = defaultNetwork().transport;
+      if (before === 'ETHERNET') {
         // The TV emulator has wired Ethernet and no telephony service.
         // Turning off Wi-Fi and mobile data cannot disconnect its eth0.
         expect(
@@ -617,43 +758,57 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
         detail =
           'online on the active Ethernet network; callback registered and removed';
       } else if (!shared) {
-        const online = () => {
-          shell('svc wifi enable');
-          shell('svc data enable');
+        const radios = Object.entries({
+          wifi: 'wifi_on',
+          data: 'mobile_data',
+        }).filter(
+          ([, setting]) =>
+            tryShell(`settings get global ${setting}`).trim() !== '0',
+        );
+        const enable = () => {
+          for (const [radio] of radios) shell(`svc ${radio} enable`);
         };
-        restoring('wifi and data', online);
+        // Mobile data is back within a second or two, wifi several later:
+        // a default network that changes hands is the next checks' too.
+        restoring('wifi and data', async () => {
+          enable();
+          await until(
+            `the default network on ${before} again`,
+            () => {
+              const now = defaultNetwork();
+              return now.internet && now.transport === before;
+            },
+            60000,
+          );
+        });
         shell('svc wifi disable');
         shell('svc data disable');
         await until('offline event', () => events(name).includes(false), 30000);
-        online();
+        enable();
         await until(
           'online event after offline',
           () => events(name).lastIndexOf(true) > events(name).indexOf(false),
           45000,
         );
-        expect(
-          (await app.step('connectivity')) === true,
-          'online() is not true',
+        // The default network can still change hands as the radios settle
+        // (wifi, then mobile data, or back): online() holds once one has.
+        await until(
+          'online() true after wifi and data came back',
+          async () => (await app.step('connectivity')) === true,
+          30000,
         );
         detail = `events ${JSON.stringify(events(name))}`;
       } else
-        expect(
-          (await app.step('connectivity')) === true,
-          'online() is not true',
+        await until(
+          'online() true',
+          async () => (await app.step('connectivity')) === true,
         );
       // The link the system reports for its default network, which can
       // still be settling after the radios came back.
-      const linkOf = () => {
-        const dump = tryShell('dumpsys connectivity');
-        const current = /Active default network: (\d+)/.exec(dump)?.[1];
-        const transport = dump
-          .split('\n')
-          .find((line) => line.includes('network{' + current + '}'))
-          ?.match(/Transports: (\w+)/)?.[1];
-        return { WIFI: 'wifi', ETHERNET: 'ethernet', CELLULAR: 'cellular' }[
-          transport ?? ''
+      const linkOf = () =>
+        ({ WIFI: 'wifi', ETHERNET: 'ethernet', CELLULAR: 'cellular' })[
+          defaultNetwork().transport
         ];
-      };
       const quality = await until(
         "connectionQuality().type is the default network's transport",
         async () => {
@@ -1077,10 +1232,33 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       });
       await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
       const port = server.address().port;
+      // An HTTP/1.0 server: no length, the body ends when it closes. The
+      // runtime's global fetch never settled against one on the emulator.
+      const old = createNetServer((socket) => {
+        sockets.add(socket);
+        socket.on('close', () => sockets.delete(socket));
+        socket.once('data', () =>
+          socket.end(
+            'HTTP/1.0 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n' +
+              TEXT,
+          ),
+        );
+      });
+      await new Promise((resolve) => old.listen(0, '127.0.0.1', resolve));
+      const oldPort = old.address().port;
       // Unique per run: the HTTP cache outlives the app.
       const at = (name) => `http://127.0.0.1:${port}/${name}?run=${Date.now()}`;
       try {
         adb('reverse', `tcp:${port}`, `tcp:${port}`);
+        adb('reverse', `tcp:${oldPort}`, `tcp:${oldPort}`);
+        const http10 = await app.step('request', {
+          url: `http://127.0.0.1:${oldPort}/old?run=${Date.now()}`,
+          timeoutMs: '10000',
+        });
+        expect(
+          http10.status === 200 && http10.body === TEXT,
+          `an HTTP/1.0 response that ends at the close: ${JSON.stringify(http10)}`,
+        );
         const timeout = await app.step('request', {
           url: at('stall'),
           timeoutMs: '2000',
@@ -1156,19 +1334,22 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
           `a poster loaded, the app restarted, loaded again and requested: the server saw ${seen.poster}`,
         );
         return (
+          `an HTTP/1.0 response read to its close in ${http10.ms} ms; ` +
           `TimeoutError after ${timeout.ms} ms (timeoutMs 2000); AbortError ${aborted.sinceAbort} ms after the abort; ` +
           `UTF-8 text and JSON and ${BYTES.length} bytes read back unchanged; a relative redirect followed, and given with 'manual'; ` +
           `a response kept 600 s reached the server once for two requests (${second.source}), ` +
           'and a poster once for two renderer loads across a restart and a request'
         );
       } finally {
-        try {
-          adb('reverse', '--remove', `tcp:${port}`);
-        } catch {
-          // already gone
-        }
+        for (const reversed of [port, oldPort])
+          try {
+            adb('reverse', '--remove', `tcp:${reversed}`);
+          } catch {
+            // already gone
+          }
         for (const socket of sockets) socket.destroy();
         await new Promise((resolve) => server.close(resolve));
+        await new Promise((resolve) => old.close(resolve));
       }
     },
     async geolocation() {
@@ -1234,7 +1415,16 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
           ),
         );
       expect(!connected(), 'a sensor connection exists before any watch');
-      if (!shared) adb('emu', 'sensor', 'set', 'acceleration', '1.5:2.5:9');
+      if (!shared) {
+        const before = /= (\S+)/.exec(
+          adb('emu', 'sensor', 'get', 'acceleration'),
+        )?.[1];
+        expect(before, 'the emulator gives no acceleration');
+        restoring('acceleration', () =>
+          adb('emu', 'sensor', 'set', 'acceleration', before),
+        );
+        adb('emu', 'sensor', 'set', 'acceleration', '1.5:2.5:9');
+      }
       const name = app.send('sensor-watch', { type: 'accelerometer' });
       const reading = await until('accelerometer readings', () => {
         const value = app.read(name)?.value;
@@ -1244,7 +1434,6 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       expect(connected(), 'no sensor connection while watching');
       await app.step('unsubscribe', { name: 'sensor' });
       await until('sensor connection closed', () => !connected());
-      if (!shared) adb('emu', 'sensor', 'set', 'acceleration', '0:9.81:0');
       return `${shared ? 'readings' : `x ${reading.x.toFixed(1)} y ${reading.y.toFixed(1)}`}; connection only while watched`;
     },
     async fullscreen() {
@@ -1288,7 +1477,9 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
     },
     async contacts() {
       // 2,000 contacts, written by the probe with a permission only it has
-      // (the provider under test never writes), and deleted afterwards.
+      // (the provider under test never writes), and deleted afterwards. The
+      // seeding step collects its own garbage before it answers, so the read
+      // below pays only for what it allocates itself.
       const seeded =
         'content://com.android.contacts/raw_contacts?caller_is_syncadapter=true';
       const clean = () =>
@@ -1534,8 +1725,7 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
     for (const service of ANDROID_SERVICES) {
       if (only && !only.includes(service)) continue;
       const gate = preview.has(service) ? 'preview' : 'default';
-      const started = Date.now();
-      const row = { service, gate, status: 'pass', detail: '' };
+      const row = { service, gate, status: '', detail: '', ms: 0 };
       if (!installed.has(service)) {
         row.gate = androidServiceSupported(service, form) ? gate : 'phone only';
         row.status = 'unavailable';
@@ -1556,26 +1746,10 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
             ? 'a default service without a check'
             : 'preview: no check';
       } else {
-        try {
-          row.detail = await checks[service]();
-        } catch (error) {
-          // A default service must be checked; a preview may be left out.
-          row.status =
-            gate === 'default'
-              ? 'fail'
-              : error instanceof Skipped
-                ? 'not checked'
-                : 'preview failed';
-          row.detail = error.message.split('\n')[0];
-          // Whatever state the failure left, the next check starts clean.
-          await restore();
-          await app.restart().catch(() => {});
-        }
-        await restore();
+        await run(row, checks[service]);
+        continue;
       }
-      row.ms = Date.now() - started;
-      rows.push(row);
-      console.error(`${row.status.padEnd(14)} ${service}`);
+      report(row);
     }
     const mobileScene = async () => {
       shell(`am force-stop ${id}`);
@@ -1625,10 +1799,8 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
     };
     for (const [service, check] of Object.entries(hostChecks)) {
       if (only && !only.includes(service)) continue;
-      const started = Date.now();
-      const row = { service, gate: 'host', status: 'pass' };
-      try {
-        row.detail = await check({
+      await run({ service, gate: 'host' }, () =>
+        check({
           emulator,
           app,
           sdk: boot.sdk,
@@ -1636,33 +1808,13 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
           until,
           expect,
           restoring,
-        });
-      } catch (error) {
-        row.status = 'fail';
-        row.detail = error.message.split('\n')[0];
-      }
-      await restore();
-      row.ms = Date.now() - started;
-      rows.push(row);
-      console.error(`${row.status.padEnd(14)} ${service}`);
+        }),
+      );
     }
     // Back is the phone host's, not a service: a row of its own. Android TV
     // delivers Back through its key handler and is not changed by it.
-    if (form === 'phone' && (!only || only.includes('back'))) {
-      const started = Date.now();
-      const row = { service: 'back', gate: 'host', status: 'pass', detail: '' };
-      try {
-        row.detail = await back();
-      } catch (error) {
-        row.status = 'fail';
-        row.detail = error.message.split('\n')[0];
-        await app.restart().catch(() => {});
-      }
-      await restore();
-      row.ms = Date.now() - started;
-      rows.push(row);
-      console.error(`${row.status.padEnd(14)} back`);
-    }
+    if (form === 'phone' && (!only || only.includes('back')))
+      await run({ service: 'back', gate: 'host' }, back);
   } finally {
     await restore();
   }

@@ -44,9 +44,6 @@ export function mobileServices(namespace, extensions = {}) {
         };
       },
     },
-    ...(typeof globalThis.fetch === 'function'
-      ? { request: { fetch: globalThis.fetch.bind(globalThis) } }
-      : {}),
     ...(Application.android ? { links: androidLinks() } : {}),
     ...extensions,
   };
