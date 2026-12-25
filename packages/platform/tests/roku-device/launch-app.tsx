@@ -12,12 +12,12 @@
 // The app prints `LAUNCH <what> ms=<since the bundle ran>`; the firmware
 // prints `[beacon.signal] |<beacon> ---> Duration(...)` for each beacon.
 import { createSignal, onMount, type JSXElement } from 'solid-js';
-import { startApp, type HostContext } from '@solid-multiplatform/platform/host';
+import { startApp } from '@solid-multiplatform/platform/host';
 import {
   launchDialog,
   launchReady,
 } from '@solid-multiplatform/platform/launch';
-import { rokuHost, type RokuSurface } from '@solid-multiplatform/platform/roku';
+import { rokuHost } from '@solid-multiplatform/platform/roku';
 import { useService } from '@solid-multiplatform/platform/services';
 import { createRokuPlayer } from '../../../video/roku.mjs';
 
@@ -35,7 +35,7 @@ function param(link: string, name: string): string | undefined {
   return undefined;
 }
 
-function App(context: HostContext<RokuSurface>): JSXElement {
+function App(): JSXElement {
   const [line, setLine] = createSignal('Loading');
   const show = (text: string) => {
     setLine(text);
@@ -54,11 +54,7 @@ function App(context: HostContext<RokuSurface>): JSXElement {
     if (content === 'playback') {
       const url = param(link, 'url');
       if (!url) return show('no url');
-      const player = createRokuPlayer(context.surface, {
-        width: 1920,
-        height: 1080,
-        metadata: { title: 'Launch test' },
-      });
+      const player = createRokuPlayer();
       // The firmware times AppLaunchComplete to the scene's next render
       // pass: as an app hides its loading screen, this one changes its text
       // when playback starts (`static` in the link leaves it unchanged).
@@ -70,7 +66,7 @@ function App(context: HostContext<RokuSurface>): JSXElement {
       launchReady({ after: 'playback' });
       show('opening playback');
       // The stream format follows the URL (an .m3u8 is HLS, else MP4).
-      void player.open({ url, kind: 'vod' }).then(
+      void player.load({ src: url }, { play: true }).then(
         () => log('OPENED'),
         (error: { code?: string }) => log('OPEN_FAILED ' + error.code),
       );
