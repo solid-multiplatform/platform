@@ -7,7 +7,8 @@
 // constructed. These cases take those globals away, as on the TV, and run
 // screen history's Back restore, deep links, the network deadline and the
 // maps fallback: first without the web-standard globals, to show that this
-// test sees the gap, then with them, installed by the function the Roku
+// test sees the gap (the network deadline has none: it needs no globals),
+// then with them, installed by the function the Roku
 // build's injected module calls (hosts/web-standard/install.ts). vitest's
 // module loader needs a URL global to import anything once the globals are
 // gone, so the injected module itself is bundled on its own and run in a
@@ -33,7 +34,7 @@ import {
   routeFromUrl,
   type Route,
 } from '../../src/sdk/navigation.js';
-import { createNetwork } from '../../src/sdk/network.js';
+import { boundedFetch } from '../../src/sdk/network.js';
 import { installServices } from '../../src/sdk/registry.js';
 
 const scope = globalThis as Record<string, unknown>;
@@ -124,13 +125,13 @@ function mountScreenHistory(
 }
 
 /** A request that settles only when its signal aborts, as a slow server. */
-const hanging = ((_input: unknown, init?: RequestInit) =>
-  new Promise((_resolve, reject) => {
-    const signal = init!.signal!;
+const hanging = (_input: unknown, init: RequestInit) =>
+  new Promise<Response>((_resolve, reject) => {
+    const signal = init.signal!;
     signal.addEventListener('abort', () => reject(signal.reason), {
       once: true,
     });
-  })) as typeof fetch;
+  });
 
 /**
  * What a script sees of the web-standard globals: run in the realm under
@@ -241,17 +242,35 @@ describe('without the web-standard globals, the shared code fails on a Roku', ()
     ).toThrow('URL is not defined');
   });
 
-  it('network: a request cannot make its deadline signal', async () => {
-    const send = createNetwork(hanging);
-    await expect(send('https://api.example/items')).rejects.toThrow(
-      'AbortController is not a constructor',
-    );
-  });
-
   it('maps: the fallback link has no URLSearchParams', async () => {
     await expect(
       openMap({ center: { latitude: 51.5, longitude: -0.12 }, zoom: 12 }),
     ).rejects.toThrow('URLSearchParams is not defined');
+  });
+});
+
+describe('without the web-standard globals, a request keeps its deadline', () => {
+  beforeAll(asOnRoku);
+
+  it('network: the deadline needs no AbortController; the transport gets no signal', async () => {
+    const signals: unknown[] = [];
+    const send = boundedFetch((_input, init) => {
+      signals.push(init.signal);
+      return new Promise<Response>(() => {});
+    });
+    vi.useFakeTimers();
+    try {
+      const late = send('https://api.example/items', { timeoutMs: 50 });
+      const settled = expect(late).rejects.toMatchObject({
+        name: 'TimeoutError',
+      });
+      vi.advanceTimersByTime(50);
+      await settled;
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(signals).toEqual([null]);
   });
 });
 
@@ -340,7 +359,7 @@ describe('with the web-standard globals the Roku build installs first', () => {
   });
 
   it('network: the caller aborts and the deadline passes', async () => {
-    const send = createNetwork(hanging);
+    const send = boundedFetch(hanging);
     const caller = new AbortController();
     const cancelled = send('https://api.example/items', {
       signal: caller.signal,
@@ -351,7 +370,9 @@ describe('with the web-standard globals the Roku build installs first', () => {
     vi.useFakeTimers();
     try {
       const late = send('https://api.example/items', { timeoutMs: 50 });
-      const settled = expect(late).rejects.toThrow('Request deadline exceeded');
+      const settled = expect(late).rejects.toMatchObject({
+        name: 'TimeoutError',
+      });
       vi.advanceTimersByTime(50);
       await settled;
       expect(vi.getTimerCount()).toBe(0);

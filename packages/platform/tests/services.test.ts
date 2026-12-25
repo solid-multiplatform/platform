@@ -201,8 +201,11 @@ test('browser network requests go through fetch', async () => {
     expect(
       await (await send('https://x.test/a', { method: 'POST' })).text(),
     ).toBe('ok');
+    // With the signal boundedFetch aborts on its deadline or the caller's
+    // abort (tests/request-conformance.test.ts).
     expect(fetched).toHaveBeenCalledWith('https://x.test/a', {
       method: 'POST',
+      signal: expect.any(AbortSignal),
     });
   } finally {
     fetched.mockRestore();
