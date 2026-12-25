@@ -6,7 +6,7 @@
 //   - contentId=dialog: first a fake sign-in dialog, marked with
 //     launchDialog('start') and, 1.5 s later, launchDialog('end'); then the
 //     same load and launchReady();
-//   - contentId=playback&url=<HLS URL>: a deep link straight into playback,
+//   - contentId=playback&url=<stream URL>: a deep link straight into playback,
 //     opened at once, with launchReady({ after: 'playback' }).
 // The app prints `LAUNCH <what> ms=<since the bundle ran>`; the firmware
 // prints `[beacon.signal] |<beacon> ---> Duration(...)` for each beacon.
@@ -61,7 +61,8 @@ function App(context: HostContext<RokuSurface>): JSXElement {
       player.subscribe((snapshot) => log('STATE ' + snapshot.state));
       launchReady({ after: 'playback' });
       show('opening playback');
-      void player.open({ url, kind: 'vod', deliveryFormat: 'hls' }).then(
+      // The stream format follows the URL (an .m3u8 is HLS, else MP4).
+      void player.open({ url, kind: 'vod' }).then(
         () => log('OPENED'),
         (error: { code?: string }) => log('OPEN_FAILED ' + error.code),
       );
