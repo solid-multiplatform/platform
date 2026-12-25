@@ -36,14 +36,15 @@ const COLORS: Record<string, number> = {
   '/c': 0x2040ffff,
 };
 
-// A renderer of its own, not setup.ts's: the scene keeps its size and is drawn
-// at a quarter of it. Every frame here covers the window twice and is read
-// back, which at full size held up the timed tests of other files, whose tabs
-// share the software GPU.
+// A renderer of its own, not setup.ts's: a strip of the window, its full width
+// and 16 units high, drawn at a quarter size. Every frame here is read back,
+// and a read costs the software GPU, which the tabs of all files share, in
+// proportion to the canvas (28 s of CPU for this file at 1080 high, 1 s
+// without the reads): it held up the timed tests of other files.
 const container = document.createElement('div');
 document.body.appendChild(container);
 const created = createRenderer(
-  { appWidth: W, appHeight: 1080, devicePhysicalPixelRatio: 0.25 },
+  { appWidth: W, appHeight: 16, devicePhysicalPixelRatio: 0.25 },
   container,
 );
 const render = created.render;
@@ -62,7 +63,7 @@ const canvas = renderer.canvas;
 const gl = (canvas.getContext('webgl2') ??
   canvas.getContext('webgl')) as WebGLRenderingContext;
 type Pixel = [number, number, number, number];
-/** What the frame just drawn shows every 96 units across, halfway down. */
+/** What the frame just drawn shows every 96 units across. */
 function readRow(): Pixel[] {
   const { width, height } = canvas;
   const out = new Uint8Array(width * 4);
