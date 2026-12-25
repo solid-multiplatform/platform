@@ -848,7 +848,7 @@
             "roku": {
               "status": "device",
               "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; active on start and a suspend/resume pair; HOST RESULT passed=48 failed=0)",
-              "note": "Only for a channel that opts in to Instant Resume (`instantResume` in the Roku preset, which writes `sdk_instant_resume=1`)."
+              "note": "Suspend and resume need a channel that opts in to Instant Resume (`instantResume` in the Roku preset, which writes `sdk_instant_resume=1`); without it the app is always active and no event comes (seen on a TV: docs/evidence/2026-12-24-roku-signals.md)."
             },
             "android": {
               "status": "tested",
@@ -885,34 +885,41 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; offline then online in Chromium and Firefox: one call per change, and `online()` agrees at each)"
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; offline then online in Chromium and Firefox: one call per change, and `online()` agrees at each)",
+              "note": "`quality()` reads the Network Information API (Chromium): `saveData`, `constrained` for an effective type of 2G or slower, and the link type on Android and ChromeOS; a browser has no metered flag (tests/contract-signals.test.ts)."
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "roku": {
-              "status": "preview",
-              "note": "`online()` is constant true until something subscribes, so the device run proved nothing (services-u04)."
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-roku-signals.md (TCL 50S435, Roku OS 16.1.4; without a subscriber, `online()` and `connectionQuality()` came from the device 439 ms after first use: online, `type: 'wifi'`)",
+              "note": "`online()` and the link type are asked of the device once, on the Task thread, when the service is first used, so a TV that started offline says so before anything subscribes (tests/host-roku/services.test.ts). A TV started offline and the firmware's internet-status event have not been seen in this run."
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: offline then online events; no callback after dispose)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: offline then online events; no callback after dispose)",
+              "note": "`quality()` reports metered, Data Saver and the transport, and subscribers hear of their changes. The probe checks the type against the system's default network and turns Data Saver on and off; on an API 36 phone emulator it read `{metered: true, saveData: false, type: 'cellular'}` and Data Saver on and off reached `saveData` and the subscriber."
             },
             "android-tv": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks connectivity on an API 36 TV emulator)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks connectivity on an API 36 TV emulator)",
+              "note": "`quality()` reports metered, Data Saver and the transport, and subscribers hear of their changes. On the API 36 TV emulator the probe read `{metered: false, saveData: false, type: 'ethernet'}` and saw Data Saver on and off reach `saveData` and the subscriber."
             },
             "ios": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads online() and receives a path update in a simulator)"
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads online() and receives a path update in a simulator)",
+              "note": "`quality()` is the last path the monitor saw while subscribed (expensive, Low Data Mode, the interface), undefined without a subscriber; tested with a stand-in for Network.framework only."
             },
             "apple-tv": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe reads online() and receives a path update in a simulator)"
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe reads online() and receives a path update in a simulator)",
+              "note": "`quality()` is the last path the monitor saw while subscribed (expensive, Low Data Mode, the interface), undefined without a subscriber; tested with a stand-in for Network.framework only."
             },
             "desktop-linux": {
               "status": "tested",
-              "evidence": "packages/host-desktop/tests/services/run.mjs (desktop-runtime.yml: linux; a NetworkManager stand-in reports online, then offline and online again from its signal)"
+              "evidence": "packages/host-desktop/tests/services/run.mjs (desktop-runtime.yml: linux; a NetworkManager stand-in reports online, then offline and online again from its signal)",
+              "note": "No `quality()` yet."
             }
           }
         },
@@ -1265,40 +1272,45 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; `deviceMemory()` reports `navigator.deviceMemory` and its low-memory threshold, in Chromium)"
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; `deviceMemory()` reports `navigator.deviceMemory` and its low-memory threshold, in Chromium)",
+              "note": "No `subscribe`: a browser sends no memory pressure event, so `onMemoryPressure` does nothing."
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "roku": {
               "status": "device",
-              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; lowMemory and levels; HOST RESULT passed=48 failed=0)"
+              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; lowMemory and levels; HOST RESULT passed=48 failed=0)",
+              "note": "`subscribe` passes the firmware's `LOW` level on as `moderate` and `CRITICAL` as `critical` (tests/host-roku/services.test.ts); no pressure event seen on a device yet."
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: deviceMemoryGb from MemTotal)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: deviceMemoryGb from MemTotal)",
+              "note": "`subscribe` holds a `ComponentCallbacks2` while subscribed (UI_HIDDEN and BACKGROUND are `moderate`; the RUNNING_ levels, sent below API 34 only, COMPLETE and onLowMemory as in tests/contract-signals.test.ts) and `appLimitMb` is the memory class. The probe checks both: on an API 36 phone emulator leaving the app and then `am send-trim-memory HIDDEN` each gave `moderate`, and `appLimitMb` was 192."
             },
             "android-tv": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks memory on an API 36 TV emulator)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks memory on an API 36 TV emulator)",
+              "note": "`subscribe` holds a `ComponentCallbacks2` while subscribed and `appLimitMb` is the memory class. The probe checks both: on the API 36 TV emulator leaving the app and then `am send-trim-memory HIDDEN` each gave `moderate`, and `appLimitMb` was 192 (the heap growth limit)."
             },
             "ios": {
               "status": "tested",
               "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads deviceMemoryGb in a simulator)",
-              "note": "`subscribe` reports UIKit's memory warning as `critical`. The services probe's `memoryWarning` check has not run in CI yet, and nothing in the SDK frees memory on it yet."
+              "note": "`subscribe` reports UIKit's memory warning as `critical`, and `appLimitMb` is `os_proc_available_memory()`. The services probe's `memoryWarning` check has not run in CI yet."
             },
             "apple-tv": {
               "status": "tested",
               "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe reads deviceMemoryGb in a simulator)",
-              "note": "`subscribe` reports UIKit's memory warning as `critical`. The services probe's `memoryWarning` check has not run in CI yet, and nothing in the SDK frees memory on it yet."
+              "note": "`subscribe` reports UIKit's memory warning as `critical`, and `appLimitMb` is `os_proc_available_memory()`. The services probe's `memoryWarning` check has not run in CI yet."
             },
             "desktop-linux": {
               "status": "tested",
-              "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; deviceMemoryGb from the system and an app threshold)"
+              "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; deviceMemoryGb from the system and an app threshold)",
+              "note": "No `subscribe`: the runtime reports no memory pressure yet."
             },
             "desktop-windows,desktop-macos": {
               "status": "preview",
-              "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
+              "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite. No `subscribe`: the runtime reports no memory pressure yet."
             }
           }
         },
