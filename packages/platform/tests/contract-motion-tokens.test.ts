@@ -108,7 +108,7 @@ describe('tokens are data', () => {
       'utf8',
     ).split('\n');
     const keys = new RegExp(
-      `^\\s+(${[...SPEC_KEYS, 'marquee', 'smooth', 'snappy', 'bouncy', 'easing', 'lead'].join('|')}):`,
+      `^\\s+(${[...SPEC_KEYS, 'marquee', 'presence', 'smooth', 'snappy', 'bouncy', 'easing', 'lead'].join('|')}):`,
     );
     let checked = 0;
     source.forEach((line, i) => {
@@ -119,8 +119,8 @@ describe('tokens are data', () => {
       expect(above, `tokens.ts:${i + 1} ${line.trim()}`).toMatch(/^\/\/ \S/);
       checked++;
     });
-    // 4 families x 7 tokens, the 3 springs and the 2 tracking constants.
-    expect(checked).toBe(4 * 7 + 3 + 2);
+    // 4 families x 8 tokens, the 3 springs and the 2 tracking constants.
+    expect(checked).toBe(4 * 8 + 3 + 2);
   });
 });
 
@@ -134,6 +134,43 @@ describe('the tv family runs on the Roku compositor', () => {
     expect(spec.loop).toBeUndefined();
     expect(spec.repeat).toBeUndefined();
   });
+
+  test.each(Object.keys(tv.presence) as (keyof typeof tv.presence)[])(
+    'tv.presence.%s: a crossfade on the render thread',
+    (kind) => {
+      const presence = tv.presence[kind];
+      // Alpha only, until the Roku host runs translate and scale natively.
+      expect(Object.keys(presence.from)).toEqual(['alpha']);
+      expect(presence.to).toBeUndefined();
+      const renderer = new SceneGraphRenderer(
+        { flushBudgetMs: Infinity },
+        createElement('group'),
+        createRokuMotionHost(),
+      );
+      const node = renderer.createNode({
+        w: 10,
+        h: 10,
+        alpha: 0,
+        parent: renderer.root,
+      });
+      const before = renderer.stats();
+      for (const spec of [presence.enter, presence.exit] as Record<
+        string,
+        unknown
+      >[]) {
+        expect(spec.spring).toBeUndefined();
+        expect(spec.delay ?? 0).toBe(0);
+        expect(spec.loop).toBeUndefined();
+        expect(spec.repeat).toBeUndefined();
+      }
+      node.animate({ alpha: 1 }, presence.enter as never).start();
+      node.animate({ alpha: 0 }, presence.exit as never).start();
+      const after = renderer.stats();
+      renderer.destroy();
+      expect(after.nativeRuns - before.nativeRuns, kind).toBe(2);
+      expect(after.jsRuns - before.jsRuns, kind).toBe(0);
+    },
+  );
 
   test('the props tv tokens move are ones the Roku host runs natively', () => {
     // fade and reducedFade move alpha; scroll moves x and y. The Roku
@@ -215,6 +252,19 @@ describe('setMotion', () => {
     setMotion('apple');
     expect(motion().scroll).toEqual({ ...scroll, role: 'scroll' });
     expect(motion().standard).toBe(MOTION_FAMILIES.apple.standard);
+  });
+
+  test('a presence kind replaces the family kind, the others stay', () => {
+    const fade = {
+      from: { alpha: 0 },
+      enter: { duration: 90, easing: 'linear' },
+      exit: { duration: 60, easing: 'linear' },
+    };
+    setMotion({ presence: { fade } });
+    expect(motion().presence.fade).toBe(fade);
+    expect(motion().presence.scale).toBe(
+      MOTION_FAMILIES.desktop.presence.scale,
+    );
   });
 
   test('is the public API of @solid-multiplatform/platform/motion', () => {

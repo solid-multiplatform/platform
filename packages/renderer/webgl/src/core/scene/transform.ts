@@ -25,6 +25,8 @@ import {
   F_STRIDE,
   F_TEX_H,
   F_TEX_W,
+  F_TRANSLATE_X,
+  F_TRANSLATE_Y,
   F_W,
   F_WA,
   F_WB,
@@ -128,8 +130,10 @@ export function composeWorld(s: NodeStore, id: number, parent: number): void {
     x = f[po + F_W]! - x;
     mx = 1 - mx;
   }
-  let tx = x - mx * mw;
-  let ty = f[o + F_Y]! - f[o + F_MOUNT_Y]! * mh;
+  // The visual offset follows the mount and comes before the pivot: the
+  // node's own scale and rotation do not scale it. Physical: not mirrored.
+  let tx = x - mx * mw + f[o + F_TRANSLATE_X]!;
+  let ty = f[o + F_Y]! - f[o + F_MOUNT_Y]! * mh + f[o + F_TRANSLATE_Y]!;
   let la = 1;
   let lb = 0;
   let lc = 0;

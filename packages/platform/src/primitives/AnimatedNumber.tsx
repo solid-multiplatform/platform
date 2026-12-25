@@ -1,10 +1,8 @@
-import { createMemo, on, onCleanup, Show, type JSX } from 'solid-js';
+import { createMemo, on, Show, untrack, type JSX } from 'solid-js';
 import type { ElementNode } from '../core/elementNode.js';
 import type { TextProps } from '../core/intrinsicTypes.js';
-import {
-  playTransitionPose,
-  writeTransitionPose,
-} from '../core/sceneTransition.js';
+import { PresenceRuns } from '../core/motion/presence.js';
+import { motion, type PresenceMotion } from '../core/motion/tokens.js';
 
 export interface AnimatedNumberProps extends Pick<
   TextProps,
@@ -14,10 +12,15 @@ export interface AnimatedNumberProps extends Pick<
   width: number;
   height: number;
   format?(value: number): string;
-  duration?: number;
 }
 
-/** Slide changing numbers within a fixed text box. */
+/**
+ * The numeric content transition: the new text comes in from the side the
+ * value moves to while the old text leaves the other way, within a fixed,
+ * clipped box. Timed by the family's `slide-up` presence; a family whose
+ * slide does not move (TV) crossfades. A leaving text finishes its exit
+ * even when the value changes again.
+ */
 export function AnimatedNumber(props: AnimatedNumberProps): JSX.Element {
   const current = createMemo(
     on(
@@ -29,44 +32,42 @@ export function AnimatedNumber(props: AnimatedNumberProps): JSX.Element {
       }),
     ),
   );
-  let leaving: ReturnType<typeof playTransitionPose>;
-  onCleanup(() => leaving?.stop());
 
   return (
     <view width={props.width} height={props.height} clipping>
       <Show when={current()} keyed>
         {(entry) => {
-          let entering: ReturnType<typeof playTransitionPose>;
+          let runs: PresenceRuns | undefined;
+          // The way the text leaves: decided by the value that replaces it.
           let exitDirection = entry.direction;
-          onCleanup(() => {
-            exitDirection = current().direction;
-            entering?.stop();
-          });
 
-          function enter(node: ElementNode) {
-            if (entry.initial) return;
-            writeTransitionPose(node, {
-              alpha: 0,
-              y: entry.direction * props.height,
-            });
-            entering = playTransitionPose(
-              node,
-              { alpha: 1, y: 0 },
-              { duration: props.duration },
-            );
+          // By the box's height: the text's own is its line's.
+          function slide(): PresenceMotion {
+            const kind = motion().presence['slide-up'];
+            const moves = kind.from.translateY !== undefined;
+            const height = untrack(() => props.height);
+            return {
+              from: moves
+                ? { alpha: 0, translateY: entry.direction * height }
+                : { alpha: 0 },
+              to: moves
+                ? { alpha: 0, translateY: -exitDirection * height }
+                : { alpha: 0 },
+              enter: kind.enter,
+              exit: kind.exit,
+            };
           }
 
-          function exit(node: ElementNode) {
-            leaving?.stop();
-            leaving = playTransitionPose(
-              node,
-              {
-                alpha: 0,
-                y: -exitDirection * props.height,
-              },
-              { duration: props.duration },
-            );
-            return leaving?.waitUntilStopped();
+          function enter(node: ElementNode) {
+            runs = new PresenceRuns(node, slide);
+            if (!entry.initial) runs.enterAfterLayout();
+          }
+
+          function exit(): Promise<void> | void {
+            const leaving = runs;
+            if (leaving === undefined) return;
+            exitDirection = current().direction;
+            return new Promise<void>((resolve) => leaving.exit(resolve));
           }
 
           return (

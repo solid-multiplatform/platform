@@ -5,7 +5,7 @@
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { CliError } from './context.mjs';
-import { spawnable } from './files.mjs';
+import { aresScript, tizenTool, vendorTool } from './tv-tools.mjs';
 import { buildProfile, engines } from './vite-config.mjs';
 
 /** @typedef {import('./types.d.ts').TargetContext} TargetContext */
@@ -156,34 +156,27 @@ export function packageTV(ctx, target, options = {}) {
   // A Tizen or webOS build always has a Chromium floor.
   const floor = /** @type {number} */ (build.floor);
   const dist = path.join(dir, out);
-  /** @type {(bin: string, args: string[]) => void} */
-  const run = (bin, args) => {
-    const [file, argv] = spawnable(bin, args);
-    const result = ctx.exec(file, argv, { cwd: dir, stdio: 'inherit' });
-    if (result.status !== 0)
-      throw new CliError(
-        `${bin === 'tizen' ? 'tizen package' : 'ares-package'} ${
-          result.status === null
-            ? 'could not start: ' + String(result.stderr).trim()
-            : 'failed with exit code ' + result.status
-        }`,
-      );
-  };
   if (target === 'webos') {
     ctx.writeFile(
       path.join(dist, 'appinfo.json'),
       JSON.stringify(webosAppInfo(ctx.config), null, 2) + '\n',
     );
-    // Vite has minified the bundle already.
-    run('corepack', [
-      'pnpm',
-      'exec',
+    // Vite has minified the bundle already. LG's CLI is a JavaScript
+    // package, run by this Node.
+    vendorTool(
+      ctx,
+      'webos',
       'ares-package',
-      '--no-minify',
-      dist,
-      '--outdir',
-      dist + '-package',
-    ]);
+      process.execPath,
+      [
+        aresScript(ctx, 'ares-package'),
+        '--no-minify',
+        dist,
+        '--outdir',
+        dist + '-package',
+      ],
+      { cwd: dir, stdio: 'inherit' },
+    );
     ctx.out(
       `Packaged targets/webos/${out}-package. The bundle needs Chromium ${floor} or later.`,
     );
@@ -195,7 +188,14 @@ export function packageTV(ctx, target, options = {}) {
   );
   const profile = tizenProfile(ctx);
   if (profile)
-    run('tizen', ['package', '-t', 'wgt', '-s', profile, '--', dist]);
+    vendorTool(
+      ctx,
+      'tizen',
+      'tizen package',
+      tizenTool(ctx, 'tizen'),
+      ['package', '-t', 'wgt', '-s', profile, '--', dist],
+      { cwd: dir, stdio: 'inherit' },
+    );
   ctx.out(
     profile
       ? `Packaged a signed .wgt in targets/tizen/${out}`

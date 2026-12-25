@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { loadConfig } from './config.mjs';
+import { commandFor, whichOnPath } from './spawn.mjs';
 
 export const framework = fileURLToPath(new URL('../', import.meta.url));
 export const available = [
@@ -73,29 +74,27 @@ export function freshDirectory(dest, populate) {
     rmSync(staging, { recursive: true, force: true });
   }
 }
-// npm and Corepack ship .cmd wrappers on Windows. Invoke their JavaScript
-// entry points directly so project paths never need shell quoting.
-export function spawnable(bin, args) {
-  if (process.platform !== 'win32' || !['npm', 'corepack'].includes(bin))
-    return [bin, args];
-  const subpath =
-    bin === 'npm'
-      ? 'node_modules/npm/bin/npm-cli.js'
-      : 'node_modules/corepack/dist/corepack.js';
-  const executable = [
-    path.dirname(process.execPath),
-    ...(process.env.PATH ?? '').split(path.delimiter),
-  ]
-    .map((dir) => path.join(dir, subpath))
-    .find((file) => existsSync(file));
-  if (!executable)
-    throw new Error('Cannot find the installed ' + bin + ' CLI.');
-  return [process.execPath, [executable, ...args]];
-}
+// Runs a build tool with the terminal as its output, started as the system
+// needs it (spawn.mjs). A tool that cannot start is one line naming it.
 export function command(bin, args, cwd, env = process.env) {
-  [bin, args] = spawnable(bin, args);
-  const p = spawnSync(bin, args, { cwd, env, stdio: 'inherit', shell: false });
-  if (p.error) throw p.error;
+  const platform = process.platform;
+  const start = commandFor(bin, args, {
+    platform,
+    env,
+    which: (name) => whichOnPath(name, env, platform),
+    exists: existsSync,
+  });
+  const p = spawnSync(start.file, start.args, {
+    cwd,
+    env,
+    stdio: 'inherit',
+    shell: false,
+    windowsVerbatimArguments: start.verbatim ?? false,
+  });
+  if (p.error)
+    throw new Error(
+      `${bin} could not start (${p.error.code ?? p.error.message}). Run \`solid-platform doctor\`.`,
+    );
   if (p.status !== 0)
     throw Object.assign(
       new Error(bin + ' failed (' + (p.status ?? p.signal) + ')'),

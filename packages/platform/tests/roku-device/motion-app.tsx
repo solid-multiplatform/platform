@@ -359,9 +359,7 @@ export function launch(): void {
             height={U02.fade.h}
             color={U02.fade.color}
             motion={{
-              type: 'fade',
-              duration: U02.fade.duration,
-              easing: 'linear',
+              enter: { duration: U02.fade.duration, easing: 'linear' },
             }}
             onCreate={(el) => {
               u02.fade = el;
