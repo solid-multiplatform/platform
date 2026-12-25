@@ -206,6 +206,18 @@ function splitAnimation(
   return controller;
 }
 const elementDeleteQueue: ElementNode[] = [];
+/** One-shot callbacks for after the next layout (`onAfterLayout`). */
+let afterLayoutQueue: (() => void)[] = [];
+
+/**
+ * Run `fn` once, after the next layout pass and its focus change: in the
+ * pass a mutation has queued, or in one queued now. An empty queue costs
+ * the pass nothing. Motion starts here from poses resolved against the
+ * laid-out size (core/motion/presence.ts).
+ */
+export function onAfterLayout(fn: () => void): void {
+  if (afterLayoutQueue.push(fn) === 1) schedulePostMutation();
+}
 
 export function enqueueDelete(node: ElementNode, n: number): void {
   if (node._queueDelete === undefined) {
@@ -273,6 +285,14 @@ function runPostMutation() {
     const element = nextActiveElement;
     nextActiveElement = null;
     setActiveElementCore(element);
+  }
+
+  // Phase 4: after layout. A callback that registers another one gets the
+  // next pass.
+  if (afterLayoutQueue.length > 0) {
+    const queue = afterLayoutQueue;
+    afterLayoutQueue = [];
+    for (let i = 0; i < queue.length; i++) queue[i]!();
   }
 }
 
@@ -581,6 +601,8 @@ const LightningRendererNumberProps = [
   'scale',
   'scaleX',
   'scaleY',
+  'translateX',
+  'translateY',
   'w',
   'x',
   'y',

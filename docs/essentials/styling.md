@@ -124,6 +124,9 @@ Transform:
 - `rotation`: in radians.
 - `pivot`, `pivotX`, `pivotY`: the point scale and rotation turn around.
   Default `0.5`, the center.
+- `translateX`, `translateY`: move the node and its children where they are
+  painted, not in layout. Default `0`. See
+  [Render offsets](/essentials/transitions.md#render-offsets).
 
 Layout, for flex containers and their items: see
 [Layout](/flow/layout.md).

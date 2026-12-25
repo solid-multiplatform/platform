@@ -214,7 +214,7 @@ Keep rendering the subtree with `mounted()`. Replace the `alpha()`, `y()` and
 `scale()` bindings with `ref={transition.ref}` on the scene element to animate.
 
 ```tsx
-const transition = useTransition({ when: open, type: 'slide-up' });
+const transition = useTransition({ when: open, motion: 'slide-up' });
 
 <Show when={transition.mounted()}>
   <view ref={transition.ref} y={120} width={400} height={240} />
@@ -225,6 +225,33 @@ Set the visible `alpha`, `y` and `scale` on the element as ordinary props. Use
 `onExited` for exit completion. Code that previously subscribed to `progress()`
 can read the controller's `progress` when driving a custom animation with
 `ElementNode.animate()`.
+
+## Presence: kinds from the motion family, moved by a render offset
+
+`Presence`, `useTransition` and `ScreenTransition` take one `motion`: a
+presence kind of the host's family (`'fade'`, `'scale'`, `'slide-up'`,
+`'slide-down'`) or an object with `from`, `enter`, `to` and `exit`. The
+family's tokens time them; see
+[Presence kinds](/essentials/transitions.md#presence-kinds).
+
+- `motion={{ type: 'slide-up' }}` is `motion="slide-up"`; `useTransition`'s
+  `type` option is `motion`. `distance`, `duration`, `easing` and `spring` are
+  gone: give `from: { alpha: 0, translateY: 24 }` and `enter`/`exit` specs,
+  or `setMotion({ presence: { 'slide-up': ... } })` for the app.
+  `TransitionType` is `PresenceKind`.
+- A slide moves the new `translateX`/`translateY` props (a render offset
+  layout never reads), not `y`: the view enters after layout and lands at the
+  `y` layout gives it. Code that read `y` mid-entrance reads `translateY`.
+- Reopening during an exit turns the same view round from where it is, at its
+  speed, instead of stopping and starting again.
+- `FadeInOut`, `fadeIn`, `fadeOut`, `ALPHA_NONE` and `ALPHA_FULL` are gone.
+  Use `<Presence when={shown()} motion="fade">` in the conditional, or
+  `useTransition` for an existing element.
+- `motionDefaults()` and `chooseMotionDefaults()` are gone. A screen fades
+  by default; name a kind (`<Screen motion="slide-up">`) for another.
+- `LayoutTransition` takes `motion` (a spec, `motion().emphasized` by default)
+  instead of `duration` and `easing`, and moves its content by render offset.
+  `AnimatedNumber` has no `duration`: it uses the family's `slide-up` timing.
 
 - **Roku: `restore()` stops the animation.** It used to keep the controller running. A controller's `state` is `'stopped'` before `start()`, not `'scheduled'`.
 - **Canvas: `repeat` and `repeatDelay` work.** They were ignored, so an animation with `repeat: 3` played once. `ease-out-sine` was the `ease-in-sine` curve and is now its own.

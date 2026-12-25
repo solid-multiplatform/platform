@@ -6,6 +6,7 @@ import {
   type TransitionOptions,
   type TransitionValues,
 } from '../src/sdk/transition.js';
+import { motion } from '../src/core/motion/tokens.js';
 import { updateViewport, viewport } from '../src/sdk/viewport.js';
 import { renderer } from './setup.js';
 
@@ -37,24 +38,40 @@ function mountTransition(
   return { transition, setWhen, dispose, element: () => element };
 }
 
+/** The post-mutation pass (layout, then `onAfterLayout`) has run. */
+const afterLayout = () =>
+  new Promise<void>((resolve) => queueMicrotask(resolve));
+const frame = () =>
+  new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
 afterEach(() => vi.restoreAllMocks());
 
 describe('useTransition', () => {
-  test('starts hidden and makes one renderer call on enter', async () => {
+  test('starts hidden and enters after layout in one renderer call, on the render offset', async () => {
     const animate = vi.spyOn(ElementNode.prototype, 'animate');
-    const view = mountTransition(false, { type: 'slide-up', distance: 20 });
+    const slide = motion().presence['slide-up'];
+    const view = mountTransition(false, { motion: 'slide-up' });
     try {
       expect(view.transition.mounted()).toBe(false);
       expect(view.element()).toBeUndefined();
       view.setWhen(true);
       expect(view.transition.mounted()).toBe(true);
-      expect(animate).toHaveBeenCalledTimes(1);
-      expect(animate.mock.calls[0]?.[0]).toEqual({ alpha: 0.8, y: 40 });
+      // Hidden at once; the run waits for layout.
       expect(view.element().alpha).toBe(0);
-      expect(view.element().y).toBe(60);
+      expect(animate).not.toHaveBeenCalled();
+      await afterLayout();
+      expect(animate).toHaveBeenCalledTimes(1);
+      // Rest is the app's alpha and no offset: y is layout's, never animated.
+      expect(animate.mock.calls[0]?.[0]).toEqual({
+        alpha: 0.8,
+        translateY: 0,
+      });
+      expect(animate.mock.calls[0]?.[1]).toBe(slide.enter);
+      expect(view.element().y).toBe(40);
       const run = animate.mock.results[0]?.value;
       await run.waitUntilStopped();
       expect(view.element().alpha).toBeCloseTo(0.8);
+      expect(view.element().translateY).toBe(0);
       expect(view.element().y).toBe(40);
     } finally {
       view.dispose();
@@ -64,7 +81,8 @@ describe('useTransition', () => {
   test('an initially visible subtree exits in one call before unmounting', async () => {
     const animate = vi.spyOn(ElementNode.prototype, 'animate');
     const onExited = vi.fn();
-    const view = mountTransition(true, { type: 'scale', onExited });
+    const scale = motion().presence.scale;
+    const view = mountTransition(true, { motion: 'scale', onExited });
     try {
       expect(animate).not.toHaveBeenCalled();
       expect(view.element().scale).toBe(1.25);
@@ -72,7 +90,12 @@ describe('useTransition', () => {
       expect(view.transition.mounted()).toBe(true);
       expect(onExited).not.toHaveBeenCalled();
       expect(animate).toHaveBeenCalledTimes(1);
-      expect(animate.mock.calls[0]?.[0]).toEqual({ alpha: 0, scale: 1.2 });
+      // The pose multiplies the app's own scale.
+      expect(animate.mock.calls[0]?.[0]).toEqual({
+        alpha: 0,
+        scale: 1.25 * scale.from.scale!,
+      });
+      expect(animate.mock.calls[0]?.[1]).toBe(scale.exit);
       await animate.mock.results[0]?.value.waitUntilStopped();
       expect(view.transition.mounted()).toBe(false);
       expect(onExited).toHaveBeenCalledTimes(1);
@@ -81,41 +104,57 @@ describe('useTransition', () => {
     }
   });
 
-  test('reopening resumes from the same element and suppresses a cancelled exit', async () => {
+  test('reopening mid-exit turns the same element round with its speed (motion-core-24)', async () => {
     const animate = vi.spyOn(ElementNode.prototype, 'animate');
     const onExited = vi.fn();
-    const view = mountTransition(true, { type: 'slide-down', onExited });
+    // Slow and linear, so the exit's speed is known when it is reversed.
+    const view = mountTransition(true, {
+      motion: {
+        from: { translateY: 100 },
+        enter: { duration: 1000, easing: 'ease-in-out' },
+        exit: { duration: 1000, easing: 'linear' },
+      },
+      onExited,
+    });
     try {
       const original = view.element();
       view.setWhen(false);
-      expect(animate.mock.calls[0]?.[0]).toEqual({ alpha: 0, y: 16 });
+      expect(animate.mock.calls[0]?.[0]).toEqual({ translateY: 100 });
       const exit = animate.mock.results[0]?.value;
-      await vi.waitFor(() => {
-        expect(original.alpha).toBeLessThan(0.8);
-        expect(original.alpha).toBeGreaterThan(0);
-      });
-      const current = { alpha: original.alpha, y: original.y };
+      await vi.waitFor(() => expect(original.translateY).toBeGreaterThan(20));
+      const reversed = original.translateY as number;
       view.setWhen(true);
       expect(animate).toHaveBeenCalledTimes(2);
-      expect(animate.mock.results[1]?.value).not.toBe(exit);
+      expect(animate.mock.calls[1]?.[0]).toEqual({ translateY: 0 });
+      // The exit is taken over, not stopped first: the re-entry carries its
+      // speed and goes on down for a moment before it turns round. A
+      // re-entry from rest would rise at once.
+      await frame();
+      await frame();
+      expect(original.translateY).toBeGreaterThan(reversed);
       await exit.waitUntilStopped();
       expect(exit.state).toBe('stopped');
       expect(view.transition.mounted()).toBe(true);
       expect(view.element()).toBe(original);
-      expect({ alpha: original.alpha, y: original.y }).toEqual(current);
+      await animate.mock.results[1]?.value.waitUntilStopped();
+      expect(original.translateY).toBe(0);
       expect(onExited).not.toHaveBeenCalled();
     } finally {
       view.dispose();
     }
-    expect(animate.mock.results[1]?.value.state).toBe('stopped');
   });
 
-  test('zero-duration changes land and unmount synchronously', () => {
+  test('zero-duration changes land and unmount synchronously', async () => {
     const animate = vi.spyOn(ElementNode.prototype, 'animate');
     const onExited = vi.fn();
-    const view = mountTransition(false, { duration: 0, onExited });
+    const instant = { duration: 0, easing: 'linear' };
+    const view = mountTransition(false, {
+      motion: { from: { alpha: 0 }, enter: instant, exit: instant },
+      onExited,
+    });
     try {
       view.setWhen(true);
+      await afterLayout();
       expect(view.element().alpha).toBeCloseTo(0.8);
       view.setWhen(false);
       expect(view.transition.mounted()).toBe(false);
@@ -126,17 +165,36 @@ describe('useTransition', () => {
     }
   });
 
+  test('closed before it entered: unmounted at once, nothing run', async () => {
+    const animate = vi.spyOn(ElementNode.prototype, 'animate');
+    const onExited = vi.fn();
+    const view = mountTransition(false, { motion: 'slide-up', onExited });
+    try {
+      view.setWhen(true);
+      view.setWhen(false);
+      expect(view.transition.mounted()).toBe(false);
+      expect(onExited).toHaveBeenCalledTimes(1);
+      await afterLayout();
+      expect(animate).not.toHaveBeenCalled();
+    } finally {
+      view.dispose();
+    }
+  });
+
   test('reduced motion: the slide lands at once and the exit fades', async () => {
     const previous = viewport();
     updateViewport({ ...previous, reducedMotion: true });
-    const view = mountTransition(true, { type: 'slide-up' });
+    const view = mountTransition(true, { motion: 'slide-up' });
     try {
       const animate = vi.spyOn(ElementNode.prototype, 'animate');
       view.setWhen(false);
       expect(animate).toHaveBeenCalledTimes(1);
-      // Movement is replaced by a fade (HIG, Reduce Motion): y is there at
-      // once, alpha fades out, and the subtree leaves when it has.
-      expect(view.element().y).toBe(64);
+      // Movement is replaced by a fade (HIG, Reduce Motion): the offset is
+      // there at once, alpha fades out, and the subtree leaves when it has.
+      expect(view.element().translateY).toBe(
+        motion().presence['slide-up'].from.translateY,
+      );
+      expect(view.element().y).toBe(40);
       expect(view.element().alpha).toBeGreaterThan(0);
       expect(view.transition.mounted()).toBe(true);
       await vi.waitFor(() => expect(view.transition.mounted()).toBe(false));

@@ -307,8 +307,10 @@ source of every constant in the table above.
 ## Enter and exit transitions
 
 `AnimatedNumber` from `@solid-multiplatform/platform/app` slides the old and
-new text inside a fixed box when `value` changes. Use `format` for a label or
-formatted number.
+new text inside a fixed box when `value` changes, on the timing of the
+family's `slide-up` presence (a crossfade on TV). Use `format` for a label or
+formatted number. A text that is leaving finishes its exit when the value
+changes again.
 
 ```tsx
 <AnimatedNumber value={count()} width={160} height={36} fontSize={24} />
@@ -318,7 +320,7 @@ formatted number.
 its children mounted while it exits. Pass regular view props for layout.
 
 ```tsx
-<Presence when={open()} motion={{ type: 'slide-up' }} width={400} height={240}>
+<Presence when={open()} motion="slide-up" width={400} height={240}>
   <text>Connection settings</text>
 </Presence>
 ```
@@ -327,26 +329,35 @@ its children mounted while it exits. Pass regular view props for layout.
 element that receives `ref`. Render the subtree while `mounted()` is true.
 
 ```tsx
-const panel = useTransition({ when: open, type: 'slide-up' });
+const panel = useTransition({ when: open, motion: 'slide-up' });
 
 <Show when={panel.mounted()}>
   <view ref={panel.ref} y={120} width={400} height={240} />
 </Show>;
 ```
 
-`fade` is the default. `slide-up` and `slide-down` offset the element's initial
-`y` by `distance` (24 scene units by default). `scale` starts or ends at 96% of
-the element's initial scale. Each variant fades to or from zero alpha. A
-transition takes 220 ms by default and finishes immediately with `duration: 0`
-or reduced motion.
+`motion` names a presence kind of the host's motion family: `fade` (the
+default), `scale`, `slide-up` (enters from below) or `slide-down`. The family
+sets the poses and timings: on iOS SwiftUI's transitions on the `.smooth`
+spring (a slide moves by the view's own height), on Android the platform's
+popup and grow/fade animations, on desktop and web short eased runs, and on
+TV a crossfade for every kind. `setMotion({ presence: { ... } })` replaces a
+kind for the app; a `motion` object (`from`, `enter`, `to`, `exit`) replaces
+parts of `fade` for one view.
 
-Content that starts visible uses its visible properties immediately. Reopening
-during an exit keeps the subtree mounted and animates from its current pose.
+A slide moves the view's render offset (`translateX`/`translateY`), never its
+`x` and `y`: the view enters after layout and lands where layout puts it,
+also when layout moves it mid-run. Reduced Motion lands the movement and
+fades.
+
+Content that starts visible is at rest at once. Reopening during an exit
+turns the same view round from where it is, at its current speed.
 `onExited` runs after the completed exit unmounts the subtree.
 
 Route components can set `motion` on `Screen` or render a `ScreenTransition`
 root view from `@solid-multiplatform/platform/app`. A `ScreenTransition` fades
-by default. Use the same `type`, `distance` and `duration` options as `Presence`.
+by default and takes the same `motion` as `Presence`: it enters on the kind's
+`enter` and leaves on its `exit`.
 
 `SharedElementFlight` moves a visual copy between two boxes in its parent's
 coordinate space. Mount one instance per flight in an overlay, and use
@@ -364,8 +375,9 @@ layout size during the flight.
 ```
 
 Use `LayoutTransition` when an element stays mounted and its bounds change.
-Children lay out in the new box immediately. The renderer moves and scales the
-visual content from its current position to that box.
+Children lay out in the new box immediately. The renderer moves (by render
+offset) and scales the visual content from its current position to that box,
+on the family's `emphasized` timing unless `motion` gives one.
 
 ```tsx
 <LayoutTransition bounds={panelBounds()}>

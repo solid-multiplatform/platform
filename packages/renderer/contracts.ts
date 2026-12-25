@@ -48,6 +48,17 @@ export interface SceneNodeProps<Self = SceneNode> {
   pivot: number;
   pivotX: number;
   pivotY: number;
+  /**
+   * A visual offset, in scene units, default 0: the node paints at its
+   * position (after mount) plus the offset, then pivots, scales and rotates
+   * there, so the offset is not scaled by the node's own scale. Children
+   * move with it, and `absX`/`absY`, `getWorldBounds` and hit testing
+   * include it. Layout never reads or writes it: transitions move it
+   * (UIKit's `transform` translation, Android's `translationX/Y`, CSS
+   * `translate`). Physical: an RTL parent does not mirror it.
+   */
+  translateX: number;
+  translateY: number;
   /** Paint order among siblings; ties paint in child order. */
   zIndex: number;
   /** Clip children to this node's box, or to `[x, y, w, h]` inside it. */
@@ -157,6 +168,8 @@ export type SceneAnimatableProps = Partial<
     | 'mountY'
     | 'pivotX'
     | 'pivotY'
+    | 'translateX'
+    | 'translateY'
     | 'zIndex'
   > & { scale: number; mount: number; pivot: number }
 >;

@@ -1,0 +1,161 @@
+// Presence lands where layout puts it (motion-core-06) and turns round on
+// the same view (motion-core-24), on the WebGL renderer. An entering view in
+// a flex column moves by its render offset, which layout never touches, so
+// a layout pass mid-run moves where it lands without a jump, and the
+// painted box (absY) is layout's y plus the offset at every frame.
+import type { ElementNode } from '@solid-multiplatform/platform';
+import { Presence } from '@solid-multiplatform/platform/app';
+import { createSignal, Show } from 'solid-js';
+import { expect, test, vi } from 'vitest';
+import { frameCount, render, settle } from './setup';
+
+// Long and linear, so a run can be caught in the middle.
+const slide = {
+  from: { alpha: 0, translateY: '100%' },
+  enter: { duration: 800, easing: 'linear' },
+  exit: { duration: 800, easing: 'linear' },
+} as const;
+
+const PANEL = 0x3c9d5dff;
+
+const nextFrame = () =>
+  new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+/** Column at y 50: a 80 high header, then (banner), then the panel, 30 apart. */
+function scene() {
+  const [open, setOpen] = createSignal(false);
+  const [banner, setBanner] = createSignal(false);
+  let column!: ElementNode;
+  let panel: ElementNode | undefined;
+  const dispose = render(() => (
+    <view
+      ref={column}
+      x={100}
+      y={50}
+      width={400}
+      height={800}
+      display="flex"
+      flexDirection="column"
+      gap={30}
+    >
+      <view width={400} height={80} color={0x2d3e57ff} />
+      <Show when={banner()}>
+        <view width={400} height={60} color={0x5b7aa8ff} />
+      </Show>
+      <Presence
+        when={open()}
+        motion={slide}
+        ref={(node: ElementNode) => (panel = node)}
+        width={400}
+        height={80}
+        color={PANEL}
+      />
+    </view>
+  ));
+  return {
+    column,
+    panel: () => panel!,
+    /** The column's panels: one, however often it entered and exited. */
+    panels: () => column.children.filter((child) => child.color === PANEL),
+    setOpen,
+    setBanner,
+    dispose,
+    /** Where the panel is painted, against where layout put it. */
+    painted: () => panel!.lng.absY - column.lng.absY,
+  };
+}
+
+test('a slide lands at the y layout gives it, painted at layout y plus its offset', async () => {
+  const s = scene();
+  try {
+    await settle();
+    s.setOpen(true);
+    const panel = s.panel();
+    // Hidden at once, before layout has placed it.
+    expect(panel.alpha).toBe(0);
+    await vi.waitFor(() => expect(panel.translateY).toBeGreaterThan(0));
+    // Layout's y from the first frame on; the offset is the panel's height.
+    expect(panel.y).toBe(110);
+    expect(panel.translateY).toBeLessThanOrEqual(80);
+    for (let i = 0; i < 5; i++) {
+      await nextFrame();
+      expect(panel.y).toBe(110);
+      expect(s.painted()).toBeCloseTo(110 + panel.translateY, 5);
+    }
+    await vi.waitFor(() => expect(panel.translateY).toBe(0), {
+      timeout: 3000,
+    });
+    expect([panel.y, panel.alpha, s.painted()]).toEqual([110, 1, 110]);
+  } finally {
+    s.dispose();
+  }
+});
+
+test('a sibling added mid-enter moves where the slide lands, without a jump', async () => {
+  const s = scene();
+  try {
+    await settle();
+    s.setOpen(true);
+    const panel = s.panel();
+    await vi.waitFor(() => {
+      expect(panel.translateY).toBeGreaterThan(0);
+      expect(panel.translateY).toBeLessThan(60);
+    });
+    const before = panel.translateY;
+    s.setBanner(true);
+    await vi.waitFor(() => expect(panel.y).toBe(200));
+    // The offset carries on from where it was: only layout moved the panel.
+    const after = panel.translateY;
+    expect(after).toBeLessThanOrEqual(before);
+    expect(before - after).toBeLessThan(15);
+    expect(s.painted()).toBeCloseTo(200 + after, 5);
+    await vi.waitFor(() => expect(panel.translateY).toBe(0), {
+      timeout: 3000,
+    });
+    expect([panel.y, s.painted()]).toEqual([200, 200]);
+  } finally {
+    s.dispose();
+  }
+});
+
+test('reversing mid-exit turns the same view round, continuously, and nothing runs after', async () => {
+  const request = vi.spyOn(window, 'requestAnimationFrame');
+  const s = scene();
+  try {
+    s.setOpen(true);
+    await vi.waitFor(() => expect(s.panel().translateY).toBe(0), {
+      timeout: 3000,
+    });
+    const panel = s.panel();
+    await settle();
+    s.setOpen(false);
+    await vi.waitFor(() => expect(panel.translateY).toBeGreaterThan(20));
+    const before = panel.translateY;
+    s.setOpen(true);
+    await nextFrame();
+    // Not back to the entering pose (80), not snapped to rest: from here.
+    expect(Math.abs(panel.translateY - before)).toBeLessThan(10);
+    expect(s.panel()).toBe(panel);
+    expect(s.panels()).toEqual([panel]);
+    await vi.waitFor(
+      () => {
+        expect(panel.translateY).toBe(0);
+        expect(panel.alpha).toBe(1);
+      },
+      { timeout: 3000 },
+    );
+    expect([panel.y, s.painted()]).toEqual([110, 110]);
+    expect(s.panels()).toEqual([panel]);
+
+    // Settled: no frame is requested or drawn while the scene is idle.
+    await settle();
+    const frames = frameCount();
+    request.mockClear();
+    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+    expect(frameCount()).toBe(frames);
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    s.dispose();
+    request.mockRestore();
+  }
+});

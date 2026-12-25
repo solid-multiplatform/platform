@@ -85,7 +85,7 @@ test('a ScreenTransition fades in from nothing: the first opacity the device sho
   const dispose = mount(() => (
     <ScreenTransition
       ref={screen}
-      motion={{ duration: 300 }}
+      motion={{ enter: { duration: 300, easing: 'linear' } }}
       width={600}
       height={400}
       color={0x3462a3ff}
@@ -105,14 +105,35 @@ test('a ScreenTransition fades in from nothing: the first opacity the device sho
   }
 });
 
-test('a slide-up enter starts at its hidden pose on the device', async () => {
-  device.manual();
+// The render offset runs on the JavaScript clock on Roku (the device's
+// translation follows each step); alpha, x and y run natively.
+const jsClock = () => {
+  const clock = { now: performance.now() };
+  const now = vi.spyOn(performance, 'now').mockImplementation(() => clock.now);
+  device.manual(clock.now);
+  return {
+    async advance(ms: number) {
+      clock.now += ms;
+      device.advance(ms);
+      // The JavaScript clock's next step, then the flush that writes it.
+      await sleep(20);
+      await commits();
+    },
+    restore: () => now.mockRestore(),
+  };
+};
+
+test('a slide-up enter starts at its hidden pose on the device and lands at its layout y', async () => {
+  const clock = jsClock();
   let screen!: ElementNode;
   const dispose = mount(() => (
     <ScreenTransition
       ref={screen}
       y={50}
-      motion={{ type: 'slide-up', distance: 100, duration: 300 }}
+      motion={{
+        from: { alpha: 0, translateY: 100 },
+        enter: { duration: 300, easing: 'linear' },
+      }}
       width={600}
       height={400}
       color={0x3462a3ff}
@@ -122,12 +143,12 @@ test('a slide-up enter starts at its hidden pose on the device', async () => {
     await commits();
     expect(shown(screen).translation).toEqual([0, 150]);
     expect(shown(screen).opacity).toBeLessThanOrEqual(0.05);
-    device.advance(300);
-    await commits();
+    await clock.advance(300);
     expect(shown(screen).translation).toEqual([0, 50]);
-    expect(screen.y).toBe(50);
+    expect([screen.y, screen.translateY]).toEqual([50, 0]);
   } finally {
     dispose();
+    clock.restore();
   }
 });
 
@@ -217,13 +238,7 @@ test('Right then Left inside a centring Row whose curves both run natively settl
 
 test('a LayoutTransition starts where the content was painted, also when it interrupts itself', async () => {
   // One clock for the renderer and the render thread, so a read mid-run is what the device shows.
-  const clock = { now: performance.now() };
-  const now = vi.spyOn(performance, 'now').mockImplementation(() => clock.now);
-  device.manual(clock.now);
-  const advance = (ms: number) => {
-    clock.now += ms;
-    device.advance(ms);
-  };
+  const clock = jsClock();
   const [bounds, setBounds] = createSignal({
     x: 0,
     y: 0,
@@ -232,7 +247,10 @@ test('a LayoutTransition starts where the content was painted, also when it inte
   });
   let probe!: ElementNode;
   const dispose = mount(() => (
-    <LayoutTransition bounds={bounds()} duration={400} easing="linear">
+    <LayoutTransition
+      bounds={bounds()}
+      motion={{ duration: 400, easing: 'linear' }}
+    >
       <view ref={probe} width={200} height={100} color={0x385f92ff} />
     </LayoutTransition>
   ));
@@ -242,18 +260,18 @@ test('a LayoutTransition starts where the content was painted, also when it inte
     setBounds({ x: 500, y: 300, width: 200, height: 100 });
     await commits();
     expect(shown(content).translation).toEqual([-500, -300]);
-    advance(200);
+    await clock.advance(200);
     expect(shown(content).translation).toEqual([-250, -150]);
     // Painted at 250, 150: the box goes back to 0, 0 from there.
     setBounds({ x: 0, y: 0, width: 200, height: 100 });
     await commits();
     expect(shown(content).translation).toEqual([250, 150]);
-    advance(400);
-    await commits();
+    await clock.advance(400);
     expect(shown(content).translation).toEqual([0, 0]);
+    expect([content.x, content.y]).toEqual([0, 0]);
   } finally {
     dispose();
-    now.mockRestore();
+    clock.restore();
   }
 });
 

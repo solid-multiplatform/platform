@@ -437,7 +437,7 @@ export const frameworkCorpus: readonly CorpusEntry[] = [
                 width={viewport().width}
                 height={viewport().height}
                 color={0x385f92ff}
-                motion={{ type: 'slide-up' }}
+                motion="slide-up"
               >
                 <text x={80} y={80} fontSize={32} color={0xffffffff}>
                   Details

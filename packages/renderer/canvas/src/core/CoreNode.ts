@@ -647,6 +647,16 @@ export interface CoreNodeProps {
    */
   pivotY: number;
   /**
+   * A visual offset (scene contract `translateX`): added to the position
+   * after the mount, before the pivot, scale and rotation. Layout never
+   * writes it.
+   *
+   * @default 0
+   */
+  translateX: number;
+  /** The vertical visual offset (scene contract `translateY`). @default 0 */
+  translateY: number;
+  /**
    * Rotation of the Node (in Radians)
    *
    * @remarks
@@ -1250,7 +1260,9 @@ export class CoreNode extends EventEmitter {
 
   updateLocalTransform() {
     const p = this.props;
-    const { x, y } = p;
+    // The visual offset moves the node before its pivot, scale and rotation.
+    const x = p.x + p.translateX;
+    const y = p.y + p.translateY;
 
     if (this.isSimple) {
       // A mount offset is a pure translation, so it is folded in here rather
@@ -2240,6 +2252,7 @@ export class CoreNode extends EventEmitter {
     return (
       this.props.x +
       -this.props.w * this.props.mountX +
+      this.props.translateX +
       (this.props.parent?.absX || this.props.parent?.globalTransform?.tx || 0)
     );
   }
@@ -2248,6 +2261,7 @@ export class CoreNode extends EventEmitter {
     return (
       this.props.y +
       -this.props.h * this.props.mountY +
+      this.props.translateY +
       (this.props.parent?.absY || this.props.parent?.globalTransform?.ty || 0)
     );
   }
@@ -2398,6 +2412,28 @@ export class CoreNode extends EventEmitter {
   set pivotY(value: number) {
     if (this.props.pivotY !== value) {
       this.props.pivotY = value;
+      this.setUpdateType(UpdateType.Local);
+    }
+  }
+
+  get translateX(): number {
+    return this.props.translateX;
+  }
+
+  set translateX(value: number) {
+    if (this.props.translateX !== value) {
+      this.props.translateX = value;
+      this.setUpdateType(UpdateType.Local);
+    }
+  }
+
+  get translateY(): number {
+    return this.props.translateY;
+  }
+
+  set translateY(value: number) {
+    if (this.props.translateY !== value) {
+      this.props.translateY = value;
       this.setUpdateType(UpdateType.Local);
     }
   }

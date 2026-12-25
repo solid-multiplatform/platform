@@ -14,10 +14,6 @@ import { fileURLToPath } from 'node:url';
 const src = resolve(dirname(fileURLToPath(import.meta.url)), '../src');
 
 const ALLOWED: Record<string, string> = {
-  'core/motionDefaults.ts': 'motion-u03 deletes motionDefaults()',
-  'core/sceneTransition.ts': 'motion-u03 replaces it with pose/presence',
-  'primitives/FadeInOut.tsx': 'motion-u03 deletes FadeInOut',
-  'primitives/LayoutTransition.tsx': 'motion-u03 moves it onto emphasized',
   'primitives/Sheet.tsx': 'motion-u05 gives Sheet the overlay tokens',
   'primitives/utils/touchScroll.ts':
     'scroll track: the touch reveal glide reads motion().scroll when the scroll driver is rebuilt (scroll-u04)',

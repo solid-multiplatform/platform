@@ -87,6 +87,7 @@ The cases check that:
 - children paint in creation order, and `insertBefore` appends, inserts, moves and takes a child from another parent;
 - a destroyed node leaves its parent;
 - `absX` and `absY` add every ancestor offset;
+- `translateX` and `translateY` offset a node and its children where they are painted (after mount, before pivot and scale), and `absX`/`absY` include them, while `x` and `y` read back unchanged;
 - `renderState` is one of the `RenderState` values;
 - `animate` returns a controller that moves nothing until `start()` and then runs to its target, and `animateProp` starts at once and lands on its target;
 - every easing name follows its CSS curve at each sampled frame, and an easing function is applied to progress;

@@ -31,7 +31,7 @@ import * as scroll from '../src/sdk/scroll.js';
 const names = (mod: object) => Object.keys(mod).sort();
 
 v.describe('Exports: runtime export names of every entry point', () => {
-  v.test('@solid-multiplatform/platform (src/index.ts): 309 names', () => {
+  v.test('@solid-multiplatform/platform (src/index.ts): 310 names', () => {
     v.expect(names(main)).toEqual([
       'Config',
       'DOMNode',
@@ -230,6 +230,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'moveItem',
       'normalizeWindowBounds',
       'notificationFeedback',
+      'onAfterLayout',
       'onDisplayChange',
       'openDirections',
       'openExternal',
@@ -347,11 +348,9 @@ v.describe('Exports: runtime export names of every entry point', () => {
   });
 
   v.test(
-    '@solid-multiplatform/platform/primitives (src/primitives/index.ts): 113 names',
+    '@solid-multiplatform/platform/primitives (src/primitives/index.ts): 108 names',
     () => {
       v.expect(names(primitives)).toEqual([
-        'ALPHA_FULL',
-        'ALPHA_NONE',
         'Alert',
         'AnimatedNumber',
         'Announcer',
@@ -365,7 +364,6 @@ v.describe('Exports: runtime export names of every entry point', () => {
         'DatePicker',
         'Drawer',
         'FPSCounter',
-        'FadeInOut',
         'FocusGroup',
         'FocusStackProvider',
         'GestureAlternatives',
@@ -424,8 +422,6 @@ v.describe('Exports: runtime export names of every entry point', () => {
         'defaultTransitionForward',
         'defaultTransitionUp',
         'ensureSelectionVisible',
-        'fadeIn',
-        'fadeOut',
         'focusPath',
         'getFocusHistory',
         'handleNavigation',
@@ -685,15 +681,11 @@ v.describe('Exports: runtime export names of every entry point', () => {
 
   // The motion vocabulary (src/sdk/motion.ts): the tokens, the app's override
   // and Apple's spring presets. `transition()` was removed (one mechanism:
-  // `animate()` and the `transition` prop); `motionDefaults` goes with
-  // ScreenTransition's rebuild.
-  v.test('@solid-multiplatform/platform/motion: 4 names', () => {
-    v.expect(names(motionEntry)).toEqual([
-      'SPRINGS',
-      'motion',
-      'motionDefaults',
-      'setMotion',
-    ]);
+  // `animate()` and the `transition` prop), and the screen motion defaults
+  // with ScreenTransition's rebuild: a screen names a presence kind, whose
+  // timings are the tokens'.
+  v.test('@solid-multiplatform/platform/motion: 3 names', () => {
+    v.expect(names(motionEntry)).toEqual(['SPRINGS', 'motion', 'setMotion']);
   });
 
   v.test(

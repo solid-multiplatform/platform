@@ -1,5 +1,5 @@
 import { Route } from '@solidjs/router';
-import type { ElementNode } from '@solid-multiplatform/platform';
+import { ElementNode } from '@solid-multiplatform/platform';
 import {
   createScreenHistory,
   HashRouter,
@@ -13,8 +13,13 @@ import { expect, test, vi } from 'vitest';
 import { createMemoryHistory } from '../../src/core/history';
 import { frameCount, render, settle } from './setup';
 
+// Distinct entrance and exit timings: the exit is the one a leaving screen runs.
+const enter = { duration: 500, easing: 'ease-out' };
+const exit = { duration: 300, easing: 'ease-in' };
+
 test('screen history traverses the router while outgoing scene motion finishes', async () => {
   const history = createMemoryHistory('/');
+  const animate = vi.spyOn(ElementNode.prototype, 'animate');
   let screens!: ScreenHistory<string>;
   let frame!: ElementNode;
   let home!: ElementNode;
@@ -36,7 +41,7 @@ test('screen history traverses the router while outgoing scene motion finishes',
           component={() => (
             <ScreenTransition
               ref={home}
-              motion={{ duration: 500 }}
+              motion={{ enter, exit }}
               onDestroy={homeExited}
               width={600}
               height={400}
@@ -52,7 +57,7 @@ test('screen history traverses the router while outgoing scene motion finishes',
                 // The column, in the keyboard layer, in the transition's root.
                 detail = node.parent!.parent!;
               }}
-              motion={{ type: 'slide-up', duration: 500 }}
+              motion={{ from: { alpha: 0, translateY: 24 }, enter, exit }}
             />
           )}
         />
@@ -70,15 +75,27 @@ test('screen history traverses the router while outgoing scene motion finishes',
   try {
     await vi.waitFor(() => expect(home.alpha).toBe(1), { timeout: 3000 });
     const previous = home;
+    animate.mockClear();
     screens.push('/detail');
     await vi.waitFor(() => expect(frame.children).toContain(detail));
     expect(screens.current().path).toBe('/detail');
     expect(frame.children).not.toContain(previous);
     expect(previous.destroyed).toBe(false);
+    // The leaving screen fades out on its exit timing, the new one slides
+    // in on its entrance timing, by its render offset.
+    const leaving = animate.mock.contexts.indexOf(previous);
+    expect(animate.mock.calls[leaving]).toEqual([{ alpha: 0 }, exit]);
+    await vi.waitFor(() => {
+      const entering = animate.mock.contexts.indexOf(detail);
+      expect(animate.mock.calls[entering]).toEqual([
+        { alpha: 1, translateY: 0 },
+        enter,
+      ]);
+    });
     await vi.waitFor(
       () => {
         expect(previous.destroyed).toBe(true);
-        expect([detail.alpha, detail.y]).toEqual([1, 0]);
+        expect([detail.alpha, detail.translateY, detail.y]).toEqual([1, 0, 0]);
       },
       { timeout: 3000 },
     );
@@ -105,5 +122,6 @@ test('screen history traverses the router while outgoing scene motion finishes',
     expect(frameCount()).toBe(frames);
   } finally {
     dispose();
+    animate.mockRestore();
   }
 });

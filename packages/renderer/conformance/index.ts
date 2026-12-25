@@ -234,6 +234,8 @@ const ANIMATABLE = [
   'pivot',
   'pivotX',
   'pivotY',
+  'translateX',
+  'translateY',
   'zIndex',
 ];
 
@@ -363,6 +365,59 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
     equal(child.absX, 105, 'absX');
     equal(child.absY, 27, 'absY');
   });
+
+  add(
+    'translateX and translateY offset the node and its children, not x and y',
+    async (renderer) => {
+      const parent = renderer.createNode({
+        x: 100,
+        y: 20,
+        w: 200,
+        h: 200,
+        translateY: 30,
+        parent: renderer.root,
+      });
+      // Scaled about its top-left corner: the offset is not scaled with it.
+      const child = renderer.createNode({
+        x: 5,
+        y: 7,
+        w: 10,
+        h: 10,
+        scale: 2,
+        pivot: 0,
+        color: 0xffffffff,
+        parent,
+      });
+      equal(child.translateX, 0, 'translateX by default');
+      equal(child.translateY, 0, 'translateY by default');
+      equal(parent.translateY, 30, 'translateY as created');
+      child.translateX = 40;
+      equal(child.translateX, 40, 'translateX as written');
+      await h.settle();
+      equal(parent.y, 20, 'parent y');
+      equal(child.x, 5, 'child x');
+      equal(child.absX, 145, 'absX');
+      equal(child.absY, 57, 'absY');
+      const world = child.getWorldBounds?.();
+      if (world !== undefined) {
+        equal(world.x, 145, 'world x');
+        equal(world.y, 57, 'world y');
+        equal(world.width, 20, 'world width (scaled 2)');
+      }
+      const run = child.animate(
+        { translateX: -10, translateY: 4 },
+        { duration: 1 },
+      );
+      run.start();
+      await within(run.waitUntilStopped(), PATIENCE, 'the translate animation');
+      await h.settle();
+      equal(child.translateX, -10, 'translateX after the animation');
+      equal(child.translateY, 4, 'translateY after the animation');
+      equal(child.x, 5, 'x after the animation');
+      equal(child.absX, 95, 'absX after the animation');
+      equal(child.absY, 61, 'absY after the animation');
+    },
+  );
 
   add('renderState is one of the RenderState values', async (renderer) => {
     const node = box(renderer, renderer.root, 0);
