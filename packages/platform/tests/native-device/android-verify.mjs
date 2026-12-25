@@ -511,6 +511,70 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       await set({ restore: '1' }, {}, {});
       return `status / navigation were ${text(before)}: glyphs and visibility of each set, ${shared ? '' : 'glyphs kept across a system theme change, '}then restored`;
     },
+    // A rect at the left edge left to the app, in the window manager's
+    // record of where edge swipes are the app's; then given back.
+    async systemGestures() {
+      const excluded = () =>
+        [
+          ...(
+            /mSystemGestureExclusion=SkRegion\((.*)\)$/m.exec(
+              tryShell('dumpsys window displays'),
+            )?.[1] ?? ''
+          ).matchAll(/\((\d+),(\d+),(\d+),(\d+)\)/g),
+        ].map((rect) => rect.slice(1).join(','));
+      const rect = { x: 0, y: 320, width: 24, height: 96 };
+      restoring('system gestures', () => app.attempt('systemGestures'));
+      const scale = await app.step('systemGestures', rect);
+      const px = [
+        Math.floor(rect.x * scale),
+        Math.floor(rect.y * scale),
+        Math.ceil((rect.x + rect.width) * scale),
+        Math.ceil((rect.y + rect.height) * scale),
+      ].join(',');
+      await until(
+        `the window manager excludes ${px}`,
+        () => excluded().includes(px),
+        5000,
+      );
+      await app.step('systemGestures');
+      await until(
+        'the exclusion given back',
+        () => !excluded().includes(px),
+        5000,
+      );
+      return `${px} px excluded, then given back`;
+    },
+    // The keyboard the probe's own field raised goes down on
+    // `dismissKeyboard()`, as the input method service sees it (a TV's
+    // keyboard covers the window without an inset).
+    async softKeyboard() {
+      const shown = () =>
+        /\bmInputShown=true\b/.test(tryShell('dumpsys input_method'));
+      if (!shared) {
+        // The emulator has a hardware keyboard: show the software one too.
+        const before = tryShell(
+          'settings get secure show_ime_with_hard_keyboard',
+        ).trim();
+        restoring('show_ime_with_hard_keyboard', () =>
+          shell(
+            before === 'null'
+              ? 'settings delete secure show_ime_with_hard_keyboard'
+              : `settings put secure show_ime_with_hard_keyboard ${before}`,
+          ),
+        );
+        shell('settings put secure show_ime_with_hard_keyboard 1');
+      }
+      restoring('keyboard', () => app.attempt('keyboard', { show: '0' }));
+      await app.step('keyboard', { show: '1' });
+      await until('the keyboard up', shown, 15000);
+      await app.step('dismissKeyboard');
+      await until(
+        'the keyboard down after dismissKeyboard()',
+        () => !shown(),
+        15000,
+      );
+      return "the keyboard the probe's field raised went down on dismissKeyboard()";
+    },
     async openExternal() {
       const since = shell("date +'%m-%d %H:%M:%S.000'").trim();
       await app.step('openExternal', { url: 'https://example.com/' });

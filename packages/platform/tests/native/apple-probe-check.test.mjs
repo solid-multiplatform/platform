@@ -81,9 +81,54 @@ function passing(target) {
             insets: { safeArea: { top: 60, right: 80, bottom: 60, left: 80 } },
           },
         }
-      : {}),
+      : phoneInsets()),
     done: true,
   };
+}
+
+const edges = (top, right, bottom, left) => ({ top, right, bottom, left });
+
+/**
+ * What an iPhone 16 Pro reports (points): the status bar and the Dynamic
+ * Island above the content, the home indicator below; in landscape the
+ * housing's side and the other one. The keyboard rose with UIKit's
+ * animation and went down on dismissKeyboard().
+ */
+function phoneInsets() {
+  return {
+    device: { name: 'iPhone 16 Pro', model: 'iPhone17,1' },
+    insets: {
+      statusBars: edges(54, 0, 0, 0),
+      navigationBars: edges(0, 0, 34, 0),
+      displayCutout: edges(8, 0, 0, 0),
+      systemGestures: edges(54, 0, 34, 0),
+      tappableElement: edges(54, 0, 0, 0),
+      systemBars: edges(54, 0, 34, 0),
+      safeArea: edges(62, 0, 34, 0),
+    },
+    landscapeInsets: {
+      safeArea: edges(0, 62, 21, 62),
+      displayCutout: edges(0, 0, 0, 62),
+    },
+    keyboard: '336 pt over 250 ms, 0 after dismissKeyboard(), 1 blur',
+    keyboardTrip: {
+      hardwareKeyboard: false,
+      height: 336,
+      duration: 250,
+      afterDismiss: 0,
+      blurred: 1,
+    },
+  };
+}
+
+/** The same report with every inset the host published zero. */
+function zeroedInsets() {
+  const report = passing('ios');
+  for (const kind of Object.keys(report.insets))
+    report.insets[kind] = edges(0, 0, 0, 0);
+  for (const kind of Object.keys(report.landscapeInsets))
+    report.landscapeInsets[kind] = edges(0, 0, 0, 0);
+  return report;
 }
 
 let reports = 0;
@@ -106,6 +151,85 @@ for (const target of ['ios', 'apple-tv'])
     assert.ok(passed, out);
     assert.doesNotMatch(out, /::warning::/);
   });
+
+test('ios fails when the host reports no insets, naming the safe area', () => {
+  const { passed, out } = run('ios', zeroedInsets());
+  assert.equal(passed, false, out);
+  assert.match(out, /statusBars\.top is 0/);
+  assert.match(out, /safe area on iPhone 16 Pro \(Dynamic Island\)/);
+  assert.match(out, /in landscape/);
+  // Nothing recorded at all fails too.
+  const { insets: _, ...missing } = passing('ios');
+  const none = run('ios', missing);
+  assert.equal(none.passed, false, none.out);
+  assert.match(none.out, /no insets recorded/);
+});
+
+test('ios fails on a Dynamic Island safe area that is short at either end', () => {
+  for (const safeArea of [edges(44, 0, 34, 0), edges(62, 0, 0, 0)]) {
+    const report = passing('ios');
+    report.insets.safeArea = safeArea;
+    const { passed, out } = run('ios', report);
+    assert.equal(passed, false, out);
+    assert.match(out, /expected top >= 47 and bottom 34/);
+  }
+});
+
+test('ios checks the status bar only on an iPhone without the island', () => {
+  for (const name of [
+    'iPhone SE (3rd generation)',
+    'iPhone 16e',
+    'iPhone 14',
+  ]) {
+    const report = passing('ios');
+    report.device = { name };
+    report.insets.safeArea = edges(name.includes('SE') ? 20 : 47, 0, 0, 0);
+    report.insets.statusBars = edges(20, 0, 0, 0);
+    const { passed, out } = run('ios', report);
+    assert.ok(passed, out);
+    assert.match(out, /Dynamic Island safe area UNVERIFIED/);
+  }
+});
+
+test('ios fails on a keyboard that did not rise, rose unanimated, or stayed up', () => {
+  for (const [trip, message] of [
+    [{ height: 0 }, /keyboard\(\)\.height 0 after a field took focus/],
+    [{ duration: 0 }, /with no animation/],
+    [{ afterDismiss: 336 }, /336 after dismissKeyboard\(\)/],
+    [{ blurred: 0 }, /did not end the edit/],
+  ]) {
+    const report = passing('ios');
+    Object.assign(report.keyboardTrip, trip);
+    const { passed, out } = run('ios', report);
+    assert.equal(passed, false, out);
+    assert.match(out, message);
+  }
+  const { keyboardTrip: _, ...missing } = passing('ios');
+  const none = run('ios', { ...missing, keyboard: 'fail: Error: no editor' });
+  assert.equal(none.passed, false, none.out);
+  assert.match(
+    none.out,
+    /no keyboard round trip recorded: fail: Error: no editor/,
+  );
+});
+
+test('ios leaves the keyboard unverified when a hardware keyboard kept it down', () => {
+  const report = passing('ios');
+  Object.assign(report.keyboardTrip, { hardwareKeyboard: true, height: 0 });
+  const { passed, out } = run('ios', report);
+  assert.ok(passed, out);
+  assert.match(
+    out,
+    /keyboard UNVERIFIED: the simulator has a hardware keyboard/,
+  );
+});
+
+test('ios warns when the orientation check recorded no landscape safe area', () => {
+  const { landscapeInsets: _, ...report } = passing('ios');
+  const { passed, out } = run('ios', report);
+  assert.ok(passed, out);
+  assert.match(out, /landscape safe area UNVERIFIED/);
+});
 
 test('ios fails on a dark leak, a missed memory warning, text size or contrast', () => {
   for (const change of [

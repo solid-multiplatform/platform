@@ -344,22 +344,22 @@
         },
         {
           "id": "viewport-insets",
-          "feature": "Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard)",
+          "feature": "Safe area and insets (`insets(kind)`: system bars, display cutout, gesture areas, keyboard, TV overscan; `viewport().insets` for compatibility)",
           "default": {
             "status": "unavailable"
           },
           "cells": {
             "web": {
               "status": "preview",
-              "note": "`src/sdk/browser-viewport.ts` reads `env(safe-area-inset-*)` and `visualViewport`. No test reads an inset in a browser that has one."
+              "note": "`src/hosts/web-services/viewport.ts` reads `env(safe-area-inset-*)` and `visualViewport` (unit test with jsdom: `tests/web-viewport.test.ts`); the kinds are not separated. No test reads an inset in a browser that has one."
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; the viewport row compares per-edge bar, cutout and keyboard insets with the window manager and checks SafeArea in screenshots across rotations and navigation modes). Additional runs: docs/evidence/2026-12-03-android-viewport-phone.md (API 36) and docs/evidence/2026-12-03-android-viewport-phone-api29.md (API 29)."
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; the viewport row compares every kind (status and navigation bars, cutout, system gestures, tappable bars, keyboard) per edge with the window manager and checks SafeArea in screenshots in portrait and both landscapes, with gesture and three-button navigation, and with each cutout the image emulates). Additional runs: docs/evidence/2026-12-24-android-insets-phone.md (API 36, every kind and cutout), docs/evidence/2026-12-03-android-viewport-phone.md (API 36) and docs/evidence/2026-12-03-android-viewport-phone-api29.md (API 29)."
             },
             "ios": {
               "status": "preview",
-              "note": "The safe area, its kinds (status bar, home indicator, sensor housing) and the keyboard with UIKit's duration and curve (`hosts/nativescript/ios-insets.mjs`; `tests/native/ios-viewport.test.mjs` with UIKit faked). No test reads them on a simulator."
+              "note": "The safe area, its kinds (status bar, home indicator, sensor housing) and the keyboard with UIKit's duration and curve (`hosts/nativescript/ios-insets.mjs`; `tests/native/ios-viewport.test.mjs` with UIKit faked). `tests/native-device/apple-probe/check.mjs`, run by `tests/cli/apple-smoke.sh`, fails a phone simulator whose status bar is 0, whose Dynamic Island safe area is not at least 47 at the top and 34 at the bottom, or whose keyboard round trip is not animated (`tests/native/apple-probe-check.test.mjs` with recorded values); preview until CI has run it."
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview",
@@ -371,11 +371,32 @@
             },
             "android-tv": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks viewport on an API 36 TV emulator)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks on an API 36 TV emulator that `insets('overscan')` and the safe area are what the window reports, never less than the 5% floor)"
             },
             "apple-tv": {
               "status": "tested",
               "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the services probe fails unless the 1920x1080 scene reports a safe area on every edge in a tvOS simulator)"
+            }
+          }
+        },
+        {
+          "id": "keyboard-avoidance",
+          "feature": "Keyboard avoidance and dismissal (`Screen` keeps the focused field above the keyboard; tap outside and `dismissKeyboard()`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "android": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-android-insets-phone.md (a tap on the last field of a Screen raises the keyboard and the field ends wholly above it, 16 units clear; a tap on empty space and `dismissKeyboard()` each put it down and the screen back)"
+            },
+            "ios": {
+              "status": "preview",
+              "note": "The same `Screen` with UIKit's keyboard frame, duration and curve; `dismissKeyboard()` ends editing (`window.endEditing`). `tests/native-device/apple-probe/check.mjs` asserts a keyboard round trip on a phone simulator; preview until CI has run it. No test moves a field on iOS."
+            },
+            "web": {
+              "status": "preview",
+              "note": "The same `Screen` over the VirtualKeyboard API (Chromium) or `visualViewport`; `dismissKeyboard()` blurs the focused input. Unit tests with jsdom: `tests/contract-keyboard-avoidance.test.tsx`, `tests/contract-keyboard.test.tsx`. No test raises a software keyboard in a browser."
             }
           }
         },
@@ -1464,9 +1485,13 @@
               "status": "preview",
               "note": "`dismissKeyboard()` and a tap on a Screen's empty space blur the focused `input` or `textarea` (the scene's editor), which closes the browser's keyboard. Unit test with jsdom: `tests/contract-keyboard-avoidance.test.tsx`. Not run on a phone browser or a TV."
             },
-            "android,android-tv": {
-              "status": "preview",
-              "note": "`WindowInsetsControllerCompat.hide(ime())` on the foreground activity's window and `clearFocus()` on its focused view, so the native field's blur fires. Fake-AndroidX unit test: `tests/android-services.test.ts`. Not run on a device."
+            "android": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-android-insets-phone.md (`WindowInsetsControllerCompat.hide(ime())` and `clearFocus()` on the focused view: the `softKeyboard` row of `verify --form phone` raises the keyboard with a native field and `dismissKeyboard()` puts it down, as the input method service reports; the `viewport` row does the same over a Screen's TextField)"
+            },
+            "android-tv": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-android-soft-keyboard-tv.md (the `softKeyboard` row of `verify --form tv`: the TV's keyboard, raised by a native field, goes down on `dismissKeyboard()`)"
             },
             "ios": {
               "status": "preview",
@@ -1482,8 +1507,8 @@
           },
           "cells": {
             "android": {
-              "status": "preview",
-              "note": "Android 10 and later, phone only: `excludeSystemGestures(node)` sends the node's drawn rect, times the display density, to `View.setSystemGestureExclusionRects` on the decor view when the scene settles and the rect changed. Android honours at most 200 dp per side edge. Fake-AndroidX unit tests: `tests/android-services.test.ts` (the pixels) and `tests/contract-system-gestures.test.tsx` (when the rects are sent). Not run on a device."
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-android-insets-phone.md (Android 10 and later, phone only: the `systemGestures` row of `verify --form phone` gives the port a rect at the left edge and finds it, times the display density, in the window manager's `mSystemGestureExclusion`, then gives it back. When `excludeSystemGestures(node)` sends a node's rect is unit-tested only, in `tests/contract-system-gestures.test.tsx`; Android honours at most 200 dp per side edge)"
             },
             "ios": {
               "status": "unavailable",

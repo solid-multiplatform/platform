@@ -3,28 +3,42 @@
 // against a screenshot.
 //
 // The system's side is `dumpsys window displays`: the display's size, the
-// frame and visibility of the status bar, the navigation bar and the
-// keyboard, and the cutout. The app's side is the probe's `viewport` step.
-// The screenshot is the probe's scene: the window in one colour edge to edge
-// and `<SafeArea>` in another, so the safe area the app laid out is measured
-// in pixels and nothing of it may lie under a bar.
+// frame and visibility of every inset source (status bar, navigation bar,
+// gesture areas, tappable bars, keyboard) and the cutout. The app's side is
+// the probe's `viewport` step. Each kind must agree within a pixel. The
+// screenshot is the probe's scene: the window in one colour edge to edge and
+// `<SafeArea>` in another, so the safe area the app laid out is measured in
+// pixels and nothing of it may lie under a bar.
 //
 // Runs in portrait and both landscapes (the cutout changes sides), with
 // gesture and with three-button navigation (the bar moves to a side in
-// landscape), then raises the keyboard.
+// landscape), with the device's own cutout and each cutout the image can
+// emulate, then raises the keyboard, and last puts a field at the bottom
+// of a Screen and raises the keyboard over it.
 
 /** The probe scene's colours (./android-probe/app.tsx). */
 const WINDOW = 0x101820;
 const SAFE = 0x1f6f5c;
 const TEXT = 0xffffff;
+/** The band around the keyboard-field scene's field. */
+const FIELD_BAND = 0xd0307c;
 const EDGES = ['top', 'right', 'bottom', 'left'];
 const NAVIGATION = {
   gestural: 'com.android.internal.systemui.navbar.gestural',
   threebutton: 'com.android.internal.systemui.navbar.threebutton',
 };
+/** The cutouts an emulator image can emulate (`cmd overlay list`). */
+const CUTOUT_EMULATION = 'com.android.internal.display.cutout.emulation.';
+/**
+ * An emulator skin's own overlay (its cutout and corners). While it is on,
+ * the emulated cutouts other than waterfall change nothing.
+ */
+const DEVICE_EMULATION = 'com.android.internal.emulation.';
 const none = () => ({ top: 0, right: 0, bottom: 0, left: 0 });
-const larger = (a, b) =>
-  Object.fromEntries(EDGES.map((edge) => [edge, Math.max(a[edge], b[edge])]));
+const larger = (...all) =>
+  Object.fromEntries(
+    EDGES.map((edge) => [edge, Math.max(...all.map((one) => one[edge]))]),
+  );
 const show = (insets) => EDGES.map((edge) => insets[edge]).join(' ');
 const systemDisplay = (emulator) =>
   parseDisplay(emulator.tryShell('dumpsys window displays'));
@@ -33,40 +47,77 @@ const currentNavigation = (emulator) =>
     ? 'gestural'
     : 'threebutton';
 
-/** The display as the system describes it, in pixels. */
+/**
+ * The inset a source's frame makes: along the side its `sideHint` names, or
+ * the edge it spans the display along. 0 for an empty frame.
+ */
+function sourceInset([left, top, right, bottom], side, width, height) {
+  const inset = none();
+  if (right <= left || bottom <= top) return inset;
+  const edge =
+    side && side !== 'NONE'
+      ? side.toLowerCase()
+      : left <= 0 && right >= width
+        ? top <= 0
+          ? 'top'
+          : 'bottom'
+        : top <= 0 && bottom >= height
+          ? left <= 0
+            ? 'left'
+            : 'right'
+          : undefined;
+  if (edge === 'top') inset.top = bottom;
+  else if (edge === 'bottom') inset.bottom = height - top;
+  else if (edge === 'left') inset.left = right;
+  else if (edge === 'right') inset.right = width - left;
+  return inset;
+}
+
+/**
+ * The display as the system describes it, in pixels: every inset kind the
+ * app reads through `WindowInsetsCompat.Type`, and the groups.
+ *
+ * Android 12 and later list the display's inset sources, several of a type
+ * (a gesture area per side), with their frames and visibility: a kind is the
+ * per-edge maximum of its visible sources, as `InsetsState` computes it for
+ * the app (mandatory system gestures count as system gestures too). Android
+ * 10 and 11 have only the frames the bars leave (`mStable`) and the keyboard
+ * leaves (`mContent`); their source list is not kept up to date, so only the
+ * bars, the cutout and the keyboard are known there.
+ */
 export function parseDisplay(dump) {
   const size = /\bcur=(\d+)x(\d+)/.exec(dump);
   if (!size) return undefined;
   const width = Number(size[1]);
   const height = Number(size[2]);
-  /** The inset a visible bar makes: it lies along one edge of the display. */
-  const bar = (type) => {
-    const found = new RegExp(
-      `type=${type} frame=\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\](?: visibleFrame=\\S+)? visible=(\\w+)`,
-    ).exec(dump);
-    const inset = none();
-    if (!found || found[5] !== 'true') return inset;
-    const [left, top, right, bottom] = found.slice(1, 5).map(Number);
-    if (left === 0 && right === width) {
-      if (top === 0) inset.top = bottom;
-      else inset.bottom = height - top;
-    } else if (top === 0 && bottom === height) {
-      if (left === 0) inset.left = right;
-      else inset.right = width - left;
-    }
-    return inset;
-  };
-  const cut = /DisplayCutout\{insets=Rect\((\d+), (\d+) - (\d+), (\d+)\)/.exec(
-    dump,
-  );
+  // The display's own inset state, before the per-window control map.
+  const start = dump.indexOf('WindowInsetsStateController');
+  const end = dump.indexOf('Control map:', start);
+  const state =
+    start >= 0 ? dump.slice(start, end > start ? end : undefined) : dump;
+  const cut =
+    /DisplayCutout\{insets=Rect\((-?\d+), (-?\d+) - (-?\d+), (-?\d+)\)/.exec(
+      state,
+    );
   const displayCutout = cut
     ? {
-        left: Number(cut[1]),
         top: Number(cut[2]),
         right: Number(cut[3]),
         bottom: Number(cut[4]),
+        left: Number(cut[1]),
       }
     : none();
+  const sources = {};
+  for (const [, type, ...rest] of state.matchAll(
+    /InsetsSource (?:id=\S+ )?type=(\w+) frame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\](?: visibleFrame=\S+)? visible=(\w+)(?:.*?sideHint=(\w+))?/g,
+  )) {
+    const inset =
+      rest[4] === 'true'
+        ? sourceInset(rest.slice(0, 4).map(Number), rest[5], width, height)
+        : none();
+    sources[type] = larger(sources[type] ?? none(), inset);
+  }
+  const of = (type) => sources[type] ?? none();
   const frame = (name) =>
     new RegExp(`\\b${name}=\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]`)
       .exec(dump)
@@ -74,29 +125,49 @@ export function parseDisplay(dump) {
       .map(Number);
   const stable = frame('mStable');
   const content = frame('mContent');
-  // Android 12 and later list each inset source with its frame. Android 10
-  // and 11 have the frames the bars leave (`mStable`) and the keyboard leaves
-  // (`mContent`); their source list is not kept up to date.
-  const modern = /type=statusBars /.test(dump) || !stable || !content;
-  const navigation = modern
-    ? bar('navigationBars')
-    : {
-        top: 0,
-        left: stable[0],
-        right: width - stable[2],
-        bottom: height - stable[3],
-      };
-  const systemBars = modern
-    ? larger(bar('statusBars'), navigation)
-    : { ...navigation, top: stable[1] };
-  const keyboard = modern
-    ? bar('ime').bottom
-    : content[3] < stable[3]
-      ? height - content[3]
-      : 0;
+  // The cutout's shape and its waterfall edges: they tell one emulated
+  // cutout from another (a waterfall over the skin's own keeps its shape).
+  const cutoutSpec = [
+    /cutoutSpec=\{([^}]*)\}/.exec(state)?.[1] ?? '',
+    /waterfall=Insets\{([^}]*)\}/.exec(state)?.[1] ?? '',
+  ].join(' | ');
+  if ('statusBars' in sources || !stable || !content) {
+    const navigationBars = of('navigationBars');
+    const statusBars = of('statusBars');
+    const systemBars = larger(statusBars, navigationBars, of('captionBar'));
+    return {
+      width,
+      height,
+      cutoutSpec,
+      navigation: navigationBars,
+      insets: {
+        safeArea: larger(systemBars, displayCutout),
+        systemBars,
+        statusBars,
+        navigationBars,
+        displayCutout,
+        systemGestures: larger(
+          of('systemGestures'),
+          of('mandatorySystemGestures'),
+        ),
+        mandatorySystemGestures: of('mandatorySystemGestures'),
+        tappableElement: of('tappableElement'),
+        ime: { ...none(), bottom: of('ime').bottom },
+      },
+    };
+  }
+  const navigation = {
+    top: 0,
+    left: stable[0],
+    right: width - stable[2],
+    bottom: height - stable[3],
+  };
+  const systemBars = { ...navigation, top: stable[1] };
+  const keyboard = content[3] < stable[3] ? height - content[3] : 0;
   return {
     width,
     height,
+    cutoutSpec,
     navigation,
     insets: {
       safeArea: larger(systemBars, displayCutout),
@@ -320,57 +391,126 @@ export async function viewportCheck({
   const original = mode();
   restoring('navigation mode', () => selectMode(original));
   const other = original === 'gestural' ? 'threebutton' : 'gestural';
-  const overlays = shell('cmd overlay list').split(/\s+/);
+  const overlayList = shell('cmd overlay list');
+  const overlays = overlayList.split(/\s+/);
   const modes = overlays.includes(NAVIGATION[other])
     ? [other, original]
     : [original];
   if (modes.length === 1) seen.push(`no ${other} navigation on this image`);
+
+  // The cutouts: the device's as found, then each one the image emulates.
+  // An emulated one replaces the skin's own, which is off meanwhile.
+  const listed = (prefix) =>
+    overlayList
+      .split('\n')
+      .map((line) => /^\s*\[(x| )\] (\S+)/.exec(line))
+      .filter((match) => match?.[2].startsWith(prefix))
+      .map((match) => ({ id: match[2], on: match[1] === 'x' }));
+  const emulated = listed(CUTOUT_EMULATION);
+  const skins = listed(DEVICE_EMULATION)
+    .filter(({ on }) => on)
+    .map(({ id }) => id);
+  const foundSpec = system()?.cutoutSpec;
+  let cutout = 'device';
+  const setCutout = async (wanted) => {
+    if (wanted === cutout) return;
+    put('system', 'user_rotation', 0);
+    const before = system()?.cutoutSpec;
+    // One shell, the new shape first: the emulated shapes are not all in
+    // one overlay category, so each other one is turned off by name.
+    shell(
+      (wanted === 'device'
+        ? [
+            ...skins.map((id) => `enable ${id}`),
+            ...emulated.map(
+              ({ id, on }) => `${on ? 'enable' : 'disable'} ${id}`,
+            ),
+          ]
+        : [
+            `enable ${wanted}`,
+            ...emulated
+              .filter(({ id }) => id !== wanted)
+              .map(({ id }) => `disable ${id}`),
+            ...skins.map((id) => `disable ${id}`),
+          ]
+      )
+        .map((command) => `cmd overlay ${command}`)
+        .join('; '),
+    );
+    cutout = wanted;
+    await until(
+      `cutout ${wanted.replace(CUTOUT_EMULATION, '')} applied`,
+      () => {
+        const spec = system()?.cutoutSpec;
+        return wanted === 'device' ? spec === foundSpec : spec !== before;
+      },
+      15000,
+    );
+  };
+  restoring('cutout', () => setCutout('device'));
+  const cutouts = [
+    'device',
+    ...emulated.filter(({ on }) => !on).map(({ id }) => id),
+  ];
+
   const pid = shell(`pidof ${app.id}`).trim();
   for (const navigationMode of modes) {
+    await setCutout('device');
     await navigate(navigationMode);
-    for (const [rotation, name] of [
-      [0, 'portrait'],
-      [1, 'landscape'],
-      [3, 'landscape reversed'],
-    ]) {
-      put('system', 'user_rotation', rotation);
-      const landscape = rotation !== 0;
-      const state = await agree(
-        `${navigationMode} ${name}: viewport matches the display`,
-        navigationMode,
-        ({ width, height, insets }) =>
-          width > height !== landscape
-            ? `display ${width}x${height}`
-            : // A phone app has its status bar: the theme is not fullscreen.
-              insets.systemBars.top === 0
-              ? 'no status bar'
-              : undefined,
-      );
-      expect(
-        shell(`pidof ${app.id}`).trim() === pid,
-        'the probe process restarted',
-      );
-      note(`${navigationMode} ${name}`, state);
-      if (rotation === 0) {
-        // The gesture kinds follow the mode: gestures take the sides and
-        // the handle takes no taps; three buttons take taps and no sides.
-        const { insets } = await app.step('viewport');
-        const kinds = `systemGestures ${show(insets.systemGestures)}, tappableElement ${show(insets.tappableElement)}, navigationBars ${show(insets.navigationBars)}`;
-        expect(
-          navigationMode === 'gestural'
-            ? insets.systemGestures.left > 0 &&
-                insets.systemGestures.right > 0 &&
-                insets.tappableElement.bottom === 0
-            : insets.navigationBars.bottom > 0 &&
-                insets.tappableElement.bottom > 0 &&
-                insets.systemGestures.left === 0,
-          `${navigationMode}: ${kinds}`,
+    for (const shape of cutouts) {
+      await setCutout(shape);
+      const states = [];
+      for (const [rotation, name] of [
+        [0, 'portrait'],
+        [1, 'landscape'],
+        [3, 'landscape reversed'],
+      ]) {
+        put('system', 'user_rotation', rotation);
+        const landscape = rotation !== 0;
+        const label = `${navigationMode} ${shape.replace(CUTOUT_EMULATION, '')} ${name}`;
+        const state = await agree(
+          `${label}: viewport matches the display`,
+          navigationMode,
+          ({ width, height, insets }) =>
+            width > height !== landscape
+              ? `display ${width}x${height}`
+              : // A phone app has its status bar: the theme is not fullscreen.
+                insets.systemBars.top === 0
+                ? 'no status bar'
+                : undefined,
         );
-        seen.push(`${navigationMode} kinds (units): ${kinds}`);
+        expect(
+          shell(`pidof ${app.id}`).trim() === pid,
+          'the probe process restarted',
+        );
+        states.push(
+          `${name} bars ${show(state.insets.systemBars)} cutout ${show(state.insets.displayCutout)}`,
+        );
+        if (rotation === 0 && shape === 'device') {
+          // The gesture kinds follow the mode: gestures take the sides and
+          // the handle takes no taps; three buttons take taps and no sides.
+          const { insets } = await app.step('viewport');
+          const kinds = `systemGestures ${show(insets.systemGestures)}, tappableElement ${show(insets.tappableElement)}, navigationBars ${show(insets.navigationBars)}`;
+          expect(
+            navigationMode === 'gestural'
+              ? insets.systemGestures.left > 0 &&
+                  insets.systemGestures.right > 0 &&
+                  insets.tappableElement.bottom === 0
+              : insets.navigationBars.bottom > 0 &&
+                  insets.tappableElement.bottom > 0 &&
+                  insets.systemGestures.left === 0,
+            `${navigationMode}: ${kinds}`,
+          );
+          seen.push(`${navigationMode} kinds (units): ${kinds}`);
+        }
       }
+      seen.push(
+        `${navigationMode} ${shape.replace(CUTOUT_EMULATION, '')}: ${states.join(', ')}`,
+      );
     }
     put('system', 'user_rotation', 0);
   }
+  await setCutout('device');
 
   // The keyboard: reported once, as an inset, with the window its full size.
   put('secure', 'show_ime_with_hard_keyboard', 1);
@@ -403,7 +543,152 @@ export async function viewportCheck({
     insets.ime.bottom > 0 ? 'keyboard still up' : undefined,
   );
   const hidden = await timing('keyboard hidden');
-  return `top right bottom left, px. ${seen.join('; ')}; keyboard ${open.insets.ime.bottom}px from the bottom of a ${open.height}px window, counted once, animated ${shown} ms up and ${hidden} ms down`;
+  const form = await keyboardField({
+    emulator,
+    app,
+    until,
+    expect,
+    restoring,
+    system,
+  });
+  return `top right bottom left, px. ${seen.join('; ')}; keyboard ${open.insets.ime.bottom}px from the bottom of a ${open.height}px window, counted once, animated ${shown} ms up and ${hidden} ms down; ${form}`;
+}
+
+/**
+ * The keyboard over a form, end to end, as a user meets it: a tap on the
+ * last field of a `Screen` (in the bottom third, where the keyboard rises)
+ * raises the keyboard, and the screen moves the field up with it until the
+ * field's band lies wholly above the keyboard, below the status bar. A tap
+ * on the screen's empty space puts the keyboard down and the screen back;
+ * after a second tap on the field, `dismissKeyboard()` puts it down too.
+ */
+async function keyboardField({
+  emulator,
+  app,
+  until,
+  expect,
+  restoring,
+  system,
+}) {
+  restoring('keyboard field', () =>
+    app.attempt('keyboardField', { show: '0' }),
+  );
+  const form = await app.step('keyboardField', { show: '1' });
+  const display = system();
+  const px = (value) => Math.round(value * form.scale);
+  const laid = {
+    left: px(form.band.x),
+    top: px(form.band.y),
+    right: px(form.band.x + form.band.width),
+    bottom: px(form.band.y + form.band.height),
+  };
+  const all = { left: 0, top: 0, right: display.width, bottom: display.height };
+  const where = (box) => `${box.left},${box.top} to ${box.right},${box.bottom}`;
+  expect(
+    laid.top >= (display.height * 2) / 3,
+    `the field's band is laid out at ${where(laid)} px: not in the bottom third of ${display.height}`,
+  );
+  /** The band is drawn where the screen laid it out (no keyboard). */
+  const inPlace = () => {
+    const band = find(capture(emulator), FIELD_BAND, all);
+    expect(
+      EDGES.every((edge) => near(band[edge], laid[edge], 2)),
+      `band drawn at ${where(band)} px, laid out at ${where(laid)}`,
+    );
+    return true;
+  };
+  await until('the keyboard-field screen is drawn', inPlace, 15000);
+  const tapField = () =>
+    emulator.shell(
+      `input tap ${px(form.field.x + form.field.width / 2)} ${px(form.field.y + form.field.height / 2)}`,
+    );
+  /** The system shows the keyboard and the scene reads the same height. */
+  const keyboardUp = (what) =>
+    until(
+      what,
+      async () => {
+        const now = system();
+        expect(now.insets.ime.bottom > 0, 'the system shows no keyboard');
+        const { keyboard } = await app.step('viewport');
+        expect(
+          near(px(keyboard.height), now.insets.ime.bottom, 1),
+          `keyboard() ${px(keyboard.height)} px, system ${now.insets.ime.bottom}`,
+        );
+        return now;
+      },
+      15000,
+    );
+  const keyboardDown = (what) =>
+    until(
+      what,
+      async () => {
+        expect(
+          system().insets.ime.bottom === 0,
+          'the system still shows the keyboard',
+        );
+        const { keyboard } = await app.step('viewport');
+        expect(keyboard.height === 0, `keyboard() ${keyboard.height}`);
+        return true;
+      },
+      15000,
+    );
+
+  tapField();
+  const up = await keyboardUp('a tap on the field raised the keyboard');
+  expect(
+    laid.bottom > up.height - up.insets.ime.bottom,
+    `the band ends at ${laid.bottom} px, above the keyboard at ${up.height - up.insets.ime.bottom}: nothing to avoid`,
+  );
+  // The field's bottom below the band's top, and the room Screen keeps
+  // between the focused element and the keyboard (16 units).
+  const fieldEnd = px(form.field.y + form.field.height - form.band.y);
+  const margin = px(16);
+  // Once the screen has stopped moving: every row of the band above the
+  // keyboard, and the field 16 units above it.
+  let last;
+  const moved = await until(
+    'the field band wholly above the keyboard',
+    () => {
+      const now = system();
+      const top = now.height - now.insets.ime.bottom;
+      const band = find(capture(emulator), FIELD_BAND, { ...all, bottom: top });
+      const still = last && EDGES.every((edge) => band[edge] === last[edge]);
+      last = band;
+      expect(still, `band drawn at ${where(band)} px: still moving`);
+      expect(
+        band.count > 0 &&
+          near(band.bottom - band.top, laid.bottom - laid.top, 2) &&
+          near(band.right - band.left, laid.right - laid.left, 2),
+        `band drawn at ${where(band)} px above the keyboard at ${top}: ${laid.bottom - laid.top} px tall when whole`,
+      );
+      expect(
+        band.top >= now.insets.safeArea.top,
+        `band at ${band.top} px, under the status bar (${now.insets.safeArea.top})`,
+      );
+      const gap = top - (band.top + fieldEnd);
+      expect(
+        near(gap, margin, 3),
+        `the field ends ${gap} px above the keyboard at ${top}, not ${margin} (16 units)`,
+      );
+      return { ...band, keyboard: top, gap };
+    },
+    10000,
+  );
+
+  // A quarter of the way down: the screen's empty space, above the field.
+  emulator.shell(
+    `input tap ${Math.round(display.width / 2)} ${Math.round(display.height / 4)}`,
+  );
+  await keyboardDown('a tap on the empty screen put the keyboard down');
+  await until('the screen moved back', inPlace, 10000);
+
+  tapField();
+  await keyboardUp('a second tap on the field raised the keyboard');
+  await app.step('dismissKeyboard');
+  await keyboardDown('dismissKeyboard() put the keyboard down');
+  await until('the screen moved back after dismissKeyboard()', inPlace, 10000);
+  await app.step('keyboardField', { show: '0' });
+  return `field band ${laid.top}-${laid.bottom} px moved to ${moved.top}-${moved.bottom} px, the field ${moved.gap} px above the keyboard at ${moved.keyboard} px; down on a tap outside and on dismissKeyboard()`;
 }
 
 /** An activity configuration change either remounts the scene or relays it out. */

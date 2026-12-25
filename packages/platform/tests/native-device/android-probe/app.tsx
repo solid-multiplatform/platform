@@ -8,14 +8,31 @@
 // manifest and the provider behind it.
 import { mountMobileScene } from './mobile-scene';
 import { Application, File, knownFolders } from '@nativescript/core';
+import { createSignal, onCleanup, Show } from 'solid-js';
 import {
   Config,
   createRenderer,
   type BackDispatcher,
   displayInfo,
   displayRefreshRate,
+  type ElementNode,
   loadFonts,
+  rootNode,
 } from '@solid-multiplatform/platform';
+import {
+  HostScope,
+  Screen,
+  Spacer,
+  Text,
+  TextField,
+} from '@solid-multiplatform/platform/app';
+import { appEntry } from '@solid-multiplatform/platform/app/entry';
+import type { EditorHost } from '@solid-multiplatform/platform/editor';
+import {
+  createScenePointer,
+  type PointerSource,
+} from '@solid-multiplatform/platform/input';
+import { dismissKeyboard } from '@solid-multiplatform/platform/keyboard';
 import {
   createAudioPlayer,
   type AudioPlayer,
@@ -69,7 +86,11 @@ import {
   bindColorScheme,
   useColorScheme,
 } from '@solid-multiplatform/platform/theme';
-import { keyboard, viewport } from '@solid-multiplatform/platform/viewport';
+import {
+  keyboard,
+  viewport,
+  windowSize,
+} from '@solid-multiplatform/platform/viewport';
 import { getDefaultPlatform } from '@solid-multiplatform/renderer/platform';
 
 declare const android: any;
@@ -167,11 +188,78 @@ let sceneMounts = 0;
 /** Idle events of every scene this process mounted, for the idle markers. */
 let sceneIdles = 0;
 
+/** The keyboard-field scene's band around its field (../android-viewport.mjs). */
+const FIELD_BAND = 0xd0307cff;
+
+/** A node's box in scene units: the probe's scenes neither scale nor rotate. */
+function boxOf(node: ElementNode) {
+  let x = 0;
+  let y = 0;
+  for (let at: ElementNode | undefined = node; at; at = at.parent) {
+    x += at.x || 0;
+    y += at.y || 0;
+  }
+  return { x, y, width: node.width, height: node.height };
+}
+
+/**
+ * A form as an app writes it: a `Screen` whose one field, in a coloured
+ * band, sits at the bottom, under where the keyboard rises. The field opens
+ * the host's editor through the app context, and the scene takes taps
+ * while this is mounted, as `startApp` wires them.
+ */
+function KeyboardField(props: {
+  host: { target?: string; keys?: EventTarget; text?: EditorHost };
+  input?: PointerSource;
+  band: (node: ElementNode) => void;
+  field: (node: ElementNode) => void;
+}) {
+  if (props.input) {
+    const pointer = createScenePointer(rootNode, {}, props.host.keys as any);
+    const disconnect = props.input.connect(pointer);
+    onCleanup(() => {
+      disconnect();
+      pointer.dispose();
+    });
+  }
+  const entry = appEntry(
+    () => (
+      <Screen>
+        <Text>Keyboard field</Text>
+        <Spacer />
+        <view ref={props.band} width={320} height={112} color={FIELD_BAND}>
+          <view x={8} y={8} width={304} height={96}>
+            <TextField
+              ref={props.field}
+              width={304}
+              height={96}
+              label="Last field"
+            />
+          </view>
+        </view>
+      </Screen>
+    ),
+    {},
+  );
+  return (
+    <HostScope.Provider
+      value={{ target: props.host.target as any, text: props.host.text }}
+    >
+      {entry.root()}
+    </HostScope.Provider>
+  );
+}
+
 export function mount(
   _plugins: unknown,
   fontRoot?: string,
   _input?: unknown,
-  host?: { target?: string; keys?: EventTarget; back?: BackDispatcher },
+  host?: {
+    target?: string;
+    keys?: EventTarget;
+    back?: BackDispatcher;
+    text?: EditorHost;
+  },
 ) {
   if (
     host?.target === 'android' &&
@@ -212,6 +300,10 @@ export function mount(
   let restoreBars: (() => void) | undefined;
   let field: any;
   let stopSession: (() => void) | undefined;
+  // The keyboard-field scene, shown in place of the probe's own.
+  const [fieldScene, setFieldScene] = createSignal(false);
+  let fieldBand: ElementNode | undefined;
+  let fieldBox: ElementNode | undefined;
 
   const steps: Record<string, Step> = {
     boot: () => ({
@@ -304,6 +396,50 @@ export function mount(
       keyboard.hideSoftInputFromWindow(field.getWindowToken(), 0);
       field.getParent()?.removeView(field);
       return true;
+    },
+    // A Screen with a field at the bottom in place of the probe's scene
+    // (show=1), or the probe's scene back (show=0). Returns where the layout
+    // put the field and its band, in scene units, before any keyboard.
+    keyboardField: async (args) => {
+      fieldBand = fieldBox = undefined;
+      setFieldScene(args.show === '1');
+      if (args.show !== '1') return false;
+      let last = '';
+      for (let n = 0; n < 100; n++) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        if (!fieldBand || !fieldBox || !(fieldBand.y > 0)) continue;
+        const now = JSON.stringify([boxOf(fieldBand), boxOf(fieldBox)]);
+        if (now === last)
+          return {
+            scale: windowSize().scale,
+            band: boxOf(fieldBand),
+            field: boxOf(fieldBox),
+          };
+        last = now;
+      }
+      throw new Error('the keyboard-field scene was not laid out');
+    },
+    dismissKeyboard: () => {
+      dismissKeyboard();
+      return true;
+    },
+    // A rect in scene units left to the app's own swipes (none without
+    // `x`); returns the scene's pixels per unit.
+    systemGestures: async (args) => {
+      const port = await loadService('systemGestures');
+      port.exclude(
+        args.x === undefined
+          ? []
+          : [
+              {
+                x: Number(args.x),
+                y: Number(args.y),
+                width: Number(args.width),
+                height: Number(args.height),
+              },
+            ],
+      );
+      return windowSize().scale;
     },
     keepAwake: async (args) => {
       await device.keepAwake(args.on === '1');
@@ -833,16 +969,32 @@ export function mount(
   // the driver finds both in a screenshot. Numbers, not "#rrggbbaa": the
   // generated webpack configuration does not convert colour strings.
   const dispose = render(() => (
-    <view
-      width={viewport().width}
-      height={viewport().height}
-      color={0x101820ff}
+    <Show
+      when={fieldScene()}
+      fallback={
+        <view
+          width={viewport().width}
+          height={viewport().height}
+          color={0x101820ff}
+        >
+          <SafeArea mode="margin" style={{ color: 0x1f6f5cff }} />
+          <text
+            x={48}
+            y={viewport().insets.safeArea.top + 48}
+            color={0xffffffff}
+          >
+            Android service probe
+          </text>
+        </view>
+      }
     >
-      <SafeArea mode="margin" style={{ color: 0x1f6f5cff }} />
-      <text x={48} y={viewport().insets.safeArea.top + 48} color={0xffffffff}>
-        Android service probe
-      </text>
-    </view>
+      <KeyboardField
+        host={host ?? {}}
+        input={_input as PointerSource | undefined}
+        band={(node) => (fieldBand = node)}
+        field={(node) => (fieldBox = node)}
+      />
+    </Show>
   ));
   return () => {
     stopLinks();

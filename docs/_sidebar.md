@@ -26,6 +26,7 @@
   - [Showing and hiding](/flow/show_hide.md)
   - [Screen resolution](/essentials/screen_resolution.md)
   - [System bars and insets](/essentials/system-bars.md)
+  - [Insets, the keyboard and safe areas](/essentials/insets.md)
   - [Task scheduler](/essentials/taskscheduler.md)
 - Primitives
   - [Overlays](/primitives/overlays.md)
