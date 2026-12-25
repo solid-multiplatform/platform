@@ -510,6 +510,20 @@ export const speechSynthesisApi = (): SpeechSynthesis | undefined =>
     : undefined;
 
 /**
+ * The utterances the browser has, with what resolves each. Chrome may
+ * collect one that nothing refers to and never send its `end`, and an old
+ * browser sends no event for what `cancel()` drops.
+ */
+const utterances = new Map<SpeechSynthesisUtterance, () => void>();
+
+/** Cancels speech, unless there is none: an idle engine is left alone. */
+function silence(synth: SpeechSynthesis): void {
+  if (!synth.speaking && !synth.pending && utterances.size === 0) return;
+  synth.cancel();
+  for (const cutOff of Array.from(utterances.values())) cutOff();
+}
+
+/**
  * The browser's speech synthesis. An utterance cut off by `cancel()` or an
  * interrupting phrase resolves; a `network` failure is transient. A browser
  * cannot tell whether a screen reader runs: no `active`.
@@ -518,7 +532,7 @@ export const speech: SpeechPort = {
   speak(text, { lang, voice, interrupt = true } = {}) {
     const synth = speechSynthesisApi();
     if (synth === undefined) return Promise.resolve();
-    if (interrupt) synth.cancel();
+    if (interrupt) silence(synth);
     return new Promise<void>((resolve, reject) => {
       const utterance = new SpeechSynthesisUtterance(text);
       if (lang !== undefined) utterance.lang = lang;
@@ -527,12 +541,18 @@ export const speech: SpeechPort = {
         const chosen = voices.find((each) => each.name === voice) ?? voices[0];
         if (chosen) utterance.voice = chosen;
       }
-      utterance.onend = () => resolve();
+      const done = () => {
+        utterances.delete(utterance);
+        resolve();
+      };
+      utterances.set(utterance, done);
+      utterance.onend = done;
       utterance.onerror = (event) => {
         if (event.error === 'interrupted' || event.error === 'canceled') {
-          resolve();
+          done();
           return;
         }
+        utterances.delete(utterance);
         reject(
           Object.assign(new Error(`Speech synthesis error: ${event.error}`), {
             transient: event.error === 'network',
@@ -543,6 +563,7 @@ export const speech: SpeechPort = {
     });
   },
   cancel() {
-    speechSynthesisApi()?.cancel();
+    const synth = speechSynthesisApi();
+    if (synth) silence(synth);
   },
 };

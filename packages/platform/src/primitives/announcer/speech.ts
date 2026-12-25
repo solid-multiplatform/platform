@@ -203,8 +203,8 @@ function speakSeries(
   lang: string,
   voice?: string,
   root = true,
-  // Whether the root series has said nothing yet: its first phrase cuts off
-  // whatever was being said, the rest queue after it.
+  // Whether the next phrase is the root series' first and cuts off whatever
+  // was being said; the rest queue after it.
   said = { first: true },
 ): SeriesResult {
   const remainingPhrases = flattenStrings(
@@ -339,8 +339,12 @@ export default function (
   aria: boolean,
   lang: string = 'en-US',
   voice?: string,
+  // False: said after what a screen reader still says of an earlier series.
+  interrupt = true,
 ) {
   currentSeries?.cancel();
-  currentSeries = speakSeries(toSpeak, aria, lang, voice);
+  currentSeries = speakSeries(toSpeak, aria, lang, voice, true, {
+    first: interrupt,
+  });
   return currentSeries;
 }

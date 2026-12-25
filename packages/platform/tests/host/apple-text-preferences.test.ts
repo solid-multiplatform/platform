@@ -1,9 +1,8 @@
 // The Apple launchers install the `preferences` service, which the app's
 // `mountApp` binds: the user's text size and Increase Contrast reach
 // `useTextScale` and `useHighContrast` from the app's start, follow a
-// change, and are no longer observed when the app stops. Before the
-// launchers set them, and before that nothing did: text stayed at its
-// design size whatever the user chose.
+// change, and are no longer observed when the app stops. Before any host read
+// them, text stayed at its design size whatever the user chose.
 import { afterEach, expect, it, vi } from 'vitest';
 import { runAppleTV } from '../../hosts/apple-tv/index.mjs';
 import { runIOS } from '../../hosts/ios/index.mjs';

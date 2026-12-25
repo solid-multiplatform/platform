@@ -166,7 +166,13 @@ const probes: { [K in ServiceName]?: Probe<K> } = {
 
   preferences: {
     skip: notWebKit("Playwright's reduced-motion emulation"),
-    twin: { get: () => ({}), subscribe: () => () => {} },
+    // Reads the setting, and does not tell of a change.
+    twin: {
+      get: () => ({
+        reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      }),
+      subscribe: () => () => {},
+    },
     async run(port) {
       // Through the binding every app gets from `mountApp`: the framework's
       // own signals follow the system while the page runs.

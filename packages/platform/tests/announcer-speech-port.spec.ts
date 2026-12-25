@@ -2,6 +2,7 @@
 // browser global: on a host without `window` (the desktop runtime, Roku) it
 // is silent instead of throwing a ReferenceError out of the focus effect.
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ElementNode } from '@solid-multiplatform/platform';
 import { Announcer } from '../src/primitives/announcer/announcer.ts';
 import type { SpeechOptions, SpeechPort } from '../src/sdk/a11y.ts';
 import { installServices } from '../src/sdk/registry.ts';
@@ -81,5 +82,43 @@ describe('Announcer and the speech service', () => {
     Announcer.speak('First');
     Announcer.speak('Second');
     expect(port.cancel).toHaveBeenCalled();
+  });
+
+  // TalkBack and VoiceOver take a phrase and are still saying it when
+  // `speak` has resolved, so its series is over by then.
+  it('an appended phrase does not cut off what a screen reader is saying', async () => {
+    Announcer.setupTimers();
+    const { port, said } = fakeSpeech();
+    await Announcer.speak('First').series;
+    await Announcer.speak('Second', { append: true }).series;
+    expect(said.map(([text, options]) => [text, options?.interrupt])).toEqual([
+      ['First', true],
+      ['Second', false],
+    ]);
+    expect(port.cancel).not.toHaveBeenCalled();
+    await Announcer.speak('Third').series;
+    expect(said.at(-1)).toMatchObject(['Third', { interrupt: true }]);
+  });
+
+  it('the focus announced after a notification does not cut it off', async () => {
+    Announcer.setupTimers({ focusDebounce: 0 });
+    const { said } = fakeSpeech();
+    const focused = { announce: 'Play' } as unknown as ElementNode;
+    const refresh = vi
+      .spyOn(Announcer, 'refresh')
+      .mockImplementation(() => Announcer.onFocusChange!([focused]));
+    try {
+      await Announcer.speak('Saved', { notification: true }).series;
+      await vi.waitFor(() => expect(said).toHaveLength(2));
+    } finally {
+      refresh.mockRestore();
+    }
+    expect(said.map(([text, options]) => [text, options?.interrupt])).toEqual([
+      ['Saved', true],
+      ['Play', false],
+    ]);
+    // The next one interrupts again.
+    await Announcer.speak('Next').series;
+    expect(said.at(-1)).toMatchObject(['Next', { interrupt: true }]);
   });
 });

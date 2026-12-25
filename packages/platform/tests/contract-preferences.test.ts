@@ -278,7 +278,69 @@ v.describe('the web provider', () => {
     webSpeech.cancel();
     v.expect(webSpeech.active).toBeUndefined();
   });
+
+  v.it(
+    'speech: a phrase cut off resolves, whatever the browser says',
+    async () => {
+      const engine = browserSpeech();
+      // Nothing is being said: there is nothing to cancel.
+      const first = webSpeech.speak('First', { lang: 'de-DE' });
+      v.expect(engine.cancels()).toBe(0);
+      const queued = webSpeech.speak('Queued', { interrupt: false });
+      v.expect(engine.queue.map((each) => each.text)).toEqual([
+        'First',
+        'Queued',
+      ]);
+      v.expect(engine.queue[0]!.lang).toBe('de-DE');
+      // An old engine drops its queue and sends no event for it.
+      const second = webSpeech.speak('Second');
+      await v.expect(first).resolves.toBeUndefined();
+      await v.expect(queued).resolves.toBeUndefined();
+      v.expect(engine.cancels()).toBe(1);
+      v.expect(engine.queue.map((each) => each.text)).toEqual(['Second']);
+      webSpeech.cancel();
+      await v.expect(second).resolves.toBeUndefined();
+      // Said to the end: the browser's own event.
+      const third = webSpeech.speak('Third');
+      engine.queue[0]!.onend!();
+      await v.expect(third).resolves.toBeUndefined();
+    },
+  );
 });
+
+/** Speech synthesis that queues, and sends no event for what it drops. */
+function browserSpeech() {
+  interface Utterance {
+    text: string;
+    lang: string;
+    onend?: () => void;
+    onerror?: (event: { error: string }) => void;
+  }
+  const queue: Utterance[] = [];
+  let cancels = 0;
+  vi.stubGlobal(
+    'SpeechSynthesisUtterance',
+    class {
+      lang = '';
+      constructor(public text: string) {}
+    },
+  );
+  vi.stubGlobal('speechSynthesis', {
+    get speaking() {
+      return queue.length > 0;
+    },
+    get pending() {
+      return queue.length > 1;
+    },
+    speak: (utterance: Utterance) => queue.push(utterance),
+    cancel() {
+      cancels++;
+      queue.length = 0;
+    },
+    getVoices: () => [],
+  });
+  return { queue, cancels: () => cancels };
+}
 
 // ---- Android ----
 
