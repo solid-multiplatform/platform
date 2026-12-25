@@ -23,7 +23,9 @@
 //
 // `--pip-loop <rounds>` runs only picture-in-picture, entered and left
 // through the player that many times; each time the full scene must be on
-// screen within 500 ms of the task leaving the pinned mode.
+// screen within 500 ms of the task leaving the pinned mode, with the clip at
+// its node's place and size. The 500 ms is wall-clock time that includes the
+// system's expand animation: it grows with the load of the machine.
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   copyFileSync,
@@ -373,7 +375,7 @@ async function drive({ serial, app, out, form, rounds }) {
     if (rounds > 0) {
       // Only enterPip and exitPip, `rounds` times: the scene must be back
       // at full size within 500 ms of the task leaving the pinned mode.
-      await until(
+      const { scene } = await until(
         () => (failure()?.scene ? read() : undefined),
         60000,
         'the scene',
@@ -396,7 +398,12 @@ async function drive({ serial, app, out, form, rounds }) {
           'the task to leave the pinned mode',
           100,
         );
-        waits.push((await fullScene('back-' + round)).waited);
+        const back = await fullScene('back-' + round);
+        waits.push(back.waited);
+        // Laid out for the full window, not the small one's scene scaled
+        // up (which is red at both edges too): the clip is at the node's
+        // place and size, in its hole.
+        inScene(back, scene, 'back-' + round);
       }
       const slow = waits.filter((ms) => ms > 500).length;
       writeFileSync(
