@@ -194,6 +194,9 @@ test('show, hide and show again mid-animation ends with the field above the keyb
     field.setFocus();
     await settle();
     const layer = column.parent!;
+    // Where the layer is drawn this frame: `layer.y` reads where a running
+    // animation lands (core-engine-04, flipped in layout-u01).
+    const drawnY = () => (layer.lng as unknown as { y: number }).y;
     const rest = field.lng.getWorldBounds!();
     // Long enough that two frames stay inside it on a loaded machine.
     const animation = { duration: 1500, easing: 'linear' };
@@ -201,14 +204,14 @@ test('show, hide and show again mid-animation ends with the field above the keyb
     updateViewport({ ...phone, keyboard: { height: 336, animation } });
     await frame();
     await frame();
-    const up = layer.y;
+    const up = drawnY();
     expect(up).toBeLessThan(0);
     updateViewport({ ...phone, keyboard: { height: 0, animation } });
     await frame();
     await frame();
     // On its way back: the layer is neither at rest nor where the show sent it.
-    expect(layer.y).toBeLessThan(0);
-    expect(layer.y).toBeGreaterThan(-336);
+    expect(drawnY()).toBeLessThan(0);
+    expect(drawnY()).toBeGreaterThan(-336);
     updateViewport({ ...phone, keyboard: { height: 336, animation } });
     expect(animate).toHaveBeenCalledTimes(3);
     await animate.mock.results[2]!.value.waitUntilStopped();

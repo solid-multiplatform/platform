@@ -6,6 +6,7 @@ import {
 import { normalizeBoundsMargin, type BoundsMargin } from './common/types.js';
 import type { PlatformConstructor } from './platform/Platform.js';
 import type { Inspector, InspectorOptions } from './inspector/Inspector.js';
+import { BUSY_UPLOAD_PIXELS } from './core/textures/Uploader.js';
 
 /** Texture memory thresholds (1.10 TextureMemoryManagerSettings); used from phase 3. */
 export interface TextureMemorySettings {
@@ -15,6 +16,13 @@ export interface TextureMemorySettings {
   debugLogging: boolean;
   baselineMemoryAllocation: number;
   doNotExceedCriticalThreshold: boolean;
+  /**
+   * Decoded images waiting for upload, in bytes, above which no new image
+   * load starts (they resume as uploads drain the backlog). 0 (the
+   * default): min(32 MB, criticalThreshold / 4), 32 MB with the thresholds
+   * off.
+   */
+  decodedBacklogBytes: number;
 }
 
 export type { TextBaselineMode } from './core/text/TextLayout.js';
@@ -53,8 +61,19 @@ export interface RendererRuntimeSettings {
    * in ms; 0 (the default) samples nothing.
    */
   fpsUpdateInterval: number;
-  /** Texture upload budget per idle frame in ms (phase 3). Default 25. */
+  /**
+   * Texture upload time per idle frame in ms, at most three quarters of
+   * the frame period (12.5 ms at 60 Hz). Default 25. A frame in which
+   * something moves (an animation, or a node the walk re-placed: a drag)
+   * is busy and uploads by `busyUploadPixels` instead.
+   */
   textureProcessingTimeLimit: number;
+  /**
+   * Pixels a busy frame uploads at most; its first upload may be up to
+   * twice that, and a larger texture waits up to 8 busy frames, then goes
+   * alone. Default 262144 (512 x 512).
+   */
+  busyUploadPixels: number;
   /**
    * The DOM inspector (`Inspector` from `@solidtv/renderer/inspector`), or
    * false (the default). Built only in a build with `__enableInspector__`
@@ -160,6 +179,7 @@ const resolveTextureMemory = (
       v.baselineMemoryAllocation ?? c.baselineMemoryAllocation ?? 26e6,
     doNotExceedCriticalThreshold:
       v.doNotExceedCriticalThreshold ?? c.doNotExceedCriticalThreshold ?? false,
+    decodedBacklogBytes: v.decodedBacklogBytes ?? c.decodedBacklogBytes ?? 0,
   };
 };
 
@@ -195,6 +215,10 @@ export const runtimeSettings: { [K in RuntimeKey]: RuntimeSetting<K> } = {
     effect: APPLY_TELEMETRY,
   },
   textureProcessingTimeLimit: { resolve: (v) => positive(v, 25), effect: 0 },
+  busyUploadPixels: {
+    resolve: (v) => positive(v, BUSY_UPLOAD_PIXELS),
+    effect: 0,
+  },
   // 1.10's effects: build or tear down the inspector on a toggle, and,
   // since it reads its options only when built, build it anew for new ones.
   inspector: { resolve: (v) => v ?? false, effect: APPLY_INSPECTOR },
@@ -247,6 +271,7 @@ export function resolveSettings(
       'textureProcessingTimeLimit',
       s.textureProcessingTimeLimit,
     ),
+    busyUploadPixels: initial('busyUploadPixels', s.busyUploadPixels),
     inspector: initial('inspector', s.inspector),
     inspectorOptions: initial('inspectorOptions', s.inspectorOptions),
     textLayoutCacheSize:

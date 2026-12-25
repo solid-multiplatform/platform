@@ -40,6 +40,9 @@ function timers(t) {
   return counts;
 }
 
+/** A linear run's curve: two keys over `ms`, no speed basis. */
+const linear = (ms) => ({ key: [0, 1], a: [1, 0], v: 0, ms, loop: false });
+
 test('writes reach the render thread at the microtask commit, in write order', async (t) => {
   t.after(() => device.reset());
   const root = createElement('group');
@@ -78,7 +81,7 @@ test('an Animation is event-driven: one timer while it runs, none otherwise', as
   await microtask();
   assert.equal(counts.armed, 0, 'a node with no Animation armed a timer');
   // The model's own Animation, from a request.
-  setProp(root, 'xRequest', { serial: 1, action: 'start', from: 0, to: 100, duration: 0.2, easing: 'linear' });
+  setProp(root, 'xRequest', { serial: 1, action: 'start', from: 0, to: 100, ...linear(200) });
   await microtask();
   assert.equal(device.animations, 1);
   assert.equal(counts.live, 1, 'a running Animation has one end timer');
@@ -113,13 +116,14 @@ test('the manual render clock: values at the clock, ends in order, no timers', a
   const reports = [];
   setProp(a, 'onAlphaState', (state) => reports.push(['a', state.state]));
   setProp(b, 'onAlphaState', (state) => reports.push(['b', state.state]));
-  setProp(a, 'alphaRequest', { serial: 1, action: 'start', from: 0, to: 1, duration: 0.3, easing: 'linear' });
-  setProp(b, 'alphaRequest', { serial: 2, action: 'start', from: 1, to: 0, duration: 0.1, easing: 'outQuad' });
+  setProp(a, 'alphaRequest', { serial: 1, action: 'start', from: 0, to: 1, ...linear(300) });
+  // Three keys: half way in time, a quarter of the way to go.
+  setProp(b, 'alphaRequest', { serial: 2, action: 'start', from: 1, to: 0, key: [0, 0.5, 1], a: [1, 0.25, 0], v: 0, ms: 100, loop: false });
   await microtask();
   assert.equal(device(a).opacity, 0);
   device.advance(50);
   assert.equal(device(a).opacity, 50 / 300);
-  assert.equal(device(b).opacity, 1 - (1 - (1 - 0.5) ** 2));
+  assert.equal(device(b).opacity, 0.25);
   device.advance(250);
   await microtask();
   assert.deepEqual(reports, [['b', 'stopped'], ['a', 'stopped']]);
@@ -141,7 +145,7 @@ test('the SolidMotionGroup model: snap without an Animation, stop pins, start ta
   await microtask();
   assert.deepEqual(device(node).translation, [10, 55]);
   // A start with `from` begins there, not where the node is on screen.
-  setProp(node, 'xRequest', { serial: 2, action: 'start', from: 100, to: 200, duration: 1, easing: 'linear' });
+  setProp(node, 'xRequest', { serial: 2, action: 'start', from: 100, to: 200, ...linear(1000) });
   await microtask();
   assert.deepEqual(device(node).translation, [100, 55]);
   device.advance(250);
@@ -152,12 +156,34 @@ test('the SolidMotionGroup model: snap without an Animation, stop pins, start ta
   device.advance(500);
   assert.deepEqual(device(node).translation, [125, 55]);
   // A start without `from` takes over from the screen.
-  setProp(node, 'xRequest', { serial: 4, action: 'start', to: 25, duration: 1, easing: 'linear' });
+  setProp(node, 'xRequest', { serial: 4, action: 'start', to: 25, ...linear(1000) });
   await microtask();
   device.advance(500);
   assert.deepEqual(device(node).translation, [75, 55]);
   await macrotask();
   assert.deepEqual(reports, [], 'a snap reported a state');
+});
+
+test('a start plays its keys: to + (from - to) * a + v * b, opacity kept in 0..1, a loop repeats', async (t) => {
+  t.after(() => device.reset());
+  device.manual(0);
+  const node = createElement('SolidMotionGroup');
+  setProp(node, 'id', 's7');
+  setProp(node, 'translation', [0, 0]);
+  setProp(node, 'opacity', 0.5);
+  // A curve with a speed basis: at the middle key, half way plus 0.1 s of v.
+  setProp(node, 'xRequest', { serial: 1, action: 'start', from: 0, to: 100, key: [0, 0.5, 1], a: [1, 0.5, 0], b: [0, 0.1, 0], v: 200, ms: 400, loop: true });
+  // From the live opacity past 1 and back: the device shows 1 at the top.
+  setProp(node, 'alphaRequest', { serial: 2, action: 'start', to: 1, key: [0, 0.5, 1], a: [1, -1, 0], v: 0, ms: 400, loop: false });
+  await microtask();
+  device.advance(200);
+  assert.deepEqual(device(node).translation, [100 - 100 * 0.5 + 200 * 0.1, 0]);
+  assert.equal(device(node).opacity, 1);
+  device.advance(200);
+  assert.equal(device(node).opacity, 1);
+  // The loop starts its lap over.
+  device.advance(200);
+  assert.deepEqual(device(node).translation, [70, 0]);
 });
 
 test('the firmware quirk: an Animation restarted in the pass that stopped it never reports stopped', async (t) => {

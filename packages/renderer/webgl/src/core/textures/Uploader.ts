@@ -1,9 +1,5 @@
 import { NULL } from '../nodes/NodeFlags.js';
-import {
-  F_GL_PREMULTIPLY,
-  closeData,
-  type TextureStore,
-} from './TextureStore.js';
+import { F_GL_PREMULTIPLY, type TextureStore } from './TextureStore.js';
 import type { MemoryManager } from './MemoryManager.js';
 import type { AtlasPages } from './AtlasPages.js';
 import type { CompressedData } from './compressed.js';
@@ -37,10 +33,26 @@ export function uploadBytes(data: unknown, w: number, h: number): number {
   return ArrayBuffer.isView(data) === true ? w * h * 4 : w * h * 4 * 1.1;
 }
 
-/** While animating, an upload of more pixels than this waits (spec 9.4)... */
-export const ANIMATING_PIXELS = 500000;
-/** ...for at most this many animated frames, so a looping animation cannot starve it. */
-export const ANIMATING_WAIT = 30;
+/**
+ * Pixels a busy frame uploads at most (the busyUploadPixels default:
+ * 512 x 512); the first upload of a frame may be twice that.
+ */
+export const BUSY_UPLOAD_PIXELS = 262144;
+/**
+ * Busy frames a texture too large for any busy frame (more than twice the
+ * budget) is sent back in; then it keeps its place and goes alone.
+ */
+export const BUSY_WAIT = 8;
+
+/**
+ * The upload time of an idle frame: `limit` (textureProcessingTimeLimit),
+ * at most three quarters of the frame period (`period` 0 or less: 60 Hz),
+ * so that the uploads and the frame's own work fit one frame.
+ */
+export function idleUploadTime(limit: number, period: number): number {
+  const cap = 0.75 * (period > 0 ? period : 1000 / 60);
+  return limit < cap ? limit : cap;
+}
 
 /**
  * The sink's upload, apart so that no try/catch sits in `run` or its loop
@@ -111,13 +123,16 @@ function tryUploadCompressed(
 /**
  * Uploads decoded textures after a frame's draw (spec 9.4), so the GPU
  * works through the frame's draw calls while texImage2D copies pixels, and
- * a texture uploaded in frame N draws in frame N+1. While animating: at most
- * one upload per frame, and a larger one than 0.5 M pixels waits at the back
- * of the queue (time is 1 ms granular on device; pixels are the reliable
- * budget). Otherwise: uploads until the time limit, reading the clock once
- * per upload. The Renderer runs it on a frame with nothing to draw too (an
- * animation's delay), so that a large texture's wait counts there without a
- * draw of its own.
+ * a texture uploaded in frame N draws in frame N+1.
+ *
+ * A busy frame (something moves: an animation, a drag) uploads by pixels,
+ * not time (time is 1 ms granular on device; pixels are the reliable
+ * budget): while the frame's total stays within the budget, its first
+ * upload up to twice the budget. A texture larger than that goes to the
+ * back of the queue, so that it holds up nothing behind it, in at most
+ * BUSY_WAIT busy frames; then it keeps its place and goes alone when it
+ * reaches the front. An idle frame (nothing moved, or nothing drawn) uploads
+ * until its time is up, reading the clock once per upload.
  */
 export class Uploader {
   private readonly store: TextureStore;
@@ -130,10 +145,12 @@ export class Uploader {
   /** The sink's maxTextureSize, Infinity when unknown. */
   private readonly maxSize: number;
   /**
-   * Animated frames that sent a large texture back since the last large
+   * Busy frames that sent a large texture back since the last large
    * upload, or since the queue was last empty.
    */
   private waited = 0;
+  /** Pixels above which a texture is large: twice the last run's busy budget. */
+  private large = 2 * BUSY_UPLOAD_PIXELS;
 
   /**
    * `requestFrame` asks for the frame that carries on with what a run left
@@ -179,10 +196,11 @@ export class Uploader {
   }
 
   /**
-   * Upload within the frame's budget; returns how many uploads ran (a
-   * texture failed for good counts as one).
+   * Upload within the frame's budget: `busyPixels` pixels in a busy frame,
+   * `timeLimit` ms otherwise (idleUploadTime). Returns how many uploads ran
+   * (a texture failed for good counts as one).
    */
-  run(animating: boolean, timeLimit: number): number {
+  run(busy: boolean, timeLimit: number, busyPixels: number): number {
     const store = this.store;
     // Nothing decoded: no clock read (the common frame).
     if (store.decodedCount === 0) {
@@ -195,9 +213,10 @@ export class Uploader {
       }
       return 0;
     }
+    this.large = 2 * busyPixels;
     let uploaded = 0;
-    if (animating === true) {
-      uploaded = this.runAnimating();
+    if (busy === true) {
+      uploaded = this.runBusy(busyPixels);
     } else {
       const start = this.now();
       for (;;) {
@@ -234,41 +253,61 @@ export class Uploader {
     const store = this.store;
     let rec = store.nextDecoded();
     while (rec !== NULL) {
-      closeData(store.data[rec]);
-      store.data[rec] = null;
+      store.closeDecoded(rec);
       rec = store.nextDecoded();
     }
   }
 
   /**
-   * One upload at most: the first decoded texture within ANIMATING_PIXELS.
-   * A larger one goes to the back of the queue, so that it holds up nothing
-   * behind it; a frame that sends one back counts a wait, and after
-   * ANIMATING_WAIT of them the next one goes, whatever its size.
+   * A busy frame: uploads while the frame's pixels stay within `budget`,
+   * the first one up to twice it. One that does not fit waits for the next
+   * frame, at the front; one too large for any busy frame goes to the back,
+   * a frame that sends one back counts a wait, and after BUSY_WAIT of them
+   * it stays where it is and goes alone once it reaches the front.
    */
-  private runAnimating(): number {
+  private runBusy(budget: number): number {
     const store = this.store;
-    const holdLarge = this.waited < ANIMATING_WAIT;
-    let held = 0;
-    let rec = store.peekDecoded();
-    while (
-      rec !== NULL &&
-      holdLarge === true &&
-      store.w[rec]! * store.h[rec]! > ANIMATING_PIXELS
-    ) {
+    const large = this.large;
+    let pixels = 0;
+    let uploaded = 0;
+    let sentBack = 0;
+    for (;;) {
+      if (uploaded > 0 && this.held() === true) {
+        break;
+      }
+      const rec = store.peekDecoded();
+      if (rec === NULL) {
+        break;
+      }
+      const size = store.w[rec]! * store.h[rec]!;
+      if (uploaded === 0 ? size <= large : pixels + size <= budget) {
+        store.nextDecoded();
+        this.upload(rec);
+        uploaded++;
+        pixels += size;
+        continue;
+      }
+      if (size <= large || this.waited >= BUSY_WAIT) {
+        // First in the next busy frame; a large one whose wait is over goes
+        // now when the frame has uploaded nothing else.
+        if (uploaded === 0) {
+          store.nextDecoded();
+          this.upload(rec);
+          uploaded++;
+        }
+        break;
+      }
       store.rotateDecoded();
-      held++;
-      rec = held < store.decodedCount ? store.peekDecoded() : NULL;
+      sentBack++;
+      // Everything left is large: nothing more goes this frame.
+      if (sentBack >= store.decodedCount) {
+        break;
+      }
     }
-    if (held > 0) {
+    if (sentBack > 0) {
       this.waited++;
     }
-    if (rec === NULL) {
-      return 0;
-    }
-    store.nextDecoded();
-    this.upload(rec);
-    return 1;
+    return uploaded;
   }
 
   /**
@@ -292,8 +331,8 @@ export class Uploader {
       );
       return;
     }
-    // A large upload, idle or animated, starts the next one's wait afresh.
-    if (w * h > ANIMATING_PIXELS) {
+    // A large upload, idle or busy, starts the next one's wait afresh.
+    if (w * h > this.large) {
       this.waited = 0;
     }
     if (
