@@ -58,12 +58,15 @@ export const F_MOUNT_X = 22;
 export const F_MOUNT_Y = 23;
 export const F_PIVOT_X = 24;
 export const F_PIVOT_Y = 25;
+/** The visual offset (scene contract `translateX`/`translateY`), read by composeWorld. */
+export const F_TRANSLATE_X = 26;
+export const F_TRANSLATE_Y = 27;
 /**
  * The f64 slots in use, 0 to F_FIELDS - 1; the rest of the stride is unused
  * (a power-of-two stride keeps records aligned). A new field takes slot
  * F_FIELDS and bumps it (NodeLayout.test.ts checks the offsets are dense).
  */
-export const F_FIELDS = 26;
+export const F_FIELDS = 28;
 
 /** 32-bit words per node in the `NodeStore.i32` / `u32` / `f32` buffer. */
 export const I_STRIDE = 32;
