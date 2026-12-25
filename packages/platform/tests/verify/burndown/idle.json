@@ -3,7 +3,8 @@
   "kind": "idle",
   "entries": [
     {"key":"marquee@canvas:idle:packages/renderer/canvas/src/core/platforms/web/WebPlatform.ts","owner":"motion","finding":"primitives-14"},
-    {"key":"marquee@roku:idle:packages/renderer/roku/frame-clock.ts","owner":"motion","finding":"primitives-14"},
+    {"key":"marquee@roku:idle:packages/renderer/roku/motion/flight.ts","owner":"motion","finding":"primitives-14"},
+    {"key":"marquee@roku:idle:packages/renderer/tests/fakes/roku-sdk.mjs","owner":"motion","finding":"primitives-14"},
     {"key":"marquee@webgl:idle:packages/renderer/webgl/src/platform/WebPlatform.ts","owner":"motion","finding":"primitives-14"}
   ]
 }
