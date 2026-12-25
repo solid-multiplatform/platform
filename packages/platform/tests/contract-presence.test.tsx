@@ -9,6 +9,10 @@ import { renderer } from './setup.js';
 const frame = () =>
   new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
+/** Where the backend has the node now: the element reads its targets. */
+const live = (node: ElementNode) =>
+  node.lng as unknown as { alpha: number; translateY: number };
+
 test('Presence forwards its ref and keeps child state through an interrupted exit', async () => {
   const [open, setOpen] = createSignal(false);
   const onExited = vi.fn();
@@ -40,8 +44,8 @@ test('Presence forwards its ref and keeps child state through an interrupted exi
     const first = panel;
     expect(first.width).toBe(400);
     expect(first.children).toHaveLength(1);
-    await vi.waitFor(() => expect(first.alpha).toBe(1));
-    expect(first.translateY).toBe(0);
+    await vi.waitFor(() => expect(live(first).alpha).toBe(1));
+    expect(live(first).translateY).toBe(0);
 
     setOpen(false);
     expect(parent.children).toContain(first);
@@ -50,8 +54,8 @@ test('Presence forwards its ref and keeps child state through an interrupted exi
     expect(panel).toBe(first);
     expect(parent.children).toHaveLength(1);
     await vi.waitFor(() => {
-      expect(first.alpha).toBe(1);
-      expect(first.translateY).toBe(0);
+      expect(live(first).alpha).toBe(1);
+      expect(live(first).translateY).toBe(0);
     });
     expect(onExited).not.toHaveBeenCalled();
 
@@ -107,13 +111,13 @@ test('a slide in a flex Column lands where layout puts it (motion-core-06)', asy
     view.setOpen(true);
     const panel = view.panel();
     // Hidden until it enters, after layout.
-    expect(panel.alpha).toBe(0);
-    await vi.waitFor(() => expect(panel.translateY).toBeGreaterThan(0));
+    expect(live(panel).alpha).toBe(0);
+    await vi.waitFor(() => expect(live(panel).translateY).toBeGreaterThan(0));
     // Layout's y, from the first frame of the enter: the slide is an offset.
     expect(panel.y).toBe(110);
     await vi.waitFor(() => {
-      expect(panel.alpha).toBe(1);
-      expect(panel.translateY).toBe(0);
+      expect(live(panel).alpha).toBe(1);
+      expect(live(panel).translateY).toBe(0);
     });
     expect(panel.y).toBe(110);
     expect(panel.lng.absY).toBe(view.column().lng.absY + 110);
@@ -133,20 +137,20 @@ test('layout that moves an entering slide moves its target with it', async () =>
     view.setOpen(true);
     const panel = view.panel();
     await vi.waitFor(() => {
-      expect(panel.translateY).toBeGreaterThan(0);
-      expect(panel.translateY).toBeLessThan(35);
+      expect(live(panel).translateY).toBeGreaterThan(0);
+      expect(live(panel).translateY).toBeLessThan(35);
     });
-    const before = panel.translateY as number;
+    const before = live(panel).translateY;
     // A sibling above: layout moves the panel's box down by 60.
     view.setBanner(true);
     await vi.waitFor(() => expect(panel.y).toBe(170));
     // The offset goes on where it was: the move is layout's, not a jump of
     // the slide.
-    expect(panel.translateY).toBeLessThanOrEqual(before);
-    expect(panel.translateY).toBeGreaterThan(0);
-    await vi.waitFor(() => expect(panel.translateY).toBe(0));
+    expect(live(panel).translateY).toBeLessThanOrEqual(before);
+    expect(live(panel).translateY).toBeGreaterThan(0);
+    await vi.waitFor(() => expect(live(panel).translateY).toBe(0));
     expect(panel.y).toBe(170);
-    expect(panel.alpha).toBe(1);
+    expect(live(panel).alpha).toBe(1);
   } finally {
     view.dispose();
   }
@@ -161,10 +165,10 @@ test('a percentage pose is a share of the laid-out size', async () => {
   try {
     view.setOpen(true);
     const panel = view.panel();
-    await vi.waitFor(() => expect(panel.translateY).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(live(panel).translateY).toBeGreaterThan(0));
     // Half of the panel's 80 units, at most.
-    expect(panel.translateY).toBeLessThanOrEqual(40);
-    expect(panel.translateY).toBeGreaterThan(20);
+    expect(live(panel).translateY).toBeLessThanOrEqual(40);
+    expect(live(panel).translateY).toBeGreaterThan(20);
   } finally {
     view.dispose();
   }
@@ -208,7 +212,9 @@ test('toggled rapidly: one view, at rest where layout puts it, and one exit', as
     }
     await vi.waitFor(() => {
       const [panel] = shown() as [ElementNode];
-      expect([panel.alpha, panel.translateY, panel.y]).toEqual([1, 0, 30]);
+      expect([live(panel).alpha, live(panel).translateY, panel.y]).toEqual([
+        1, 0, 30,
+      ]);
     });
     expect(panels.size).toBe(1);
     expect(onExited).not.toHaveBeenCalled();
@@ -248,15 +254,15 @@ test('closing mid-enter turns the same view round with its speed', async () => {
   try {
     setWhen(true);
     await vi.waitFor(() => {
-      expect(view.translateY).toBeGreaterThan(0);
-      expect(view.translateY).toBeLessThan(80);
+      expect(live(view).translateY).toBeGreaterThan(0);
+      expect(live(view).translateY).toBeLessThan(80);
     });
-    const reversed = view.translateY as number;
+    const reversed = live(view).translateY;
     setWhen(false);
     // Taken over, not stopped: it goes on rising a moment before it falls.
     await frame();
     await frame();
-    expect(view.translateY).toBeLessThan(reversed);
+    expect(live(view).translateY).toBeLessThan(reversed);
   } finally {
     dispose();
   }
@@ -282,11 +288,11 @@ test('a view the app keeps mounted comes back after its exit', async () => {
   try {
     setWhen(false);
     await vi.waitFor(() => expect(onExited).toHaveBeenCalledTimes(1));
-    expect(view.alpha).toBe(0);
+    expect(live(view).alpha).toBe(0);
     setWhen(true);
     await vi.waitFor(() => {
-      expect(view.alpha).toBe(1);
-      expect(view.translateY).toBe(0);
+      expect(live(view).alpha).toBe(1);
+      expect(live(view).translateY).toBe(0);
     });
   } finally {
     dispose();

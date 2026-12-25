@@ -15,7 +15,8 @@ import {
   type Accessor,
 } from 'solid-js';
 import type { SceneAnimationController } from '@solid-multiplatform/renderer/contracts';
-import { onAfterLayout, type ElementNode } from '../elementNode.js';
+import type { ElementNode } from '../elementNode.js';
+import { onAfterLayout } from '../postMutation.js';
 import { motionPolicy } from './policy.js';
 import {
   awaitingSize,

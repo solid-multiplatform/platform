@@ -46,6 +46,10 @@ const frame = () =>
 
 afterEach(() => vi.restoreAllMocks());
 
+/** Where the backend has the node now; the element reads its targets. */
+const live = (node: ElementNode) =>
+  node.lng as unknown as { alpha: number; y: number; translateY: number };
+
 describe('useTransition', () => {
   test('starts hidden and enters after layout in one renderer call, on the render offset', async () => {
     const animate = vi.spyOn(ElementNode.prototype, 'animate');
@@ -121,8 +125,10 @@ describe('useTransition', () => {
       view.setWhen(false);
       expect(animate.mock.calls[0]?.[0]).toEqual({ translateY: 100 });
       const exit = animate.mock.results[0]?.value;
-      await vi.waitFor(() => expect(original.translateY).toBeGreaterThan(20));
-      const reversed = original.translateY as number;
+      await vi.waitFor(() =>
+        expect(live(original).translateY).toBeGreaterThan(20),
+      );
+      const reversed = live(original).translateY;
       view.setWhen(true);
       expect(animate).toHaveBeenCalledTimes(2);
       expect(animate.mock.calls[1]?.[0]).toEqual({ translateY: 0 });
@@ -131,13 +137,13 @@ describe('useTransition', () => {
       // re-entry from rest would rise at once.
       await frame();
       await frame();
-      expect(original.translateY).toBeGreaterThan(reversed);
+      expect(live(original).translateY).toBeGreaterThan(reversed);
       await exit.waitUntilStopped();
       expect(exit.state).toBe('stopped');
       expect(view.transition.mounted()).toBe(true);
       expect(view.element()).toBe(original);
       await animate.mock.results[1]?.value.waitUntilStopped();
-      expect(original.translateY).toBe(0);
+      expect(live(original).translateY).toBe(0);
       expect(onExited).not.toHaveBeenCalled();
     } finally {
       view.dispose();
@@ -193,20 +199,22 @@ describe('useTransition', () => {
       // for alpha only, so the view never jumps to the slide's offset; it
       // fades out where it is, and the subtree leaves when it has.
       expect(animate.mock.calls[0]?.[0]).toEqual({ alpha: 0 });
-      expect(view.element().translateY).toBe(0);
+      expect(live(view.element()).translateY).toBe(0);
       expect(view.element().y).toBe(40);
-      expect(view.element().alpha).toBeGreaterThan(0);
+      // The element reads alpha's target; the backend is still fading.
+      expect(view.element().alpha).toBe(0);
+      expect(live(view.element()).alpha).toBeGreaterThan(0);
       expect(view.transition.mounted()).toBe(true);
       await vi.waitFor(() => expect(view.transition.mounted()).toBe(false));
-      expect(view.element().alpha).toBe(0);
-      expect(view.element().translateY).toBe(0);
+      expect(live(view.element()).alpha).toBe(0);
+      expect(live(view.element()).translateY).toBe(0);
       // And back in: from alpha 0 where layout put it, no offset at any time.
       view.setWhen(true);
       const entering = view.element();
-      expect(entering.alpha).toBe(0);
-      await vi.waitFor(() => expect(entering.alpha).toBeCloseTo(0.8));
+      expect(live(entering).alpha).toBe(0);
+      await vi.waitFor(() => expect(live(entering).alpha).toBeCloseTo(0.8));
       expect(animate.mock.calls.at(-1)?.[0]).toEqual({ alpha: 0.8 });
-      expect(entering.translateY).toBe(0);
+      expect(live(entering).translateY).toBe(0);
     } finally {
       view.dispose();
       updateViewport(previous);

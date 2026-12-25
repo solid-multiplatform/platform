@@ -22,6 +22,11 @@ const PANEL = 0x3c9d5dff;
 const nextFrame = () =>
   new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
+// core-engine-04 (flipped in layout-u01): the element reads where its
+// motion is heading; where it is painted now is the backend's value.
+const live = (node: ElementNode) =>
+  node.lng as unknown as { alpha: number; translateY: number };
+
 /** Column at y 50: a 80 high header, then (banner), then the panel, 30 apart. */
 function scene() {
   const [open, setOpen] = createSignal(false);
@@ -73,20 +78,20 @@ test('a slide lands at the y layout gives it, painted at layout y plus its offse
     s.setOpen(true);
     const panel = s.panel();
     // Hidden at once, before layout has placed it.
-    expect(panel.alpha).toBe(0);
-    await vi.waitFor(() => expect(panel.translateY).toBeGreaterThan(0));
+    expect(live(panel).alpha).toBe(0);
+    await vi.waitFor(() => expect(live(panel).translateY).toBeGreaterThan(0));
     // Layout's y from the first frame on; the offset is the panel's height.
     expect(panel.y).toBe(110);
-    expect(panel.translateY).toBeLessThanOrEqual(80);
+    expect(live(panel).translateY).toBeLessThanOrEqual(80);
     for (let i = 0; i < 5; i++) {
       await nextFrame();
       expect(panel.y).toBe(110);
-      expect(s.painted()).toBeCloseTo(110 + panel.translateY, 5);
+      expect(s.painted()).toBeCloseTo(110 + live(panel).translateY, 5);
     }
-    await vi.waitFor(() => expect(panel.translateY).toBe(0), {
+    await vi.waitFor(() => expect(live(panel).translateY).toBe(0), {
       timeout: 3000,
     });
-    expect([panel.y, panel.alpha, s.painted()]).toEqual([110, 1, 110]);
+    expect([panel.y, live(panel).alpha, s.painted()]).toEqual([110, 1, 110]);
   } finally {
     s.dispose();
   }
@@ -99,20 +104,20 @@ test('a sibling added mid-enter moves where the slide lands, without a jump', as
     s.setOpen(true);
     const panel = s.panel();
     await vi.waitFor(() => {
-      expect(panel.translateY).toBeGreaterThan(0);
-      expect(panel.translateY).toBeLessThan(60);
+      expect(live(panel).translateY).toBeGreaterThan(0);
+      expect(live(panel).translateY).toBeLessThan(60);
     });
-    const before = panel.translateY;
+    const before = live(panel).translateY;
     s.setBanner(true);
     // The layout pass the insertion queued, before any frame.
     await Promise.resolve();
     expect(panel.y).toBe(200);
     // The offset is where it was: only layout moved the panel.
-    expect(panel.translateY).toBe(before);
+    expect(live(panel).translateY).toBe(before);
     await nextFrame();
-    expect(s.painted()).toBeCloseTo(200 + panel.translateY, 5);
-    expect(panel.translateY).toBeLessThanOrEqual(before);
-    await vi.waitFor(() => expect(panel.translateY).toBe(0), {
+    expect(s.painted()).toBeCloseTo(200 + live(panel).translateY, 5);
+    expect(live(panel).translateY).toBeLessThanOrEqual(before);
+    await vi.waitFor(() => expect(live(panel).translateY).toBe(0), {
       timeout: 3000,
     });
     expect([panel.y, s.painted()]).toEqual([200, 200]);
@@ -130,32 +135,32 @@ test('reversing mid-exit turns the same view round, continuously, and nothing ru
     // Entered: alpha is 0 from the mount until the entrance has run.
     await vi.waitFor(
       () => {
-        expect(panel.alpha).toBe(1);
-        expect(panel.translateY).toBe(0);
+        expect(live(panel).alpha).toBe(1);
+        expect(live(panel).translateY).toBe(0);
       },
       { timeout: 3000 },
     );
     s.setOpen(false);
     await vi.waitFor(() => {
-      expect(panel.translateY).toBeGreaterThan(20);
-      expect(panel.translateY).toBeLessThan(60);
+      expect(live(panel).translateY).toBeGreaterThan(20);
+      expect(live(panel).translateY).toBeLessThan(60);
     });
-    const before = panel.translateY;
+    const before = live(panel).translateY;
     const start = performance.now();
     s.setOpen(true);
     await nextFrame();
     // Not back to the entering pose (80), not snapped to rest (0): from
     // here, no further than twice the run's speed takes it in the time.
     const speed = 80 / DURATION;
-    expect(Math.abs(panel.translateY - before)).toBeLessThan(
+    expect(Math.abs(live(panel).translateY - before)).toBeLessThan(
       2 * speed * (performance.now() - start) + 2,
     );
     expect(s.panel()).toBe(panel);
     expect(s.panels()).toEqual([panel]);
     await vi.waitFor(
       () => {
-        expect(panel.translateY).toBe(0);
-        expect(panel.alpha).toBe(1);
+        expect(live(panel).translateY).toBe(0);
+        expect(live(panel).alpha).toBe(1);
       },
       { timeout: 3000 },
     );
@@ -216,9 +221,13 @@ test('a slide sized by its text starts from its full height once the text is mea
     for (let i = 0; i < 6; i++) {
       await nextFrame();
       const p = panel!;
-      if ((p.lng.alpha as number) > 0)
-        seen.push({ h: p.height, ty: p.translateY, alpha: p.lng.alpha });
-      expect(s(p)).toBeCloseTo(110 + p.translateY, 5);
+      if (live(p).alpha > 0)
+        seen.push({
+          h: p.height,
+          ty: live(p).translateY,
+          alpha: live(p).alpha,
+        });
+      expect(s(p)).toBeCloseTo(110 + live(p).translateY, 5);
     }
     expect(seen.length).toBeGreaterThan(3);
     const first = seen[0]!;
@@ -226,10 +235,10 @@ test('a slide sized by its text starts from its full height once the text is mea
     // Within a few frames of the run's start: not 0, which is a fade.
     expect(first.ty).toBeGreaterThan(first.h * 0.9);
     for (const frame of seen) expect(frame.h).toBe(first.h);
-    await vi.waitFor(() => expect(panel!.translateY).toBe(0), {
+    await vi.waitFor(() => expect(live(panel!).translateY).toBe(0), {
       timeout: 3000,
     });
-    expect([panel!.y, panel!.alpha, s(panel!)]).toEqual([110, 1, 110]);
+    expect([panel!.y, live(panel!).alpha, s(panel!)]).toEqual([110, 1, 110]);
   } finally {
     dispose();
   }

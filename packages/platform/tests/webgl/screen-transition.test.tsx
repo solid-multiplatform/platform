@@ -15,6 +15,9 @@ import { frameCount, render, settle } from './setup';
 
 // Distinct entrance and exit timings: the exit is the one a leaving screen runs.
 const enter = { duration: 500, easing: 'ease-out' };
+// The element reads its targets (core-engine-04); the backend, the run.
+const live = (node: ElementNode) =>
+  node.lng as unknown as { alpha: number; translateY: number };
 const exit = { duration: 300, easing: 'ease-in' };
 
 test('screen history traverses the router while outgoing scene motion finishes', async () => {
@@ -73,7 +76,7 @@ test('screen history traverses the router while outgoing scene motion finishes',
   ));
 
   try {
-    await vi.waitFor(() => expect(home.alpha).toBe(1), { timeout: 3000 });
+    await vi.waitFor(() => expect(live(home).alpha).toBe(1), { timeout: 3000 });
     const previous = home;
     animate.mockClear();
     screens.push('/detail');
@@ -95,7 +98,9 @@ test('screen history traverses the router while outgoing scene motion finishes',
     await vi.waitFor(
       () => {
         expect(previous.destroyed).toBe(true);
-        expect([detail.alpha, detail.translateY, detail.y]).toEqual([1, 0, 0]);
+        expect([live(detail).alpha, live(detail).translateY, detail.y]).toEqual(
+          [1, 0, 0],
+        );
       },
       { timeout: 3000 },
     );
@@ -112,7 +117,7 @@ test('screen history traverses the router while outgoing scene motion finishes',
     await vi.waitFor(
       () => {
         expect(detail.destroyed).toBe(true);
-        expect(home.alpha).toBe(1);
+        expect(live(home).alpha).toBe(1);
       },
       { timeout: 3000 },
     );
