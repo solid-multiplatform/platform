@@ -232,6 +232,11 @@ interface SolidNative {
     ): void;
     /** Where each user-perceived character starts, then the length. */
     graphemes(text: string): number[];
+    /**
+     * Where each word starts and ends, as pairs `[start, end, ...]`: the
+     * Unicode word segments (UAX #29) with a letter or a digit in them.
+     */
+    words(text: string): number[];
   };
   readonly clipboard?: {
     read(): string;

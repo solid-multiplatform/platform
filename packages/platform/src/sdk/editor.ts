@@ -1,4 +1,5 @@
-import type { Rect } from './input.js';
+import type { ElementNode } from '../core/elementNode.js';
+import type { Point, Rect } from './input.js';
 
 export type EditorPurpose =
   | 'text'
@@ -39,6 +40,16 @@ export interface EditorOptions {
   color?: number;
   /** A scene field draws its own value while the host editor is blurred. */
   overlay?: boolean;
+  /**
+   * Where a host that draws in the scene (`EditorHost.drawsInScene`) draws
+   * the field: the node that holds the field's value line. Its view fills
+   * the node, so the field's clipping, z-order, alpha and motion are the
+   * view's too.
+   */
+  parent?: ElementNode;
+  /** Shown while the field is empty, in `placeholderColor` (0xRRGGBBAA). */
+  placeholder?: string;
+  placeholderColor?: number;
   onChange(value: string): void;
   onSubmit?(value: string): void;
   onBlur?(): void;
@@ -70,7 +81,11 @@ export function editorTraits(options: EditorOptions): EditorTraits {
 }
 
 export interface Editor {
-  focus(): void;
+  /**
+   * Starts editing. `at` is where the click or tap that started it landed,
+   * in scene units: a host that draws in the scene puts the caret there.
+   */
+  focus(at?: Point): void;
   blur(): void;
   value(): string;
   setValue(text: string): void;
@@ -78,7 +93,9 @@ export interface Editor {
    * Where the field draws its value, in scene units, after every ancestor's
    * position and scale. `visible` is the part of it the field's clipping
    * ancestors leave on screen (equal to `rect` when nothing clips it; empty
-   * when a clip hides it): a host that draws over the scene clips to it.
+   * when a clip hides it): a host that draws over the scene clips to it. A
+   * host that draws in the scene reads its `parent` instead, and takes this
+   * call to mean that the parent's size may have changed.
    */
   setBounds(rect: Rect, visible?: Rect): void;
   dispose(): void;
@@ -86,6 +103,14 @@ export interface Editor {
 export interface EditorHost {
   /** True when an editing control is placed over the scene in its bounds. */
   overlaysScene?: boolean;
+  /**
+   * True when the host draws the field being edited in the scene, as a child
+   * of `EditorOptions.parent`: it moves, clips and hides with the field, and
+   * nothing follows it frame by frame. The field hides its own value while
+   * the editor has the keyboard; the host draws the value, the placeholder,
+   * the selection and the caret.
+   */
+  drawsInScene?: true;
   createEditor(options: EditorOptions): Editor;
 }
 

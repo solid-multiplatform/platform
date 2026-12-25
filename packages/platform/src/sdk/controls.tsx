@@ -34,7 +34,9 @@ const Editors = createContext<EditorHost>();
 /**
  * Gives the controls below it their host. `surface` serves every control;
  * `text` (a host context's `text`) is enough for `TextField`, `SearchField`
- * and `TextArea`, and is used for them when both are given.
+ * and `TextArea`, and is used for them when both are given. A host that
+ * draws its fields in the scene (`drawsInScene`, the desktop) needs the
+ * field's node: use the `/app` `TextField` there.
  */
 export function Controls(props: {
   surface?: ControlSurface;
