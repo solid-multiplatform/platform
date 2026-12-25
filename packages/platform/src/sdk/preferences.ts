@@ -6,6 +6,7 @@
  * `wantsReducedMotion`) and keeps them there while an app is mounted.
  * `mountApp` (so `startApp`) binds them for every app.
  */
+import { batch } from 'solid-js';
 import {
   setMotionPreference,
   wantsReducedMotion,
@@ -81,7 +82,8 @@ export function bindPreferences(): () => void {
   let unsubscribe: (() => void) | undefined;
   const bind = (port: PreferencesPort) => {
     if (stopped) return;
-    const update = () => apply(port.get());
+    // Together: a change of several settings lays the scene out once.
+    const update = () => batch(() => apply(port.get()));
     update();
     unsubscribe = port.subscribe?.(update);
   };

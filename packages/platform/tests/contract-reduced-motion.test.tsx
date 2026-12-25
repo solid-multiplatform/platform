@@ -22,6 +22,7 @@ import { createSignal } from 'solid-js';
 import { renderer } from './setup.js';
 import { createScenePointer, type ScenePointer } from '../src/sdk/input.js';
 import { motion, resetMotion, setMotion } from '../src/core/motion/tokens.js';
+import { ScreenTransition } from '../src/primitives/ScreenTransition.jsx';
 import { updateViewport, viewport } from '../src/sdk/viewport.js';
 import { wantsReducedMotion } from '../src/sdk/preferences.js';
 import { fakePreferences, type FakePreferences } from './fake-preferences.js';
@@ -362,6 +363,28 @@ v.describe('the preference follows the system while the app runs', () => {
     el.animate({ x: 300 }, { duration: 500 }).start();
     v.expect(el.x).toBe(300);
     v.expect(animated).toHaveLength(1);
+    dispose();
+  });
+
+  v.it('a change remounts nothing', () => {
+    // A screen's entrance is planned inside the insert that made it. Were
+    // the preference tracked there, a change would make the screen again.
+    const [open, setOpen] = createSignal(false);
+    let mounts = 0;
+    const Screen = () => {
+      mounts++;
+      return <ScreenTransition motion="push" width={10} height={10} />;
+    };
+    const dispose = renderer.render(() => (
+      <view width={100} height={100}>
+        {open() ? <Screen /> : null}
+      </view>
+    ));
+    setOpen(true);
+    v.expect(mounts).toBe(1);
+    system.set({ reducedMotion: false });
+    system.set({ reducedMotion: true });
+    v.expect(mounts).toBe(1);
     dispose();
   });
 
