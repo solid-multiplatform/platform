@@ -117,8 +117,11 @@ export class ClipStore {
 
   /**
    * Replace record `id` with its intersection with record `other` (both must
-   * be valid). A non-overlapping pair becomes the empty rect, still valid,
-   * exactly as 1.10's intersectRect.
+   * be valid). A non-overlapping pair leaves a rect of no area where the two
+   * meet, still valid: it scissors everything away, the scene pass reads it
+   * as an empty window (nothing below it is in the viewport), and its
+   * position keeps the bounds margin's runway (1.10's intersectRect moved it
+   * to the origin, where a child at the screen's corner read InViewport).
    */
   intersect(
     id: number,
@@ -138,17 +141,10 @@ export class ClipStore {
     const bb = by + this.h[other]!;
     const w = (ar < br ? ar : br) - x;
     const h = (ab < bb ? ab : bb) - y;
-    if (w > 0 && h > 0) {
-      this.x[id] = x;
-      this.y[id] = y;
-      this.w[id] = w;
-      this.h[id] = h;
-    } else {
-      this.x[id] = 0;
-      this.y[id] = 0;
-      this.w[id] = 0;
-      this.h[id] = 0;
-    }
+    this.x[id] = x;
+    this.y[id] = y;
+    this.w[id] = w > 0 ? w : 0;
+    this.h[id] = h > 0 ? h : 0;
     this.updateScissor(id, pixelRatio, canvasH);
   }
 

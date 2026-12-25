@@ -486,44 +486,58 @@ v.describe('clicks and wheel steps as keys', () => {
     dispose();
   });
 
-  v.test('a wheel over nothing scrollable presses Up or Down', async () => {
-    let app!: lng.ElementNode;
-    let list!: lng.ElementNode;
-    const keys: string[] = [];
+  // Changed in scroll-u03: only a remote's pointer (webOS's Magic Remote)
+  // steps focus with a wheel nothing scrolls; on overhaul every host did.
+  v.test(
+    "a wheel over nothing scrollable presses Up or Down on a remote's pointer, and nothing elsewhere",
+    async () => {
+      let app!: lng.ElementNode;
+      let list!: lng.ElementNode;
+      const keys: string[] = [];
 
-    const dispose = renderer.render(() => {
-      const root = (
-        <view ref={app} width={1920} height={1080}>
-          <view
-            ref={list}
-            width={500}
-            height={500}
-            onUp={(e) => {
-              keys.push(e.key);
-              return true;
-            }}
-            onDown={(e) => {
-              keys.push(e.key);
-              return true;
-            }}
-          />
-        </view>
-      );
-      useFocusManager();
-      useMouse(app, 5);
-      return root;
-    });
+      const dispose = renderer.render(() => {
+        const root = (
+          <view ref={app} width={1920} height={1080}>
+            <view
+              ref={list}
+              width={500}
+              height={500}
+              onUp={(e) => {
+                keys.push(e.key);
+                return true;
+              }}
+              onDown={(e) => {
+                keys.push(e.key);
+                return true;
+              }}
+            />
+          </view>
+        );
+        useFocusManager();
+        useMouse(app, 5);
+        return root;
+      });
 
-    await wait(20);
-    list.setFocus();
-    await wait(20);
-    window.dispatchEvent(new WheelEvent('wheel', { deltaY: 100 }));
-    await wait(300); // one step per quarter second
-    window.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
+      await wait(20);
+      list.setFocus();
+      await wait(20);
+      try {
+        lng.setCapabilities('web');
+        window.dispatchEvent(new WheelEvent('wheel', { deltaY: 100 }));
+        v.assert.deepEqual(keys, []);
 
-    v.assert.deepEqual(keys, ['ArrowDown', 'ArrowUp']);
-    dispose();
-  });
+        lng.setCapabilities('webos');
+        window.dispatchEvent(new WheelEvent('wheel', { deltaY: 100 }));
+        await wait(300); // one step per quarter second
+        window.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
+      } finally {
+        lng.resetCapabilities();
+      }
+
+      v.assert.deepEqual(keys, ['ArrowDown', 'ArrowUp']);
+      dispose();
+    },
+  );
 });
 
 v.describe('cursor styles', () => {

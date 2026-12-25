@@ -102,8 +102,10 @@ export function useMouse<TApp extends ElementNode = ElementNode>(
     hoverFocus: !states,
     cursor: (style) => (style === undefined ? resetCursor() : setCursor(style)),
   });
-  // One point for every event: the scene reads it and keeps nothing.
-  const point = { x: 0, y: 0 };
+  // One point for every event: the scene reads it and keeps nothing. These
+  // are mouse events: a mouse does not drag content, and its press shows at
+  // once.
+  const point = { x: 0, y: 0, pointerType: 'mouse' as const };
   const at = (e: MouseEvent) => {
     const precision = Config.rendererOptions?.deviceLogicalPixelRatio || 1;
     point.x = e.clientX / precision;
