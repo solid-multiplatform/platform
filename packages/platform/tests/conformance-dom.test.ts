@@ -59,3 +59,29 @@ test('DOM has no effect that erases the scene', () => {
     renderer.destroy();
   }
 });
+
+test('DOM clips to the box, or to clip margins past it', () => {
+  const renderer = new DOMRendererMain(
+    { appWidth: 1920, appHeight: 1080 },
+    document.createElement('div'),
+  );
+  try {
+    const node = renderer.createNode({
+      w: 100,
+      h: 100,
+      clipping: true,
+      parent: renderer.root,
+    }) as unknown as DOMNode;
+    const style = () => node.div.getAttribute('style') ?? '';
+    expect(style()).toContain('overflow: hidden');
+    // [top, right, bottom, left] grow the window: negative insets.
+    node.clipping = [10, 20, 30, 40];
+    expect(style()).not.toContain('overflow');
+    expect(style()).toContain('clip-path: inset(-10px -20px -30px -40px)');
+    node.clipping = false;
+    expect(style()).not.toContain('overflow');
+    expect(style()).not.toContain('clip-path');
+  } finally {
+    renderer.destroy();
+  }
+});

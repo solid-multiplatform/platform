@@ -27,7 +27,7 @@ import {
   type ColorScheme,
 } from '../sdk/theme.jsx';
 import { viewport } from '../sdk/viewport.js';
-import { AppScope, HostScope } from './context.js';
+import { AppScope, HostScope, type DesignSize } from './context.js';
 
 export interface HostInfo {
   /** The target the app was built for, such as `web` or `android-tv`. */
@@ -69,6 +69,27 @@ export function usePlugin<T = unknown>(name: string): T | undefined {
 
 /** The viewport: size, scale, safe area and keyboard inset. Reactive. */
 export const useViewport = viewport;
+
+/**
+ * The design space `Screen` scales to the viewport (the project's
+ * `app.designSize`, which the generated entry passes on TV targets), or
+ * `undefined` where screens lay out in the viewport's own units. With the
+ * viewport's scale it says how many device pixels a design unit covers,
+ * which is what an image request is sized by.
+ */
+export function useDesignSize(): DesignSize | undefined {
+  return useContext(AppScope)?.designSize;
+}
+
+/**
+ * Where the target serves the app's media: its `assets/media` folder, which
+ * the build stages beside the fonts (`./media` on browsers and the desktop,
+ * `file:///app/media` on Android and iOS, `pkg:/media` on Roku). `./media`
+ * for an app started without the generated entry.
+ */
+export function useMediaBase(): string {
+  return useContext(AppScope)?.media ?? './media';
+}
 
 /** True when the host provides the service: `if (available('share')) …`. */
 export function available(name: ServiceName): boolean {

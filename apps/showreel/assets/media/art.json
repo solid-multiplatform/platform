@@ -1,0 +1,870 @@
+{
+ "v": 1,
+ "art": {
+  "poster-00": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 3745523967,
+   "ink": 3958232319
+  },
+  "poster-01": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 697521919,
+   "ink": 3689999871
+  },
+  "poster-02": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 2991315967,
+   "ink": 4024167679
+  },
+  "poster-03": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 2172791039,
+   "ink": 3522087167
+  },
+  "poster-04": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 393913855,
+   "ink": 3840473087
+  },
+  "poster-05": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 3526653183,
+   "ink": 4058506239
+  },
+  "poster-06": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 847259647,
+   "ink": 3488142847
+  },
+  "poster-07": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 2019552511,
+   "ink": 3923833087
+  },
+  "poster-08": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 2489266431,
+   "ink": 4008235519
+  },
+  "poster-09": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 293232895,
+   "ink": 3387683327
+  },
+  "poster-10": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 3258497791,
+   "ink": 3990676223
+  },
+  "poster-11": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 1433736959,
+   "ink": 3286943487
+  },
+  "poster-12": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 946785791,
+   "ink": 3974887423
+  },
+  "poster-13": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 3693754367,
+   "ink": 4025082367
+  },
+  "poster-14": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 747389439,
+   "ink": 3219778559
+  },
+  "poster-15": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 2724193023,
+   "ink": 4041403391
+  },
+  "poster-16": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 2154634751,
+   "ink": 3622550271
+  },
+  "poster-17": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 377654783,
+   "ink": 3689017087
+  },
+  "poster-18": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 3625947647,
+   "ink": 4092127487
+  },
+  "poster-19": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 863834367,
+   "ink": 3387415039
+  },
+  "poster-20": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 1583537663,
+   "ink": 3940939775
+  },
+  "poster-21": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 3057917183,
+   "ink": 3991591423
+  },
+  "poster-22": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 260395263,
+   "ink": 3588745727
+  },
+  "poster-23": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 3341411327,
+   "ink": 4158712831
+  },
+  "poster-24": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 1920996351,
+   "ink": 3656112127
+  },
+  "poster-25": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 897100287,
+   "ink": 3958109951
+  },
+  "poster-26": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 3357692415,
+   "ink": 4075280127
+  },
+  "poster-27": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 479207167,
+   "ink": 3572032767
+  },
+  "poster-28": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 2169826047,
+   "ink": 4125618687
+  },
+  "poster-29": {
+   "kind": "poster",
+   "aspect": 0.6666666666666666,
+   "widths": [
+    160,
+    320,
+    640
+   ],
+   "format": "jpg",
+   "key": 2725127167,
+   "ink": 3907563519
+  },
+  "backdrop-00": {
+   "kind": "backdrop",
+   "aspect": 1.7777777777777777,
+   "widths": [
+    640,
+    1280,
+    1920
+   ],
+   "format": "jpg",
+   "key": 2070881279,
+   "ink": 3739734783
+  },
+  "backdrop-01": {
+   "kind": "backdrop",
+   "aspect": 1.7777777777777777,
+   "widths": [
+    640,
+    1280,
+    1920
+   ],
+   "format": "jpg",
+   "key": 662342399,
+   "ink": 3907712767
+  },
+  "backdrop-02": {
+   "kind": "backdrop",
+   "aspect": 1.7777777777777777,
+   "widths": [
+    640,
+    1280,
+    1920
+   ],
+   "format": "jpg",
+   "key": 3726280447,
+   "ink": 4075087615
+  },
+  "backdrop-03": {
+   "kind": "backdrop",
+   "aspect": 1.7777777777777777,
+   "widths": [
+    640,
+    1280,
+    1920
+   ],
+   "format": "jpg",
+   "key": 1049110015,
+   "ink": 3505645055
+  },
+  "backdrop-04": {
+   "kind": "backdrop",
+   "aspect": 1.7777777777777777,
+   "widths": [
+    640,
+    1280,
+    1920
+   ],
+   "format": "jpg",
+   "key": 2004146687,
+   "ink": 4024890111
+  },
+  "backdrop-05": {
+   "kind": "backdrop",
+   "aspect": 1.7777777777777777,
+   "widths": [
+    640,
+    1280,
+    1920
+   ],
+   "format": "jpg",
+   "key": 3361482751,
+   "ink": 4075541247
+  },
+  "backdrop-06": {
+   "kind": "backdrop",
+   "aspect": 1.7777777777777777,
+   "widths": [
+    640,
+    1280,
+    1920
+   ],
+   "format": "jpg",
+   "key": 747727615,
+   "ink": 3588419583
+  },
+  "backdrop-07": {
+   "kind": "backdrop",
+   "aspect": 1.7777777777777777,
+   "widths": [
+    640,
+    1280,
+    1920
+   ],
+   "format": "jpg",
+   "key": 3142633215,
+   "ink": 4125025279
+  },
+  "backdrop-08": {
+   "kind": "backdrop",
+   "aspect": 1.7777777777777777,
+   "widths": [
+    640,
+    1280,
+    1920
+   ],
+   "format": "jpg",
+   "key": 1567624703,
+   "ink": 3505442047
+  },
+  "backdrop-09": {
+   "kind": "backdrop",
+   "aspect": 1.7777777777777777,
+   "widths": [
+    640,
+    1280,
+    1920
+   ],
+   "format": "jpg",
+   "key": 527218687,
+   "ink": 3873698815
+  },
+  "logo-00": {
+   "kind": "logo",
+   "aspect": 2.5,
+   "widths": [
+    320,
+    640
+   ],
+   "format": "png",
+   "key": 579254783,
+   "ink": 3991599103
+  },
+  "logo-01": {
+   "kind": "logo",
+   "aspect": 2.5,
+   "widths": [
+    320,
+    640
+   ],
+   "format": "png",
+   "key": 3374342143,
+   "ink": 3923890943
+  },
+  "logo-02": {
+   "kind": "logo",
+   "aspect": 2.5,
+   "widths": [
+    320,
+    640
+   ],
+   "format": "png",
+   "key": 680795903,
+   "ink": 3673287935
+  },
+  "logo-03": {
+   "kind": "logo",
+   "aspect": 2.5,
+   "widths": [
+    320,
+    640
+   ],
+   "format": "png",
+   "key": 2171328255,
+   "ink": 3957387519
+  },
+  "logo-04": {
+   "kind": "logo",
+   "aspect": 2.5,
+   "widths": [
+    320,
+    640
+   ],
+   "format": "png",
+   "key": 3027118079,
+   "ink": 3856846335
+  },
+  "logo-05": {
+   "kind": "logo",
+   "aspect": 2.5,
+   "widths": [
+    320,
+    640
+   ],
+   "format": "png",
+   "key": 679636991,
+   "ink": 3739676415
+  },
+  "logo-06": {
+   "kind": "logo",
+   "aspect": 2.5,
+   "widths": [
+    320,
+    640
+   ],
+   "format": "png",
+   "key": 3492135679,
+   "ink": 4091273215
+  },
+  "logo-07": {
+   "kind": "logo",
+   "aspect": 2.5,
+   "widths": [
+    320,
+    640
+   ],
+   "format": "png",
+   "key": 1467425023,
+   "ink": 3354054911
+  },
+  "logo-08": {
+   "kind": "logo",
+   "aspect": 2.5,
+   "widths": [
+    320,
+    640
+   ],
+   "format": "png",
+   "key": 1047449087,
+   "ink": 3823038207
+  },
+  "logo-09": {
+   "kind": "logo",
+   "aspect": 2.5,
+   "widths": [
+    320,
+    640
+   ],
+   "format": "png",
+   "key": 3492426239,
+   "ink": 3974421247
+  },
+  "logo-10": {
+   "kind": "logo",
+   "aspect": 2.5,
+   "widths": [
+    320,
+    640
+   ],
+   "format": "png",
+   "key": 328282879,
+   "ink": 3186156031
+  },
+  "logo-11": {
+   "kind": "logo",
+   "aspect": 2.5,
+   "widths": [
+    320,
+    640
+   ],
+   "format": "png",
+   "key": 2756962559,
+   "ink": 4125290751
+  },
+  "avatar-00": {
+   "kind": "avatar",
+   "aspect": 1,
+   "widths": [
+    128,
+    256
+   ],
+   "format": "jpg",
+   "key": 730417919,
+   "ink": 3320704255
+  },
+  "avatar-01": {
+   "kind": "avatar",
+   "aspect": 1,
+   "widths": [
+    128,
+    256
+   ],
+   "format": "jpg",
+   "key": 2707082239,
+   "ink": 4075023871
+  },
+  "avatar-02": {
+   "kind": "avatar",
+   "aspect": 1,
+   "widths": [
+    128,
+    256
+   ],
+   "format": "jpg",
+   "key": 2239503871,
+   "ink": 3689661183
+  },
+  "avatar-03": {
+   "kind": "avatar",
+   "aspect": 1,
+   "widths": [
+    128,
+    256
+   ],
+   "format": "jpg",
+   "key": 528324351,
+   "ink": 3739217663
+  },
+  "avatar-04": {
+   "kind": "avatar",
+   "aspect": 1,
+   "widths": [
+    128,
+    256
+   ],
+   "format": "jpg",
+   "key": 3394408191,
+   "ink": 4007583487
+  },
+  "avatar-05": {
+   "kind": "avatar",
+   "aspect": 1,
+   "widths": [
+    128,
+    256
+   ],
+   "format": "jpg",
+   "key": 798103039,
+   "ink": 3488277247
+  },
+  "avatar-06": {
+   "kind": "avatar",
+   "aspect": 1,
+   "widths": [
+    128,
+    256
+   ],
+   "format": "jpg",
+   "key": 1801640191,
+   "ink": 4108580863
+  },
+  "avatar-07": {
+   "kind": "avatar",
+   "aspect": 1,
+   "widths": [
+    128,
+    256
+   ],
+   "format": "jpg",
+   "key": 2824020479,
+   "ink": 4025075967
+  },
+  "avatar-08": {
+   "kind": "avatar",
+   "aspect": 1,
+   "widths": [
+    128,
+    256
+   ],
+   "format": "jpg",
+   "key": 412182783,
+   "ink": 3521442559
+  },
+  "avatar-09": {
+   "kind": "avatar",
+   "aspect": 1,
+   "widths": [
+    128,
+    256
+   ],
+   "format": "jpg",
+   "key": 3376664319,
+   "ink": 4024428031
+  },
+  "avatar-10": {
+   "kind": "avatar",
+   "aspect": 1,
+   "widths": [
+    128,
+    256
+   ],
+   "format": "jpg",
+   "key": 1652233983,
+   "ink": 3337273087
+  },
+  "avatar-11": {
+   "kind": "avatar",
+   "aspect": 1,
+   "widths": [
+    128,
+    256
+   ],
+   "format": "jpg",
+   "key": 729933823,
+   "ink": 3957782783
+  },
+  "numeral-01": {
+   "kind": "numeral",
+   "aspect": 0.5,
+   "widths": [
+    120,
+    240
+   ],
+   "format": "png",
+   "key": 3374807295,
+   "ink": 4108047871
+  },
+  "numeral-02": {
+   "kind": "numeral",
+   "aspect": 0.5,
+   "widths": [
+    120,
+    240
+   ],
+   "format": "png",
+   "key": 948969983,
+   "ink": 3186415615
+  },
+  "numeral-03": {
+   "kind": "numeral",
+   "aspect": 0.5,
+   "widths": [
+    120,
+    240
+   ],
+   "format": "png",
+   "key": 1666770175,
+   "ink": 4091278847
+  },
+  "numeral-04": {
+   "kind": "numeral",
+   "aspect": 0.5,
+   "widths": [
+    120,
+    240
+   ],
+   "format": "png",
+   "key": 3126600959,
+   "ink": 3991326463
+  },
+  "numeral-05": {
+   "kind": "numeral",
+   "aspect": 0.5,
+   "widths": [
+    120,
+    240
+   ],
+   "format": "png",
+   "key": 293624831,
+   "ink": 3740203007
+  },
+  "numeral-06": {
+   "kind": "numeral",
+   "aspect": 0.5,
+   "widths": [
+    120,
+    240
+   ],
+   "format": "png",
+   "key": 3659850495,
+   "ink": 4125156095
+  },
+  "numeral-07": {
+   "kind": "numeral",
+   "aspect": 0.5,
+   "widths": [
+    120,
+    240
+   ],
+   "format": "png",
+   "key": 1753487103,
+   "ink": 3689864959
+  },
+  "numeral-08": {
+   "kind": "numeral",
+   "aspect": 0.5,
+   "widths": [
+    120,
+    240
+   ],
+   "format": "png",
+   "key": 1065141759,
+   "ink": 3974559743
+  },
+  "numeral-09": {
+   "kind": "numeral",
+   "aspect": 0.5,
+   "widths": [
+    120,
+    240
+   ],
+   "format": "png",
+   "key": 3410714879,
+   "ink": 3973896191
+  },
+  "numeral-10": {
+   "kind": "numeral",
+   "aspect": 0.5,
+   "widths": [
+    120,
+    240
+   ],
+   "format": "png",
+   "key": 277422335,
+   "ink": 3723357439
+  },
+  "wordmark": {
+   "kind": "wordmark",
+   "aspect": 5,
+   "widths": [
+    320,
+    640
+   ],
+   "format": "png",
+   "key": 3227926527,
+   "ink": 4025212415
+  }
+ }
+}
