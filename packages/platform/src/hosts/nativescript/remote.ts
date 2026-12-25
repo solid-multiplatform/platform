@@ -1,3 +1,4 @@
+import { flingDistance } from '../../sdk/scroll.js';
 import type { BackDispatcher } from '../../sdk/shortcuts.js';
 import type { KeyBridge } from './KeyBridge.js';
 import type { LifecycleEvents } from './lifecycle.js';
@@ -32,7 +33,7 @@ export interface RemotePress {
    * `down` and `up` for a button held and released, `tap` for a button that
    * raises a press with no hold (Menu, play/pause), `back` for Menu given to
    * {@link RemoteOptions.back}, `glide` for a step of a finger moving on the
-   * touch surface and `coast` for a step after it lifted.
+   * touch surface and `coast` for a step raised after it lifted.
    */
   phase: 'down' | 'up' | 'tap' | 'back' | 'glide' | 'coast';
   /**
@@ -81,7 +82,8 @@ export interface RemoteOptions {
   /**
    * How fast a flick's coast slows: the share of its velocity left after
    * each millisecond. Default 0.998, `UIScrollView`'s normal deceleration
-   * rate (a time constant of about 500 ms).
+   * rate (a time constant of about 500 ms). The coast ends, as UIKit's does,
+   * when its speed falls to the velocity floor (`UIKIT_PHYSICS`).
    */
   decay?: number;
   /**
@@ -140,6 +142,12 @@ const DEFAULT_STEP_DISTANCE = 300;
 const DEFAULT_DECAY = 0.998;
 /** Points the finger travels before the glide picks its axis. */
 const AXIS_LOCK = 24;
+/**
+ * The least time between two steps of the touch surface, in ms: about a
+ * frame at 60 Hz. The focus manager drops an arrow repeat sooner than 16 ms
+ * after the last one it took (`REPEAT_COALESCE_MS`).
+ */
+const STEP_INTERVAL = 16;
 
 // The slice of the NativeScript iOS runtime this module touches, typed by
 // the members used so the package carries no dependency on its typings and
@@ -302,14 +310,21 @@ class PressChannel {
  * either direction; a flick coasts on after the finger lifts. The arrow is
  * held on the bridge while the glide lasts: the first step is a `keydown`,
  * each later one a repeat, so a list follows it as it follows a held arrow,
- * and the `keyup` comes when the finger lifts or, after a flick, with the
- * last coasting step.
+ * and the `keyup` comes once the finger is up, the coast is over and every
+ * step has been raised.
  *
  * The coast projects the release velocity `v` with exponential decay, as a
  * `UIScrollView` decelerates: after `t` ms it has gone `v·τ·(1 − e^(−t/τ))`,
- * which never reaches `v·τ`, so a flick has a finite number of steps. Each is
- * a one-shot timer set for the moment that distance crosses the step's
+ * and it ends where UIKit's does, when the speed has fallen to the velocity
+ * floor, `(|v| − floor)·τ` from the release (`flingDistance`). Each step is a
+ * one-shot timer set for the moment that distance crosses the step's
  * boundary; once the last has fired no timer is left.
+ *
+ * Steps are raised one frame apart at the closest: a finger or a coast that
+ * passes two boundaries in one frame owes the second, which a one-shot timer
+ * raises a frame later. Two focus moves in one frame would draw one, and the
+ * focus manager drops an arrow repeat that comes sooner than that after the
+ * last, so without the pacing a fast glide would lose steps.
  */
 class Glide {
   /** 0 for x, 1 for y, -1 until the finger has gone far enough to tell. */
@@ -318,33 +333,52 @@ class Glide {
   private origin = 0;
   /** Travel along the axis now, in points. */
   private position = 0;
+  /** A finger is on the surface: its steps are `glide`, later ones `coast`. */
+  private touching = false;
   /** A button was pressed during this touch: its release does not coast. */
   private pressed = false;
   /** The arrow the glide holds on the bridge. */
   private key: string | null = null;
+  /** Boundaries passed and not yet raised as steps, signed along the axis. */
+  private owed = 0;
+  /** `performance.now()` after the last step was raised. */
+  private last = -Infinity;
+  /** Raises the next owed step, a frame after the last. */
+  private pacer: ReturnType<typeof setTimeout> | null = null;
+  /** Fires when the coast crosses its next boundary. */
   private timer: ReturnType<typeof setTimeout> | null = null;
   /** The coast's direction along the axis, 1 or -1. */
   private direction = 0;
   /** Points from the release to the coast's next step boundary. */
   private next = 0;
-  /** Points the coast would cover if it ran forever: `v·τ`. */
+  /** Points the decay approaches and never reaches: `v·τ`. */
+  private span = 0;
+  /** Points from the release to where the coast ends. */
   private reach = 0;
   /** Milliseconds from the release to the step the timer is set for. */
   private at = 0;
+  /** The decay's time constant, in milliseconds. */
+  private readonly tau: number;
   private readonly tick = (): void => {
     this.coastStep();
+  };
+  private readonly paced = (): void => {
+    this.pacer = null;
+    this.drain();
   };
 
   constructor(
     private readonly bridge: KeyBridge,
     private readonly report: (press: RemotePress) => void,
     private readonly stepDistance: number,
-    /** The decay's time constant, in milliseconds. */
-    private readonly tau: number,
+    /** The share of the coast's speed left after each millisecond. */
+    private readonly decay: number,
     /** Whether a button is down: the glide steps only while none is. */
     private readonly buttonDown: () => boolean,
     private readonly reduceMotion: () => boolean,
-  ) {}
+  ) {
+    this.tau = -1 / Math.log(decay);
+  }
 
   /** A button press began: the glide stops, and this touch will not coast. */
   interrupt(): void {
@@ -357,6 +391,7 @@ class Glide {
     const state = recognizer.state;
     if (state === STATE_BEGAN) {
       this.stop();
+      this.touching = true;
       this.axis = -1;
       this.origin = 0;
       this.position = 0;
@@ -366,9 +401,11 @@ class Glide {
       this.move(recognizer.translationInView(view));
     } else if (state === STATE_ENDED) {
       this.move(recognizer.translationInView(view));
+      this.touching = false;
       this.coast(recognizer.velocityInView(view));
     } else {
       // Cancelled or failed: the touch is over, with nothing to coast.
+      this.touching = false;
       this.stop();
     }
   }
@@ -379,6 +416,11 @@ class Glide {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    if (this.pacer !== null) {
+      clearTimeout(this.pacer);
+      this.pacer = null;
+    }
+    this.owed = 0;
     this.release();
   }
 
@@ -401,11 +443,11 @@ class Glide {
     const step = this.stepDistance;
     while (position - this.origin >= step) {
       this.origin += step;
-      this.step(1, 'glide');
+      this.advance(1);
     }
     while (position - this.origin <= -step) {
       this.origin -= step;
-      this.step(-1, 'glide');
+      this.advance(-1);
     }
   }
 
@@ -416,23 +458,24 @@ class Glide {
       this.buttonDown() === true ||
       this.reduceMotion() === true
     ) {
-      this.release();
+      this.settle();
       return;
     }
     // Points per millisecond along the axis.
     const speed = (this.axis === 0 ? velocity.x : velocity.y) / 1000;
     const direction = speed > 0 ? 1 : -1;
-    const reach = Math.abs(speed) * this.tau;
+    const reach = Math.abs(flingDistance(speed, this.decay));
     // The boundary ahead in the coast's direction, from where the finger
     // lifted: the last boundary passed is `origin`, the next ones a step on
     // either side of it.
     const next = this.stepDistance - direction * (this.position - this.origin);
     if (!(next < reach)) {
-      this.release();
+      this.settle();
       return;
     }
     this.direction = direction;
     this.next = next;
+    this.span = Math.abs(speed) * this.tau;
     this.reach = reach;
     this.at = 0;
     this.schedule();
@@ -440,23 +483,66 @@ class Glide {
 
   private schedule(): void {
     // When v·τ·(1 − e^(−t/τ)) reaches `next`.
-    const at = -this.tau * Math.log(1 - this.next / this.reach);
+    const at = -this.tau * Math.log(1 - this.next / this.span);
     this.timer = setTimeout(this.tick, at - this.at);
     this.at = at;
   }
 
   private coastStep(): void {
     this.timer = null;
-    this.step(this.direction, 'coast');
     this.next += this.stepDistance;
     if (this.next < this.reach) {
       this.schedule();
+    }
+    this.advance(this.direction);
+  }
+
+  /** A boundary passed: its step is raised now, or a frame after the last. */
+  private advance(direction: number): void {
+    this.owed += direction;
+    this.drain();
+  }
+
+  private drain(): void {
+    if (this.pacer !== null) {
+      return;
+    }
+    if (this.owed === 0) {
+      this.settle();
+      return;
+    }
+    const wait = this.last + STEP_INTERVAL - performance.now();
+    if (wait > 0) {
+      this.pacer = setTimeout(this.paced, Math.ceil(wait));
+      return;
+    }
+    const direction = this.owed > 0 ? 1 : -1;
+    this.owed -= direction;
+    this.step(direction);
+    // After the listeners ran: the focus manager times its repeats from
+    // when it took the key.
+    this.last = performance.now();
+    if (this.owed !== 0) {
+      this.pacer = setTimeout(this.paced, STEP_INTERVAL);
     } else {
+      this.settle();
+    }
+  }
+
+  /** Lets the arrow go once the finger is up, the coast over and no step owed. */
+  private settle(): void {
+    if (
+      this.touching === false &&
+      this.timer === null &&
+      this.pacer === null &&
+      this.owed === 0
+    ) {
       this.release();
     }
   }
 
-  private step(direction: number, phase: 'glide' | 'coast'): void {
+  private step(direction: number): void {
+    const phase = this.touching === true ? 'glide' : 'coast';
     const key =
       this.axis === 0
         ? direction > 0
@@ -675,10 +761,13 @@ const noReport = (): void => {};
  * a `UIPanGestureRecognizer` for indirect touches steps an arrow every
  * {@link RemoteOptions.stepDistance} points the finger travels along the
  * axis it moved along first, and a flick coasts on, slowing at
- * {@link RemoteOptions.decay}, for a finite number of further steps. The
- * arrow is held while the glide lasts: one `keydown`, then repeats, then
- * one `keyup`. The next touch, any button press, Reduce Motion (no coast at
- * all), {@link RemoteOptions.lifecycle}'s suspend and
+ * {@link RemoteOptions.decay} until UIKit's velocity floor, for a finite
+ * number of further steps. Steps come a frame apart at the closest: one the
+ * finger or the coast passes sooner is raised a frame after the last, so
+ * the focus manager, which drops an arrow repeat sooner than that, takes
+ * every one. The arrow is held while the glide lasts: one `keydown`, then
+ * repeats, then one `keyup`. The next touch, any button press, Reduce Motion
+ * (no coast at all), {@link RemoteOptions.lifecycle}'s suspend and
  * {@link RemoteBinding.unbind} each stop a coast; nothing is scheduled once
  * the last step has fired. While a button is down the surface steps nothing,
  * so a click is never also a step. The step distance and decay are
@@ -758,7 +847,7 @@ export function bindRemote(
     bridge,
     report,
     stepDistance,
-    -1 / Math.log(decay),
+    decay,
     buttonDown,
     () => runtime.UIAccessibilityIsReduceMotionEnabled() === true,
   );

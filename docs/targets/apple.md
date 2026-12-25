@@ -77,9 +77,12 @@ along the axis the finger moved along first is one arrow, in either
 direction; the arrow is held while the finger glides (one `keydown`, then
 repeats, so a list follows it as it follows a held arrow). A flick coasts on
 after the finger lifts, slowing as a `UIScrollView` decelerates (0.998 per
-ms), for a finite number of further steps; the next touch, any button,
-suspending the app or Reduce Motion (no coast at all) stops it, and nothing
-is scheduled once it is over. A finger clicking the surface steps nothing.
+ms) and ending where its deceleration does, at UIKit's velocity floor; the
+next touch, any button, suspending the app or Reduce Motion (no coast at
+all) stops it, and nothing is scheduled once it is over. Steps come at most
+one a frame: a finger or a flick fast enough to pass two boundaries in one
+frame has the second raised a frame later, so focus moves by every one. A
+finger clicking the surface steps nothing.
 `bindRemote`'s `stepDistance` and `decay` options change the two numbers,
 which are not tuned on a Siri Remote yet.
 

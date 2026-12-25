@@ -18,7 +18,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSignal, Show, type Accessor } from 'solid-js';
 import * as lng from '@solid-multiplatform/platform';
-import { Modal } from '@solid-multiplatform/platform/primitives';
+import { Modal, Row } from '@solid-multiplatform/platform/primitives';
 import { useFocusManager } from '@solid-multiplatform/platform/focusManager';
 import { HostScope } from '../src/app/context.js';
 import { setFocusPath } from '../src/core/focusManager.js';
@@ -645,17 +645,29 @@ const TAU = -1 / Math.log(0.998);
 const crossing = (distance: number, speed: number) =>
   -TAU * Math.log(1 - distance / (speed * TAU));
 
+/** UIKit's velocity floor, points per ms: where a deceleration ends. */
+const FLOOR = 0.01;
+
+/** One 60 Hz frame: UIKit calls the pan's action at most once a frame. */
+const FRAME = 1000 / 60;
+
 describe('bindRemote: the touch surface', () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
 
-  /** Drags along x through `points`, from a pan that began at the first. */
+  /**
+   * Drags through `points`, from a pan that began at the first, one action
+   * a frame as UIKit calls it.
+   */
   function drag(remote: ReturnType<typeof bind>, points: [number, number][]) {
     remote.touch();
     const [first, ...rest] = points;
     remote.panned(BEGAN, first![0], first![1]);
-    for (const [x, y] of rest) remote.panned(CHANGED, x, y);
+    for (const [x, y] of rest) {
+      vi.advanceTimersByTime(FRAME);
+      remote.panned(CHANGED, x, y);
+    }
   }
 
   it('steps one arrow per step distance on the axis it moved along, held until the finger lifts', () => {
@@ -704,13 +716,16 @@ describe('bindRemote: the touch surface', () => {
       [700, 320],
     ]);
     expect(remote.seen).toEqual(['keydown ArrowDown']);
+    // Two boundaries up in one frame: the second step comes a frame later.
+    vi.advanceTimersByTime(FRAME);
     remote.panned(CHANGED, 700, -310);
     expect(remote.seen).toEqual([
       'keydown ArrowDown',
       'keyup ArrowDown',
       'keydown ArrowUp',
-      'keydown ArrowUp repeat',
     ]);
+    vi.advanceTimersByTime(FRAME);
+    expect(remote.seen.at(-1)).toBe('keydown ArrowUp repeat');
     remote.panned(ENDED, 700, -310);
     expect(remote.seen.at(-1)).toBe('keyup ArrowUp');
   });
@@ -724,6 +739,16 @@ describe('bindRemote: the touch surface', () => {
       [0, 0],
     ]);
     remote.panned(ENDED, 0, 0);
+    // The finger turned back two boundaries in one frame, a frame after
+    // the last step, and lifted: both steps are owed, raised a frame apart,
+    // and the arrow is let go after them.
+    expect(remote.seen).toEqual([
+      'keydown ArrowRight',
+      'keydown ArrowRight repeat',
+    ]);
+    expect(remote.bridge.isDown('ArrowRight')).toBe(true);
+    vi.runAllTimers();
+    expect(vi.getTimerCount()).toBe(0);
     expect(remote.seen).toEqual([
       'keydown ArrowRight',
       'keydown ArrowRight repeat',
@@ -869,6 +894,7 @@ describe('bindRemote: the touch surface', () => {
     expect(back.handle).toHaveBeenCalledTimes(1);
     // Steps resume once the button is up, as a fresh press.
     remote.ended(MENU);
+    vi.advanceTimersByTime(FRAME);
     remote.panned(CHANGED, 650, 0);
     expect(remote.seen.at(-1)).toBe('keydown ArrowRight');
   });
@@ -950,11 +976,12 @@ describe('bindRemote: the touch surface', () => {
     cleanup.push(() => remote.binding.unbind());
     drag(remote, [
       [30, 0],
+      [150, 0],
       [250, 0],
     ]);
     expect(remote.seen).toHaveLength(2);
-    // τ = 99.5 ms: 3 points per ms reaches about 298 points, from 50 past
-    // a boundary: 50, 150 and 250 on.
+    // τ = 99.5 ms: 3 points per ms reaches about 297 points before it falls
+    // to the floor, from 50 past a boundary: 50, 150 and 250 on.
     remote.panned(ENDED, 250, 0, 3000, 0);
     vi.runAllTimers();
     expect(remote.seen.filter((each) => each.endsWith('repeat'))).toHaveLength(
@@ -967,5 +994,117 @@ describe('bindRemote: the touch surface', () => {
       { decay: 0 },
     ])
       expect(() => bind(options)).toThrow(RangeError);
+  });
+
+  it("ends the coast where UIKit's deceleration ends, at its velocity floor", () => {
+    const remote = bind();
+    cleanup.push(() => remote.binding.unbind());
+    const times: number[] = [];
+    remote.bridge.addEventListener('keydown', () => times.push(Date.now()));
+    drag(remote, [
+      [30, 0],
+      [300, 0],
+    ]);
+    const released = Date.now();
+    // v·τ just past the fifth boundary on, 1500 points: the decay would
+    // cross it, seconds later, but the floor ends the coast first, about
+    // 5 points short of it.
+    const speed = 1500.5 / TAU;
+    remote.panned(ENDED, 300, 0, speed * 1000, 0);
+    vi.runAllTimers();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(remote.seen.filter((each) => each.endsWith('repeat'))).toHaveLength(
+      4,
+    );
+    expect(remote.seen.at(-1)).toBe('keyup ArrowRight');
+    // The last step, the fourth boundary, comes well inside the time the
+    // coast lasts: τ·ln(v / floor).
+    const last = times.at(-1)! - released;
+    expect(last).toBeCloseTo(crossing(1200, speed), -1);
+    expect(last).toBeLessThan(TAU * Math.log(speed / FLOOR));
+  });
+
+  describe('through a focus manager', () => {
+    const indexOf = () => Number(lng.activeElement()?.id?.slice(4) ?? -1);
+
+    /** A row of `count` items the remote's bridge moves focus along. */
+    async function row(count: number) {
+      setCapabilities('apple-tv');
+      const remote = bind();
+      cleanup.push(() => remote.binding.unbind());
+      const dispose = renderer.render(() => {
+        useFocusManager(undefined, remote.bridge);
+        return (
+          <Row width={1920} height={100} autofocus>
+            {Array.from({ length: count }, (_, i) => (
+              <view
+                id={'item' + i}
+                width={100}
+                height={100}
+                onEnter={() => {}}
+              />
+            ))}
+          </Row>
+        );
+      });
+      cleanup.push(dispose);
+      await vi.advanceTimersByTimeAsync(FRAME);
+      expect(indexOf()).toBe(0);
+      const steps: number[] = [];
+      remote.bridge.addEventListener('keydown', () =>
+        steps.push(performance.now()),
+      );
+      return { remote, steps };
+    }
+
+    it('moves focus one item per step of a slow glide', async () => {
+      const { remote } = await row(20);
+      remote.touch();
+      remote.panned(BEGAN, 30, 0);
+      for (let x = 60; x <= 1050; x += 30) {
+        await vi.advanceTimersByTimeAsync(FRAME);
+        remote.panned(CHANGED, x, 0);
+      }
+      await vi.advanceTimersByTimeAsync(FRAME);
+      expect(indexOf()).toBe(3);
+      remote.panned(ENDED, 1050, 0);
+      expect(remote.bridge.isDown('ArrowRight')).toBe(false);
+    });
+
+    it('raises a step the finger owes a frame later, so focus takes every one', async () => {
+      const { remote, steps } = await row(20);
+      remote.touch();
+      remote.panned(BEGAN, 30, 0);
+      await vi.advanceTimersByTimeAsync(FRAME);
+      // Two boundaries in one frame: the focus manager drops an arrow
+      // repeat that comes sooner than 16 ms after the last, so raised at
+      // once the second would be lost.
+      remote.panned(CHANGED, 650, 0);
+      expect(steps).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(FRAME);
+      expect(steps).toHaveLength(2);
+      expect(steps[1]! - steps[0]!).toBeGreaterThanOrEqual(16);
+      expect(indexOf()).toBe(2);
+    });
+
+    it('moves focus by every step a hard flick coasts, one a frame at most', async () => {
+      const { remote, steps } = await row(80);
+      remote.touch();
+      remote.panned(BEGAN, 30, 0);
+      await vi.advanceTimersByTimeAsync(FRAME);
+      remote.panned(CHANGED, 320, 0);
+      await vi.advanceTimersByTimeAsync(FRAME);
+      // 30 000 points per second: early boundaries a few ms apart.
+      remote.panned(ENDED, 330, 0, 30000, 0);
+      await vi.runAllTimersAsync();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(remote.bridge.isDown('ArrowRight')).toBe(false);
+      // The coast reaches (30 − 0.01)·τ ≈ 14 980 points from 30 past a
+      // boundary: 50 boundaries, after the finger's one step.
+      expect(steps).toHaveLength(51);
+      for (let i = 1; i < steps.length; i++)
+        expect(steps[i]! - steps[i - 1]!).toBeGreaterThanOrEqual(16);
+      expect(indexOf()).toBe(51);
+    });
   });
 });
