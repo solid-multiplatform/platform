@@ -25,11 +25,15 @@ test('layout is immediate and interrupted motion continues from the displayed bo
     expect(animate).not.toHaveBeenCalled();
     const box = parent.children[0] as ElementNode;
     const content = box.children[0] as ElementNode;
+    // core-engine-04 (flipped in layout-u01): the element reads where the
+    // motion is heading; what is painted now is the backend's value.
+    const live = (node: ElementNode) =>
+      node.lng as unknown as Record<string, number>;
     const painted = () => ({
-      x: box.x + content.x,
-      y: box.y + content.y,
-      width: content.width * content.scaleX!,
-      height: content.height * content.scaleY!,
+      x: box.x + live(content).x!,
+      y: box.y + live(content).y!,
+      width: content.width * live(content).scaleX!,
+      height: content.height * live(content).scaleY!,
     });
     const first = bounds();
     setBounds({ x: 420, y: 160, width: 300, height: 200 });

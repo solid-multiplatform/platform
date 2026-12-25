@@ -169,6 +169,51 @@ test('a cleanup keeps an unwanted texture within its grace period', () => {
   assert.equal(store.state[rec], TX_FREED, 'freed once it is over');
 });
 
+test('trim frees every unwanted texture within its grace period, never a wanted or preventCleanup one', () => {
+  const store = new TextureStore(new NodeStore());
+  store.now = () => 10;
+  store.time = 0;
+  const [young, wanted, kept] = ['young.png', 'wanted.png', 'kept.png'].map(
+    (src) => {
+      const rec = image(store, src);
+      store.ref(rec);
+      store.want(rec, true);
+      upload(store, rec, 100);
+      return rec;
+    },
+  );
+  store.unwant(young);
+  store.setPreventCleanup(kept, true);
+  store.unwant(kept);
+  const manager = memory(store, 1000);
+  manager.cleanup(true);
+  assert.equal(store.state[young], TX_UPLOADED, 'a cleanup keeps it');
+  manager.trim(false);
+  assert.equal(store.state[young], TX_FREED, 'a trim does not');
+  assert.equal(store.state[wanted], TX_UPLOADED);
+  assert.equal(store.state[kept], TX_UPLOADED);
+  assert.equal(manager.memUsed, 200);
+});
+
+test('a critical trim also closes the decoded images nobody wants', () => {
+  const store = new TextureStore(new NodeStore());
+  const gone = image(store, 'gone.png');
+  const shown = image(store, 'shown.png');
+  for (const rec of [gone, shown]) {
+    store.want(rec, true);
+    assert.equal(store.nextQueued(), rec);
+    store.decoded(rec, null, 10, 10, false);
+  }
+  store.unwant(gone);
+  const manager = memory(store, 1000);
+  manager.trim(false);
+  assert.equal(store.decodedBytes, 800, 'moderate leaves the backlog');
+  manager.trim(true);
+  assert.equal(store.decodedBytes, 400);
+  assert.equal(store.state[gone], TX_IDLE);
+  assert.equal(store.nextDecoded(), shown);
+});
+
 /** A headless scene with one 50 x 50 node in view; the walk resolves its src. */
 function scene(props = {}) {
   const core = new RendererCore({ appWidth: 100, appHeight: 100 });

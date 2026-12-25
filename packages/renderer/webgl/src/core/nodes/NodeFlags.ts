@@ -15,7 +15,8 @@ export const DIRTY_INHERITED = 128; // parent changed: re-derive world transform
 export const DIRTY_LAYOUT = 256; // text layout is stale (text nodes)
 export const DIRTY_CHILD = 512; // some descendant has dirty bits; advisory only, never sufficient to skip a subtree (see NodeStore.markDirty)
 export const DIRTY_DIRECTION = 1024; // rtl written: re-derive ST_RTL, then the children's
-export const DIRTY_SELF = 1535; // every bit except DIRTY_CHILD
+export const DIRTY_SIZED = 2048; // with DIRTY_LOCAL: the change is a size a texture gave the node (contain, autosize), not a move (the uploads' busy test, ScenePass.movedThisFrame)
+export const DIRTY_SELF = 3583; // every bit except DIRTY_CHILD
 
 // Inherit mask bits, pushed from a parent to its children during the pass.
 export const INH_TRANSFORM = 1;

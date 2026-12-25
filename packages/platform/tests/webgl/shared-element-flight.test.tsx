@@ -24,9 +24,13 @@ test('one renderer animation moves and scales a fixed-size clone', async () => {
       scaleX: 3,
       scaleY: 2.5,
     });
+    // core-engine-04 (flipped in layout-u01): the clone reads where it is
+    // flying to at once; the backend starts at the origin.
+    const live = clone.lng as unknown as Record<string, number>;
     expect([clone.x, clone.y, clone.width, clone.height]).toEqual([
-      200, 160, 100, 80,
+      460, 300, 100, 80,
     ]);
+    expect([live.x, live.y]).toEqual([200, 160]);
     await animate.mock.results[0]?.value.waitUntilStopped();
     expect([clone.x, clone.y, clone.scaleX, clone.scaleY]).toEqual([
       460, 300, 3, 2.5,
