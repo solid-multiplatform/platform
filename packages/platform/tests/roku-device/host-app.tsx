@@ -157,8 +157,8 @@ async function report(): Promise<void> {
     lifecycle.subscribe((active) => log('LIFECYCLE event active=' + active));
   }
 
-  // The firmware's fetch: a public HTTPS page, with a header, and a host
-  // that does not exist.
+  // The request service over the firmware's fetch: a public HTTPS page, with
+  // a header, and a host that does not exist.
   const { fetch: request } = await loadService('request');
   try {
     const response = await request('https://example.com/', {
@@ -176,6 +176,18 @@ async function report(): Promise<void> {
     log(`FETCH missing status=${response.status} ok=${response.ok}`);
   } catch (error) {
     log('FETCH missing rejected ' + String(error).slice(0, 120));
+  }
+  // The deadline, against a server that answers after 5 s.
+  const started = Date.now();
+  try {
+    const response = await request('https://httpbin.org/delay/5', {
+      timeoutMs: 2000,
+    });
+    log(`FETCH deadline status=${response.status}`);
+  } catch (error) {
+    log(
+      `FETCH deadline rejected ${(error as Error)?.name} ms=${Date.now() - started}`,
+    );
   }
   // Aborted while the firmware's fetch is on its way: it rejects at once.
   const controller = new AbortController();
