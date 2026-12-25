@@ -2,7 +2,8 @@
 // started with `startApp(desktopHost())`, driven by input put on SDL's own
 // queue (`__solid.test`) and, where run.mjs has `xdotool`, by real X events.
 // Covers focus and activation by key, text fields (typing, composition,
-// selection, clipboard, password), pointers and the wheel, resize and scale,
+// selection, clipboard, words, undo, the app's shortcuts, password, several
+// lines), pointers and the wheel, resize and scale,
 // every service's working and unavailable paths, `fetch` against run.mjs's
 // server, the idle check with all of it installed, and closing.
 //
@@ -38,11 +39,8 @@ import {
   createI18n,
   type ElementNode,
 } from '@solid-multiplatform/platform';
-import {
-  Controls,
-  TextArea,
-  TextField,
-} from '@solid-multiplatform/platform/controls';
+import { TextField } from '@solid-multiplatform/platform/app';
+import { appEntry } from '@solid-multiplatform/platform/app/entry';
 import { startApp, type HostContext } from '@solid-multiplatform/platform/host';
 import {
   installedServices,
@@ -135,6 +133,7 @@ const KEYS = {
   k: [14, 107],
   v: [25, 118],
   x: [27, 120],
+  z: [29, 122],
   f5: [62, SCANCODE_MASK | 62],
 } as const;
 const CTRL = 0x0040;
@@ -192,12 +191,16 @@ function pixels(points: [number, number][]): Promise<number[][]> {
   });
 }
 
-/** Pixels in a rectangle of the next frame that are nearly white: glyphs. */
+/**
+ * Pixels in a rectangle of the next frame that are nearly white (glyphs), or
+ * that are far from `background` when it is given.
+ */
 function inkIn(
   x: number,
   y: number,
   width: number,
   height: number,
+  background?: number[],
 ): Promise<number> {
   return new Promise((resolve) => {
     const stage = renderer();
@@ -216,7 +219,15 @@ function inkIn(
         data,
       );
       let ink = 0;
-      for (let i = 0; i < data.length; i += 4) if (data[i]! > 200) ink++;
+      for (let i = 0; i < data.length; i += 4) {
+        if (background === undefined) {
+          if (data[i]! > 200) ink++;
+        } else if (
+          [0, 1, 2].some((c) => Math.abs(data[i + c]! - background[c]!) > 96)
+        ) {
+          ink++;
+        }
+      }
       resolve(ink);
     };
     stage.on('idle', read);
@@ -224,17 +235,17 @@ function inkIn(
   });
 }
 
-// What the scene records.
-const NAME = { x: 20, y: 200, width: 300, height: 40 };
-const SECRET = { x: 20, y: 260, width: 300, height: 40 };
-const NOTES = { x: 20, y: 320, width: 300, height: 100 };
+// What the scene records. Fields are TextFields at these places, as tall as
+// their label and value make them.
+const NAME = { x: 20, y: 200, width: 300 };
+const SECRET = { x: 20, y: 290, width: 300 };
+const NOTES = { x: 20, y: 380, width: 300 };
 const PAD = { x: 400, y: 20, width: 200, height: 100 };
 const seen = {
   entered: 0,
   name: '',
   nameChanges: 0,
   submitted: [] as string[],
-  blurred: 0,
   secret: '',
   notes: '',
   pad: [] as string[],
@@ -248,6 +259,44 @@ const [nameValue, setNameValue] = createSignal('');
 
 /** The pointer states the scene shows on the pad: `$hover`, `$pressed`. */
 const padStates = (): string[] => [...pad.states];
+
+/** The text fields, as an app has them: under the app entry, which gives them the host's editors. */
+const fields = appEntry(
+  () => (
+    <>
+      <view x={NAME.x} y={NAME.y}>
+        <TextField
+          label="Name"
+          width={NAME.width}
+          value={nameValue()}
+          onChange={(value) => {
+            seen.name = value;
+            seen.nameChanges++;
+            setNameValue(value);
+          }}
+          onSubmit={(value) => seen.submitted.push(value)}
+        />
+      </view>
+      <view x={SECRET.x} y={SECRET.y}>
+        <TextField
+          label="Password"
+          purpose="current-password"
+          width={SECRET.width}
+          onChange={(value) => (seen.secret = value)}
+        />
+      </view>
+      <view x={NOTES.x} y={NOTES.y}>
+        <TextField
+          label="Notes"
+          multiline
+          width={NOTES.width}
+          onChange={(value) => (seen.notes = value)}
+        />
+      </view>
+    </>
+  ),
+  {},
+);
 
 function App(host: HostContext<DesktopSurface>) {
   context = host;
@@ -292,44 +341,32 @@ function App(host: HostContext<DesktopSurface>) {
           seen.pad.push(`scroll ${event.deltaX},${event.deltaY}`);
         }}
       />
-      <Controls text={host.text}>
-        <TextField
-          label="Name"
-          bounds={NAME}
-          value={nameValue()}
-          onChange={(value) => {
-            seen.name = value;
-            seen.nameChanges++;
-            setNameValue(value);
-          }}
-          onSubmit={(value) => seen.submitted.push(value)}
-          onBlur={() => seen.blurred++}
-        />
-        <TextField
-          label="Password"
-          purpose="current-password"
-          bounds={SECRET}
-          onChange={(value) => (seen.secret = value)}
-        />
-        <TextArea
-          label="Notes"
-          bounds={NOTES}
-          onChange={(value) => (seen.notes = value)}
-        />
-      </Controls>
+      {fields.root()}
     </view>
   );
 }
 
-/** The fields' own scene nodes, to see what they draw. */
-function fieldNode(index: number): ElementNode {
-  return (rootNode.children as ElementNode[]).filter(
-    (node) => node.zIndex === 10000,
-  )[index]!;
+/** The TextFields, in the order they are drawn. */
+function fieldNodes(from: ElementNode = rootNode): ElementNode[] {
+  return (from.children as ElementNode[]).flatMap((child) =>
+    child.role === 'textbox' ? [child] : fieldNodes(child),
+  );
 }
+/** Where field `index` draws its value. */
+const valueBox = (index: number): ElementNode =>
+  fieldNodes()[index]!.children[1] as ElementNode;
+/**
+ * What the host draws in field `index`: the view it put in the value box
+ * when the field first edited, its lines and its caret.
+ */
 function drawn(index: number) {
-  const field = fieldNode(index);
-  const children = field.children as ElementNode[];
+  const box = valueBox(index);
+  const view =
+    box.children.length > 1 ? (box.children.at(-1) as ElementNode) : undefined;
+  if (view === undefined) {
+    return { lines: [], caretX: 0, caretShown: false, shown: false };
+  }
+  const children = view.children as ElementNode[];
   const caret = children[children.length - 1]!;
   const lines = children.slice(0, -1).map((line) => {
     const [selection, text, underline] = line.children as ElementNode[];
@@ -339,8 +376,26 @@ function drawn(index: number) {
       underline: Math.round(underline!.width ?? 0),
     };
   });
-  return { lines, caretX: caret.x ?? 0, caretShown: caret.width === 1 };
+  const shown = view.alpha !== 0;
+  return {
+    lines,
+    caretX: caret.x ?? 0,
+    caretShown: shown && caret.width === 1,
+    shown,
+  };
 }
+/** A click `dx` units into field `index`'s value. */
+async function clickField(index: number, dx = 2): Promise<void> {
+  const box = valueBox(index);
+  await click((box.absX ?? 0) + dx, (box.absY ?? 0) + (box.height ?? 0) / 2);
+}
+/** 0xRRGGBBAA as [r, g, b, a]. */
+const rgba = (color: number): number[] => [
+  (color >>> 24) & 0xff,
+  (color >>> 16) & 0xff,
+  (color >>> 8) & 0xff,
+  color & 0xff,
+];
 
 async function keysAndFocus(): Promise<void> {
   equal('the first box has focus', activeElement()?.id, 'first');
@@ -415,10 +470,17 @@ async function textFields(): Promise<void> {
   check('no text input before a field has focus', !__solid.text!.active());
   equal('fields are drawn unfocused', drawn(0).caretShown, false);
 
-  // A click in the field gives it the keyboard.
-  await click(NAME.x + 10, NAME.y + 20);
+  // A click in the field gives it the keyboard. The host draws it inside the
+  // field's own value box, not over the scene.
+  await clickField(0);
   check('a click focuses the field', __solid.text!.active());
   check('the caret shows', drawn(0).caretShown);
+  check(
+    'the field is drawn in its value box',
+    !(rootNode.children as ElementNode[]).some(
+      (node) => node.zIndex === 10000,
+    ) && drawn(0).shown,
+  );
   await type('héllo');
   equal('typing reaches onChange', seen.name, 'héllo');
   equal('typing is drawn', drawn(0).lines[0]!.text, 'héllo');
@@ -426,7 +488,7 @@ async function textFields(): Promise<void> {
 
   // While it has the keyboard, keys are the field's, not the focus tree's.
   await press('right');
-  equal('arrow keys stay in the field', activeElement()?.id, 'first');
+  equal('arrow keys stay in the field', activeElement()?.ariaLabel, 'Name');
   await press('enter');
   equal('Enter submits', seen.submitted, ['héllo']);
   equal('Enter in the field activates nothing', seen.entered, 1);
@@ -467,7 +529,7 @@ async function textFields(): Promise<void> {
   await press('home');
   await press('delete');
   equal('Delete removes ahead of the caret', seen.name, 'éllo日本');
-  equal('the caret is at the start', drawn(0).caretX, 6);
+  equal('the caret is at the start', drawn(0).caretX, 0);
 
   // Selection: Shift+arrows, then typing replaces it.
   await press('right', SHIFT);
@@ -495,27 +557,62 @@ async function textFields(): Promise<void> {
     'two\nlines',
   );
 
+  // Words are the runtime's (Unicode's), and undo takes back a step.
+  await press('a', CTRL);
+  await type('héllo wörld');
+  await press('backspace', CTRL);
+  equal('Ctrl+Backspace deletes a word', seen.name, 'héllo ');
+  await press('z', CTRL);
+  equal('Ctrl+Z undoes it', seen.name, 'héllo wörld');
+  await press('left', CTRL);
+  await type('X');
+  equal('Ctrl+Left goes to the word’s start', seen.name, 'héllo Xwörld');
+  await press('z', CTRL);
+  equal('Ctrl+Z undoes the typing', seen.name, 'héllo wörld');
+  // A shortcut the field does not have is the app's.
+  const shortcuts = createShortcuts([
+    { combo: 'Mod+K', handler: () => (seen.shortcut++, true) },
+  ]);
+  const shortcutsBefore = seen.shortcut;
+  await press('k', CTRL);
+  equal(
+    'Ctrl+K reaches the app while a field edits',
+    seen.shortcut - shortcutsBefore,
+    1,
+  );
+  shortcuts.dispose();
+
   // A controlled value: the app sets it, the field shows it.
   setNameValue('set by the app');
   await turn();
   equal('setValue is drawn', drawn(0).lines[0]!.text, 'set by the app');
 
-  // What it looks like: the field's focused background, and glyphs in it.
-  const [background] = await pixels([[NAME.x + 290, NAME.y + 35]]);
-  equal('the focused field is drawn', background, [0x29, 0x3c, 0x52, 0xff]);
+  // What it looks like: the field's own box, and glyphs in its value.
+  const field = fieldNodes()[0]!;
+  const box = valueBox(0);
+  const fieldColor = rgba(field.color as number);
+  const [background] = await pixels([
+    [(field.absX ?? 0) + NAME.width - 3, (field.absY ?? 0) + 3],
+  ]);
+  equal('the field is drawn', background, fieldColor);
   check(
     'its text is drawn',
-    (await inkIn(NAME.x, NAME.y, 200, NAME.height)) > 50,
+    (await inkIn(
+      box.absX ?? 0,
+      box.absY ?? 0,
+      150,
+      box.height ?? 0,
+      fieldColor,
+    )) > 50,
   );
 
   // A click on the other field moves the keyboard there.
-  await click(SECRET.x + 10, SECRET.y + 20);
+  await clickField(1);
   equal(
     'focus moved to the password field',
-    [drawn(0).caretShown, drawn(1).caretShown],
+    [drawn(0).shown, drawn(1).caretShown],
     [false, true],
   );
-  equal('the first field heard its blur', seen.blurred, 1);
   await type('pa55wörd');
   equal('a password reaches onChange', seen.secret, 'pa55wörd');
   equal('a password is drawn as dots', drawn(1).lines[0]!.text, '••••••••');
@@ -527,7 +624,7 @@ async function textFields(): Promise<void> {
   check('Escape gives the keyboard back', !__solid.text!.active());
 
   // Several lines.
-  await click(NOTES.x + 10, NOTES.y + 10);
+  await clickField(2);
   await type('one');
   await press('enter');
   await type('two');
@@ -545,13 +642,24 @@ async function textFields(): Promise<void> {
   await press('tab');
   check('Tab gives the keyboard back', !__solid.text!.active());
 
-  // A press outside any field takes the keyboard from it.
-  await click(NAME.x + 10, NAME.y + 20);
+  // A press outside any field takes the keyboard from it; one on the field's
+  // own label does not.
+  await clickField(0);
   check('focused again', __solid.text!.active());
+  const label = fieldNodes()[0]!;
+  const labelX = (label.absX ?? 0) + 20;
+  const labelY = (label.absY ?? 0) + 6;
+  __solid.test!.mouse('move', labelX, labelY);
+  __solid.test!.mouse('down', labelX, labelY, 1);
+  await turn();
+  check('a press on the label keeps the keyboard', __solid.text!.active());
+  __solid.test!.mouse('up', labelX, labelY, 1);
+  await turn();
+  check('and so does its click', __solid.text!.active());
   await click(700, 600);
   check('a press elsewhere blurs the field', !__solid.text!.active());
   // Function keys are never the field's.
-  await click(NAME.x + 10, NAME.y + 20);
+  await clickField(0);
   let functionKeys = 0;
   const count = (): void => void functionKeys++;
   (context.keys as unknown as EventTarget).addEventListener('keydown', count);
@@ -666,7 +774,7 @@ async function real(setup: Setup): Promise<void> {
   // Typing through the X server: the layout, Shift and text input are SDL's.
   setNameValue('');
   seen.name = '';
-  await click(NAME.x + 10, NAME.y + 20);
+  await clickField(0);
   console.log('STEP type');
   check('real typing', await until(() => seen.name === 'Hi 5!'), seen.name);
   await press('escape');
@@ -1257,7 +1365,7 @@ async function run(): Promise<void> {
   await new Promise((resolve) => requestAnimationFrame(resolve));
   await until(
     () =>
-      drawn(0) !== undefined &&
+      fieldNodes().length === 3 &&
       (getRenderer() as RendererMain).measureText({
         text: 'x',
         fontFamily: 'Lato',
