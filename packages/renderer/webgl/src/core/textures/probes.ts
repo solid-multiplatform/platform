@@ -194,7 +194,7 @@ const TWO_BY_TWO_PNG = new Uint8Array([
  * Whether createImageBitmap honours resizeWidth / resizeHeight: a 2 x 2
  * PNG asked for at 1 x 1 must come back 1 px wide. Separate from `full`,
  * which is the crop form: a platform may take that and not resize. A
- * throw (the desktop host's decoder rejects resize options), a rejection,
+ * throw (a host decoder that takes no resize options), a rejection,
  * a timeout or a 2 x 2 bitmap (old Chromium ignores dictionary members it
  * does not know) is false. Once, at startup.
  */

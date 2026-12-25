@@ -16,8 +16,7 @@
 //    load. In every run no poster is downloaded twice (the HTTP cache),
 //    none fails, the JavaScript thread's CPU time and the process's peak
 //    memory stay under their limits, and each texture holds at most the
-//    renderer's bucket for the box once the renderer asks for display-size
-//    decodes (until then: the source size, which this states). The frame
+//    renderer's bucket for the box it is drawn in. The frame
 //    interval's 95th percentile stays within 1.5 periods in one run of up
 //    to three: other processes that want the CPU only ever lengthen it, so
 //    it is not judged (and the output says so) when none does while the
@@ -202,11 +201,11 @@ console.log('perf: without SOLID_DESKTOP_STATS no stats thread and no line');
 
 // 4. The poster wall.
 /**
- * The peak resident memory the wall may reach, in MB: the largest measured
- * plus 25 % (Xvfb and Mesa's llvmpipe, whose textures are in this process's
- * memory): 277 MB with display-size decodes, 609 MB with source-size ones.
+ * The peak resident memory the wall may reach, in MB: the largest measured,
+ * 281 MB (Xvfb and Mesa's llvmpipe, whose textures are in this process's
+ * memory), plus 25 %.
  */
-const PEAK_MB = { box: 350, source: 760 };
+const PEAK_MB = 350;
 /**
  * The CPU time the JavaScript thread may take per frame while the wall
  * scrolls and its posters load, in ms: twice the 1.4 to 1.6 measured.
@@ -260,26 +259,17 @@ async function posterWall() {
     'posters downloaded more than once',
   );
   const { largest } = posters.uploads;
-  if (posters.decodeToSize) {
-    assert.ok(
-      largest[0] <= BOX[0] && largest[1] <= BOX[1],
-      `a poster texture is ${largest.join(' x ')}, more than its bucket of ${BOX.join(' x ')}`,
-    );
-  } else {
-    assert.deepEqual(
-      largest,
-      [1000, 1500],
-      'without display-size decodes the renderer uploads the source size',
-    );
-  }
+  assert.ok(
+    largest[0] <= BOX[0] && largest[1] <= BOX[1],
+    `a poster texture is ${largest.join(' x ')}, more than its bucket of ${BOX.join(' x ')}`,
+  );
   assert.ok(
     posters.scriptCpuMsPerFrame <= SCRIPT_CPU_MS,
     `the JavaScript thread took ${posters.scriptCpuMsPerFrame} ms of CPU time a frame, over ${SCRIPT_CPU_MS} ms`,
   );
-  const peakMb = PEAK_MB[posters.decodeToSize ? 'box' : 'source'];
   assert.ok(
-    posters.peakMb <= peakMb,
-    `the poster wall's peak memory is ${posters.peakMb} MB, over ${peakMb} MB`,
+    posters.peakMb <= PEAK_MB,
+    `the poster wall's peak memory is ${posters.peakMb} MB, over ${PEAK_MB} MB`,
   );
   return { ...posters, requested: requests.size };
 }
@@ -302,7 +292,7 @@ if (late) {
 }
 console.log(
   `perf: poster wall: ${posters.requested} posters requested once each, ${posters.loaded} loaded, ${posters.uploads.count} uploads, ` +
-    `textures up to ${posters.uploads.largest.join(' x ')} (${posters.decodeToSize ? 'its bucket' : 'source size: the renderer does not ask for display-size decodes yet'}), ` +
+    `textures up to ${posters.uploads.largest.join(' x ')}, ` +
     `${posters.scriptCpuMsPerFrame.toFixed(2)} ms of script CPU a frame, ` +
     `frame interval p50 ${posters.intervalMs.p50.toFixed(2)} ms p95 ${posters.intervalMs.p95.toFixed(2)} ms (period ${posters.periodMs.toFixed(2)} ms, ${posters.over1_5} over 1.5 periods), ` +
     `peak ${posters.peakMb.toFixed(0)} MB, resident ${posters.rssMb.toFixed(0)} MB at the end`,
