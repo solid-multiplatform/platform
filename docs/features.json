@@ -2430,7 +2430,12 @@
             "status": "preview",
             "note": "Device commands ran against faked tools only; no test installs and launches an app with `run`."
           },
-          "cells": {}
+          "cells": {
+            "vizio,ps4": {
+              "status": "preview",
+              "note": "Builds and serves `dist`; `--host` serves it on every network and prints a URL per address (`tests/cli/unit/device-commands.test.mjs` runs the real CLI). No Vizio TV or PS4 has opened it."
+            }
+          }
         },
         {
           "id": "cli-devices",
@@ -2439,7 +2444,12 @@
             "status": "preview",
             "note": "Device commands ran against faked tools only; no test lists a real device with this command."
           },
-          "cells": {}
+          "cells": {
+            "vizio,ps4": {
+              "status": "unavailable",
+              "note": "No device tool the CLI drives: `devices`, `logs` and `screenshot` exit 2. `run --host` serves the build for the device to open."
+            }
+          }
         },
         {
           "id": "cli-plugin-new",

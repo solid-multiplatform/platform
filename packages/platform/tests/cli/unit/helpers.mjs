@@ -41,20 +41,44 @@ export const config = (overrides = {}) =>
     'solid-platform.config.json',
   );
 
+// LG's webOS CLI as a build installs it in targets/webos.
+const aresDir = '/app/targets/webos/node_modules/@webos-tools/cli';
+export const aresTools = [
+  'ares-package',
+  'ares-setup-device',
+  'ares-install',
+  'ares-launch',
+  'ares-inspect',
+];
+/** The script of an `ares-*` tool, which the CLI runs with this Node. */
+export const aresBin = (tool) => `${aresDir}/bin/${tool}.js`;
+/** `texts` of a machine on which a build has installed LG's CLI. */
+export const aresInstalled = {
+  [aresDir + '/package.json']: JSON.stringify({
+    name: '@webos-tools/cli',
+    bin: Object.fromEntries(aresTools.map((t) => [t, `bin/${t}.js`])),
+  }),
+};
+
 /**
  * @param {object} [machine]
  * @param {Record<string, string>} [machine.env]
  * @param {string[]} [machine.tools] names `which` finds
  * @param {string[]} [machine.files] paths that exist
+ * @param {Record<string, string>} [machine.texts] what `readFile` returns per path
  * @param {Record<string, string[]>} [machine.dirs] directory listings
  * @param {(bin: string, args: string[], options: object) => object | undefined} [machine.exec]
+ * @param {(bin: string, args: string[], options: object) => object | undefined} [machine.spawned]
+ *   a tool started with `spawn`: its handle, or nothing for one that ends at once with exit code 1
  */
 export function machine({
   env = {},
   tools = ['corepack'],
   files = [],
+  texts = {},
   dirs = {},
   exec,
+  spawned,
   ...rest
 } = {}) {
   const out = [];
@@ -68,9 +92,14 @@ export function machine({
     nodeVersion: '24.15.0',
     config: config(),
     which: (bin) => (tools.includes(bin) ? '/usr/bin/' + bin : null),
-    exists: (file) => files.includes(file) || Object.hasOwn(dirs, file),
+    // Addresses from the documentation range, never this machine's.
+    networkAddresses: () => ['192.0.2.20'],
+    exists: (file) =>
+      files.includes(file) ||
+      Object.hasOwn(dirs, file) ||
+      Object.hasOwn(texts, file),
     readdir: (dir) => dirs[dir] ?? [],
-    readFile: () => '',
+    readFile: (file) => texts[file] ?? '',
     fileSize: () => undefined,
     writeFile: () => {},
     exec(bin, args, options = {}) {
@@ -80,6 +109,15 @@ export function machine({
       if (bin === 'corepack' && args.join(' ') === 'pnpm --version')
         return { status: 0, stdout: '10.33.4\n', stderr: '' };
       return { status: 1, stdout: '', stderr: bin + ': not available' };
+    },
+    spawn(bin, args, options = {}) {
+      calls.push(['spawn', bin, ...args]);
+      return (
+        spawned?.(bin, args, options) ?? {
+          exited: Promise.resolve({ status: 1 }),
+          stop() {},
+        }
+      );
     },
     out: (line) => out.push(String(line)),
     err: (line) => err.push(String(line)),
