@@ -53,7 +53,10 @@ export const players: Player[] = [
   createPlayer(driver),
   adaptPlayer(createAndroidPlayer({})),
   adaptPlayer(createApplePlayer({})),
-  adaptPlayer(createRokuPlayer({})),
+  createRokuPlayer({
+    host: { send() {}, subscribe: () => () => {} },
+    mediaSession: { title: 'A film' },
+  }),
   createFakePlayer({ capabilities: { pip: false } }),
 ];
 
@@ -110,3 +113,5 @@ export const video = Video({
 });
 // @ts-expect-error -- no such service
 void loadService('videoPlayers');
+// @ts-expect-error -- the Roku player is the contract's, with no trick play of its own
+void createRokuPlayer().rewind(2);

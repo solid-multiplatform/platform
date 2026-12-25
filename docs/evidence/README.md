@@ -28,6 +28,7 @@ To add one, run the script, copy the versions and counts from its output into a 
 - [Roku request service on a TV](2026-12-24-roku-request.md)
 - [Roku connectivity seed, lifecycle and memory pressure on a TV](2026-12-24-roku-signals.md)
 - [Roku channel branded from the app config on a TV](2026-12-24-roku-branded-channel.md)
+- [Roku video player on a TV](2026-12-24-roku-video.md)
 - [Android services on a phone emulator](2026-11-18-android-services-phone.md)
 - [Android services on a TV emulator](2026-11-18-android-services-tv.md)
 - [Android haptics on a phone emulator](2026-12-02-android-haptics-phone.md)
