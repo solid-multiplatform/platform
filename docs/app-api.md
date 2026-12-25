@@ -56,7 +56,7 @@ import {
 
 export const options: AppSettings = {
   theme: defineTheme({ colors: { primary: 0xe11d48ff, focus: 0xe11d48ff } }),
-  keyMap: { Back: ['Escape', 'Backspace'] },
+  keyMap: { Menu: ['m', 'ContextMenu'] },
 };
 ```
 

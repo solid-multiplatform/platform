@@ -26,20 +26,15 @@ import {
 } from '@solid-multiplatform/renderer/canvas';
 import * as canvasShaders from '@solid-multiplatform/renderer/canvas/shaders';
 import { SceneGraphRenderer } from '@solid-multiplatform/renderer/roku';
-import { createRokuMotionHost } from '../../hosts/roku/native-motion.ts';
 import { defaultFontSettings } from '../../src/core/config.ts';
 import { setCapabilities } from '../../src/sdk/capabilities.ts';
 
 /**
  * The renderer a Roku app runs on, built as hosts/roku/anchor.tsx builds it:
- * the SceneGraph backend with the production native-motion host.
+ * the SceneGraph backend, x, y and alpha on the render thread.
  */
 export function rokuLikeProduction(settings: object = {}): SceneGraphRenderer {
-  return new SceneGraphRenderer(
-    settings,
-    createElement('group'),
-    createRokuMotionHost(),
-  );
+  return new SceneGraphRenderer(settings, createElement('group'));
 }
 
 /**

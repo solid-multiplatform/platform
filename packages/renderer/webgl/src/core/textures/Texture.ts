@@ -83,14 +83,17 @@ export class Texture extends EventEmitter {
     return id === NULL ? 'freed' : TEXTURE_STATE_NAMES[this.store.state[id]!]!;
   }
 
-  /** The pixel size once uploaded, else null. */
+  /**
+   * The source's pixel size once uploaded (scene contract R9: whatever size
+   * it was decoded at), else null.
+   */
   get dimensions(): Dimensions | null {
     const store = this.store;
     const id = liveRecord(store, this);
     if (id === NULL || store.state[id] !== TX_UPLOADED) {
       return null;
     }
-    return { w: store.w[id]!, h: store.h[id]! };
+    return { w: store.srcW[id]!, h: store.srcH[id]! };
   }
 
   get error(): Error | null {

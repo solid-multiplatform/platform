@@ -285,6 +285,15 @@ Also changed:
 - **Web: the keyboard is reported when the page is zoomed.** It was 0 whenever `visualViewport.scale` was not 1. Where the browser has the VirtualKeyboard API (Chromium), the page sets `navigator.virtualKeyboard.overlaysContent`, so the browser no longer resizes or pans the page for the keyboard: the keyboard is read from `geometrychange`, with Android's keyboard timing.
 - **Hosts publish `keyboard` and `insets`.** `ViewportInput.keyboardInset`, `ime`, `systemBars` and `displayCutout` are deprecated and still read: `keyboard: { height, animation }` replaces the first two, `insets: { statusBars, navigationBars, displayCutout, … }` the others.
 
+## Keys and focus: a keyboard's own keys, and nothing focused that is gone
+
+- **Escape no longer goes back on the web and on iOS.** On a host with a keyboard it travels the focus path as `Escape`: an open dialog, menu or sheet closes on it, an `onEscape` of yours runs (it never did in a browser), and an Escape nothing takes does nothing. Back is a Back key (`GoBack`, `BrowserBack`), the browser's own Back, or a remote's. To keep going back on Escape, handle `onEscape` at your root and call your history's `back()`.
+- **Tab is a mapped key.** `onTab` and `onCaptureTab` hear it, `onKeyPress` gets `'Tab'` as its mapped name, and a `FocusGroup`'s order and `wrap={false}` now hold: the scene's own tab order used to move focus after them. It also works on a host without a pointer. `focusNext` is gone from the scene pointer and `key` from `createInputScope()`: a host's Tab goes to its key target like any other key.
+- **Space presses the focused button, checkbox, radio or switch** on its release. Return `true` from `onSpace` to use the key for something else.
+- **`l` is not mapped to `Last` any more.** Map a key yourself: `keyMap: { Last: 'l' }`.
+- **The latest focus request wins.** A `setFocus()` in `onMount` used to lose to the `autofocus` of the screen or list around it. An autofocused `Row`, `Column` or `VirtualGrid` calls `onSelectedChanged` once on mount, not twice, after its children have rendered and been laid out.
+- **Focus leaves an element as it leaves the scene**, on every target, also while it fades out. On the web, the desktop and phones it used to stay, and Enter ran the removed element's handler again. See [Focus](/essentials/focus.md#when-the-focused-element-goes-away).
+
 ## Keyboard: the screen moves with it, a tap outside dismisses it
 
 - **`Screen` no longer shrinks for the keyboard; it shows the focused element.** Its column keeps the size the safe area gives it. When the keyboard comes up, the screen moves up just enough to keep the focused element 16 units above the keyboard (and below the safe area's top), in one animation with the keyboard's own duration and curve, and moves back as it hides: Android's `adjustPan`. A `Spacer` no longer collapses while the keyboard is up. `avoidKeyboard={false}` turns it off. Content in a scroll view is not scrolled to the field yet; the screen moves for it as for any other.

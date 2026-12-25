@@ -267,6 +267,21 @@ export class GlContext {
   }
 
   /**
+   * Set `texture`'s min filter: LINEAR_MIPMAP_LINEAR once its mipmaps are
+   * generated, LINEAR again when a re-specified level 0 drops them.
+   */
+  minFilter(texture: WebGLTexture, filter: number): void {
+    this.bindTexture(texture);
+    this.gl.texParameteri(TEXTURE_2D, TEXTURE_MIN_FILTER, filter);
+  }
+
+  /** Generate `texture`'s mipmaps from its level 0 (WebGL2: any size). */
+  generateMipmap(texture: WebGLTexture): void {
+    this.bindTexture(texture);
+    this.gl.generateMipmap(TEXTURE_2D);
+  }
+
+  /**
    * Allocate `w` x `h` RGBA texels in `texture`, with no pixels: WebGL
    * zero-fills them, so an atlas page starts transparent.
    */

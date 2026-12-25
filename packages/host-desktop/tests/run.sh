@@ -2,9 +2,11 @@
 # Every automated check of the desktop host, in order: the runtime's own
 # tests, the platform adapter, the web-standard globals, the real scene
 # against Chromium, then an app started through the host (input, text
-# fields, services, requests, idle, closing), then requests that stall or
-# are aborted and the HTTP cache (tests/network), then frame pacing, frames
-# held out of sight, idle and the stats line (tests/perf), then an app
+# fields, services, requests, idle, closing), then images decoded at the
+# size they are drawn at (tests/images), then requests that stall or are
+# aborted and the HTTP cache (tests/network), then frame pacing, frames held
+# out of sight, idle, the stats line and a wall of posters scrolling while
+# it loads (tests/perf), then an app
 # packaged, moved and run from its package, then accessibility and the
 # services of the session bus, each on a bus of the test's own, then the
 # window (its size at several display scales, cursors, Back, closing,
@@ -40,6 +42,7 @@ virtual() {
 }
 virtual node "$here/scene/run.mjs"
 virtual node "$here/host/run.mjs"
+virtual node "$here/images/run.mjs"
 virtual node "$here/network/run.mjs"
 virtual node "$here/perf/run.mjs"
 # The scene's title bar: borderless creation, hit-test regions, real drags
