@@ -73,7 +73,7 @@ the modules behind them tree-shake away.
 | `__DEV__`                      | `false`                    | Sets `isProductionEnvironment`, the fallback for `__enableInspector__` |
 | `__enableCompressedTextures__` | `false`                    | Compressed texture load and upload paths (PVR / KTX / ASTC)            |
 | `__enableInspector__`          | `!isProductionEnvironment` | The `inspector` setting's hooks in `RendererMain`                      |
-| `__emitBoundsEvents__`         | `false`                    | The node bounds events (`inViewport`, `outOfViewport`, `renderable`)   |
+| `__emitBoundsEvents__`         | `false`                    | 1.10's node `renderable` event                                         |
 
 `__renderTextBatching__` was removed in 2.0: text is always batched. Defining
 it has no effect.

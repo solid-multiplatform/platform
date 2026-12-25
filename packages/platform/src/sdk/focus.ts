@@ -61,6 +61,12 @@ export interface FocusTraversal {
   items(): ElementNode[];
   /** Index of the active element, or -1 when focus is outside the group. */
   activeIndex(): number;
+  /**
+   * The item `delta` positions from `from` (the active element by default),
+   * as `move` would reach it, without moving focus: undefined at an end
+   * without wrapping.
+   */
+  target(delta: number, from?: ElementNode): ElementNode | undefined;
   /** Move focus by `delta` positions. Returns false when it cannot move. */
   move(delta: number): boolean;
   next(): boolean;
@@ -94,29 +100,35 @@ export function createFocusTraversal(
     return active ? items().indexOf(active) : -1;
   };
 
-  const move = (delta: number) => {
+  const target = (delta: number, from = activeElement()) => {
     const available = items();
-    if (!available.length || !delta) return false;
-    const current = activeIndex();
+    if (!available.length || !delta) return undefined;
+    const current = from ? available.indexOf(from) : -1;
     let next: number;
     if (current < 0) {
       next = delta > 0 ? 0 : available.length - 1;
     } else {
       next = current + delta;
       if (options.wrap === false) {
-        if (next < 0 || next >= available.length) return false;
+        if (next < 0 || next >= available.length) return undefined;
       } else {
         next =
           ((next % available.length) + available.length) % available.length;
       }
     }
-    available[next]!.setFocus();
+    return available[next];
+  };
+  const move = (delta: number) => {
+    const to = target(delta);
+    if (to === undefined) return false;
+    to.setFocus();
     return true;
   };
 
   return {
     items,
     activeIndex,
+    target,
     move,
     next: () => move(1),
     previous: () => move(-1),

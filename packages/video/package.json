@@ -73,6 +73,7 @@
     "conformance.mjs",
     "fake.mjs",
     "scene.mjs",
+    "media-session.mjs",
     "web.mjs",
     "web-hls.mjs",
     "browser-drm.mjs",
@@ -95,7 +96,6 @@
     "typescript": "5.9.3"
   },
   "peerDependencies": {
-    "@roku-sdk/solid": "2.19.0",
     "@nativescript/core": ">=9.1.0",
     "@solid-multiplatform/platform": "*",
     "solid-js": "*"
@@ -105,9 +105,6 @@
       "optional": true
     },
     "solid-js": {
-      "optional": true
-    },
-    "@roku-sdk/solid": {
       "optional": true
     },
     "@nativescript/core": {
