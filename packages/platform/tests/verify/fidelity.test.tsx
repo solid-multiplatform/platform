@@ -6,10 +6,13 @@
 //   shorter than the platform's least target (44 pt on iOS, 48 dp on
 //   Android);
 // - title-safe: at the TV profiles, text and pointer targets stay inside
-//   the platform's title-safe area: Roku's title-safe zone (1534x866 of
-//   1920x1080) at tv-1080, the Android TV guide's 5% margin at
+//   the platform's safe margins: the Android TV guide's 5% at
 //   tv-1080-android, and tvOS's 60/80 pt safe insets at tv-1080-apple, which
 //   the profile publishes as the host does so the layout can keep to them.
+//   Roku (tv-1080) has two zones: text stays inside title safe (1534x866 of
+//   1920x1080), and
+// - action-safe: everything else, so every pointer target, inside action
+//   safe (1726x970).
 //
 // Every entry in its default variant, at rest, against burndown/fidelity.json
 // (strict both ways). The overflow matrix (overflow-matrix-*.test.tsx) owns
@@ -42,8 +45,10 @@ const ONLY_SMALL: Rules = { ...ONLY_UNSAFE, unsafe: false };
 /** One fidelity pass: profiles, the rule's name in the keys, the audit. */
 interface Pass {
   profiles: readonly Profile[];
-  rule: 'small-target' | 'title-safe';
+  rule: 'small-target' | 'title-safe' | 'action-safe';
   rules: Rules;
+  /** Judge only the texts, or only the pointer targets. Default both. */
+  only?: 'text' | 'target';
   minTarget?: number;
   safe?: (p: Profile) => Edges;
 }
@@ -70,7 +75,15 @@ const PASSES: readonly Pass[] = [
     profiles: [profile('tv-1080')],
     rule: 'title-safe',
     rules: ONLY_UNSAFE,
+    only: 'text',
     safe: (p) => zoneInsets(metric('roku', 'titleSafe'), p.width, p.height),
+  },
+  {
+    profiles: [profile('tv-1080')],
+    rule: 'action-safe',
+    rules: ONLY_UNSAFE,
+    only: 'target',
+    safe: (p) => zoneInsets(metric('roku', 'actionSafe'), p.width, p.height),
   },
   {
     profiles: [profile('tv-1080-android')],
@@ -103,10 +116,17 @@ async function checkFidelity(entry: CorpusEntry): Promise<void> {
       minTarget: pass.minTarget,
       safe: pass.safe,
     });
-    for (const [id, report] of reports) {
+    for (const [id, audited] of reports) {
+      const report = {
+        ...audited,
+        findings: audited.findings.filter(
+          (f) =>
+            pass.only === undefined ||
+            (f.node._type === 'textNode') === (pass.only === 'text'),
+        ),
+      };
       scopes.push(`${entry.id}@${id}:${pass.rule}:`);
-      // The audit names the escape `unsafe`; against a title-safe area the
-      // key says which area.
+      // The audit names the escape `unsafe`; the key says from which area.
       for (const key of overflowKeys(entry.id, id, report))
         keys.push(key.replace(`@${id}:unsafe:`, `@${id}:${pass.rule}:`));
       for (const f of report.findings)
@@ -147,6 +167,7 @@ v.test('the passes cover the profiles the platforms name', () => {
     'tv-1080-android',
     'tv-1080-apple',
   ]);
+  v.expect(ids('action-safe')).toEqual(['tv-1080']);
   // Roku's zone at 1920x1080, as its documentation draws it.
   v.expect(zoneInsets(metric('roku', 'titleSafe'), 1920, 1080)).toEqual({
     top: 106,

@@ -544,7 +544,8 @@ the finger went down, which judges UIKit's undecoded pan hysteresis.
 
 The scripts: a short flick, a flick held still before lifting, a pull past the
 edge released and one cancelled, a tap during momentum (it stops the content
-and clicks nothing) and a press held 300 ms (no pressed state before 150 ms:
+and clicks nothing) and a press held 300 ms (no pressed state before 150 ms
+from when the page received the touch:
 the wait is documented, its length is the framework's choice until a trace
 gives UIKit's). Tolerances are harness B's. A gated failure is a `traces` key,
 `<script>@cdp:uikit-scroll:offset`, owned by scroll; the tap is
@@ -617,12 +618,14 @@ platform asks beyond fitting the screen, with the numbers of
 - `small-target`: at every touch profile, no pointer target is narrower or
   shorter than 44 pt (iOS) or 48 dp (Android). The audit's `small-target`
   rule runs only when it is given `minTarget` (`auditScreen({ minTarget })`).
-- `title-safe`: text and pointer targets stay inside Roku's title-safe zone at
-  `tv-1080`, the Android TV guide's 5% margin at `tv-1080-android`, and tvOS's
-  60 by 80 pt safe insets at `tv-1080-apple` (published to the layout as the
-  host does).
+- `title-safe`: text and pointer targets stay inside the Android TV guide's 5%
+  margin at `tv-1080-android`, and tvOS's 60 by 80 pt safe insets at
+  `tv-1080-apple` (published to the layout as the host does). At `tv-1080`,
+  text stays inside Roku's title-safe zone (10%).
+- `action-safe`: at `tv-1080`, pointer targets stay inside Roku's action-safe
+  zone (5%). Roku asks only that text keep to title safe.
 
-Its keys are `<entry>@<profile>:<small-target|title-safe>:<path>`, checked
+Its keys are `<entry>@<profile>:<small-target|title-safe|action-safe>:<path>`, checked
 against `burndown/fidelity.json` (strict both ways) and burned down as the
 overflow matrix's are. jsdom does not measure text: a target sized by its
 label is judged at the size the layout gives it there.

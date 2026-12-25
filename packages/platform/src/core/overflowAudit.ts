@@ -483,7 +483,7 @@ function labelOf(node: ElementNode, kind: string): string {
 
 /**
  * Records a finding: `[x0, y0, x1, y1]` is what escaped (the box, or its
- * drawn part) and `[l, t, r, b]` what it had to stay inside.
+ * drawn part) and `[l, t, r, b]` what it had to stay inside. Returns it.
  */
 function report(
   rule: OverflowRule,
@@ -498,14 +498,14 @@ function report(
   t: number,
   r: number,
   b: number,
-): void {
+): OverflowFinding {
   const by: Edges = {
     top: Math.max(0, Math.round(t - y0)),
     right: Math.max(0, Math.round(x1 - r)),
     bottom: Math.max(0, Math.round(y1 - b)),
     left: Math.max(0, Math.round(l - x0)),
   };
-  findings.push({
+  const finding: OverflowFinding = {
     rule,
     node,
     path: pathOf(node, kind),
@@ -514,7 +514,9 @@ function report(
     bounds: rectOf(l, t, r, b),
     by,
     max: Math.max(by.top, by.right, by.bottom, by.left),
-  });
+  };
+  findings.push(finding);
+  return finding;
 }
 
 /**
@@ -593,7 +595,7 @@ function judge(node: ElementNode, level: number): void {
     const padX = Math.max(0, (minTarget - (rx1 - rx0)) / 2);
     const padY = Math.max(0, (minTarget - (ry1 - ry0)) / 2);
     const box = rectOf(rx0, ry0, rx1, ry1);
-    report(
+    const finding = report(
       'small-target',
       node,
       kind,
@@ -607,7 +609,6 @@ function judge(node: ElementNode, level: number): void {
       rx1,
       ry1,
     );
-    const finding = findings[findings.length - 1]!;
     finding.bounds = rectOf(rx0 - padX, ry0 - padY, rx1 + padX, ry1 + padY);
   }
   if (ruleText && isText) judgeText(node, level);

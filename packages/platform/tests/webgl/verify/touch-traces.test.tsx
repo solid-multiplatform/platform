@@ -431,13 +431,20 @@ touchTest(
         if (sampling) requestAnimationFrame(sample);
       };
       requestAnimationFrame(sample);
-      const played = await touch!.play(hold, (x) =>
-        scene.client(FINGER_X, TOP + x.pos),
-      );
-      await new Promise((resolve) => setTimeout(resolve, 360));
-      sampling = false;
+      const watch = watchDelivery(scene.surface, { ticks: () => 0 });
+      try {
+        await touch!.play(hold, (x) => scene.client(FINGER_X, TOP + x.pos));
+        await new Promise((resolve) => setTimeout(resolve, 360));
+      } finally {
+        sampling = false;
+        watch.stop();
+      }
       const delay = uikitConstants.pressDelayMs;
-      const relative = seen.map(([t, on]) => [t - played.start, on] as const);
+      // The wait is judged from when the page received the touch, before the
+      // scene did: a touch the host delivered late would hide a short one.
+      const down = watch.log.find((d) => d.type === 'pointerdown');
+      if (down === undefined) throw new Error('the page received no touch');
+      const relative = seen.map(([t, on]) => [t - down.at, on] as const);
       const early = relative.filter(([t, on]) => on && t < delay);
       const first = relative.find(([, on]) => on)?.[0];
       await annotate(
