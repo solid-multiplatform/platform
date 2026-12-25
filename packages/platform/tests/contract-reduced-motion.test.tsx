@@ -37,12 +37,36 @@ const reducedFade = () => {
   return { duration: fade.duration, easing: fade.easing };
 };
 
+/** The runs a test started: by animate() and by a transition. */
+let started: ReturnType<lng.ElementNode['animate']>[];
+
 v.beforeEach(() => {
   animated = [];
-  animateProp = v.vi.spyOn(lng.DOMNode.prototype, 'animateProp');
+  started = [];
+  const prop = lng.DOMNode.prototype.animateProp;
+  animateProp = v.vi
+    .spyOn(lng.DOMNode.prototype, 'animateProp')
+    .mockImplementation(function (this: lng.DOMNode, ...args) {
+      const run = prop.apply(this, args);
+      started.push(run);
+      return run;
+    });
+  const animate = lng.ElementNode.prototype.animate;
+  v.vi
+    .spyOn(lng.ElementNode.prototype, 'animate')
+    .mockImplementation(function (this: lng.ElementNode, ...args) {
+      const run = animate.apply(this, args);
+      started.push(run);
+      return run;
+    });
   updateViewport({ ...viewport(), reducedMotion: true });
 });
 v.afterEach(() => {
+  // Fades and scrolls run under Reduced Motion now. One a test leaves
+  // running (a disposed node is destroyed only after the file) keeps the
+  // backend's frame on the real clock, where the fake clock of the gesture
+  // cases below never reaches it: stop them.
+  for (const run of started) if (run.state === 'running') run.stop();
   updateViewport({ ...viewport(), reducedMotion: false });
   resetMotion();
   v.vi.restoreAllMocks();
