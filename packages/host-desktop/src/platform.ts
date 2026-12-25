@@ -77,10 +77,18 @@ function reportLoopError(error: unknown): void {
 }
 
 /**
- * The signal of the fetch a Blob came from: the renderer cancels a load
- * with it while the image decodes too, and the decode stops then.
+ * The signal of the fetch a Blob came from, and of an image decoded from
+ * it: the renderer cancels a load with it while the image decodes, or is
+ * resized after, and that stops then.
  */
 const signals = new WeakMap<object, LoadSignal>();
+
+/**
+ * The images createImageBitmap made, and whether colour is multiplied by
+ * alpha in them. Such an image is a source too: the renderer resizes one
+ * that it had to decode at its own size (images design 4.6, R11).
+ */
+const premultiplied = new WeakMap<object, boolean>();
 
 const named = (name: string, message: string): Error => {
   const error = new Error(message);
@@ -146,7 +154,9 @@ function decodeOptions(
  * EXIF orientation unless `imageOrientation: 'none'`, the source rectangle
  * in the oriented image's pixels, the resize, then flipY. A decode fails
  * as the renderer's contract asks (`imageError`, reason `decode` or
- * `unsupported`), and a cancelled one with an AbortError.
+ * `unsupported`), and a cancelled one with an AbortError. The source is a
+ * Blob or an image this made; that image keeps its alpha unless
+ * `premultiplyAlpha` says otherwise, and stays open.
  */
 function decode(
   source: unknown,
@@ -157,13 +167,32 @@ function decode(
   options: ImageBitmapOptions | undefined,
 ): Promise<SolidDecodedImage> {
   return new Promise((resolve, reject) => {
-    const bytes = blobBytes(source);
-    if (bytes === undefined) {
+    const image = source as SolidDecodedImage;
+    const alpha = premultiplied.get(image);
+    // An image's pixels go to the decoder as the image, which shares them.
+    const input = alpha === undefined ? blobBytes(source) : image;
+    if (input === undefined) {
       throw new TypeError(
-        'createImageBitmap: only a Blob source is implemented by the desktop host',
+        'createImageBitmap: only a Blob source or an image it made is implemented by the desktop host',
+      );
+    }
+    if (alpha !== undefined && image.data.length === 0) {
+      throw named(
+        'InvalidStateError',
+        'createImageBitmap: the image is closed',
       );
     }
     const settings = decodeOptions(options);
+    if (alpha !== undefined) {
+      const asked = options?.premultiplyAlpha;
+      settings.premultiply =
+        asked === 'premultiply' ? true : asked === 'none' ? false : alpha;
+      settings.pixels = {
+        width: image.width,
+        height: image.height,
+        premultiplied: alpha,
+      };
+    }
     if (w !== undefined && h !== undefined) {
       if (w === 0 || h === 0) {
         throw new RangeError(
@@ -185,13 +214,17 @@ function decode(
       __solid.cancelDecode(id);
       reject(abortError('an image'));
     };
-    const id = __solid.decodeImage(bytes, settings, (error, image) => {
+    const id = __solid.decodeImage(input, settings, (error, decoded) => {
       if (signal !== undefined && signal.onabort === cancel) {
         signal.onabort = null;
       }
       if (error !== null) {
         reject(imageError(error.reason ?? 'decode', error.message));
-      } else resolve(image!);
+      } else {
+        premultiplied.set(decoded!, settings.premultiply === true);
+        if (signal !== undefined) signals.set(decoded!, signal);
+        resolve(decoded!);
+      }
     });
     if (signal !== undefined) signal.onabort = cancel;
   });

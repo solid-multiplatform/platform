@@ -67,6 +67,12 @@ interface SolidDecodeOptions {
   imageOrientation?: 'from-image' | 'none' | 'flipY';
   /** Multiply colour by alpha. */
   premultiply?: boolean;
+  /**
+   * The source is a decoded image, not encoded bytes: its RGBA pixels, of
+   * this size, which the decode shares rather than copies;
+   * `premultiplied` says whether their colour is multiplied by alpha.
+   */
+  pixels?: { width: number; height: number; premultiplied: boolean };
 }
 
 /**
@@ -494,10 +500,11 @@ interface SolidNative {
    * orientation, the rectangle, the resize, flipY. The error has a
    * `reason`: 'decode' (no image it knows, or a broken one) or
    * 'unsupported' (a format it does not decode, or too large). Returns the
-   * id `cancelDecode` takes.
+   * id `cancelDecode` takes. The source is encoded bytes, or with
+   * `options.pixels` a decoded image that is not closed.
    */
   decodeImage(
-    encoded: ArrayBuffer | ArrayBufferView,
+    source: ArrayBuffer | ArrayBufferView | SolidDecodedImage,
     options: SolidDecodeOptions,
     done: (
       error: (Error & { reason?: 'decode' | 'unsupported' }) | null,

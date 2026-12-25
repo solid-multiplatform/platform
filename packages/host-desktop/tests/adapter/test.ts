@@ -155,8 +155,74 @@ async function run(): Promise<void> {
   check('decode, JPEG', jpeg.width === 16 && jpeg.height === 8);
   await rejects(
     'a source that is no Blob',
-    /only a Blob source is implemented/,
+    /only a Blob source or an image it made is implemented/,
     () => platform.createImageBitmap({} as ImageBitmapSource),
+  );
+  // An image it made is a source too: the renderer decodes a JPEG tagged
+  // with an orientation of 5 to 8 at its own size, then resizes that
+  // image (images design 4.6, R11). It keeps its alpha unless asked, and
+  // the image it came from stays open.
+  const fromImage = (await platform.createImageBitmap(
+    premultiplied as unknown as ImageBitmap,
+    { resizeWidth: 8, resizeQuality: 'pixelated' },
+  )) as unknown as Pixels;
+  check(
+    'an image resized',
+    fromImage.width === 8 &&
+      fromImage.height === 4 &&
+      rgba(fromImage, 0, 0) === '255,0,0,255' &&
+      rgba(fromImage, 7, 0) === '128,0,0,128' &&
+      premultiplied.data.length === 32,
+    `${fromImage.width} x ${fromImage.height} ${rgba(fromImage, 7, 0)}, the source ${premultiplied.data.length} bytes`,
+  );
+  const unmultiplied = (await platform.createImageBitmap(
+    premultiplied as unknown as ImageBitmap,
+    2,
+    0,
+    2,
+    1,
+    { premultiplyAlpha: 'none' },
+  )) as unknown as Pixels;
+  check(
+    'an image cropped, straight alpha asked',
+    unmultiplied.width === 2 && rgba(unmultiplied, 1, 0) === '255,0,0,128',
+    rgba(unmultiplied, 1, 0),
+  );
+  const multiplied = (await platform.createImageBitmap(
+    straight as unknown as ImageBitmap,
+    { premultiplyAlpha: 'premultiply', imageOrientation: 'flipY' },
+  )) as unknown as Pixels;
+  check(
+    'a straight image premultiplied and flipped',
+    rgba(multiplied, 3, 1) === '128,0,0,128' &&
+      rgba(multiplied, 2, 0) === '255,255,0,255',
+    `${rgba(multiplied, 3, 1)} ${rgba(multiplied, 2, 0)}`,
+  );
+  // Resized from 3000 x 2000 to 300 x 200 and then to 30 x 20: the
+  // quadrants stay where they were.
+  const quadrantsAtSource = (await platform.createImageBitmap(
+    (await platform.fetch('fixtures/quadrants.png', 'blob')) as Blob,
+    { resizeWidth: 300 },
+  )) as unknown as Pixels;
+  const twice = (await platform.createImageBitmap(
+    quadrantsAtSource as unknown as ImageBitmap,
+    { resizeWidth: 30, resizeHeight: 20, resizeQuality: 'medium' },
+  )) as unknown as Pixels;
+  (quadrantsAtSource as unknown as ImageBitmap).close();
+  check(
+    'an image resized again',
+    twice.width === 30 &&
+      twice.height === 20 &&
+      rgba(twice, 5, 5) === '255,0,0,255' &&
+      rgba(twice, 25, 15) === '255,255,255,255',
+    `${twice.width} x ${twice.height} ${rgba(twice, 5, 5)} ${rgba(twice, 25, 15)}`,
+  );
+  await rejects(
+    'a closed image',
+    /closed/,
+    () =>
+      platform.createImageBitmap(quadrantsAtSource as unknown as ImageBitmap),
+    { name: 'InvalidStateError' },
   );
   await rejects(
     'bytes that are no image',
@@ -318,6 +384,24 @@ async function run(): Promise<void> {
     () => platform.createImageBitmap(big),
     { name: 'AbortError' },
   );
+  // The renderer's two steps for a JPEG tagged 5 to 8: the image decoded,
+  // then resized. The load's signal stops the second step too.
+  const turning = loadSignal();
+  const whole = await platform.createImageBitmap(
+    (await platform.fetch('fixtures/orientation-6.jpg', 'blob', {
+      signal: turning,
+    })) as Blob,
+  );
+  const shrinking = platform.createImageBitmap(whole, { resizeWidth: 2 }).then(
+    () => 'an image',
+    (error: Error) => error.name,
+  );
+  check('the resize holds the signal', typeof turning.onabort === 'function');
+  turning.onabort?.();
+  turning.aborted = true;
+  const shrunk = await shrinking;
+  check('a resize cancelled with its load', shrunk === 'AbortError', shrunk);
+  whole.close();
   // Nothing comes later from the cancelled decode.
   await new Promise<void>((resolve) => setTimeout(resolve, 300));
   check('no image after the cancel', !decodedAnyway);
@@ -382,8 +466,8 @@ async function run(): Promise<void> {
   }, 5);
   platform.clearTimeout(cancelled);
   await new Promise<void>((resolve) => setTimeout(resolve, 30));
-  check('a cleared timer does not run', cancelledRan === false);
-  check('a timer runs', keptRan === true);
+  check('a cleared timer does not run', !cancelledRan);
+  check('a timer runs', keptRan);
 }
 
 run()
