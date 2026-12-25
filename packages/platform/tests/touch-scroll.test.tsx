@@ -10,7 +10,8 @@ import {
   type KeyEventTarget,
 } from '@solid-multiplatform/platform/primitives';
 import { createScenePointer, type ScenePointer } from '../src/sdk/input.js';
-import { rubberBandDistance } from '../src/sdk/scroll.js';
+import { rubberBandDistance, UIKIT_PHYSICS } from '../src/sdk/scroll.js';
+import { createSwipeActions, type SwipeActions } from '../src/sdk/sections.js';
 import { renderer } from './setup.js';
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -519,24 +520,27 @@ v.describe('a touch on moving content catches it', () => {
     },
   );
 
-  v.test('a caught press the platform cancels lets the rail settle', async () => {
-    const m = await mount();
-    await fakeTime();
-    try {
-      await flickRail(m);
-      await tick(80);
-      m.pointer.down(2, { x: 100, y: 150, time: performance.now() });
-      const drawn = m.row.x;
-      await tick(50);
-      v.expect(m.row.x).toBe(drawn);
-      m.pointer.cancel(2);
-      await untilRest();
-      v.expect(-m.row.x).toBe(Math.round(-drawn / 150) * 150);
-    } finally {
-      v.vi.useRealTimers();
-      m.dispose();
-    }
-  });
+  v.test(
+    'a caught press the platform cancels lets the rail settle',
+    async () => {
+      const m = await mount();
+      await fakeTime();
+      try {
+        await flickRail(m);
+        await tick(80);
+        m.pointer.down(2, { x: 100, y: 150, time: performance.now() });
+        const drawn = m.row.x;
+        await tick(50);
+        v.expect(m.row.x).toBe(drawn);
+        m.pointer.cancel(2);
+        await untilRest();
+        v.expect(-m.row.x).toBe(Math.round(-drawn / 150) * 150);
+      } finally {
+        v.vi.useRealTimers();
+        m.dispose();
+      }
+    },
+  );
 
   v.test(
     'a bounce caught past the edge and lifted without a drag returns to the edge',
@@ -599,6 +603,342 @@ v.describe('a release that does not fling', () => {
         v.expect(-m.row.x).toBe(150);
       } finally {
         v.vi.useRealTimers();
+        m.dispose();
+      }
+    },
+  );
+});
+
+/** A touch Column of six 100-high rows that swipe sideways. */
+async function mountSwipeList(): Promise<
+  Pick<Mounted, 'column' | 'pointer' | 'dispose'> & { swipes: SwipeActions[] }
+> {
+  let column!: lng.ElementNode;
+  let app!: lng.ElementNode;
+  let pointer!: ScenePointer;
+  const swipes = Array.from({ length: 6 }, () => createSwipeActions());
+  const dispose = renderer.render(() => {
+    useFocusManager(undefined, keys as unknown as KeyEventTarget);
+    const tree = (
+      <view ref={app} width={1920} height={1080}>
+        <view width={400} height={300} clipping>
+          <Column ref={column} scroll="touch" gap={0} width={400}>
+            {swipes.map((swipe) => (
+              <view
+                width={400}
+                height={100}
+                dragAxis={swipe.dragAxis}
+                onPointerDrag={swipe.drag}
+              />
+            ))}
+          </Column>
+        </view>
+      </view>
+    );
+    pointer = createScenePointer(app);
+    return tree;
+  }) as unknown as () => void;
+  await settle();
+  return {
+    column,
+    pointer,
+    swipes,
+    dispose() {
+      pointer.dispose();
+      dispose();
+    },
+  };
+}
+
+// One router: the scene pointer gives a drag to the nearest target on the
+// axis it moved along; Row declares 'x', Column 'y' (scroll design 2.8).
+v.describe('one router for Row and Column', () => {
+  v.beforeEach(() => lng.setCapabilities('android'));
+  v.afterEach(() => {
+    v.vi.useRealTimers();
+    lng.resetCapabilities();
+  });
+
+  v.test(
+    "a swipe row (dragAxis 'x') in a touch Column: a vertical drag scrolls the Column, a horizontal one swipes the row (the row took both on overhaul)",
+    async () => {
+      const m = await mountSwipeList();
+      await fakeTime();
+      try {
+        // Up over row 1, still at the lift: the page moves from the slop
+        // crossing (130) to 110.
+        await gesture(m as Mounted, 1, [
+          [200, 150, 0],
+          [200, 130, 16],
+          [200, 110, 16],
+          [200, 110, 100],
+        ]);
+        await untilRest();
+        v.expect(m.column.y).toBe(-20);
+        v.expect(m.swipes[1]!.offset()).toBe(0);
+
+        // Sideways over row 2 (content 200..300, drawn at 180..280): the row
+        // swipes past its threshold and opens; the page stays.
+        await gesture(m as Mounted, 1, [
+          [300, 230, 0],
+          [280, 232, 16],
+          [200, 235, 16],
+          [200, 235, 0],
+        ]);
+        v.expect(m.swipes[2]!.open()).toBe(true);
+        v.expect(m.swipes[2]!.offset()).toBe(-96);
+        await untilRest();
+        v.expect(m.column.y).toBe(-20);
+      } finally {
+        v.vi.useRealTimers();
+        m.dispose();
+      }
+    },
+  );
+
+  v.test(
+    'a rail in a Column: a 30 degree drag moves the rail, a 60 degree one the Column',
+    async () => {
+      const m = await mount();
+      await fakeTime();
+      try {
+        const cos = Math.cos(Math.PI / 6) * 20;
+        const sin = Math.sin(Math.PI / 6) * 20;
+        /** Three 20-unit steps from (300, 180), held still, then lifted. */
+        const drag = async (dx: number, dy: number, check: () => void) => {
+          m.pointer.down(1, { x: 300, y: 180, time: performance.now() });
+          for (let i = 1; i <= 3; i++) {
+            await tick(16);
+            m.pointer.move(1, {
+              x: 300 - i * dx,
+              y: 180 - i * dy,
+              time: performance.now(),
+            });
+          }
+          // From the slop crossing (the first step) to the third.
+          check();
+          await tick(100);
+          m.pointer.up(1, {
+            x: 300 - 3 * dx,
+            y: 180 - 3 * dy,
+            time: performance.now(),
+          });
+          await untilRest();
+        };
+        // 30 degrees above the horizontal, to the left, over the rail.
+        await drag(cos, sin, () => {
+          v.expect(m.row.x).toBeCloseTo(-2 * cos, 6);
+          v.expect(m.column.y || 0).toBe(0);
+        });
+        // Released still, it settles into the nearest slot.
+        v.expect(m.row.x || 0).toBe(0);
+        // 60 degrees: the page.
+        await drag(sin, cos, () => {
+          v.expect(m.column.y).toBeCloseTo(-2 * cos, 6);
+          v.expect(m.row.x || 0).toBe(0);
+        });
+      } finally {
+        v.vi.useRealTimers();
+        m.dispose();
+      }
+    },
+  );
+
+  v.test(
+    'a mouse drags nothing: both offsets stay at 0, and a press lifted over the item it started on is a click',
+    async () => {
+      const enter = v.vi.fn();
+      const m = await mount({ onEnter: enter });
+      await fakeTime();
+      try {
+        const at = (x: number, y: number) => ({
+          x,
+          y,
+          time: performance.now(),
+          pointerType: 'mouse' as const,
+        });
+        m.pointer.down(1, at(300, 160));
+        await tick(16);
+        m.pointer.move(1, at(240, 160));
+        await tick(16);
+        m.pointer.move(1, at(150, 160));
+        m.pointer.up(1, at(150, 160));
+        v.expect(m.row.x || 0).toBe(0);
+        v.expect(m.column.y || 0).toBe(0);
+
+        m.pointer.down(1, at(100, 160));
+        await tick(16);
+        m.pointer.move(1, at(100, 120));
+        await tick(16);
+        m.pointer.move(1, at(100, 190));
+        m.pointer.up(1, at(100, 170));
+        v.expect(m.row.x || 0).toBe(0);
+        v.expect(m.column.y || 0).toBe(0);
+        await tick(16);
+        v.expect(enter).toHaveBeenCalledTimes(1);
+        await untilRest();
+      } finally {
+        v.vi.useRealTimers();
+        m.dispose();
+      }
+    },
+  );
+
+  v.test(
+    `a touch on a rail item shows $pressed after ${UIKIT_PHYSICS.pressDelayMs} ms, never when it drags, and for 64 ms on a quick tap`,
+    async () => {
+      const m = await mount({ $pressed: { alpha: 0.5 } });
+      await fakeTime();
+      try {
+        const item = m.row.children[0] as lng.ElementNode;
+        m.pointer.down(1, { x: 100, y: 160, time: performance.now() });
+        v.expect(item.states.has('$pressed')).toBe(false);
+        await tick(149);
+        v.expect(item.states.has('$pressed')).toBe(false);
+        await tick(1);
+        v.expect(item.states.has('$pressed')).toBe(true);
+        m.pointer.cancel(1);
+        v.expect(item.states.has('$pressed')).toBe(false);
+
+        // A drag along the page from the same item.
+        await gesture(m, 1, [
+          [100, 160, 0],
+          [100, 140, 50],
+          [100, 120, 16],
+          [100, 120, 200],
+        ]);
+        v.expect(item.states.has('$pressed')).toBe(false);
+        await untilRest();
+        v.expect(item.states.has('$pressed')).toBe(false);
+
+        // A quick tap.
+        const y = (item.absY || 0) + 50;
+        m.pointer.down(1, { x: 100, y, time: performance.now() });
+        await tick(40);
+        m.pointer.up(1, { x: 100, y, time: performance.now() });
+        v.expect(item.states.has('$pressed')).toBe(true);
+        await tick(64);
+        v.expect(item.states.has('$pressed')).toBe(false);
+        await untilRest();
+      } finally {
+        v.vi.useRealTimers();
+        m.dispose();
+      }
+    },
+  );
+
+  v.test(
+    'a tap on the rail itself, which can only be dragged, activates nothing (it pressed Enter on overhaul)',
+    async () => {
+      const m = await mount();
+      const enter = v.vi.fn();
+      // An app handler on the page's viewport, where an Enter would bubble.
+      m.column.parent!.onEnter = enter;
+      try {
+        m.pointer.down(1, { x: 100, y: 160 });
+        m.pointer.up(1, { x: 100, y: 160 });
+        await settle();
+        await settle();
+        v.expect(enter).not.toHaveBeenCalled();
+      } finally {
+        m.dispose();
+      }
+    },
+  );
+});
+
+v.describe('the wheel over touch scrollers', () => {
+  v.beforeEach(() => lng.setCapabilities('android'));
+  v.afterEach(() => {
+    v.vi.useRealTimers();
+    lng.resetCapabilities();
+  });
+
+  v.test(
+    'a vertical wheel over a rail scrolls the page (the rail swallowed it on overhaul)',
+    async () => {
+      const m = await mount();
+      await fakeTime();
+      try {
+        v.expect(m.pointer.wheel({ x: 100, y: 160, time: 1_000 }, 0, 50)).toBe(
+          true,
+        );
+        v.expect(m.column.y).toBe(-50);
+        v.expect(m.row.x || 0).toBe(0);
+        // A horizontal one scrolls the rail.
+        v.expect(m.pointer.wheel({ x: 100, y: 110, time: 3_000 }, 70, 0)).toBe(
+          true,
+        );
+        v.expect(m.row.x).toBe(-70);
+        v.expect(m.column.y).toBe(-50);
+        await untilRest();
+      } finally {
+        v.vi.useRealTimers();
+        m.dispose();
+      }
+    },
+  );
+
+  v.test(
+    "at the rail's end a horizontal wheel chains 1500 ms after the rail last moved, even while the wheel keeps turning",
+    async () => {
+      const m = await mount();
+      await fakeTime();
+      // An app's handler around the page: what a chained wheel reaches.
+      const outer = v.vi.fn();
+      m.column.parent!.onPointerScroll = outer;
+      try {
+        const wheel = (dx: number, time: number) =>
+          m.pointer.wheel({ x: 100, y: 160, time }, dx, 0);
+        v.expect(wheel(2_000, 1_000)).toBe(true);
+        v.expect(m.row.x).toBe(-1100);
+        // At its end, in the same transaction: still the rail's.
+        v.expect(wheel(100, 1_100)).toBe(true);
+        v.expect(wheel(100, 1_600)).toBe(true);
+        v.expect(wheel(100, 2_100)).toBe(true);
+        v.expect(wheel(100, 2_500)).toBe(true);
+        v.expect(outer).not.toHaveBeenCalled();
+        // 1501 ms after the rail last moved: a new transaction, which the
+        // rail at its end and the vertical page pass on, though the wheel
+        // never paused (the events at the rail's end did not extend it).
+        v.expect(wheel(100, 2_501)).toBe(true);
+        v.expect(outer).toHaveBeenCalledTimes(1);
+        v.expect(m.row.x).toBe(-1100);
+        v.expect(m.column.y || 0).toBe(0);
+        await untilRest();
+      } finally {
+        v.vi.useRealTimers();
+        m.dispose();
+      }
+    },
+  );
+
+  v.test(
+    "a scroller's wheel returns false for a zero delta on its axis and at its edge",
+    async () => {
+      const m = await mount();
+      try {
+        const row = m.row;
+        const column = m.column;
+        v.expect(
+          row.onPointerScroll!.call(row, { deltaX: 0, deltaY: 40 }, row),
+        ).toBe(false);
+        v.expect(
+          column.onPointerScroll!.call(
+            column,
+            { deltaX: 40, deltaY: 0 },
+            column,
+          ),
+        ).toBe(false);
+        // At the start: nothing to scroll back to.
+        v.expect(
+          row.onPointerScroll!.call(row, { deltaX: -40, deltaY: 0 }, row),
+        ).toBe(false);
+        v.expect(
+          row.onPointerScroll!.call(row, { deltaX: 40, deltaY: 0 }, row),
+        ).toBe(true);
+        v.expect(row.x).toBe(-40);
+      } finally {
         m.dispose();
       }
     },

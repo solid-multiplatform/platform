@@ -7,6 +7,7 @@ import type { JSX } from 'solid-js';
 import { Button, Text } from '@solid-multiplatform/platform/app';
 import { RouteScroller, useGutter } from '../shell/RouteScroller';
 import { useRouter } from '../shell/router';
+import { pendingOf } from '../routes';
 
 export function Pending(props: { heading?: string }): JSX.Element {
   const router = useRouter();
@@ -23,7 +24,7 @@ export function Pending(props: { heading?: string }): JSX.Element {
         contain="width"
         marginRight={gutter()}
       >
-        {route.pending ?? ''}
+        {pendingOf(router.current()) ?? ''}
       </Text>
       <Button id={route.id + '.labs'} onPress={() => router.go('/labs')}>
         Open Labs

@@ -7,6 +7,7 @@
  */
 import type { Component } from 'solid-js';
 import { lazy } from '@solid-multiplatform/platform/primitives';
+import { labById } from './labs/catalog';
 
 export type RouteId =
   | 'home'
@@ -31,8 +32,22 @@ export interface RouteDef {
   component: Component;
   /** A concrete path that opens the route. */
   sample: string;
-  /** Set while the screen is a placeholder: what it waits for. */
-  pending?: string;
+  /**
+   * Set while the screen is a placeholder: what it waits for. A function
+   * when it depends on the path's parameters (each lab arrives on its own).
+   */
+  pending?:
+    | string
+    | ((params: Readonly<Record<string, string>>) => string | undefined);
+}
+
+/** What the route at `match` waits for, or undefined when it is built. */
+export function pendingOf(match: {
+  def: RouteDef;
+  params: Readonly<Record<string, string>>;
+}): string | undefined {
+  const pending = match.def.pending;
+  return typeof pending === 'function' ? pending(match.params) : pending;
 }
 
 const productScreens =
@@ -118,7 +133,14 @@ export const routes: readonly RouteDef[] = [
     title: 'Lab',
     component: lazy(() => import('./labs/lab')),
     sample: '/lab/diagnostics',
-    pending: 'Each lab arrives with the unit named on the Labs screen.',
+    pending: (params) => {
+      const lab = labById(params['lab'] ?? '');
+      return lab === undefined
+        ? 'There is no such lab.'
+        : lab.arrives === undefined
+          ? undefined
+          : 'Arrives with ' + lab.arrives + '.';
+    },
   },
 ];
 
