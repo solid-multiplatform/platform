@@ -36,11 +36,26 @@ export function textDirection(locale: string): TextDirection {
 
 const [textScale, setTextScaleSignal] = createSignal(1);
 const [highContrast, setHighContrastSignal] = createSignal(false);
+const [boldText, setBoldTextSignal] = createSignal(false);
 
-/** Host-reported accessibility font scale. Set it from Dynamic Type / fontScale. */
+/**
+ * The user's text size as a factor of the default: Android's `fontScale`,
+ * iOS Dynamic Type. The host's `preferences` service sets it (see
+ * `bindPreferences`); 1 where the host cannot read it.
+ */
 export const useTextScale: Accessor<number> = textScale;
-/** Whether the host requests a high-contrast palette. */
+/**
+ * Whether the user asks for more contrast: iOS Increase Contrast, Android's
+ * contrast level and high-contrast text, the browser's
+ * `prefers-contrast: more`. Set from the host's `preferences` service.
+ */
 export const useHighContrast: Accessor<boolean> = highContrast;
+/**
+ * Whether the user asks for bold text: iOS Bold Text, Android 12's font
+ * weight adjustment. Set from the host's `preferences` service; false where
+ * the host cannot read it (browsers).
+ */
+export const useBoldText: Accessor<boolean> = boldText;
 
 /**
  * What the host knows about the user's language, and where it shows the app's
@@ -79,6 +94,11 @@ export function setTextScale(scale: number): void {
 /** Toggle the high-contrast palette. */
 export function setHighContrast(enabled: boolean): void {
   setHighContrastSignal(enabled);
+}
+
+/** Set `useBoldText`. */
+export function setBoldText(enabled: boolean): void {
+  setBoldTextSignal(enabled);
 }
 
 export interface I18nOptions {

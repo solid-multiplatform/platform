@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1352 cells: 104 features on 13 targets.
+1378 cells: 106 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 228   |
+| tested      | 230   |
 | device      | 30    |
-| preview     | 575   |
+| preview     | 601   |
 | in progress | 12    |
-| no          | 507   |
+| no          | 505   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 42     | 0      | 36      | 0           | 26  |
-| `tizen`           | 5      | 0      | 63      | 0           | 36  |
-| `webos`           | 6      | 0      | 63      | 0           | 35  |
-| `vizio`           | 5      | 0      | 62      | 0           | 37  |
-| `ps4`             | 6      | 0      | 62      | 0           | 36  |
-| `roku`            | 7      | 19     | 21      | 0           | 57  |
-| `android`         | 44     | 6      | 33      | 0           | 21  |
-| `android-tv`      | 27     | 5      | 34      | 0           | 38  |
-| `ios`             | 31     | 0      | 41      | 0           | 32  |
-| `apple-tv`        | 19     | 0      | 33      | 0           | 52  |
-| `desktop-linux`   | 36     | 0      | 22      | 4           | 42  |
-| `desktop-windows` | 0      | 0      | 53      | 4           | 47  |
-| `desktop-macos`   | 0      | 0      | 52      | 4           | 48  |
+| `web`             | 43     | 0      | 38      | 0           | 25  |
+| `tizen`           | 5      | 0      | 66      | 0           | 35  |
+| `webos`           | 6      | 0      | 66      | 0           | 34  |
+| `vizio`           | 5      | 0      | 65      | 0           | 36  |
+| `ps4`             | 6      | 0      | 65      | 0           | 35  |
+| `roku`            | 7      | 19     | 21      | 0           | 59  |
+| `android`         | 44     | 6      | 36      | 0           | 20  |
+| `android-tv`      | 27     | 5      | 37      | 0           | 37  |
+| `ios`             | 31     | 0      | 43      | 0           | 32  |
+| `apple-tv`        | 19     | 0      | 35      | 0           | 52  |
+| `desktop-linux`   | 37     | 0      | 22      | 4           | 43  |
+| `desktop-windows` | 0      | 0      | 54      | 4           | 48  |
+| `desktop-macos`   | 0      | 0      | 53      | 4           | 49  |
 
 ## Rendering backends
 
@@ -80,7 +80,7 @@ Notes:
 | Animation (`animateProp`, transitions)                                                                                               | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Spring animations (`spring` in the animation settings)                                                                               | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving) | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | tested        | preview         | no            |
-| System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`)                                               | no      | no      | no      | no      | no      | no      | no      | no         | preview | preview  | no            | no              | no            |
+| System text size, bold text and contrast (`useTextScale`, `useBoldText`, `useHighContrast` in `src/sdk/i18n.ts`)                     | preview | preview | preview | preview | preview | no      | preview | preview    | preview | preview  | no            | no              | no            |
 
 Notes:
 
@@ -129,6 +129,7 @@ Notes:
 - Desktop window chrome (`<TitleBar>`, `desktop.titleBar`), desktop-linux: `packages/host-desktop/tests/chrome/run.mjs` drives it in a borderless window under Openbox in Xvfb (drags, every edge and corner resizes, controls keep their presses, close, insets, the native fallbacks, and an idle run with no timers or frames once settled). CI runs it only as a `continue-on-error` step of `desktop-runtime.yml: linux`, and the host suite skips it there, so a failure does not block a merge.
 - Desktop window chrome (`<TitleBar>`, `desktop.titleBar`), desktop-windows: The hit test maps to `HTCAPTION`/`HT*`, so the OS owns move, resize, snap and the title-bar double-click. Built in CI; no CI job opens a window there, and DWM snap/multi-monitor DPI/RDP are unverified.
 - Desktop window chrome (`<TitleBar>`, `desktop.titleBar`), desktop-macos: SDL on Cocoa ignores the `RESIZE_*` hit-test results and a borderless window has no traffic lights: a borderless custom mode runs but is untested, and real macOS chrome waits for an AppKit phase (see handoff/title-bar-design.md).
+- Accessibility semantics (`src/sdk/semantics.ts`), tizen, webos, vizio, ps4, roku, android-tv, apple-tv: The `Announcer` primitive is separate: it speaks through the `speech` service where a host installs one (the `service-speech` row).
 - Accessibility semantics (`src/sdk/semantics.ts`), desktop-windows, desktop-macos: No accessibility adapter is implemented for these systems: the runtime builds and runs its headless tests, but `__solid.a11y` is absent.
 - Framework icons (`IconImage`, `CloseIcon`, `ChevronIcon`), tizen: `tests/cli/projects-smoke.sh` (test.yml: projects) asserts the icons in the Tizen build, which is driven in desktop Chromium; the drawing is the web backend tested on `web`. No TV hardware.
 - Framework icons (`IconImage`, `CloseIcon`, `ChevronIcon`), webos, vizio, ps4, android, android-tv, ios, apple-tv, desktop-windows, desktop-macos: Every build stages the framework set beside the fonts, and `tests/cli/unit/icons.test.mjs` (test.yml: unit) asserts the staged files for each target in Node; no test draws an icon on this target, and no icon has been seen on a physical device.
@@ -138,12 +139,15 @@ Notes:
 - Shapes, borders, gradients and shadows, roku: Rounded corners, borders, gradients, four-corner colours and shadows; the forced image-fallback tier also passed 26/26.
 - Animation (`animateProp`, transitions), roku: x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and an easing with no SceneGraph curve near it fall back to the JavaScript clock. Frame pacing is measured on the render thread from a Perfetto trace by `packages/platform/tests/performance/run-pacing.mjs` (docs/performance.md, "Measure on Roku": one pass per case on 2026-11-19, 6 to 28 frames in 60 s over 17.67 ms). Since that run the JavaScript clock's `repeat`, `repeatDelay` (the prop rests at the end value), the `delay` before each lap of a loop, `stopMethod`, `restore`, `start()` on a finished animation (it plays again; on the render thread the request now says where from) and easing names were changed to match the other backends, and `ease` maps to `outQuad` on the render thread; those are tested on a fake of the Roku SDK and have not run on a device.
 - Spring animations (`spring` in the animation settings), roku: Runs on the JavaScript clock, not on the render thread. Tested on a fake of the Roku SDK only (`packages/platform/tests/webgl/conformance-roku.test.tsx`); it has not run on a device.
-- Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving), web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv: One policy in core (`core/motion/policy.ts`): props that move land, alpha and colours fade with the `reducedFade` token (0 on Android phones), runs with role `scroll` or `gesture` run, `Marquee` shows ellipsized text. Covered by `packages/platform/tests/contract-reduced-motion.test.tsx` and `contract-motion-policy.test.tsx` in jsdom; no test turns the preference on on a target.
+- Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving), web, tizen, webos, vizio, ps4, android, android-tv, ios, apple-tv: One policy in core (`core/motion/policy.ts`): props that move land, alpha and colours fade with the `reducedFade` token (0 on Android phones), runs with role `scroll` or `gesture` run, `Marquee` shows ellipsized text. The setting is the host's `preferences` service, which the app shell binds to `wantsReducedMotion()` and follows while the app runs (the `service-preferences` row). Covered by `packages/platform/tests/contract-reduced-motion.test.tsx` and `contract-motion-policy.test.tsx` in jsdom; on a target, only the desktop window test checks that an animation lands.
+- Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving), roku: No `preferences` provider reads a Roku setting, so the preference is never on.
 - Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving), desktop-windows: Read from `SPI_GETCLIENTAREAANIMATION` at start, on focus and on a theme change. Built in CI; no job opens a window on Windows.
-- Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving), desktop-macos: The runtime does not read the macOS setting yet; `reducedMotion` stays false.
-- System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`), web, tizen, webos, vizio, ps4, roku, android, android-tv, desktop-linux, desktop-windows, desktop-macos: No host reads the system's text size or contrast setting; an app can call `setTextScale` and `setHighContrast` itself.
-- System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`), ios: Dynamic Type (UIKit's own scale for body text) and Increase Contrast, applied at launch and on every change (`hosts/nativescript/providers/apple/accessibility.ts`). The services probe's `textScale` and `highContrast` checks (`packages/platform/tests/cli/apple-smoke.sh`) have not run in CI yet. Bold Text is read but has no SDK signal.
-- System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`), apple-tv: The same provider as iOS. On tvOS the services probe only reports whether the text size and contrast settings are followed (a simulator may not honour them), and fails unless the default text size gives a scale of 1. It has not run in CI yet. Bold Text is read but has no SDK signal.
+- Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving), desktop-macos: The runtime does not read the macOS setting yet; `wantsReducedMotion()` stays false.
+- System text size, bold text and contrast (`useTextScale`, `useBoldText`, `useHighContrast` in `src/sdk/i18n.ts`), web, tizen, webos, vizio, ps4: Contrast only: `prefers-contrast: more` sets `useHighContrast()` through the `preferences` service (checked in Chromium by `tests/webgl/services-web.test.tsx`). A browser does not tell a page the system's text size or bold text.
+- System text size, bold text and contrast (`useTextScale`, `useBoldText`, `useHighContrast` in `src/sdk/i18n.ts`), roku, desktop-linux, desktop-windows, desktop-macos: No host reads the system's text size or contrast setting; an app can call `setTextScale`, `setBoldText` and `setHighContrast` itself.
+- System text size, bold text and contrast (`useTextScale`, `useBoldText`, `useHighContrast` in `src/sdk/i18n.ts`), android, android-tv: Font scale, bold text (API 31+) and contrast from the `preferences` service (`hosts/nativescript/providers/android/preferences.ts`), at start and on every change. The activity is recreated on a font-scale change (its `configChanges` do not list `fontScale`). Tested with stand-ins in jsdom; not run on an emulator yet. No primitive reads `useBoldText()` yet.
+- System text size, bold text and contrast (`useTextScale`, `useBoldText`, `useHighContrast` in `src/sdk/i18n.ts`), ios: Dynamic Type (UIKit's own scale for body text), Bold Text and Increase Contrast from the `preferences` service, applied at launch and on every change (`hosts/nativescript/providers/apple/preferences.ts`). The services probe's `textScale` and `highContrast` checks (`packages/platform/tests/cli/apple-smoke.sh`) have not run in CI yet. No primitive reads `useBoldText()` yet.
+- System text size, bold text and contrast (`useTextScale`, `useBoldText`, `useHighContrast` in `src/sdk/i18n.ts`), apple-tv: The same provider as iOS. On tvOS the services probe only reports whether the text size and contrast settings are followed (a simulator may not honour them), and fails unless the default text size gives a scale of 1. It has not run in CI yet. No primitive reads `useBoldText()` yet.
 
 ## App authoring surface
 
@@ -194,6 +198,8 @@ One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlaye
 | `appReview` (`src/sdk/device.ts`)                  | no      | no      | no      | no      | no      | no      | preview | no         | tested  | no       | no            | no              | no            |
 | `locale` (`src/sdk/i18n.ts`)                       | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `colorScheme` (`src/sdk/theme.tsx`)                | tested  | preview | preview | preview | preview | no      | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
+| `preferences` (`src/sdk/preferences.ts`)           | tested  | preview | preview | preview | preview | no      | preview | preview    | preview | preview  | tested        | preview         | preview       |
+| `speech` (`src/sdk/a11y.ts`)                       | preview | preview | preview | preview | preview | no      | preview | preview    | preview | preview  | no            | no              | no            |
 | `keyEvents` (`src/sdk/shortcuts.ts`)               | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `launch` (`src/sdk/launch.ts`)                     | no      | no      | no      | no      | no      | device  | no      | no         | no      | no       | no            | no              | no            |
 | `audio` (`src/sdk/audio.ts`)                       | preview | preview | preview | preview | preview | no      | tested  | tested     | no      | no       | no            | no              | no            |
@@ -287,6 +293,19 @@ Notes:
 - `locale` (`src/sdk/i18n.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `colorScheme` (`src/sdk/theme.tsx`), apple-tv: The service answers. A simulator appearance change was not reported, so live updates stay unverified on tvOS.
 - `colorScheme` (`src/sdk/theme.tsx`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
+- `preferences` (`src/sdk/preferences.ts`), web: Reduced motion and contrast from media queries, listened to only while the app is bound; a browser does not tell a page the system's text size or bold text, so those are left to the app.
+- `preferences` (`src/sdk/preferences.ts`), tizen, webos, vizio, ps4: The web provider; a media query the TV's browser does not understand is left out (`tests/contract-preferences.test.ts`). Not run on a TV.
+- `preferences` (`src/sdk/preferences.ts`), roku: No provider: the Roku host reads none of these settings.
+- `preferences` (`src/sdk/preferences.ts`), android, android-tv: Font scale, bold text (API 31+), contrast (API 34+, and high-contrast text) and an animator scale of 0 as reduced motion, observed only while bound (`hosts/nativescript/providers/android/preferences.ts`). Tested with stand-ins in jsdom (`tests/contract-preferences.test.ts`); not run on an emulator yet.
+- `preferences` (`src/sdk/preferences.ts`), ios, apple-tv: Dynamic Type, Bold Text, Increase Contrast and Reduce Motion, with the four change notifications observed only while bound (`hosts/nativescript/providers/apple/preferences.ts`). Tested with stand-ins in jsdom (`tests/contract-preferences.test.ts`, `tests/apple-signals.test.ts`); the services probe's text size and contrast checks have not run in CI yet.
+- `preferences` (`src/sdk/preferences.ts`), desktop-linux: Reduced motion only: the runtime reads no text size, bold text or contrast setting.
+- `preferences` (`src/sdk/preferences.ts`), desktop-windows: Reduced motion only, from `SPI_GETCLIENTAREAANIMATION`. Built in CI; no job opens a window on Windows.
+- `preferences` (`src/sdk/preferences.ts`), desktop-macos: Installed, but the runtime reads no macOS setting yet: `get()` is empty and the app's own values stand.
+- `speech` (`src/sdk/a11y.ts`), web, tizen, webos, vizio, ps4: Installed only where the Web Speech API's `speechSynthesis` exists. The announcer speaks through it; tested against a stand-in synthesis in jsdom (`tests/contract-preferences.test.ts`, `tests/announcer-speech-errors.spec.ts`): no automated test hears a browser speak.
+- `speech` (`src/sdk/a11y.ts`), roku: No provider yet (`roAudioGuide` through a Task is planned): the announcer stays silent.
+- `speech` (`src/sdk/a11y.ts`), android, android-tv: An accessibility announcement (`TYPE_ANNOUNCEMENT`) that TalkBack speaks, silent when no accessibility service is on; `active()` is whether a spoken-feedback service runs (`hosts/nativescript/providers/android/speech.ts`). Tested with stand-ins in jsdom only.
+- `speech` (`src/sdk/a11y.ts`), ios, apple-tv: An announcement to VoiceOver, silent when VoiceOver is off (`hosts/nativescript/providers/apple/speech.ts`). Tested with stand-ins in jsdom only.
+- `speech` (`src/sdk/a11y.ts`), desktop-linux, desktop-windows, desktop-macos: No provider: the announcer stays silent.
 - `keyEvents` (`src/sdk/shortcuts.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `launch` (`src/sdk/launch.ts`), roku: The certification beacons: `AppLaunchComplete` once the scene has written the app's first render, or with `rokuHost({ launch: 'manual' })` on the app's `launchReady()` (or on the video's first `playing` state with `after: 'playback'`), and `AppDialogInitiate`/`AppDialogComplete` for `launchDialog()`. The firmware times the beacon to the scene's next render pass, so a screen that does not change as playback starts leaves it pending. Also tested on fakes: `tests/host-roku/launch.test.ts`, `tests/host/roku-launch-anchor.test.tsx` and `tests/host/roku-launch-scene.test.tsx` (the real SceneGraph backend: a looping spinner does not hold the default beacon).
 - `launch` (`src/sdk/launch.ts`), android, android-tv: Not provided yet: `Activity.reportFullyDrawn()` would back `ready()`.
@@ -478,7 +497,7 @@ Notes:
 - Shapes, borders, gradients and shadows, web: packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; shader cases, then `tests/visual/run.mjs` compares Canvas and WebGL pixels)
 - Animation (`animateProp`, transitions), web: packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; the shared conformance suite checks easing curves at sampled frames, colour, retargeting, pause, stop, restore, loop, repeat, reverse, delays, and that nothing is scheduled once an animation has ended, stopped or paused)
 - Spring animations (`spring` in the animation settings), web: packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; eight springs, the default, the SwiftUI forms (`duration` and `bounce`, `response` and `dampingFraction`), and under-, critically and over-damped physics with and without a starting velocity, are compared on each sampled frame with a numerical integration of the spring equation, and land on their targets)
-- Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving), desktop-linux: packages/host-desktop/tests/window/run.mjs (desktop-runtime.yml: linux; a stand-in desktop portal on a test bus turns the preference on through GNOME's `enable-animations`, KDE's `AnimationDurationFactor`, `org.freedesktop.appearance reduced-motion` and a version 1 portal; `viewport().reducedMotion` has it in the app's first frame, follows a portal that answers late, and follows again when the window gains focus, an animation started while it is on lands at once, it is false without a portal or a bus, and the scene stays idle)
+- Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving), desktop-linux: packages/host-desktop/tests/window/run.mjs (desktop-runtime.yml: linux; a stand-in desktop portal on a test bus turns the preference on through GNOME's `enable-animations`, KDE's `AnimationDurationFactor`, `org.freedesktop.appearance reduced-motion` and a version 1 portal; `wantsReducedMotion()` has it in the app's first frame, follows a portal that answers late, and follows again when the window gains focus, an animation started while it is on lands at once, it is false without a portal or a bus, and the scene stays idle)
 - `/app` components the starter uses (`Screen`, `Text`, `Button`), web: packages/platform/tests/cli/browser-smoke.mjs (test.yml: projects; the generated starter is built from `/app` and driven with a keyboard and a real pointer in Chromium)
 - Generated starter app (one component), web: packages/platform/tests/cli/browser-smoke.mjs (test.yml: projects; `init` then build web, driven with a keyboard and a real pointer in Chromium)
 - Generated starter app (one component), desktop-linux: packages/platform/tests/cli/desktop-smoke.sh (desktop-runtime.yml: linux; `init --targets desktop`, `add desktop <tgz>` and `build desktop`, then the bytecode presents its first frame under Xvfb; the step fails unless the script reports that it passed)
@@ -568,6 +587,8 @@ Notes:
 - `colorScheme` (`src/sdk/theme.tsx`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the simulator reported a light/dark change through the service)
 - `colorScheme` (`src/sdk/theme.tsx`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe reads and subscribes in a simulator)
 - `colorScheme` (`src/sdk/theme.tsx`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a theme change reaches subscribers until they stop)
+- `preferences` (`src/sdk/preferences.ts`), web: packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; through `bindPreferences()`, reduced motion emulated on then off in Chromium and Firefox reaches `wantsReducedMotion()` while the page runs, and `prefers-contrast: more` reaches `useHighContrast()` in Chromium)
+- `preferences` (`src/sdk/preferences.ts`), desktop-linux: packages/host-desktop/tests/window/run.mjs (desktop-runtime.yml: linux; a stand-in desktop portal turns reduced motion on: `wantsReducedMotion()` has it in the app's first frame, follows a portal that answers late and a change read when the window gains focus, and an animation started while it is on lands at once)
 - `keyEvents` (`src/sdk/shortcuts.ts`), web: packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; Control+K (Command+K on Apple) reaches `createShortcuts` on the default target)
 - `keyEvents` (`src/sdk/shortcuts.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: DPAD_DOWN raises ArrowDown on the key target and fires a `createShortcuts` handler, a digit and a colour key arrive by name, a key held on a USB keyboard (uhid) repeats with Android's own repeats and stops at its keyup, a held key is released when another activity takes the window, and nothing arrives after dispose)
 - `keyEvents` (`src/sdk/shortcuts.ts`), android-tv: packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); `verify --form tv` on an API 36 TV emulator: the same keyEvents checks as the phone's)

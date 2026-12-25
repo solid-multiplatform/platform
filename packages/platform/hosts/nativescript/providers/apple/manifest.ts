@@ -7,9 +7,10 @@
 // description) biometrics and location.
 //
 // Installing the map does no work. A lazy entry imports its module on first
-// use. `locale`, `colorScheme`, `memory`, `keyEvents`, `fileSystem`,
-// `mediaSession` and `geolocation` are read by synchronous SDK functions
-// (`createI18n`, `bindColorScheme`, `deviceMemory`, `createShortcuts`,
+// use. `locale`, `colorScheme`, `preferences`, `speech`, `memory`,
+// `keyEvents`, `fileSystem`, `mediaSession` and `geolocation` are read by
+// synchronous SDK functions (`createI18n`, `bindColorScheme`,
+// `bindPreferences`, the announcer, `deviceMemory`, `createShortcuts`,
 // `fileDirectories`, `configureMediaSession`, `watchPosition`), so their
 // factories are imported here and run on first use. No module of this directory touches a native class when it is
 // imported: only inside its factory and the functions of the port it returns.
@@ -28,6 +29,8 @@ import { mediaSession } from './media-session.js';
 import { memory } from './memory.js';
 import type { OrientationHook } from './orientation.js';
 import { appleInfoPlistRequirements } from './plist.mjs';
+import { preferences } from './preferences.js';
+import { speech } from './speech.js';
 
 export interface AppleServiceOptions {
   form: 'phone' | 'tv';
@@ -104,6 +107,8 @@ export function appleServices({
     // Synchronous: see above.
     locale,
     colorScheme,
+    preferences,
+    speech,
     memory,
     mediaSession,
     fileSystem: () => fileSystem(form),

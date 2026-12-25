@@ -39,6 +39,7 @@ import {
   type ScenePointerOptions,
 } from './sdk/input.js';
 import { attachSemantics, type SemanticsSink } from './sdk/semantics.js';
+import { bindPreferences } from './sdk/preferences.js';
 import type {
   TitleBarMode,
   WindowChrome,
@@ -159,11 +160,13 @@ export type HostWiring = Partial<
 
 /**
  * Renders `app` with the renderer already chosen and wires it to `host`:
- * keys to focus, the pointer to the nodes under it, the scene's semantics to
- * the host's sink. Interactive nodes need no registration: see `sdk/input.ts`
- * for which nodes a pointer reaches and `sdk/semantics.ts` for what assistive
- * technology is told. `startApp` calls this; a host that has not moved to
- * `startApp` and installs its renderer itself calls it directly.
+ * the user's text size, contrast and motion settings to the framework's
+ * signals (`bindPreferences`), keys to focus, the pointer to the nodes under
+ * it, the scene's semantics to the host's sink. Interactive nodes need no
+ * registration: see `sdk/input.ts` for which nodes a pointer reaches and
+ * `sdk/semantics.ts` for what assistive technology is told. `startApp` calls
+ * this; a host that has not moved to `startApp` and installs its renderer
+ * itself calls it directly.
  */
 export function mountApp(
   app: () => JSXElement,
@@ -183,6 +186,8 @@ export function mountApp(
   };
   let dispose: Disposer;
   try {
+    // Before the first layout: text is measured at the user's size.
+    release.push(bindPreferences());
     dispose = render(() => {
       useFocusManager(options.keyMap, host.keys);
       const source = host.pointer;

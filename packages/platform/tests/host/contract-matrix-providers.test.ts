@@ -117,9 +117,6 @@ vi.mock('../../hosts/android-tv/platform.android.ts', () => ({
 vi.mock('../../hosts/apple/platform.ts', () => ({
   bindAppleCanvas: () => () => {},
 }));
-vi.mock('../../hosts/nativescript/providers/apple/accessibility.ts', () => ({
-  bindAppleTextPreferences: () => () => {},
-}));
 vi.mock('../../hosts/android-tv/input.android.ts', () => ({
   bindAndroidInput: () => () => {},
 }));
@@ -232,8 +229,9 @@ const generated: AndroidFeatures = {
 /**
  * Starts a browser host as the CLI's generated entry does, in a browser that
  * has the APIs the host checks for: a phone's Chromium for `web` (the
- * Vibration API on a touch screen), and the Screen Wake Lock API everywhere.
- * The cells' notes name what a browser without them lacks.
+ * Vibration API on a touch screen), and the Screen Wake Lock API and Web
+ * Speech synthesis everywhere. The cells' notes name what a browser without
+ * them lacks.
  */
 function web(target: 'web' | 'tizen' | 'webos' | 'vizio' | 'ps4') {
   const apis = {
@@ -247,6 +245,8 @@ function web(target: 'web' | 'tizen' | 'webos' | 'vizio' | 'ps4') {
     addEventListener() {},
     removeEventListener() {},
   }));
+  vi.stubGlobal('speechSynthesis', { cancel() {}, getVoices: () => [] });
+  vi.stubGlobal('SpeechSynthesisUtterance', class {});
   const element = document.body.appendChild(document.createElement('div'));
   let seen: string[] = [];
   const stop = webHost({

@@ -39,6 +39,12 @@ declare namespace android.content.AsyncQueryHandler {
   ) => android.content.AsyncQueryHandler;
 }
 
+declare namespace android.database.ContentObserver {
+  function extend(implementation: {
+    onChange(selfChange: boolean): void;
+  }): new (handler: android.os.Handler) => android.database.ContentObserver;
+}
+
 declare namespace android.content.BroadcastReceiver {
   function extend(implementation: {
     onReceive(

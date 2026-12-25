@@ -199,8 +199,13 @@ do. See [Transitions](/essentials/transitions.md#motion-tokens).
   it), and so is `motion` in `defineTheme` overrides. Use `motion()` tokens.
 - `Config.animationsEnabled` is the app's switch only: it no longer reads
   `false` under reduced motion, and `false` now also lands `animate()`
-  (except `role: 'gesture'` runs). Read `viewport().reducedMotion` for the
-  preference.
+  (except `role: 'gesture'` runs). Read `wantsReducedMotion()` from
+  `@solid-multiplatform/platform/preferences` for the preference.
+- `viewport().reducedMotion` and `ViewportInput.reducedMotion` are deprecated:
+  the host's `preferences` service is the setting's only source, and a
+  viewport publish no longer changes what animates. An app started with
+  `mount()` instead of `startApp` calls `bindPreferences()` from
+  `@solid-multiplatform/platform/preferences` itself.
 - Under reduced motion, alpha and colour fade instead of landing, and focus
   scrolling keeps animating (see
   [Reduced motion](/essentials/transitions.md#reduced-motion)). Give a fling

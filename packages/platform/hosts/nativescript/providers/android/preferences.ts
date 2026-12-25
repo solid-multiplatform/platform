@@ -1,0 +1,137 @@
+import type {
+  Preferences,
+  PreferencesPort,
+} from '../../../../src/sdk/preferences.js';
+import { mainHandler, sdk, type AndroidApp } from './runtime.js';
+
+/** `Configuration.FONT_WEIGHT_ADJUSTMENT_UNDEFINED`. */
+const WEIGHT_UNDEFINED = 2147483647;
+/** Settings.Secure's high-contrast text switch (hidden before API 36's getter). */
+const HIGH_TEXT_CONTRAST = 'high_text_contrast_enabled';
+
+let Observer:
+  | (new (handler: android.os.Handler) => android.database.ContentObserver)
+  | undefined;
+// The one live port's handler. A Java subclass made by `extend` keeps the
+// functions it was first given, so they reach the port through here.
+let settingChanged: (() => void) | undefined;
+
+const same = (a: Preferences, b: Preferences): boolean =>
+  a.textScale === b.textScale &&
+  a.boldText === b.boldText &&
+  a.highContrast === b.highContrast &&
+  a.reducedMotion === b.reducedMotion;
+
+/**
+ * The user's text and motion settings: `Configuration.fontScale`, bold text
+ * as the font weight adjustment (API 31 and later), contrast as the
+ * system's contrast level above standard (API 34 and later) or high-contrast
+ * text, and reduced motion as an animator duration scale of 0 (Remove
+ * animations).
+ *
+ * `subscribe` holds, only while it has listeners, a component callback on
+ * the application (font scale and weight), content observers on the two
+ * settings and, on API 34 and later, a contrast listener; a listener is
+ * called when a value changed. An activity without `fontScale` in its
+ * `configChanges` is recreated on a text size change: the app's next mount
+ * reads it.
+ */
+export function preferences(app: AndroidApp): PreferencesPort {
+  const context = app.context;
+  const resolver = () => context.getContentResolver();
+  const uiMode = (): android.app.UiModeManager =>
+    context.getSystemService(android.content.Context.UI_MODE_SERVICE);
+  const highTextContrast = (): boolean => {
+    if (sdk() >= 36) {
+      const manager: android.view.accessibility.AccessibilityManager =
+        context.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE);
+      return manager.isHighContrastTextEnabled();
+    }
+    try {
+      return (
+        android.provider.Settings.Secure.getInt(
+          resolver(),
+          HIGH_TEXT_CONTRAST,
+          0,
+        ) === 1
+      );
+    } catch {
+      // A device that does not let apps read it.
+      return false;
+    }
+  };
+  const get = (): Preferences => {
+    const config = context.getResources().getConfiguration();
+    const result: Preferences = {
+      textScale: config.fontScale,
+      highContrast:
+        (sdk() >= 34 && uiMode().getContrast() > 0) || highTextContrast(),
+      reducedMotion:
+        android.provider.Settings.Global.getFloat(
+          resolver(),
+          android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+          1,
+        ) === 0,
+    };
+    if (sdk() >= 31) {
+      const weight = config.fontWeightAdjustment;
+      result.boldText = weight !== WEIGHT_UNDEFINED && weight > 0;
+    }
+    return result;
+  };
+
+  const listeners = new Set<() => void>();
+  let stop: (() => void) | undefined;
+  let last: Preferences = {};
+  const changed = () => {
+    const next = get();
+    if (same(next, last)) return;
+    last = next;
+    for (const listener of Array.from(listeners)) listener();
+  };
+  const start = (): (() => void) => {
+    last = get();
+    const callbacks = new android.content.ComponentCallbacks({
+      onConfigurationChanged: changed,
+      onLowMemory() {},
+    });
+    context.registerComponentCallbacks(callbacks);
+    Observer ??= android.database.ContentObserver.extend({
+      onChange: () => settingChanged?.(),
+    });
+    settingChanged = changed;
+    const observer = new Observer(mainHandler());
+    for (const uri of [
+      android.provider.Settings.Global.getUriFor(
+        android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+      ),
+      android.provider.Settings.Secure.getUriFor(HIGH_TEXT_CONTRAST),
+    ])
+      resolver().registerContentObserver(uri, false, observer);
+    let contrast: android.app.UiModeManager.ContrastChangeListener | undefined;
+    if (sdk() >= 34) {
+      contrast = new android.app.UiModeManager.ContrastChangeListener({
+        onContrastChanged: changed,
+      });
+      uiMode().addContrastChangeListener(context.getMainExecutor(), contrast);
+    }
+    return () => {
+      if (settingChanged === changed) settingChanged = undefined;
+      context.unregisterComponentCallbacks(callbacks);
+      resolver().unregisterContentObserver(observer);
+      if (contrast) uiMode().removeContrastChangeListener(contrast);
+    };
+  };
+  return {
+    get,
+    subscribe(listener) {
+      listeners.add(listener);
+      stop ??= start();
+      return () => {
+        if (!listeners.delete(listener) || listeners.size) return;
+        stop?.();
+        stop = undefined;
+      };
+    },
+  };
+}

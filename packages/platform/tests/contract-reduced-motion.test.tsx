@@ -6,6 +6,10 @@
 // `FadeInOut`, `Marquee`) and the `transition` prop: props that move land,
 // alpha and colours fade with the reducedFade token, focus scrolling (role
 // `scroll`) and gesture runs (role `gesture`) run as they would.
+//
+// The preference comes in as it does on a device: from the host's
+// `preferences` service, through `bindPreferences` (mountApp's binding).
+// Before, these tests published it in the viewport, which no longer sets it.
 import * as v from 'vitest';
 import * as lng from '@solid-multiplatform/platform';
 import {
@@ -17,8 +21,10 @@ import {
 import { createSignal } from 'solid-js';
 import { renderer } from './setup.js';
 import { createScenePointer, type ScenePointer } from '../src/sdk/input.js';
-import { updateViewport, viewport } from '../src/sdk/viewport.js';
 import { motion, resetMotion, setMotion } from '../src/core/motion/tokens.js';
+import { updateViewport, viewport } from '../src/sdk/viewport.js';
+import { wantsReducedMotion } from '../src/sdk/preferences.js';
+import { fakePreferences, type FakePreferences } from './fake-preferences.js';
 
 /** What the backend was asked to animate, by either of its two entries. */
 let animateProp: v.MockInstance<lng.DOMNode['animateProp']>;
@@ -39,6 +45,8 @@ const reducedFade = () => {
 
 /** The runs a test started: by animate() and by a transition. */
 let started: ReturnType<lng.ElementNode['animate']>[];
+/** The host's preferences service, reporting Reduce Motion. */
+let system: FakePreferences;
 
 v.beforeEach(() => {
   animated = [];
@@ -52,14 +60,15 @@ v.beforeEach(() => {
       return run;
     });
   const animate = lng.ElementNode.prototype.animate;
-  v.vi
-    .spyOn(lng.ElementNode.prototype, 'animate')
-    .mockImplementation(function (this: lng.ElementNode, ...args) {
-      const run = animate.apply(this, args);
-      started.push(run);
-      return run;
-    });
-  updateViewport({ ...viewport(), reducedMotion: true });
+  v.vi.spyOn(lng.ElementNode.prototype, 'animate').mockImplementation(function (
+    this: lng.ElementNode,
+    ...args
+  ) {
+    const run = animate.apply(this, args);
+    started.push(run);
+    return run;
+  });
+  system = fakePreferences({ reducedMotion: true });
 });
 v.afterEach(() => {
   // Fades and scrolls run under Reduced Motion now. One a test leaves
@@ -67,7 +76,8 @@ v.afterEach(() => {
   // backend's frame on the real clock, where the fake clock of the gesture
   // cases below never reaches it: stop them.
   for (const run of started) if (run.state === 'running') run.stop();
-  updateViewport({ ...viewport(), reducedMotion: false });
+  system.set({ reducedMotion: false });
+  system.dispose();
   resetMotion();
   v.vi.restoreAllMocks();
 });
@@ -290,7 +300,7 @@ v.describe('reduced motion', () => {
 
 v.describe('without the preference, the same calls animate', () => {
   v.beforeEach(() => {
-    updateViewport({ ...viewport(), reducedMotion: false });
+    system.set({ reducedMotion: false });
   });
 
   v.it('animate() and the transition prop reach the backend', () => {
@@ -313,6 +323,37 @@ v.describe('without the preference, the same calls animate', () => {
     el.x = 40;
     v.expect(animateProp).toHaveBeenCalledTimes(1);
     dispose();
+  });
+});
+
+v.describe('the preference follows the system while the app runs', () => {
+  v.it('a change reaches the next animation, with no remount', () => {
+    let el!: lng.ElementNode;
+    const dispose = renderer.render(() => (
+      <view ref={el} x={10} width={10} height={10} />
+    ));
+    countAnimate(el);
+    v.expect(wantsReducedMotion()).toBe(true);
+    el.animate({ x: 100 }, { duration: 500 }).start();
+    v.expect(animated).toHaveLength(0);
+    // The user turns Reduce Motion off: the service tells its subscriber.
+    system.set({ reducedMotion: false });
+    v.expect(wantsReducedMotion()).toBe(false);
+    el.animate({ x: 200 }, { duration: 500 }).start().stop();
+    v.expect(animated).toHaveLength(1);
+    system.set({ reducedMotion: true });
+    v.expect(wantsReducedMotion()).toBe(true);
+    el.animate({ x: 300 }, { duration: 500 }).start();
+    v.expect(el.x).toBe(300);
+    v.expect(animated).toHaveLength(1);
+    dispose();
+  });
+
+  v.it('a viewport publish does not change it', () => {
+    // One writer: the preferences binding. A host's viewport still carries
+    // the deprecated field, and nothing animates by it.
+    updateViewport({ ...viewport(), reducedMotion: false });
+    v.expect(wantsReducedMotion()).toBe(true);
   });
 });
 

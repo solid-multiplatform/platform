@@ -1,7 +1,9 @@
-// The Apple launchers apply the user's text size and Increase Contrast to
-// `useTextScale` and `useHighContrast` from the moment they start, follow a
-// change, and stop observing when the app stops. Before, no host called
-// either setter: text stayed at its design size whatever the user chose.
+// The Apple launchers install the `preferences` service, which the app's
+// `mountApp` binds: the user's text size and Increase Contrast reach
+// `useTextScale` and `useHighContrast` from the app's start, follow a
+// change, and are no longer observed when the app stops. Before the
+// launchers set them, and before that nothing did: text stayed at its
+// design size whatever the user chose.
 import { afterEach, expect, it, vi } from 'vitest';
 import { runAppleTV } from '../../hosts/apple-tv/index.mjs';
 import { runIOS } from '../../hosts/ios/index.mjs';
@@ -11,6 +13,9 @@ import {
   useHighContrast,
   useTextScale,
 } from '../../src/sdk/i18n.js';
+import { bindPreferences } from '../../src/sdk/preferences.js';
+import { installedServices } from '../../src/sdk/registry.js';
+import { setSystemReducedMotion } from '../fake-preferences.js';
 
 const device = vi.hoisted(() => ({
   application: {
@@ -75,6 +80,7 @@ vi.mock('@solid-multiplatform/platform/nativescript', () => ({
 afterEach(() => {
   setTextScale(1);
   setHighContrast(false);
+  setSystemReducedMotion(false);
   vi.unstubAllGlobals();
 });
 
@@ -133,10 +139,12 @@ function system(settings: { category: string; contrast: boolean }) {
     () => settings.contrast,
   );
   vi.stubGlobal('UIAccessibilityIsBoldTextEnabled', () => false);
+  vi.stubGlobal('UIAccessibilityIsReduceMotionEnabled', () => false);
   for (const name of [
     'UIContentSizeCategoryDidChangeNotification',
     'UIAccessibilityDarkerSystemColorsStatusDidChangeNotification',
     'UIAccessibilityBoldTextStatusDidChangeNotification',
+    'UIAccessibilityReduceMotionStatusDidChangeNotification',
   ])
     vi.stubGlobal(name, name);
   return {
@@ -154,13 +162,16 @@ for (const [target, run] of [
   ['ios', runIOS],
   ['apple-tv', runAppleTV],
 ] as const)
-  it(`${target} applies the text size and contrast until the app stops`, () => {
+  it(`${target} reports the text size and contrast to the app until it stops`, () => {
     const settings = {
       category: 'UICTContentSizeCategoryAccessibilityM',
       contrast: true,
     };
     const center = system(settings);
     const stop = run(loadApp);
+    expect(installedServices()).toContain('preferences');
+    // What the app's mountApp does.
+    const unbind = bindPreferences();
     expect(useTextScale()).toBeCloseTo(28 / 17);
     expect(useHighContrast()).toBe(true);
 
@@ -174,8 +185,12 @@ for (const [target, run] of [
     expect(center.names()).toEqual([
       'UIAccessibilityBoldTextStatusDidChangeNotification',
       'UIAccessibilityDarkerSystemColorsStatusDidChangeNotification',
+      'UIAccessibilityReduceMotionStatusDidChangeNotification',
       'UIContentSizeCategoryDidChangeNotification',
     ]);
+    // The app stops, then the host.
+    unbind();
     stop();
     expect(center.names()).toEqual([]);
+    expect(installedServices()).not.toContain('preferences');
   });

@@ -10,7 +10,8 @@
  *   wake locks). Each method calls its browser API before its first `await`,
  *   so the call happens in the same turn as the app's.
  * - The ones a synchronous SDK function reads (memory, connectivity, system
- *   bars, locale, colour scheme, key events).
+ *   bars, locale, colour scheme, key events, accessibility preferences,
+ *   speech).
  */
 import type {
   ClipboardPort,
@@ -21,7 +22,9 @@ import type {
   SharePort,
   SystemBarsPort,
 } from '../../sdk/device.js';
+import type { SpeechPort } from '../../sdk/a11y.js';
 import type { LocalePort } from '../../sdk/i18n.js';
+import type { Preferences, PreferencesPort } from '../../sdk/preferences.js';
 import { CapabilityError } from '../../sdk/registry.js';
 import type {
   ConnectionQuality,
@@ -444,4 +447,102 @@ export const keyEvents: KeyEventsPort = {
   target: () => window,
   primaryModifier: () =>
     /Mac|iPhone|iPad/.test(navigator.platform) ? 'meta' : 'ctrl',
+};
+
+/**
+ * Listens to a media query's changes until the returned function is called:
+ * through `addListener` in the TV browsers whose MediaQueryList is no event
+ * target yet.
+ */
+function onQueryChange(list: MediaQueryList, listener: () => void) {
+  if (typeof list.addEventListener === 'function') {
+    list.addEventListener('change', listener);
+    return () => list.removeEventListener('change', listener);
+  }
+  list.addListener(listener);
+  return () => list.removeListener(listener);
+}
+
+/** A media query the browser understands; undefined without `matchMedia`. */
+const understood = (query: string): MediaQueryList | undefined => {
+  if (typeof matchMedia !== 'function') return undefined;
+  const list = matchMedia(query);
+  // An unknown feature parses as `not all`, which never matches.
+  return list.media === 'not all' ? undefined : list;
+};
+
+const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
+const MORE_CONTRAST = '(prefers-contrast: more)';
+
+/**
+ * `prefers-reduced-motion` and `prefers-contrast`. A browser does not tell a
+ * page the system's text size or bold text, so those are left out (the
+ * app's own `setTextScale` stands). A subscriber holds a `change` listener
+ * on each query.
+ */
+export const preferences: PreferencesPort = {
+  get() {
+    const result: Preferences = {};
+    const motion = understood(REDUCED_MOTION);
+    if (motion) result.reducedMotion = motion.matches;
+    const contrast = understood(MORE_CONTRAST);
+    if (contrast) result.highContrast = contrast.matches;
+    return result;
+  },
+  subscribe(listener) {
+    const changed = () => listener();
+    const stops = [understood(REDUCED_MOTION), understood(MORE_CONTRAST)].map(
+      (list) => (list ? onQueryChange(list, changed) : () => {}),
+    );
+    return () => stops.forEach((stop) => stop());
+  },
+};
+
+/**
+ * The Web Speech API's synthesis, where the browser has it: webOS has
+ * neither global, and evaluating an undeclared one throws, so both are read
+ * through `typeof`.
+ */
+export const speechSynthesisApi = (): SpeechSynthesis | undefined =>
+  typeof speechSynthesis !== 'undefined' &&
+  typeof SpeechSynthesisUtterance !== 'undefined'
+    ? speechSynthesis
+    : undefined;
+
+/**
+ * The browser's speech synthesis. An utterance cut off by `cancel()` or an
+ * interrupting phrase resolves; a `network` failure is transient. A browser
+ * cannot tell whether a screen reader runs: no `active`.
+ */
+export const speech: SpeechPort = {
+  speak(text, { lang, voice, interrupt = true } = {}) {
+    const synth = speechSynthesisApi();
+    if (synth === undefined) return Promise.resolve();
+    if (interrupt) synth.cancel();
+    return new Promise<void>((resolve, reject) => {
+      const utterance = new SpeechSynthesisUtterance(text);
+      if (lang !== undefined) utterance.lang = lang;
+      if (voice !== undefined) {
+        const voices = synth.getVoices();
+        const chosen = voices.find((each) => each.name === voice) ?? voices[0];
+        if (chosen) utterance.voice = chosen;
+      }
+      utterance.onend = () => resolve();
+      utterance.onerror = (event) => {
+        if (event.error === 'interrupted' || event.error === 'canceled') {
+          resolve();
+          return;
+        }
+        reject(
+          Object.assign(new Error(`Speech synthesis error: ${event.error}`), {
+            transient: event.error === 'network',
+          }),
+        );
+      };
+      synth.speak(utterance);
+    });
+  },
+  cancel() {
+    speechSynthesisApi()?.cancel();
+  },
 };

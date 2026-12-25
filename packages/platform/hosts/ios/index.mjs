@@ -4,7 +4,6 @@ import { createPhoneRoot, phoneSystemBars } from './system-bars.mjs';
 import { installServices } from '@solid-multiplatform/platform/services';
 import { bindBackKey } from '@solid-multiplatform/platform/shortcuts';
 import { appleServices } from '../nativescript/providers/apple/manifest.ts';
-import { bindAppleTextPreferences } from '../nativescript/providers/apple/accessibility.ts';
 import { liveDelegateHook } from '../apple/delegate.mjs';
 import { captureAppleLinks } from '../apple/links.mjs';
 import { captureAppleOrientation } from '../apple/orientation.mjs';
@@ -53,8 +52,6 @@ export function runIOS(loadApp, options = {}) {
             m.nativeVideoSurface(root, canvas),
           ),
       });
-      // Dynamic Type and Increase Contrast: useTextScale, useHighContrast.
-      const stopText = bindAppleTextPreferences();
       // Dark for the native controls this view hosts over the black render
       // surface, and only for them: nothing may read this view's traits for
       // the system's scheme, which the colorScheme service reports from the
@@ -78,7 +75,6 @@ export function runIOS(loadApp, options = {}) {
           stopBack();
           touch.dispose();
           viewport.dispose();
-          stopText();
           removeServices();
           unbindPlatform();
         },

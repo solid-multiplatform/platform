@@ -6,7 +6,7 @@ import {
   type TransitionOptions,
   type TransitionValues,
 } from '../src/sdk/transition.js';
-import { updateViewport, viewport } from '../src/sdk/viewport.js';
+import { fakePreferences } from './fake-preferences.js';
 import { renderer } from './setup.js';
 
 function mountTransition(
@@ -127,8 +127,8 @@ describe('useTransition', () => {
   });
 
   test('reduced motion: the slide lands at once and the exit fades', async () => {
-    const previous = viewport();
-    updateViewport({ ...previous, reducedMotion: true });
+    // The host's preferences service reports Reduce Motion.
+    const system = fakePreferences({ reducedMotion: true });
     const view = mountTransition(true, { type: 'slide-up' });
     try {
       const animate = vi.spyOn(ElementNode.prototype, 'animate');
@@ -143,7 +143,8 @@ describe('useTransition', () => {
       expect(view.element().alpha).toBe(0);
     } finally {
       view.dispose();
-      updateViewport(previous);
+      system.set({ reducedMotion: false });
+      system.dispose();
     }
   });
 });

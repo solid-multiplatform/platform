@@ -525,7 +525,8 @@
           "id": "accessibility",
           "feature": "Accessibility semantics (`src/sdk/semantics.ts`)",
           "default": {
-            "status": "unavailable"
+            "status": "unavailable",
+            "note": "The `Announcer` primitive is separate: it speaks through the `speech` service where a host installs one (the `service-speech` row)."
           },
           "cells": {
             "web": {
@@ -638,12 +639,12 @@
           "feature": "Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving)",
           "default": {
             "status": "preview",
-            "note": "One policy in core (`core/motion/policy.ts`): props that move land, alpha and colours fade with the `reducedFade` token (0 on Android phones), runs with role `scroll` or `gesture` run, `Marquee` shows ellipsized text. Covered by `packages/platform/tests/contract-reduced-motion.test.tsx` and `contract-motion-policy.test.tsx` in jsdom; no test turns the preference on on a target."
+            "note": "One policy in core (`core/motion/policy.ts`): props that move land, alpha and colours fade with the `reducedFade` token (0 on Android phones), runs with role `scroll` or `gesture` run, `Marquee` shows ellipsized text. The setting is the host's `preferences` service, which the app shell binds to `wantsReducedMotion()` and follows while the app runs (the `service-preferences` row). Covered by `packages/platform/tests/contract-reduced-motion.test.tsx` and `contract-motion-policy.test.tsx` in jsdom; on a target, only the desktop window test checks that an animation lands."
           },
           "cells": {
             "desktop-linux": {
               "status": "tested",
-              "evidence": "packages/host-desktop/tests/window/run.mjs (desktop-runtime.yml: linux; a stand-in desktop portal on a test bus turns the preference on through GNOME's `enable-animations`, KDE's `AnimationDurationFactor`, `org.freedesktop.appearance reduced-motion` and a version 1 portal; `viewport().reducedMotion` has it in the app's first frame, follows a portal that answers late, and follows again when the window gains focus, an animation started while it is on lands at once, it is false without a portal or a bus, and the scene stays idle)"
+              "evidence": "packages/host-desktop/tests/window/run.mjs (desktop-runtime.yml: linux; a stand-in desktop portal on a test bus turns the preference on through GNOME's `enable-animations`, KDE's `AnimationDurationFactor`, `org.freedesktop.appearance reduced-motion` and a version 1 portal; `wantsReducedMotion()` has it in the app's first frame, follows a portal that answers late, and follows again when the window gains focus, an animation started while it is on lands at once, it is false without a portal or a bus, and the scene stays idle)"
             },
             "desktop-windows": {
               "status": "preview",
@@ -651,25 +652,37 @@
             },
             "desktop-macos": {
               "status": "unavailable",
-              "note": "The runtime does not read the macOS setting yet; `reducedMotion` stays false."
+              "note": "The runtime does not read the macOS setting yet; `wantsReducedMotion()` stays false."
+            },
+            "roku": {
+              "status": "preview",
+              "note": "No `preferences` provider reads a Roku setting, so the preference is never on."
             }
           }
         },
         {
           "id": "text-scale",
-          "feature": "System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`)",
+          "feature": "System text size, bold text and contrast (`useTextScale`, `useBoldText`, `useHighContrast` in `src/sdk/i18n.ts`)",
           "default": {
             "status": "unavailable",
-            "note": "No host reads the system's text size or contrast setting; an app can call `setTextScale` and `setHighContrast` itself."
+            "note": "No host reads the system's text size or contrast setting; an app can call `setTextScale`, `setBoldText` and `setHighContrast` itself."
           },
           "cells": {
+            "web,tizen,webos,vizio,ps4": {
+              "status": "preview",
+              "note": "Contrast only: `prefers-contrast: more` sets `useHighContrast()` through the `preferences` service (checked in Chromium by `tests/webgl/services-web.test.tsx`). A browser does not tell a page the system's text size or bold text."
+            },
+            "android,android-tv": {
+              "status": "preview",
+              "note": "Font scale, bold text (API 31+) and contrast from the `preferences` service (`hosts/nativescript/providers/android/preferences.ts`), at start and on every change. The activity is recreated on a font-scale change (its `configChanges` do not list `fontScale`). Tested with stand-ins in jsdom; not run on an emulator yet. No primitive reads `useBoldText()` yet."
+            },
             "ios": {
               "status": "preview",
-              "note": "Dynamic Type (UIKit's own scale for body text) and Increase Contrast, applied at launch and on every change (`hosts/nativescript/providers/apple/accessibility.ts`). The services probe's `textScale` and `highContrast` checks (`packages/platform/tests/cli/apple-smoke.sh`) have not run in CI yet. Bold Text is read but has no SDK signal."
+              "note": "Dynamic Type (UIKit's own scale for body text), Bold Text and Increase Contrast from the `preferences` service, applied at launch and on every change (`hosts/nativescript/providers/apple/preferences.ts`). The services probe's `textScale` and `highContrast` checks (`packages/platform/tests/cli/apple-smoke.sh`) have not run in CI yet. No primitive reads `useBoldText()` yet."
             },
             "apple-tv": {
               "status": "preview",
-              "note": "The same provider as iOS. On tvOS the services probe only reports whether the text size and contrast settings are followed (a simulator may not honour them), and fails unless the default text size gives a scale of 1. It has not run in CI yet. Bold Text is read but has no SDK signal."
+              "note": "The same provider as iOS. On tvOS the services probe only reports whether the text size and contrast settings are followed (a simulator may not honour them), and fails unless the default text size gives a scale of 1. It has not run in CI yet. No primitive reads `useBoldText()` yet."
             }
           }
         }
@@ -1602,6 +1615,78 @@
             "desktop-windows,desktop-macos": {
               "status": "preview",
               "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
+            }
+          }
+        },
+        {
+          "id": "service-preferences",
+          "feature": "`preferences` (`src/sdk/preferences.ts`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "web": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; through `bindPreferences()`, reduced motion emulated on then off in Chromium and Firefox reaches `wantsReducedMotion()` while the page runs, and `prefers-contrast: more` reaches `useHighContrast()` in Chromium)",
+              "note": "Reduced motion and contrast from media queries, listened to only while the app is bound; a browser does not tell a page the system's text size or bold text, so those are left to the app."
+            },
+            "tizen,webos,vizio,ps4": {
+              "status": "preview",
+              "note": "The web provider; a media query the TV's browser does not understand is left out (`tests/contract-preferences.test.ts`). Not run on a TV."
+            },
+            "roku": {
+              "status": "unavailable",
+              "note": "No provider: the Roku host reads none of these settings."
+            },
+            "android,android-tv": {
+              "status": "preview",
+              "note": "Font scale, bold text (API 31+), contrast (API 34+, and high-contrast text) and an animator scale of 0 as reduced motion, observed only while bound (`hosts/nativescript/providers/android/preferences.ts`). Tested with stand-ins in jsdom (`tests/contract-preferences.test.ts`); not run on an emulator yet."
+            },
+            "ios,apple-tv": {
+              "status": "preview",
+              "note": "Dynamic Type, Bold Text, Increase Contrast and Reduce Motion, with the four change notifications observed only while bound (`hosts/nativescript/providers/apple/preferences.ts`). Tested with stand-ins in jsdom (`tests/contract-preferences.test.ts`, `tests/apple-signals.test.ts`); the services probe's text size and contrast checks have not run in CI yet."
+            },
+            "desktop-linux": {
+              "status": "tested",
+              "evidence": "packages/host-desktop/tests/window/run.mjs (desktop-runtime.yml: linux; a stand-in desktop portal turns reduced motion on: `wantsReducedMotion()` has it in the app's first frame, follows a portal that answers late and a change read when the window gains focus, and an animation started while it is on lands at once)",
+              "note": "Reduced motion only: the runtime reads no text size, bold text or contrast setting."
+            },
+            "desktop-windows": {
+              "status": "preview",
+              "note": "Reduced motion only, from `SPI_GETCLIENTAREAANIMATION`. Built in CI; no job opens a window on Windows."
+            },
+            "desktop-macos": {
+              "status": "preview",
+              "note": "Installed, but the runtime reads no macOS setting yet: `get()` is empty and the app's own values stand."
+            }
+          }
+        },
+        {
+          "id": "service-speech",
+          "feature": "`speech` (`src/sdk/a11y.ts`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "web,tizen,webos,vizio,ps4": {
+              "status": "preview",
+              "note": "Installed only where the Web Speech API's `speechSynthesis` exists. The announcer speaks through it; tested against a stand-in synthesis in jsdom (`tests/contract-preferences.test.ts`, `tests/announcer-speech-errors.spec.ts`): no automated test hears a browser speak."
+            },
+            "roku": {
+              "status": "unavailable",
+              "note": "No provider yet (`roAudioGuide` through a Task is planned): the announcer stays silent."
+            },
+            "android,android-tv": {
+              "status": "preview",
+              "note": "An accessibility announcement (`TYPE_ANNOUNCEMENT`) that TalkBack speaks, silent when no accessibility service is on; `active()` is whether a spoken-feedback service runs (`hosts/nativescript/providers/android/speech.ts`). Tested with stand-ins in jsdom only."
+            },
+            "ios,apple-tv": {
+              "status": "preview",
+              "note": "An announcement to VoiceOver, silent when VoiceOver is off (`hosts/nativescript/providers/apple/speech.ts`). Tested with stand-ins in jsdom only."
+            },
+            "desktop-linux,desktop-windows,desktop-macos": {
+              "status": "unavailable",
+              "note": "No provider: the announcer stays silent."
             }
           }
         },

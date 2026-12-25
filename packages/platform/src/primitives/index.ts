@@ -50,7 +50,7 @@ export { createBlurredImage } from './utils/createBlurredImage.js';
 
 export type * from './types.js';
 export type { KeyHandler } from '../core/focusManager.js';
-export type { SpeechType } from './announcer/speech.js';
+export type { SpeechType, SpeechUtterance } from './announcer/speech.js';
 export * from './Sheet.jsx';
 export * from './Alert.jsx';
 export * from './Popover.jsx';

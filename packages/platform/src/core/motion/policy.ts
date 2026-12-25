@@ -12,6 +12,7 @@
 // | `gesture`       | runs | runs (HIG: keep motion that tracks a gesture)        | runs  |
 //
 // Inside `withoutTransitions(fn)` everything lands, whatever the role.
+import { untrack } from 'solid-js';
 import { Config } from '../config.js';
 import type { AnimationSettings } from '../intrinsicTypes.js';
 import { wantsReducedMotion } from '../motionPreference.js';
@@ -23,7 +24,9 @@ export type MotionPolicy = 'full' | 'reduced' | 'off';
 /**
  * `'off'` while the app has turned animations off
  * (`Config.animationsEnabled = false`), `'reduced'` while the user asks for
- * less motion, `'full'` otherwise.
+ * less motion, `'full'` otherwise. A reactive reader runs again when the
+ * user's setting changes; the run planners below read it untracked, so an
+ * effect that animates is not re-run by it.
  */
 export function motionPolicy(): MotionPolicy {
   if (!Config.animationsEnabled) return 'off';
@@ -91,7 +94,7 @@ export function planProp(
   if (transitionsSuspended()) return null;
   const role = settings.role;
   if (role === 'gesture') return settings;
-  const policy = motionPolicy();
+  const policy = untrack(motionPolicy);
   if (policy === 'full') return settings;
   if (policy === 'off') return null;
   if (role === 'scroll') return settings;
@@ -135,7 +138,7 @@ export function planRun<P extends object>(
   if (transitionsSuspended()) return planned(props, null, settings);
   const role = settings.role;
   if (role === 'gesture') return planned(null, props, settings);
-  const policy = motionPolicy();
+  const policy = untrack(motionPolicy);
   if (policy === 'full') return planned(null, props, settings);
   if (policy === 'off') return planned(props, null, settings);
   if (role === 'scroll') return planned(null, props, settings);
