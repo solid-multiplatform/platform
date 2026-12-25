@@ -7,15 +7,30 @@ import { CoreTextNode } from '../dist/canvas/src/core/CoreTextNode.js';
 import { CoreTextureManager } from '../dist/canvas/src/core/CoreTextureManager.js';
 import { TextureType } from '../dist/canvas/src/core/textures/Texture.js';
 
-test('timed-out decodes close a late bitmap in both main and serialized worker code', async () => {
+// No decode deadline (images-u03): a decode waits its turn on a slow
+// device's decoder, and its failure is its own, never a second decode.
+test('decodes have no deadline and pass a rejection through, in both main and serialized worker code', async () => {
   for (const decode of [decodeImageBlob, Function('return (' + decodeImageBlob.toString() + ')')()]) {
     let finish;
-    let closed = false;
-    const pending = new Promise(resolve => { finish = resolve; });
-    await assert.rejects(decode(() => pending, null, new Blob(), false, null, null, null, null, false, false, null, 1), { name: 'ImageBitmapTimeoutError' });
-    finish({ close() { closed = true; } });
-    await pending;
-    assert.equal(closed, true);
+    const timers = [];
+    const realSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = (...args) => { timers.push(args); return realSetTimeout(...args); };
+    let result;
+    try {
+      const pending = new Promise(resolve => { finish = resolve; });
+      result = decode(() => pending, null, new Blob(), false, null, null, null, null, false, false, null);
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+    }
+    assert.equal(timers.length, 0, 'no timer armed');
+    const bitmap = { width: 1, height: 1 };
+    finish(bitmap);
+    assert.equal((await result).data, bitmap);
+    const broken = new Error('not an image');
+    await assert.rejects(
+      decode(() => Promise.reject(broken), null, new Blob(), false, null, null, null, null, false, false, null),
+      (error) => error === broken,
+    );
   }
 });
 
