@@ -472,6 +472,103 @@ describe('contract: batched layout', () => {
     dispose();
   });
 
+  it('a text measured 12 content-sized rows deep resizes every row in one flush, without a warning', async () => {
+    // Before (review of layout-u01): each level of the size change took a
+    // round, so past 8 levels the flush stopped with the outer rows stale.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const depth = 12;
+    const rows: lng.ElementNode[] = [];
+    const layouts: number[] = Array.from({ length: depth }, () => 0);
+    let text!: lng.ElementNode;
+    const nest = (level: number): s.JSX.Element =>
+      level === depth ? (
+        <text ref={text}>a</text>
+      ) : (
+        <view
+          ref={(el) => (rows[level] = el)}
+          display="flex"
+          height={50}
+          onLayout={() => {
+            layouts[level]!++;
+          }}
+        >
+          {nest(level + 1)}
+        </view>
+      );
+    try {
+      const dispose = renderer.render(() => <view>{nest(0)}</view>);
+      await nextTask();
+      const before = [...layouts];
+      (text.lng as unknown as { w: number }).w = 300;
+      (text.lng as unknown as lng.IEventEmitter).emit('loaded', {
+        type: 'text',
+        dimensions: { w: 300, h: 20 },
+      });
+      await Promise.resolve();
+      expect(rows.map((r) => r.width)).toEqual(rows.map(() => 300));
+      // One layout per row.
+      expect(layouts.map((n, i) => n - before[i]!)).toEqual(
+        layouts.map(() => 1),
+      );
+      expect(
+        warn.mock.calls.filter((c) =>
+          String(c[0]).startsWith('Layout did not settle'),
+        ),
+      ).toHaveLength(0);
+      dispose();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('20 tiles whose texts load in one batch lay out each tile and the row once', async () => {
+    let rowLayouts = 0;
+    let tileLayouts = 0;
+    let rowNode!: lng.ElementNode;
+    const texts: lng.ElementNode[] = [];
+    const dispose = renderer.render(() => (
+      <view
+        ref={rowNode}
+        display="flex"
+        gap={4}
+        onLayout={() => {
+          rowLayouts++;
+        }}
+      >
+        {Array.from({ length: 20 }, (_, i) => (
+          <view
+            display="flex"
+            onLayout={() => {
+              tileLayouts++;
+            }}
+          >
+            <text ref={(el) => (texts[i] = el)}>{`label ${i}`}</text>
+          </view>
+        ))}
+      </view>
+    ));
+    await nextTask();
+    const rows = rowLayouts;
+    const tiles = tileLayouts;
+    for (const t of texts) {
+      (t.lng as unknown as { w: number; h: number }).w = 40;
+      (t.lng as unknown as { w: number; h: number }).h = 20;
+      (t.lng as unknown as lng.IEventEmitter).emit('loaded', {
+        type: 'text',
+        dimensions: { w: 40, h: 20 },
+      });
+    }
+    await Promise.resolve();
+    expect(tileLayouts - tiles).toBe(20);
+    expect(rowLayouts - rows).toBe(1);
+    // Every tile took its text's width; the row holds them.
+    const tilesInRow = rowNode.children as lng.ElementNode[];
+    expect(tilesInRow.map((t) => t.width)).toEqual(tilesInRow.map(() => 40));
+    expect(tilesInRow[19]!.x).toBe(19 * 44);
+    expect(rowNode.width).toBe(20 * 40 + 19 * 4);
+    dispose();
+  });
+
   it('an onLayout that grows its own width each call stops after 8 rounds with one dev warning', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     let calls = 0;
@@ -564,6 +661,50 @@ describe('contract: a prop in motion reads its target', () => {
     // A landing run reads its end value at once.
     node.animate({ x: 300 }, { duration: 200 }).start();
     expect(node.x).toBe(300);
+    dispose();
+  });
+
+  it('layout places siblings by a transitioned width’s target while the backend still animates it', async () => {
+    let grows!: lng.ElementNode;
+    let next!: lng.ElementNode;
+    const dispose = renderer.render(() => (
+      <view display="flex" gap={10}>
+        <view
+          ref={grows}
+          width={50}
+          height={50}
+          transition={{ width: { duration: 500 } }}
+        />
+        <view ref={next} width={60} height={50} />
+      </view>
+    ));
+    await nextTask();
+    expect(next.x).toBe(60);
+    grows.width = 200;
+    await Promise.resolve();
+    expect((grows.lng as unknown as { w: number }).w).toBe(50);
+    expect(grows.width).toBe(200);
+    expect(next.x).toBe(210);
+    dispose();
+  });
+
+  it('a stopped animate() run reads where it stopped; restore() reads the value before it', async () => {
+    let node!: lng.ElementNode;
+    const dispose = renderer.render(() => (
+      <view ref={node} x={10} width={50} height={50} />
+    ));
+    await nextTask();
+    const run = node.animate({ x: 400 }, { duration: 200 }).start();
+    expect(node.x).toBe(400);
+    // The backend moved it part of the way, then the run is stopped there.
+    (node.lng as unknown as { x: number }).x = 123;
+    run.stop();
+    expect(node.x).toBe(123);
+    run.start();
+    expect(node.x).toBe(400);
+    run.restore();
+    expect(node.x).toBe((node.lng as unknown as { x: number }).x);
+    expect(node.x).toBe(10);
     dispose();
   });
 });

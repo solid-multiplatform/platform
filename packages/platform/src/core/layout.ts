@@ -9,10 +9,11 @@ import { layoutQueue, schedulePostMutation } from './postMutation.js';
 
 /** How many times phase 2 lays out what the previous round dirtied. */
 const LAYOUT_ROUNDS = 8;
-// One round's nodes, deepest first; reused, emptied after every round.
-const layoutOrder: ElementNode[] = [];
-const deeperFirst = (a: ElementNode, b: ElementNode) =>
-  b._lbox.depth - a._lbox.depth;
+// One round's nodes by depth in the tree, laid out deepest first; reused,
+// emptied after every round.
+const byDepth: ElementNode[][] = [];
+// Stamps `LayoutBox.round`: the node is in the round under way.
+let roundId = 0;
 
 /**
  * Set while the engine runs (`calculateFlex`, `constrainTextChildren`).
@@ -54,11 +55,14 @@ export function requestLayout(node: ElementNode): void {
 
 /**
  * Lays out every queued node, deepest first, so a container is laid out
- * after the children whose sizes it reads. A layout (or an `onLayout`) that
- * dirties another node queues it for the next round; a node queued again
- * in its own round is laid out once. After {@link LAYOUT_ROUNDS} rounds the
- * queue is dropped with a dev warning: something keeps writing a layout
- * input from its own layout. Returns how many layouts ran.
+ * after the children whose sizes it reads. A layout that changes a node's
+ * size lays its parent out in the same round, after the rest of the node's
+ * depth, so a size reaches the top of any tree in one round. Anything else a
+ * layout (or an `onLayout`) dirties is laid out in the next round; a node
+ * queued again in its own round is laid out once. After
+ * {@link LAYOUT_ROUNDS} rounds the queue is dropped with a dev warning:
+ * something keeps writing a layout input from its own layout. Returns how
+ * many layouts ran.
  */
 export function flushLayout(): number {
   // A read inside a flush (`layoutRect` from an `onLayout`) gets the
@@ -87,22 +91,48 @@ function flushRounds(): number {
       layoutQueue.clear();
       break;
     }
+    const id = ++roundId;
+    let deepest = -1;
     for (const node of layoutQueue) {
       let depth = 0;
-      for (let p = node.parent; p !== undefined; p = p.parent) depth++;
-      node._lbox.depth = depth;
-      layoutOrder.push(node);
+      for (let p = node._parent; p !== undefined; p = p._parent) depth++;
+      enterRound(node, depth, id);
+      if (depth > deepest) deepest = depth;
     }
     layoutQueue.clear();
-    if (layoutOrder.length > 1) layoutOrder.sort(deeperFirst);
     try {
-      for (let i = 0; i < layoutOrder.length; i++) {
-        layoutOrder[i]!.updateLayout();
+      for (let depth = deepest; depth >= 0; depth--) {
+        const nodes = byDepth[depth];
+        if (nodes === undefined) continue;
+        for (let i = 0; i < nodes.length; i++) {
+          const node = nodes[i]!;
+          node.updateLayout();
+          performed++;
+          // Its size changed, so its layout queued the parent: one depth up,
+          // still in this round.
+          const parent = node._parent;
+          if (
+            depth > 0 &&
+            parent !== undefined &&
+            parent._lbox.round !== id &&
+            layoutQueue.delete(parent)
+          ) {
+            enterRound(parent, depth - 1, id);
+          }
+        }
+        nodes.length = 0;
       }
-      performed += layoutOrder.length;
     } finally {
-      layoutOrder.length = 0;
+      for (let depth = 0; depth < byDepth.length; depth++) {
+        const nodes = byDepth[depth];
+        if (nodes !== undefined) nodes.length = 0;
+      }
     }
   }
   return performed;
+}
+
+function enterRound(node: ElementNode, depth: number, id: number): void {
+  node._lbox.round = id;
+  (byDepth[depth] ??= []).push(node);
 }

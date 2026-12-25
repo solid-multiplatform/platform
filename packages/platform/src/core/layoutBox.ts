@@ -27,8 +27,8 @@ export class LayoutBox {
   declare y: number;
   declare w: number;
   declare h: number;
-  /** Scratch for the layout flush: the node's depth in the tree. */
-  declare depth: number;
+  /** Scratch for the layout flush: the last round the node joined. */
+  declare round: number;
 
   // Fields are assigned here, not initialised in the class body: an app
   // build that lowers class fields for an old engine turns each initialiser
@@ -43,7 +43,7 @@ export class LayoutBox {
     this.y = NaN;
     this.w = NaN;
     this.h = NaN;
-    this.depth = 0;
+    this.round = 0;
   }
 }
 
