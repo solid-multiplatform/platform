@@ -1,7 +1,8 @@
 // The recorders' clock (traces/recorder.ts), on a fake renderer: the frames
 // are the ones Chromium drew under load on 2026-12-24, where the WebGL loop's
 // fallback timer stamped a wake frame 17 ms after the vsync time of the
-// animation frame that followed it.
+// animation frame that followed it, and where two frames came under a
+// microsecond apart.
 import { expect, it } from 'vitest';
 import { recordProp, recordWorld } from './traces/recorder.ts';
 
@@ -10,7 +11,7 @@ const FRAMES: [number, number][] = [
   [302, -78.5],
   [386, -92.6],
   [369, -93.1],
-  [386, -92.7],
+  [386.0008, -92.7],
   [402, -89.7],
 ];
 /** Ascending; of the three frames shown at 386, the last. */

@@ -178,19 +178,35 @@ describe('uikit-scroll catching', () => {
     // The host froze: every sample of the flick, and the touch that catches
     // it, reached the app in one frame at 606 ms. The finger moved the
     // content from 1000 for its 14 samples at 120 Hz.
-    // python3 -c 'print(1000 + 2.5 * round(14 * 1000 / 120, 3))'
-    // 1291.6675
+    // python3 -c 'print(1000 + round(2.5 * 14 * 1000 / 120, 3))'
+    // 1291.667
     const s = script('catch-150');
     const frames = [0, 606, 622, 639];
     const frozen = uikit.simulate(s, {
       frames,
       arrivals: s.samples.map(() => 606),
     });
-    near(frozen.rest, 1291.6675);
-    near(frozen.valueAt(606), 1291.6675);
-    near(frozen.valueAt(639), 1291.6675);
+    near(frozen.rest, 1291.667);
+    near(frozen.valueAt(606), 1291.667);
+    near(frozen.valueAt(639), 1291.667);
     expect(frozen.components).toContain('catch');
     expect(frozen.gated).toBe(true);
+  });
+
+  it('stops a fling where its last frame drew it, that frame timed to the microsecond', () => {
+    // The release reached the frame at 314.0004 ms, which a trace stores as
+    // 314; the touch that catches it came 183 ms later, with no frame between.
+    // python3 -c '
+    // r = 0.998; h = 1000 / 60; x = 1000 + round(2.5 * 14 * 1000 / 120, 3)
+    // print(x + 2.5 * r * (1 - r ** h) / (1 - r))'
+    // 1332.6051877534192
+    const s = script('catch-150');
+    const caught = uikit.simulate(s, {
+      frames: [0, 314, 497, 514],
+      arrivals: s.samples.map((x) => (x.t < 200 ? 314.0004 : 497)),
+    });
+    near(caught.valueAt(314), 1332.6051877534192);
+    near(caught.rest, 1332.6051877534192);
   });
 });
 

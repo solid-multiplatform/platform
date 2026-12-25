@@ -30,9 +30,10 @@ export interface FrameSource {
  * runs a wake frame from a timer when the browser's is late
  * (`wakeFallbackDelay`) and stamps it with the clock; the animation frame
  * after it can carry an older vsync time. It is drawn after, so no earlier.
+ * Frames within 2 µs are at one time: a trace keeps times to the microsecond.
  */
 const onScreen = (time: number, previous: number | undefined) =>
-  previous === undefined ? time : Math.max(time, previous);
+  previous === undefined || time > previous + 0.002 ? time : previous;
 
 /** Adds what a frame drew: of two frames at one time, the last stays on screen. */
 function addSample(samples: [number, number][], time: number, value: number) {

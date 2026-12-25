@@ -46,6 +46,12 @@ const REPLICA =
   "Telegram-iOS CoreList CoreListDemo/ScrollPhysics, the decode's replica of UIScrollView";
 const PAGING_DOC = 'UIKit documentation, UIScrollView';
 
+/**
+ * Traces store times to the microsecond (format.mjs makeTrace): a time read
+ * back is that of the frame or the arrival it was made from within this, ms.
+ */
+const TRACE_TIME = 1e-3;
+
 /** Every constant the model uses. */
 export const constants = Object.freeze({
   /** `UIScrollViewDecelerationRateNormal`: velocity kept per millisecond. */
@@ -700,14 +706,11 @@ export function simulate(s, o = {}) {
    */
   /** @type {Segment[]} */
   const timeline = [{ t: -Infinity, value: start }];
-  /**
-   * Traces store times to the microsecond (format.mjs makeTrace): a sample
-   * read at a frame's rounded time still sees what arrived on that frame.
-   * @param {number} t
-   */
+  /** What a frame at `t` draws: all that arrived by it. @param {number} t */
   const segmentAt = (t) => {
     let found = /** @type {Segment} */ (timeline[0]);
-    for (const segment of timeline) if (segment.t <= t + 1e-3) found = segment;
+    for (const segment of timeline)
+      if (segment.t <= t + TRACE_TIME) found = segment;
     return found;
   };
   /** @param {number} t */
@@ -774,7 +777,7 @@ export function simulate(s, o = {}) {
       // left the content: its first step is the next frame's.
       const shown = shownAt(t);
       const flown = /** @type {Segment} */ (timeline[timeline.length - 1]);
-      const undrawn = 'flight' in flown && shown < flown.t;
+      const undrawn = 'flight' in flown && shown + TRACE_TIME < flown.t;
       const caught = undrawn || movingAt(shown);
       const value = undrawn
         ? /** @type {{ value: number }} */ (timeline[timeline.length - 2]).value
