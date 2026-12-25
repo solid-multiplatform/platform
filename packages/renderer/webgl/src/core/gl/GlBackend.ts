@@ -78,6 +78,11 @@ export class GlBackend {
    * refuse without an exception (TextureSink).
    */
   readonly maxTextureSize: number;
+  /**
+   * Mipmaps for any texture size: WebGL2 (WebGL1 needs power-of-two sides).
+   * The Uploader asks for them for a source decode drawn far below its size.
+   */
+  readonly canMipmap: boolean;
   /** Called when the context is lost; nothing is restored (1.10). */
   onContextLost: (() => void) | null = null;
 
@@ -85,6 +90,8 @@ export class GlBackend {
   /** Device pixels per logical pixel: u_pixelRatio for a custom shader. */
   private pixelRatio: number;
   private readonly textures: (WebGLTexture | null)[] = [];
+  /** Each texture's min filter samples mipmaps (uploadTexture). */
+  private readonly mipmapped: boolean[] = [];
   /** Texture 0: an op whose texture has no GL texture yet binds it. */
   private readonly white: WebGLTexture;
   private readonly vbo: WebGLBuffer;
@@ -111,6 +118,7 @@ export class GlBackend {
     ctx.clearColor(settings.clearColor);
     // A lost context answers null (getCapabilities): 0, no limit known.
     this.maxTextureSize = ctx.parameter(MAX_TEXTURE_SIZE) ?? 0;
+    this.canMipmap = ctx.isWebGl2;
     this.viewport = settings.resizable
       ? 'uniform vec2 u_resolution;\n#ifndef SMP_PIXEL_RATIO_UNIFORM\n#define SMP_PIXEL_RATIO_UNIFORM\nuniform float u_pixelRatio;\n#endif\n#define PIXEL_RATIO u_pixelRatio\n#define RESOLUTION u_resolution\nvec4 pxToClip(vec2 p){return vec4((p*PIXEL_RATIO/RESOLUTION*2.0-1.0)*vec2(1.0,-1.0),0.0,1.0);}'
       : viewportGlsl(
@@ -306,9 +314,12 @@ export class GlBackend {
 
   /**
    * Upload pixels as texture `id`, the op texture id, creating its GL
-   * texture on first use. 0 is the white texture: phase 3's texture record
-   * ids start at 1, since an upload to 0 would overwrite it. `premultiply`
-   * is true for straight-alpha sources.
+   * texture on first use and re-specifying it after (an upgrade to a larger
+   * decode). 0 is the white texture: phase 3's texture record ids start at
+   * 1, since an upload to 0 would overwrite it. `premultiply` is true for
+   * straight-alpha sources. `mipmap` (canMipmap only) generates the mipmaps
+   * and samples them (LINEAR_MIPMAP_LINEAR); without it a texture samples
+   * level 0 (LINEAR), also after mipmaps of an earlier upload.
    */
   uploadTexture(
     id: number,
@@ -316,17 +327,29 @@ export class GlBackend {
     w: number,
     h: number,
     premultiply: boolean,
+    mipmap = false,
   ): void {
     const textures = this.textures;
+    const mipmapped = this.mipmapped;
     while (textures.length <= id) {
       textures.push(null);
     }
+    const ctx = this.ctx;
     let texture = textures[id] ?? null;
     if (texture === null) {
-      texture = this.ctx.createTexture(LINEAR);
+      texture = ctx.createTexture(LINEAR);
       textures[id] = texture;
+      mipmapped[id] = false;
     }
-    this.ctx.texImage(texture, source, w, h, premultiply);
+    ctx.texImage(texture, source, w, h, premultiply);
+    const on = mipmap === true && this.canMipmap === true;
+    if (on === true) {
+      ctx.generateMipmap(texture);
+    }
+    if ((mipmapped[id] === true) !== on) {
+      mipmapped[id] = on;
+      ctx.minFilter(texture, on === true ? LINEAR_MIPMAP_LINEAR : LINEAR);
+    }
   }
 
   /**
@@ -425,6 +448,7 @@ export class GlBackend {
     if (texture !== null) {
       this.ctx.deleteTexture(texture);
       this.textures[id] = null;
+      this.mipmapped[id] = false;
     }
   }
 

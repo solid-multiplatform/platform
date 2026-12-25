@@ -21,6 +21,7 @@ import {
   type Disposer,
   type HostContext,
 } from '@solid-multiplatform/platform/host';
+import type { SemanticsSink } from '@solid-multiplatform/platform/semantics';
 import {
   installServices,
   loadService,
@@ -31,7 +32,7 @@ import { rokuEditorHost } from './editor';
 import { createKeySource, type RokuKeyRepeat } from './keys';
 import { createNativeTextEntry } from './native-text-entry';
 import { reportError } from './report';
-import { createRokuMotionHost } from './native-motion';
+import { rokuSemantics } from './semantics';
 import {
   createRokuLaunch,
   createRokuMediaQuery,
@@ -48,11 +49,6 @@ export interface RokuHostOptions {
    * The registry section this app's settings live in. Defaults to `app`.
    */
   namespace?: string;
-  /**
-   * Run `x`, `y` and `alpha` animations on SceneGraph's render thread.
-   * Defaults to true; `false` keeps every property on the JS clock.
-   */
-  nativeMotion?: boolean;
   /**
    * How a held key repeats. SceneGraph sends one press and one release for
    * a held key, so the host repeats it: a `keydown` with `repeat` set after
@@ -77,7 +73,11 @@ export interface RokuHostOptions {
 function showBootError(
   root: ReturnType<typeof createElement>,
   error: unknown,
+  semantics: SemanticsSink | undefined,
 ): void {
+  const text = 'This app could not start';
+  // The firmware's reading of the screen is muted while there is a sink.
+  semantics?.register({ role: 'status', label: text, live: 'assertive' });
   const message =
     error instanceof Error ? error.stack || error.message : String(error);
   reportError('ROKU_BOOT_ERROR', error);
@@ -89,7 +89,7 @@ function showBootError(
   const title = createElement('label');
   setProp(title, 'translation', [120, 120]);
   setProp(title, 'color', '0xFFFFFFFF');
-  setProp(title, 'text', 'This app could not start');
+  setProp(title, 'text', text);
   insertNode(root, title);
   const detail = createElement('label');
   setProp(detail, 'translation', [120, 220]);
@@ -166,6 +166,12 @@ export function createAnchor(
       };
       let stop: Disposer | undefined;
       let removeServices: (() => void) | undefined;
+      // Audio Guide speaks the focused control when the user has it on as
+      // the app starts; off, there is no sink and the scene keeps no
+      // semantics. Asked here, before the key handler below is made: with a
+      // sink, the firmware's own reading of that focused node (every label
+      // in the app) is muted.
+      const semantics = rokuSemantics();
       // Whether the app's first screen is up (the error screen counts), so a
       // later failure is reported, not drawn over the app.
       let launched = false;
@@ -188,7 +194,7 @@ export function createAnchor(
         // The error screen is the first screen, in either launch mode.
         launched = true;
         failed = true;
-        showBootError(root, error);
+        showBootError(root, error, semantics);
         launch.complete();
       };
       onMount(() => {
@@ -233,22 +239,17 @@ export function createAnchor(
                 surface: root,
                 native: root,
                 keys,
+                semantics,
                 history,
                 back,
                 exit,
                 text: rokuEditorHost(text, (reason) =>
                   reportError('ROKU_EDITOR', reason),
                 ),
+                // x, y and alpha run on the render thread, in the
+                // SolidMotion component main.ts registers.
                 createRenderer: (settings) =>
-                  (scene = new SceneGraphRenderer(
-                    settings,
-                    root,
-                    // Native motion is on unless the app turns it off; a host
-                    // without it falls back to the JS clock for every property.
-                    options.nativeMotion === false
-                      ? {}
-                      : createRokuMotionHost(),
-                  )),
+                  (scene = new SceneGraphRenderer(settings, root)),
                 // Each font file the app imported is registered with the scene.
                 // An entry for another backend (an SDF atlas) has no file here.
                 loadFonts: (fonts) =>
@@ -282,6 +283,7 @@ export function createAnchor(
         } finally {
           keys.dispose();
           text.dispose();
+          semantics?.dispose();
           removeServices?.();
           setTaskRoot(undefined);
         }
@@ -290,6 +292,9 @@ export function createAnchor(
         <KeyHandler
           handleAllKeys
           gainFocus
+          // The host's sink says what is focused in the app; the firmware's
+          // default reading of this node would read all of it again.
+          muteAudioGuide={semantics !== undefined}
           // Focus moved elsewhere in SceneGraph: a key that is down now
           // releases there. (A dialog on `scene.dialog` leaves this node in
           // the focus chain; the keyboard dialog releases keys as it opens.)

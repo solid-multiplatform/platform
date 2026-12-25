@@ -477,11 +477,7 @@ function decoded(done) {
       if (error) throw error;
       __solid.decodeImage(
         encoded,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        true,
+        { premultiply: true },
         function (error, image) {
           if (error) throw error;
           requestAnimationFrame(function () {
@@ -607,6 +603,24 @@ function otherLevel() {
   );
   expectPixel('level 1 is transparent', 0, 0, [0, 0, 0, 0]);
   expectPixel('level 1 is transparent to its corner', 7, 7, [0, 0, 0, 0]);
+  // Generated from level 0: the renderer's mipmaps for an image decoded
+  // whole and drawn small.
+  var whole = new Uint8Array(16 * 16 * 4);
+  for (var j = 0; j < whole.length; j += 4) whole[j] = whole[j + 3] = 255;
+  gl.texParameteri(gl.TEXTURE_2D, BASE_LEVEL, 0);
+  gl.texImage2D(
+    gl.TEXTURE_2D,
+    0,
+    gl.RGBA,
+    16,
+    16,
+    0,
+    gl.RGBA,
+    gl.UNSIGNED_BYTE,
+    whole,
+  );
+  gl.generateMipmap(gl.TEXTURE_2D);
+  expectPixel('level 1 is generated from level 0', 3, 3, [255, 0, 0, 255]);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.bindTexture(gl.TEXTURE_2D, null);
   gl.deleteFramebuffer(framebuffer);

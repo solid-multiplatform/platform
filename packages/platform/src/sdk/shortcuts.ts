@@ -309,10 +309,17 @@ export function createBackDispatcher(
 }
 
 /**
- * Translate Escape/Backspace/GoBack keydowns into `dispatcher.handle()`.
+ * Translate Back keydowns (GoBack, BrowserBack, key code 166; Backspace on a
+ * remote; Escape on a host without a keyboard) into `dispatcher.handle()`.
  * Hosts with a browser key target call this once after creating their
- * dispatcher; the dispatcher's synthetic pass is the focus path's one
- * delivery, so the real key never reaches the scene's own key handler.
+ * dispatcher, before the focus manager listens; the dispatcher's synthetic
+ * pass is the focus path's one delivery, so the real key never reaches the
+ * scene's own key handler.
+ *
+ * On a host with a keyboard, Backspace and Escape are left to the focus
+ * manager: Backspace edits, and Escape reaches the focus path as Escape,
+ * where a dialog or menu closes on it. An Escape nothing takes does nothing,
+ * as on the desktop: it never navigates.
  */
 export function bindBackKey(
   target: EventTarget,
@@ -322,14 +329,12 @@ export function bindBackKey(
     // Native hosts deliver key events that are not browser KeyboardEvents.
     const event = input as KeyboardEvent;
     if (typeof event.key !== 'string') return;
-    // Backspace is the Back button on a remote and a text key on a keyboard.
-    const backspace = event.key === 'Backspace' && supports('remote');
     if (
-      event.key !== 'Escape' &&
-      !backspace &&
       event.key !== 'GoBack' &&
       event.key !== 'BrowserBack' &&
-      event.keyCode !== 166
+      event.keyCode !== 166 &&
+      !(event.key === 'Backspace' && supports('remote')) &&
+      !(event.key === 'Escape' && !supports('keyboard'))
     ) {
       return;
     }

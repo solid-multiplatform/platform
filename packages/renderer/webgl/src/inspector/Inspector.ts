@@ -1252,8 +1252,9 @@ export class Inspector {
       ]!,
     );
     if (textures.state[pixels] === TX_UPLOADED) {
-      let w = textures.w[rec]!;
-      let h = textures.h[rec]!;
+      // The source's size (1.10's dimensions), not the decoded texture's.
+      let w = textures.srcW[rec]!;
+      let h = textures.srcH[rec]!;
       if (kind === KIND_SUB) {
         const region = textures.props[rec] as SubRegion;
         w = region.w;

@@ -201,6 +201,10 @@ export class Renderer extends RendererCore {
     textures.maxRetries = s.maxRetryCount;
     textures.now = () => platform.now();
     textures.sink = backend;
+    // No decode is larger: an image above it is decoded smaller, where the
+    // platform resizes (an SVG raster always).
+    textures.maxTextureSize =
+      backend.maxTextureSize > 0 ? backend.maxTextureSize : Infinity;
     // A decode needs a frame for its upload, not a walk and a draw: the
     // upload marks the nodes showing the texture (roadmap 4.2), so an image
     // arriving while idle draws once, after its upload. So do uploads a run
@@ -825,11 +829,14 @@ export class Renderer extends RendererCore {
     s.appWidth = this.view.w = width;
     s.appHeight = this.view.h = height;
     s.devicePhysicalPixelRatio = dpr;
+    const before = this.view.pixelRatio;
     const ratio = this.view.pixelRatio = logical * dpr;
     this.view.canvasH = this.canvas.height;
     this.backend.resize(ratio);
     this.shaders.setPixelRatio(ratio);
     this.loader.setPixelRatio(ratio);
+    // Images decode at their boxes in device pixels: they follow the ratio.
+    if (ratio !== before) this.textureNodes.pixelRatioChanged();
     this.root.w = width;
     this.root.h = height;
     this.nodes.markDirty(this.root.id, DIRTY_INHERITED);

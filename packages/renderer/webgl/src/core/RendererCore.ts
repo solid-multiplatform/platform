@@ -118,10 +118,12 @@ function noop(): void {}
 
 /**
  * What WebGL does of the image contract today: `loaded` reports source
- * pixels (images decode at their source size); `placeholderSrc` and
- * `fallbackSrc` are drawn (TextureNodes' alt); the Renderer's `trimMemory`
- * and `setImageMemoryBudget` drive its MemoryManager. A flag turns true
- * once WebGL implements its member.
+ * pixels whatever size was decoded; `placeholderSrc` and `fallbackSrc` are
+ * drawn (TextureNodes' alt); the Renderer's `trimMemory` and
+ * `setImageMemoryBudget` drive its MemoryManager. A flag turns true once
+ * WebGL implements its member. `decodeToSize` is the platform's: true once
+ * the Loader's startup probe found createImageBitmap resizing
+ * (TextureStore.decodeToSize), IMAGE_CAPABILITIES_BOX then.
  */
 const IMAGE_CAPABILITIES: SceneImageCapabilities = Object.freeze({
   placeholderSrc: true,
@@ -133,6 +135,10 @@ const IMAGE_CAPABILITIES: SceneImageCapabilities = Object.freeze({
   prefetch: false,
   trim: true,
   intrinsicSize: true,
+});
+const IMAGE_CAPABILITIES_BOX: SceneImageCapabilities = Object.freeze({
+  ...IMAGE_CAPABILITIES,
+  decodeToSize: true,
 });
 
 /**
@@ -300,7 +306,7 @@ export class RendererCore
     this.hooks = nullHooks();
     this.events = new FrameEvents();
     const textures = new TextureStore(this.nodes);
-    const textureNodes = new TextureNodes(textures, this.events);
+    const textureNodes = new TextureNodes(textures, this.events, this.view);
     this.textures = textures;
     this.textureNodes = textureNodes;
     textures.requestFrame = () => this.requestRender();
@@ -540,7 +546,10 @@ export class RendererCore
     return {
       effects: EFFECT_KINDS.filter((kind) => shaders.has(kind)),
       compositorProps: NO_COMPOSITOR_PROPS,
-      images: IMAGE_CAPABILITIES,
+      images:
+        this.textures.decodeToSize === true
+          ? IMAGE_CAPABILITIES_BOX
+          : IMAGE_CAPABILITIES,
       textFallback: this.glyphs.available(),
     };
   }

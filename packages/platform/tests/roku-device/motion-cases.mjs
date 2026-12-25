@@ -126,3 +126,41 @@ export const U03 = {
     stopAt: 2000,
   },
 };
+
+/**
+ * roku-u04: one driver plays x and y of a node in one op. `merge`: an eased x
+ * run, and a linear y run started `yAt` ms into it, which must leave x on its
+ * curve and end on its own; x is paused at `at`, where a linear x would be
+ * 130 px ahead. `mount`: a linear x run whose node gets mountX
+ * 0.5 at `mountAt`, which moves it left by half its width at once, paused at
+ * `at`. `burst`: runs of `duration` that take each other over a turn apart,
+ * `count` of them, `rounds` times: a pair started again in the pass that
+ * stopped it, or never seen to stop, ends as ROKU_MOTION_LOST.
+ */
+export const U04 = {
+  merge: {
+    x0: 100,
+    x1: 1300,
+    y0: 10,
+    y1: 80,
+    w: 100,
+    h: 30,
+    color: 0x40e0c0ff,
+    duration: 6000,
+    at: 1800,
+    yAt: 500,
+    yDuration: 600,
+  },
+  mount: {
+    x0: 200,
+    x1: 1400,
+    y: 130,
+    w: 200,
+    h: 30,
+    color: 0xb0b030ff,
+    duration: 6000,
+    mountAt: 900,
+    at: 1800,
+  },
+  burst: { count: 20, rounds: 3, duration: 100 },
+};

@@ -17,7 +17,7 @@ import { mountApp } from '../src/host.js';
 import { setCapabilities } from '../src/sdk/capabilities.js';
 import { createInputScope } from '../src/sdk/input.js';
 import { installServices } from '../src/sdk/services.js';
-import { bindBackKey, createShortcuts } from '../src/sdk/shortcuts.js';
+import { createShortcuts } from '../src/sdk/shortcuts.js';
 import {
   KeyBridge,
   type KeyBridgeEvent,
@@ -448,12 +448,10 @@ describe('iOS hardware keyboard: first responder', () => {
 });
 
 describe('iOS hardware keyboard: the scene', () => {
-  it('makes Escape Back through the dispatcher, once, and never a key the scene sees', async () => {
+  it('closes a dialog on Escape along the focus path and never navigates', async () => {
     const keys = bound();
     const back = lng.createBackDispatcher();
     const handle = vi.spyOn(back, 'handle');
-    // runIOS binds it before the app's focus manager listens.
-    cleanup.push(bindBackKey(keys.bridge as unknown as EventTarget, back));
     const [open, setOpen] = createSignal(false);
     const close = vi.fn(() => setOpen(false));
     const pressed = vi.fn(() => false);
@@ -462,9 +460,9 @@ describe('iOS hardware keyboard: the scene', () => {
       return (
         <HostScope.Provider value={{ back }}>
           <view width={800} height={600} onEscape={pressed}>
-            <view width={100} height={40} autofocus onEscape={pressed} />
+            <view width={100} height={40} autofocus />
             <Modal visible={open} label="Confirm" onRequestClose={close}>
-              <view width={320} height={200} onEscape={pressed} />
+              <view width={320} height={200} />
             </Modal>
           </view>
         </HostScope.Provider>
@@ -476,19 +474,18 @@ describe('iOS hardware keyboard: the scene', () => {
     await flush();
 
     keys.tap(press(ESCAPE));
-    // The dispatcher's one synthetic Back closed the dialog; the real
-    // Escape stopped at the dispatcher, so no handler saw it as well.
-    expect(handle).toHaveBeenCalledTimes(1);
+    // The dialog took it: the app's own handler around it did not.
     expect(close).toHaveBeenCalledTimes(1);
     expect(pressed).not.toHaveBeenCalled();
-    // Consumed: it does not go on to the system.
-    expect(forwarded).toEqual([]);
     await waitForUpdate();
 
-    // Backspace is a text key on a keyboard, not Back.
+    // With nothing open it reaches the app as Escape; Backspace is a text key.
+    keys.tap(press(ESCAPE));
+    expect(pressed).toHaveBeenCalledTimes(1);
     keys.tap(press(BACKSPACE));
-    expect(handle).toHaveBeenCalledTimes(1);
     expect(keys.seen).toContain('keydown Backspace');
+    // Neither is Back.
+    expect(handle).not.toHaveBeenCalled();
   });
 
   it('moves focus with Tab and Shift+Tab through the scene pointer startApp connects', async () => {

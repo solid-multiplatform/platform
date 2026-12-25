@@ -1671,60 +1671,24 @@ v.describe('catching a press: onPointerDownCapture', () => {
 });
 
 v.describe('createInputScope: a pointer source a host pushes into', () => {
-  v.test(
-    'does nothing until connected, then forwards; Tab walks the focus stops',
-    async () => {
-      let first!: lng.ElementNode;
-      let second!: lng.ElementNode;
-      const m = await mount(() => (
-        <>
-          <view ref={first} width={100} height={100} onEnter={() => {}} />
-          <view
-            ref={second}
-            x={200}
-            width={100}
-            height={100}
-            onEnter={() => {}}
-          />
-          <view
-            x={400}
-            width={100}
-            height={100}
-            ariaDisabled
-            onEnter={() => {}}
-          />
-        </>
-      ));
-      const scope = createInputScope();
-      v.expect(scope.down(1, { x: 50, y: 50 })).toBe(false);
-      scope.move(1, { x: 50, y: 50 });
-      v.expect(first.states.has('$hover')).toBe(false);
-      v.expect(scope.key('Tab', true)).toBe(false);
+  v.test('does nothing until connected, then forwards', async () => {
+    let first!: lng.ElementNode;
+    const m = await mount(() => (
+      <view ref={first} width={100} height={100} onEnter={() => {}} />
+    ));
+    const scope = createInputScope();
+    v.expect(scope.down(1, { x: 50, y: 50 })).toBe(false);
+    scope.move(1, { x: 50, y: 50 });
+    v.expect(first.states.has('$hover')).toBe(false);
 
-      const disconnect = scope.connect(m.pointer);
-      scope.move(1, { x: 50, y: 50 });
-      v.expect(first.states.has('$hover')).toBe(true);
-      v.expect(scope.down(1, { x: 50, y: 50 })).toBe(true);
-      scope.cancelAll();
+    const disconnect = scope.connect(m.pointer);
+    scope.move(1, { x: 50, y: 50 });
+    v.expect(first.states.has('$hover')).toBe(true);
+    v.expect(scope.down(1, { x: 50, y: 50 })).toBe(true);
+    scope.cancelAll();
 
-      v.expect(scope.key('Tab', true)).toBe(true);
-      await settle();
-      v.expect(lng.activeElement()).toBe(first);
-      scope.key('Tab', true);
-      await settle();
-      v.expect(lng.activeElement()).toBe(second);
-      // Around at the end, skipping the disabled one; Shift+Tab goes back.
-      scope.key('Tab', true);
-      await settle();
-      v.expect(lng.activeElement()).toBe(first);
-      scope.key('Tab', true, false, true);
-      await settle();
-      v.expect(lng.activeElement()).toBe(second);
-      v.expect(scope.key('Enter', true)).toBe(false);
-
-      disconnect();
-      v.expect(scope.down(1, { x: 50, y: 50 })).toBe(false);
-      m.dispose();
-    },
-  );
+    disconnect();
+    v.expect(scope.down(1, { x: 50, y: 50 })).toBe(false);
+    m.dispose();
+  });
 });
