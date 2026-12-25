@@ -53,8 +53,10 @@ const toLoaded = (decoded: DecodedImage): LoadedImage => ({
  * Load an ImageTexture source (spec 9.3), the strategies of 1.10's
  * ImageTexture in order of preference: the worker (XHR and decode off the
  * main thread), main-thread createImageBitmap, then the `<img>` element.
- * A data URI, a Blob, ImageData and an ImageData function are their own
- * source kinds.
+ * The `<img>` path is only for a platform with no createImageBitmap at all
+ * (its decode runs on the UI thread, inside the upload): a decode that is
+ * slow or fails is never decoded again through it. A data URI, a Blob,
+ * ImageData and an ImageData function are their own source kinds.
  */
 export function loadImage(
   ctx: SourceContext,
@@ -133,14 +135,8 @@ function loadUrl(
         props.sh ?? null,
       )
       .then(toLoaded, (error: unknown) => {
-        // A decode timeout uses the image element; a crash uses the main
-        // thread. Other worker errors and destruction still fail the load.
-        if (
-          error instanceof Error &&
-          error.name === 'ImageBitmapTimeoutError'
-        ) {
-          return loadElement(ctx.platform, url, premultiply);
-        }
+        // A crash decodes on the main thread with createImageBitmap. Other
+        // worker errors and destruction fail the load.
         if (worker.crashed === true) {
           return fetchAndDecode(ctx, url, props, premultiply);
         }
@@ -205,7 +201,7 @@ function decodeBlob(
     support.options,
     support.full,
     support.premultiplyHonored,
-  ).then(toLoaded, () => loadElement(platform, blob, premultiply));
+  ).then(toLoaded);
 }
 
 /**

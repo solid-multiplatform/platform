@@ -587,7 +587,7 @@ export interface SceneFailedPayload {
 /**
  * What a backend does of the image contract. Each flag is true only once
  * the backend implements it (and a test holds it to it). Today WebGL sets
- * `placeholderSrc`, `fallbackSrc` and `intrinsicSize`; Canvas sets
+ * `placeholderSrc`, `fallbackSrc`, `trim` and `intrinsicSize`; Canvas sets
  * `fallbackSrc` and `intrinsicSize` (it decodes at source size); the DOM
  * test backend stores `placeholderSrc` and `fallbackSrc` and sets no flag;
  * Roku has no `capabilities.images` yet, which reads as every flag false.
