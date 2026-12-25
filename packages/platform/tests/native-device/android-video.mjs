@@ -41,6 +41,7 @@ import {
   mediaSessionRecords,
   playbackServiceRecord,
 } from './android-media-session.mjs';
+import { inFront, resumedActivity } from './android-probe.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const framework = path.resolve(here, '../..');
@@ -560,10 +561,7 @@ async function drive({ serial, app, out, form, rounds }) {
         30000,
         'background playback to reach "' + phase + '"',
       );
-    const resumedPackage = () =>
-      /(?:topResumedActivity|mResumedActivity|ResumedActivity)[=:]\s*ActivityRecord\{\S+ \S+ ([^\s/}]+)\//.exec(
-        shell('dumpsys activity activities'),
-      )?.[1];
+    const resumedPackage = () => resumedActivity(emulator)[1];
     const leave = async () => {
       shell('input keyevent KEYCODE_HOME');
       await until(
@@ -641,6 +639,10 @@ async function drive({ serial, app, out, form, rounds }) {
     go('pause-checked');
 
     await finish();
+  } catch (error) {
+    // Before the app is removed: what was in front when the check failed.
+    console.error(`     in front: ${inFront(emulator)}`);
+    throw error;
   } finally {
     tryShell('am force-stop ' + id);
     tryShell('pm uninstall ' + id);
