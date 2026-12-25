@@ -87,6 +87,7 @@ The cases check that:
 - children paint in creation order, and `insertBefore` appends, inserts, moves and takes a child from another parent;
 - a destroyed node leaves its parent;
 - `absX` and `absY` add every ancestor offset;
+- `translateX` and `translateY` offset a node and its children where they are painted (after mount, before pivot and scale), and `absX`/`absY` include them, while `x` and `y` read back unchanged;
 - `renderState` is one of the `RenderState` values;
 - a clip window bounds the `renderState` of the children (also after the clip narrows, stops clipping or leaves the screen), clip margins widen it on the sides they name, and nested clip windows intersect;
 - nothing is in the viewport through a clip window of no area (one that left the viewport, nested windows that do not meet);

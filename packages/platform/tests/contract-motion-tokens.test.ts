@@ -2,13 +2,12 @@
 //
 // The family each host gets; that tokens are data a backend can run (no
 // functions); that every value says where it came from; that the tv family
-// runs on Roku's compositor without the JS clock; Apple's spring presets;
+// runs on Roku's render thread without the JS clock; Apple's spring presets;
 // and what `setMotion` changes.
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, test } from 'vitest';
-import { compositorEasing } from '../../renderer/roku/compositor-animation.js';
 import { springPhysics } from '../../renderer/common/spring.js';
 import { SceneGraphRenderer } from '@solid-multiplatform/renderer/roku';
 import { createRokuMotionHost } from '../hosts/roku/native-motion.js';
@@ -109,7 +108,7 @@ describe('tokens are data', () => {
       'utf8',
     ).split('\n');
     const keys = new RegExp(
-      `^\\s+(${[...SPEC_KEYS, 'marquee', 'smooth', 'snappy', 'bouncy', 'easing', 'lead'].join('|')}):`,
+      `^\\s+(${[...SPEC_KEYS, 'marquee', 'presence', 'smooth', 'snappy', 'bouncy', 'easing', 'lead'].join('|')}):`,
     );
     let checked = 0;
     source.forEach((line, i) => {
@@ -120,8 +119,8 @@ describe('tokens are data', () => {
       expect(above, `tokens.ts:${i + 1} ${line.trim()}`).toMatch(/^\/\/ \S/);
       checked++;
     });
-    // 4 families x 7 tokens, the 3 springs and the 2 tracking constants.
-    expect(checked).toBe(4 * 7 + 3 + 2);
+    // 4 families x 8 tokens, the 3 springs and the 2 tracking constants.
+    expect(checked).toBe(4 * 8 + 3 + 2);
   });
 });
 
@@ -134,10 +133,44 @@ describe('the tv family runs on the Roku compositor', () => {
     expect(spec.delay ?? 0).toBe(0);
     expect(spec.loop).toBeUndefined();
     expect(spec.repeat).toBeUndefined();
-    // An easing the device has a curve for, or nothing to run (a 0 ms fade).
-    if ((spec.duration as number) > 0)
-      expect(compositorEasing(spec as never), key).toBeTruthy();
   });
+
+  test.each(Object.keys(tv.presence) as (keyof typeof tv.presence)[])(
+    'tv.presence.%s: a crossfade on the render thread',
+    (kind) => {
+      const presence = tv.presence[kind];
+      // Alpha only, until the Roku host runs translate and scale natively.
+      expect(Object.keys(presence.from)).toEqual(['alpha']);
+      expect(presence.to).toBeUndefined();
+      const renderer = new SceneGraphRenderer(
+        { flushBudgetMs: Infinity },
+        createElement('group'),
+        createRokuMotionHost(),
+      );
+      const node = renderer.createNode({
+        w: 10,
+        h: 10,
+        alpha: 0,
+        parent: renderer.root,
+      });
+      const before = renderer.stats();
+      for (const spec of [presence.enter, presence.exit] as Record<
+        string,
+        unknown
+      >[]) {
+        expect(spec.spring).toBeUndefined();
+        expect(spec.delay ?? 0).toBe(0);
+        expect(spec.loop).toBeUndefined();
+        expect(spec.repeat).toBeUndefined();
+      }
+      node.animate({ alpha: 1 }, presence.enter as never).start();
+      node.animate({ alpha: 0 }, presence.exit as never).start();
+      const after = renderer.stats();
+      renderer.destroy();
+      expect(after.nativeRuns - before.nativeRuns, kind).toBe(2);
+      expect(after.jsRuns - before.jsRuns, kind).toBe(0);
+    },
+  );
 
   test('the props tv tokens move are ones the Roku host runs natively', () => {
     // fade and reducedFade move alpha; scroll moves x and y. The Roku
@@ -154,8 +187,27 @@ describe('the tv family runs on the Roku compositor', () => {
       expect(props).toContain(prop);
   });
 
-  test('the scroll token is SceneGraph outCubic, the same both ways', () => {
-    expect(compositorEasing(tv.scroll as never)).toBe('outCubic');
+  test('every tv token moves x on the render thread, not the JS clock', () => {
+    // The Roku renderer bakes any easing into the device's keys.
+    const renderer = new SceneGraphRenderer(
+      { flushBudgetMs: Infinity },
+      createElement('group'),
+      createRokuMotionHost(),
+    );
+    const node = renderer.createNode({
+      x: 0,
+      y: 0,
+      w: 10,
+      h: 10,
+      parent: renderer.root,
+    });
+    const before = renderer.stats();
+    for (const key of SPEC_KEYS)
+      node.animate({ x: 100 }, tv[key] as never).start();
+    const after = renderer.stats();
+    renderer.destroy();
+    expect(after.nativeRuns - before.nativeRuns).toBe(SPEC_KEYS.length);
+    expect(after.jsRuns - before.jsRuns).toBe(0);
   });
 });
 
@@ -200,6 +252,19 @@ describe('setMotion', () => {
     setMotion('apple');
     expect(motion().scroll).toEqual({ ...scroll, role: 'scroll' });
     expect(motion().standard).toBe(MOTION_FAMILIES.apple.standard);
+  });
+
+  test('a presence kind replaces the family kind, the others stay', () => {
+    const fade = {
+      from: { alpha: 0 },
+      enter: { duration: 90, easing: 'linear' },
+      exit: { duration: 60, easing: 'linear' },
+    };
+    setMotion({ presence: { fade } });
+    expect(motion().presence.fade).toBe(fade);
+    expect(motion().presence.scale).toBe(
+      MOTION_FAMILIES.desktop.presence.scale,
+    );
   });
 
   test('is the public API of @solid-multiplatform/platform/motion', () => {

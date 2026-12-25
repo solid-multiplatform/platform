@@ -15,8 +15,11 @@ test('a slide uses one renderer animation in each direction and rests', async ({
   const dispose = render(() => {
     const t = useTransition({
       when,
-      type: 'slide-up',
-      duration: 500,
+      motion: {
+        from: { alpha: 0, translateY: 24 },
+        enter: { duration: 500, easing: 'ease-out' },
+        exit: { duration: 500, easing: 'ease-in' },
+      },
       onExited: () => exited++,
     });
     createRenderEffect(() => {
@@ -40,15 +43,22 @@ test('a slide uses one renderer animation in each direction and rests', async ({
       animate.mockClear();
       const previousExitCount = exited;
       setWhen(visible);
+      // An exit starts at once; an entrance after the layout pass the mount
+      // queued, in the same microtask.
+      if (visible) {
+        expect(animate).not.toHaveBeenCalled();
+        await Promise.resolve();
+      }
       expect(animate).toHaveBeenCalledTimes(1);
       expect(animate.mock.calls[0]?.[0]).toEqual(
-        visible ? { alpha: 1, y: 0 } : { alpha: 0, y: 24 },
+        visible ? { alpha: 1, translateY: 0 } : { alpha: 0, translateY: 24 },
       );
       await animate.mock.results[0]?.value.waitUntilStopped();
       expect(exited).toBe(previousExitCount + (visible ? 0 : 1));
+      const node = animate.mock.contexts[0] as ElementNode;
       if (visible) {
-        const node = animate.mock.contexts[0] as ElementNode;
-        expect([node.alpha, node.y]).toEqual([1, 0]);
+        // Layout's y is never touched: only the render offset moved.
+        expect([node.alpha, node.y, node.translateY]).toEqual([1, 0, 0]);
       }
       expect(mountedChanges).toBe(1);
       counts.push({

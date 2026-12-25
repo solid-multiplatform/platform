@@ -138,9 +138,11 @@ its own layout, use `ScreenTransition` as its root view. These work with
 import { Screen } from '@solid-multiplatform/platform/app';
 
 function Details() {
-  return <Screen motion={{ type: 'slide-up', duration: 220 }}>Details</Screen>;
+  return <Screen motion="slide-up">Details</Screen>;
 }
 ```
 
+`motion` is a presence kind of the host's motion family, or an object with
+`from`, `enter`, `to` and `exit` ([Presence kinds](/essentials/transitions.md#presence-kinds)).
 Navigation and focus move to the new screen while the renderer finishes the
-outgoing animation. Reduced motion applies the final pose immediately.
+outgoing animation. Reduced motion lands the movement and fades.

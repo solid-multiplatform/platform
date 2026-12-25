@@ -5,14 +5,13 @@
  */
 
 import { Events } from './events.js';
-import { compositorEasing } from './compositor-animation.js';
 import { isMotionKey } from './motion/channel.js';
-import type { MotionKey, MotionSystem } from './motion/channel.js';
+import type { MotionSystem } from './motion/channel.js';
 import type { RokuMotionController } from './motion/controller.js';
+import { Motion, carryOf } from './motion/curve.js';
 import { resolveEasing } from './animation-easing.js';
 import { Spring, restDelta } from '../common/spring.js';
-import { easingFunction } from '../common/easing.js';
-import { carriedSpeed, carryCurve, hermiteSlope, type CarryCurve } from '../common/carry.js';
+import { carriedSpeed, hermiteSlope, type CarryCurve } from '../common/carry.js';
 import { isColorKey, lerpColor } from './animation-color.js';
 import type { Easing, AnimationControllerState, AnimationSettings, AnimationInit } from './animation-types.js';
 export { resolveEasing } from './animation-easing.js';
@@ -20,16 +19,6 @@ export { isColorKey, lerpColor } from './animation-color.js';
 export type { Easing, AnimationControllerState, AnimationSettings, AnimationInit } from './animation-types.js';
 
 type AnimationEntry = Animation | RokuMotionController;
-
-/**
- * The carry record of an easing (common/carry.ts). A name this backend
- * alone knows (animation-easing.ts) is its function; a contract name or a
- * `cubic-bezier()` string is itself, which carry.ts solves exactly.
- */
-function carryOf(easing: string | Easing | undefined, resolved: Easing): CarryCurve | null {
-  if (typeof easing === 'string' && resolved !== easingFunction(easing)) return carryCurve(resolved);
-  return carryCurve(easing);
-}
 
 export class Animation extends Events {
   /** Stepped by the JavaScript clock. */
@@ -409,7 +398,9 @@ export class AnimationController extends Events {
         const entry = this.entries[i];
         const key = claims.keys[i];
         const carried = claims.animator.claim(claims.node, key, entry, claims.remove[i]);
-        if (entry instanceof Animation && typeof claims.node[key] === 'number') entry.takeOver(carried, claims.node[key]);
+        if (entry instanceof Animation) {
+          if (typeof claims.node[key] === 'number') entry.takeOver(carried, claims.node[key]);
+        } else entry.takeOver(carried);
       }
     }
     for (let i = 0; i < this.entries.length; i++) { if (paused) this.entries[i].resume();else this.entries[i].start(); }
@@ -445,8 +436,7 @@ export class AnimationController extends Events {
     for (let i = 0; i < this.entries.length; i++) {
       const entry = this.entries[i];
       const carried = claims ? claims.animator.claim(claims.node, claims.keys[i], entry, claims.remove[i]) : NaN;
-      if (entry instanceof Animation) entry.retarget(value, carried);
-      else entry.retarget(value);
+      entry.retarget(value, carried);
     }
     return this;
   }
@@ -528,8 +518,8 @@ export class Animator {
   /**
    * The runs of a leg: one per numeric prop. Its controller's `start()` takes
    * each prop from the run that drives it, with the value and the speed it
-   * has (a native run, motion/channel.ts, starts from the device's value
-   * without the speed until the roku track bakes it).
+   * has. With the motion component, x, y and alpha of a motion root run on
+   * the render thread, whatever their timing (motion/curve.ts bakes it).
    */
   create(node: any, props: any, settings: AnimationSettings, wake: () => void): AnimationController {
     // A node that is gone draws nothing, and its runs were stopped with it: a
@@ -540,15 +530,17 @@ export class Animator {
     const keys: string[] = [];
     const removes: boolean[] = [];
     const remove = !!settings.remove;
-    // x, y and alpha of a motion root run on the render thread when the device has the curve.
-    const motion = this.motion;
-    const easing = motion !== null && node.nativeMotionRoot ? compositorEasing(settings) : undefined;
+    const system = this.motion !== null && node.nativeMotionRoot ? this.motion : null;
+    let motion: Motion | null = null;
     for (const key in props) {
       const target = props[key];
       if (typeof target !== 'number') continue;
-      if (easing !== undefined && isMotionKey(key) && Number.isFinite(target)) {
+      if (system !== null && isMotionKey(key) && Number.isFinite(target)) {
         const to = key === 'alpha' ? Math.max(0, Math.min(1, target)) : target;
-        entries.push(motion!.create(node, [{ key, to }], Number(settings.duration ?? 0), easing));
+        const entry = system.create(node, key, to, (motion ??= new Motion(settings)));
+        // A run that leaves the animator at its end, as the JavaScript clock's does (and fading out, its node).
+        if (remove) entry.on('finish', () => this.finished(node, key, entry, to));
+        entries.push(entry);
         keys.push(key);
         removes.push(remove);
         continue;
@@ -626,6 +618,15 @@ export class Animator {
       removes.push(true);
     }
     return new AnimationController(entries, { animator: this, node, keys, remove: removes });
+  }
+
+  /** A native run with `remove` ended: it leaves the animator, and an alpha run to 0 takes its node. */
+  private finished(node: any, key: string, entry: AnimationEntry, to: number) {
+    const map = this.tracks.get(node);
+    if (map === undefined || map.get(key)?.animation !== entry) return;
+    map.delete(key);
+    if (map.size === 0) this.tracks.delete(node);
+    if (key === 'alpha' && to === 0) node.destroy();
   }
 
   tick(delta: number) {

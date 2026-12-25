@@ -635,7 +635,7 @@
         },
         {
           "id": "reduced-motion",
-          "feature": "Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving)",
+          "feature": "Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `Presence`, `Marquee`; scroll and gesture runs keep moving)",
           "default": {
             "status": "preview",
             "note": "One policy in core (`core/motion/policy.ts`): props that move land, alpha and colours fade with the `reducedFade` token (0 on Android phones), runs with role `scroll` or `gesture` run, `Marquee` shows ellipsized text. Covered by `packages/platform/tests/contract-reduced-motion.test.tsx` and `contract-motion-policy.test.tsx` in jsdom; no test turns the preference on on a target."
@@ -670,6 +670,10 @@
             "apple-tv": {
               "status": "preview",
               "note": "The same provider as iOS. On tvOS the services probe only reports whether the text size and contrast settings are followed (a simulator may not honour them), and fails unless the default text size gives a scale of 1. It has not run in CI yet. Bold Text is read but has no SDK signal."
+            },
+            "android,android-tv": {
+              "status": "preview",
+              "note": "The system font size (`Configuration.fontScale`), applied at launch and on every change without recreating the activity (`hosts/nativescript/providers/android/text-scale.ts`). The probe's `activityRecreation` check (`packages/platform/tests/native-device/android-viewport.mjs`) sees the scene text grow at font scale 1.3 on phone and TV emulators, but no CI job has run it yet. Contrast is not read."
             }
           }
         }

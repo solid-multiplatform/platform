@@ -525,6 +525,31 @@ unsafe extern "C" fn text_graphemes(env: napi_env, info: napi_callback_info) -> 
     array
 }
 
+/// `__solid.text.words(text)`: where each word of `text` starts and ends, in
+/// UTF-16 units, as pairs: `[start, end, start, end, ...]`. Words are the
+/// segments between Unicode word boundaries (UAX #29) with a letter or a
+/// digit in them; spaces and punctuation between them are not words.
+unsafe extern "C" fn text_words(env: napi_env, info: napi_callback_info) -> napi_value {
+    use unicode_segmentation::UnicodeSegmentation;
+    let [text] = arguments::<1>(env, info);
+    let Some(text) = string_argument(env, text) else {
+        return throw(env, "text.words: the text must be a string");
+    };
+    let mut array = ptr::null_mut();
+    napi_create_array(env, &mut array);
+    let (mut index, mut offset) = (0u32, 0usize);
+    for segment in text.split_word_bounds() {
+        let length = segment.encode_utf16().count();
+        if segment.chars().any(char::is_alphanumeric) {
+            napi_set_element(env, array, index, number(env, offset as f64));
+            napi_set_element(env, array, index + 1, number(env, (offset + length) as f64));
+            index += 2;
+        }
+        offset += length;
+    }
+    array
+}
+
 /// Installs `input` and `text` on `host`. The window exists.
 pub unsafe fn install(env: napi_env, host: napi_value) {
     let mut batch = ptr::null_mut();
@@ -550,6 +575,7 @@ pub unsafe fn install(env: napi_env, host: napi_value) {
     define_function(env, text, c"active", text_active);
     define_function(env, text, c"area", text_area);
     define_function(env, text, c"graphemes", text_graphemes);
+    define_function(env, text, c"words", text_words);
 }
 
 /// The test interface (`testing.rs`) leaks the text of the events it pushes,

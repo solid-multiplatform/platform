@@ -91,3 +91,38 @@ export const U02 = {
     first: 0xe0e0e0ff,
   },
 };
+
+/**
+ * roku-u03: curves SceneGraph has no name for, baked into keys and played on
+ * the render thread. Two runs of `duration` from x0 to x1 are paused at `at`
+ * (half way: Row's Left curve is at 0.776 of the way there, ease-in-cubic at
+ * 0.128, a linear run at 0.5). A loop back and forth, waiting `delay` before
+ * each way, is stopped then too: 2000 ms in, it waits at x1 before its second
+ * way back (from 1800 to 2200 ms), where a loop without the delays, without
+ * the way back or without the laps would not be. Each is probed against what
+ * JS reads; the runs are slow, so the time a pause or a stop takes to reach
+ * the device (a frame or a few) moves them a few pixels.
+ */
+export const U03 = {
+  curves: [
+    { easing: 'cubic-bezier(0.4, 0, 0.2, 1)', y: 960, color: 0x9050f0ff },
+    { easing: 'ease-in-cubic', y: 1020, color: 0xf0a040ff },
+  ],
+  x0: 100,
+  x1: 1500,
+  w: 100,
+  h: 50,
+  duration: 6000,
+  at: 3000,
+  loop: {
+    x0: 100,
+    x1: 700,
+    y: 180,
+    w: 100,
+    h: 60,
+    color: 0xf06090ff,
+    duration: 200,
+    delay: 400,
+    stopAt: 2000,
+  },
+};

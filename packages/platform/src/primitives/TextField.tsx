@@ -18,6 +18,7 @@ import {
 import { AppScope } from '../app/context.js';
 import { focusVisibility } from '../sdk/capabilities.js';
 import type { Editor, EditorHost, EditorOptions } from '../sdk/editor.js';
+import type { Point } from '../sdk/input.js';
 import { useThemeAccessor } from '../sdk/theme.jsx';
 import { controlWidth } from './utils/controlWidth.js';
 import { FocusGroupContext } from './utils/focusGroupContext.js';
@@ -171,9 +172,10 @@ export function TextField(props: TextFieldProps): JSX.Element {
   };
 
   // Layout and renderer motion can move a parent without moving the field
-  // locally. Follow the frames already being drawn while an editor is open.
+  // locally. Follow the frames already being drawn while an editor is open
+  // over the scene. A host that draws in the value box moves with it.
   createEffect(() => {
-    if (!editing()) return;
+    if (!editing() || host?.drawsInScene) return;
     const renderer = getRenderer();
     if (!('off' in renderer)) return;
     renderer.on('frameTick', place);
@@ -201,13 +203,24 @@ export function TextField(props: TextFieldProps): JSX.Element {
     if (start === undefined || !start()) next.setFocus();
   };
 
+  // A host that draws in the value box fills it: when the box changes size
+  // while it edits (a window resize, a theme), it reads the box again.
+  createEffect(() => {
+    contentWidth();
+    valueLine();
+    if (!host?.drawsInScene || !untrack(editing)) return;
+    placed = undefined;
+    untrack(place);
+  });
+
   /**
    * Starts editing. True when the field took the activation. A `tap` focuses
    * the editor even while it is open: the host may have hidden its keyboard
    * without ending the edit (Android's Back hides the IME and the field keeps
    * focus), and only a focus() inside a tap raises iOS Safari's keyboard.
+   * `at` is where a click or tap landed, for a host that places the caret.
    */
-  const open = (tap = false): boolean => {
+  const open = (tap = false, at?: Point): boolean => {
     if (props.disabled || node === undefined) return false;
     // A tap lands here before focus does: take scene focus, so the field that
     // was editing resigns and Back reaches this one.
@@ -226,9 +239,24 @@ export function TextField(props: TextFieldProps): JSX.Element {
         returnKey: props.returnKey,
         maxLength: props.maxLength,
         overlay: host.overlaysScene,
-        fontSize: theme().typography.body,
-        lineHeight: valueLine(),
-        color: theme().colors.text,
+        parent: box,
+        // Read where a host draws them: an editor drawn in the scene follows
+        // the theme as the field's own text does.
+        get placeholder() {
+          return props.placeholder;
+        },
+        get placeholderColor() {
+          return theme().colors.textMuted;
+        },
+        get fontSize() {
+          return theme().typography.body;
+        },
+        get lineHeight() {
+          return valueLine();
+        },
+        get color() {
+          return theme().colors.text;
+        },
         onBlur() {
           opened = false;
           setEditing(false);
@@ -242,10 +270,10 @@ export function TextField(props: TextFieldProps): JSX.Element {
     }
     opened = true;
     place();
-    setEditing(host.overlaysScene === true);
+    setEditing(host.overlaysScene === true || host.drawsInScene === true);
     // In this call, not a microtask: iOS Safari raises the keyboard only for
     // a focus() made inside the tap's own handler.
-    editor.focus();
+    editor.focus(at);
     return true;
   };
 
@@ -306,7 +334,7 @@ export function TextField(props: TextFieldProps): JSX.Element {
       onFocus={focused}
       onBlur={release}
       onEnter={() => open()}
-      onMouseClick={() => void open(true)}
+      onMouseClick={(point) => void open(true, point)}
     >
       <text
         x={padding()}
