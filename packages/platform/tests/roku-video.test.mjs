@@ -86,6 +86,29 @@ v.describe('Roku video bridge', () => {
     },
   );
 
+  v.it(
+    'two wrappers of one bridge never give two sources the same number',
+    async () => {
+      const host = rokuVideoHost();
+      // A traced bridge, or a surface's container: a new object each.
+      const wrap = () => ({ ...host, send: (json) => host.send(json) });
+      const first = createRokuPlayer({ host: wrap() });
+      const second = createRokuPlayer({ host: wrap() });
+      await first.load({ src: 'https://example.test/a.mp4' });
+      await second.load({ src: 'https://example.test/b.mp4' });
+      const opens = host.commands().filter((command) => command.op === 'open');
+      v.expect(opens[1].seq).not.toBe(opens[0].seq);
+      // The first player's source is gone: its play reaches nothing.
+      await first.play();
+      await settle();
+      v.expect(host.video.content.url).toBe('https://example.test/b.mp4');
+      v.expect(host.video.state).toBe('paused');
+      v.expect(second.snapshot.state).toBe('paused');
+      await second.dispose();
+      await first.dispose();
+    },
+  );
+
   v.it('five loads in one second end on the last source', async () => {
     const host = rokuVideoHost();
     const player = createRokuPlayer({ host });
@@ -148,7 +171,7 @@ v.describe('Roku sources', () => {
         startAt: 0,
         paused: true,
         mute: false,
-        seq: 1,
+        seq: host.source,
       });
       await loading;
       v.expect(host.video.content).toMatchObject({
@@ -219,7 +242,9 @@ v.describe('Roku sources', () => {
       const host = rokuVideoHost();
       const player = createRokuPlayer({ host });
       v.expect(player.capabilities.rate).toBe(false);
-      v.expect(Object.keys(player).filter((name) => /forward|rewind/i.test(name))).toEqual([]);
+      v.expect(
+        Object.keys(player).filter((name) => /forward|rewind/i.test(name)),
+      ).toEqual([]);
       await player.load({ src: 'https://example.test/a.mp4' });
       const error = await failure(player.setRate(2));
       v.expect(error.name).toBe('CapabilityError');
@@ -344,7 +369,10 @@ v.describe('Roku opens and playback', () => {
       v.expect(controls).toEqual(['play']);
       // From 0, not from the source's start at 2.
       v.expect(host.video.content.playStart).toBe(0);
-      v.expect(player.snapshot).toMatchObject({ state: 'playing', position: 0 });
+      v.expect(player.snapshot).toMatchObject({
+        state: 'playing',
+        position: 0,
+      });
       await player.dispose();
     },
   );
@@ -443,7 +471,7 @@ v.describe('Roku captions', () => {
       await settle();
       v.expect(host.commands().at(-1)).toEqual({
         op: 'textTrack',
-        source: 1,
+        source: host.source,
         id: null,
         seq: host.commands().at(-1).seq,
       });
@@ -465,8 +493,9 @@ v.describe('Roku captions', () => {
     const player = createRokuPlayer({ host });
     await player.load({ src: 'https://example.test/a.mp4' });
     v.expect(player.snapshot.textTrack).toBe('eia608/1');
-    v.expect(host.events.flat().find((event) => event.type === 'tracks'))
-      .toMatchObject({ captionmode: 'On' });
+    v.expect(
+      host.events.flat().find((event) => event.type === 'tracks'),
+    ).toMatchObject({ captionmode: 'On' });
     await player.dispose();
   });
 });
@@ -649,4 +678,90 @@ v.describe('Roku media session', () => {
       v.expect(states.at(-1)).toBe('none');
     },
   );
+});
+
+v.describe('Roku interruptions', () => {
+  v.it(
+    'a dispose during a paused open stops it, hidden and as muted as asked',
+    async () => {
+      const host = rokuVideoHost();
+      const player = createRokuPlayer({ host });
+      const loading = player.load({ src: 'https://example.test/a.mp4' });
+      await Promise.resolve();
+      await player.dispose();
+      v.expect((await failure(loading)).code).toBe('aborted');
+      await settle();
+      v.expect(host.commands().map((command) => command.op)).toEqual([
+        'open',
+        'stop',
+      ]);
+      v.expect(host.source).toBe(0);
+      v.expect(host.video).toMatchObject({ visible: false, mute: false });
+    },
+  );
+
+  v.it('a mute during a paused open holds when it is ready', async () => {
+    const host = rokuVideoHost();
+    const player = createRokuPlayer({ host });
+    const loading = player.load({ src: 'https://example.test/a.mp4' });
+    await player.setMuted(true);
+    await loading;
+    v.expect(host.video.mute).toBe(true);
+    await player.setMuted(false);
+    await settle();
+    v.expect(host.video.mute).toBe(false);
+    await player.dispose();
+  });
+
+  v.it(
+    'a failed paused open gives the node back unmuted and hidden',
+    async () => {
+      const host = rokuVideoHost({
+        failures: { 'https://example.test/x.mp4': { code: -5, message: 'x' } },
+      });
+      const player = createRokuPlayer({ host });
+      const error = await failure(
+        player.load({ src: 'https://example.test/x.mp4' }),
+      );
+      v.expect(error.code).toBe('unsupported-format');
+      v.expect(host.video).toMatchObject({ visible: false, mute: false });
+      await player.dispose();
+    },
+  );
+
+  v.it(
+    'a file the firmware does not play, while another opens, stops that one',
+    async () => {
+      const host = rokuVideoHost();
+      const player = createRokuPlayer({ host });
+      const first = player.load({ src: 'https://example.test/a.mp4' });
+      const second = player.load({ src: 'https://example.test/a.avi' });
+      v.expect((await failure(first)).code).toBe('aborted');
+      v.expect((await failure(second)).code).toBe('unsupported-format');
+      await settle();
+      v.expect(host.commands().map((command) => command.op)).toEqual([
+        'open',
+        'stop',
+      ]);
+      v.expect(host.source).toBe(0);
+      v.expect(host.video.visible).toBe(false);
+      await player.dispose();
+    },
+  );
+
+  v.it('captions on and then off in one turn end off', async () => {
+    const host = rokuVideoHost();
+    const player = createRokuPlayer({ host });
+    await player.load({ src: 'https://example.test/a.mp4' });
+    void player.selectTextTrack('eia608/1');
+    void player.selectTextTrack(null);
+    await settle();
+    v.expect(host.writes.at(-1).map((command) => command.op)).toEqual([
+      'textTrack',
+      'textTrack',
+    ]);
+    v.expect(host.video.suppressCaptions).toBe(true);
+    v.expect(player.snapshot.textTrack).toBe(null);
+    await player.dispose();
+  });
 });

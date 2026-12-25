@@ -19,6 +19,44 @@ const NOT_FOUND = {
   },
 };
 
+// Every timer and interval the player leaves pending. The model's own
+// `elapse` waits on one, which has fired by the time it is counted.
+const pending = new Set();
+const real = {
+  setTimeout: globalThis.setTimeout,
+  clearTimeout: globalThis.clearTimeout,
+  setInterval: globalThis.setInterval,
+  clearInterval: globalThis.clearInterval,
+};
+v.beforeAll(() => {
+  globalThis.setTimeout = (handler, ms, ...rest) => {
+    const id = real.setTimeout(
+      (...args) => {
+        pending.delete(id);
+        handler(...args);
+      },
+      ms,
+      ...rest,
+    );
+    pending.add(id);
+    return id;
+  };
+  globalThis.clearTimeout = (id) => {
+    pending.delete(id);
+    real.clearTimeout(id);
+  };
+  globalThis.setInterval = (handler, ms, ...rest) => {
+    const id = real.setInterval(handler, ms, ...rest);
+    pending.add(id);
+    return id;
+  };
+  globalThis.clearInterval = (id) => {
+    pending.delete(id);
+    real.clearInterval(id);
+  };
+});
+v.afterAll(() => Object.assign(globalThis, real));
+
 v.describe('Roku player behind the player contract', () => {
   let host;
   const harness = {
@@ -31,8 +69,13 @@ v.describe('Roku player behind the player contract', () => {
     source: { src: 'https://example.test/movie.mp4' },
     missing: { src: 'https://example.test/missing.mp4' },
     missingCode: 'not-found',
+    outage: {
+      begin: () => host.outage(true),
+      end: () => host.outage(false),
+    },
     elapse: (seconds) => host.elapse(seconds),
     tolerance: 0,
+    scheduled: () => pending.size,
   };
   for (const c of playerConformance(harness)) v.it(c.name, c.run);
 
@@ -72,7 +115,7 @@ v.describe('Roku player behind the player contract', () => {
         startAt: 3,
         paused: true,
         mute: false,
-        seq: 1,
+        seq: host.source,
       },
     ]);
     // The firmware started there: no seek after the open.
@@ -83,7 +126,8 @@ v.describe('Roku player behind the player contract', () => {
       duration: 10,
       seekableRange: { start: 0, end: 10 },
     });
+    const source = host.source;
     await player.dispose();
-    v.expect(host.commands().at(-1)).toMatchObject({ op: 'stop', source: 1 });
+    v.expect(host.commands().at(-1)).toMatchObject({ op: 'stop', source });
   });
 });

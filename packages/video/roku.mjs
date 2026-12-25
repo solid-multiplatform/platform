@@ -32,11 +32,14 @@ import { bindMediaSession } from './media-session.mjs';
 import { createPlayer } from './player.mjs';
 
 // The commands of one turn of the event loop, per bridge: one field write.
+// The numbers are the runtime's, not a bridge's: the host knows a source by
+// its open's number, and two wrappers of one bridge (a traced one, a
+// surface's) must never give two sources the same.
 const queues = new WeakMap();
+let seq = 0;
 function commands(bridge) {
   let send = queues.get(bridge);
   if (send) return send;
-  let seq = 0;
   let pending = null;
   send = (command) => {
     if (!pending) {

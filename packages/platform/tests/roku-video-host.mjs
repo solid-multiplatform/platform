@@ -50,6 +50,21 @@ export function rokuVideoHost({
   // ---- the firmware: one Video node -----------------------------------------
 
   let playing = false;
+  // The network is down: a playing node fails as Roku OS does on a timeout,
+  // and a source does not open.
+  let outage = false;
+  const TIMEOUT = {
+    code: -2,
+    message: 'timeout',
+    info: { category: 'http', errcode: 1, dbgmsg: 'connection timed out' },
+  };
+  const fail = (failure) => {
+    playing = false;
+    video.errorCode = failure.code;
+    video.errorMsg = failure.message ?? '';
+    video.errorInfo = failure.info ?? null;
+    change('state', 'error');
+  };
   const video = {
     state: 'none',
     position: 0,
@@ -80,13 +95,8 @@ export function rokuVideoHost({
     play() {
       const content = video.content;
       if (!content) return;
-      const failure = failures[content.url];
-      if (failure) {
-        video.errorCode = failure.code;
-        video.errorMsg = failure.message ?? '';
-        video.errorInfo = failure.info ?? null;
-        return change('state', 'error');
-      }
+      const failure = outage ? TIMEOUT : failures[content.url];
+      if (failure) return fail(failure);
       change('position', content.playStart ?? 0);
       change('duration', content.live ? 0 : duration);
       change('availableAudioTracks', AUDIO);
@@ -415,9 +425,14 @@ export function rokuVideoHost({
     },
     /** The commands, flattened, in the order the host got them. */
     commands: () => writes.flat(),
+    /** Takes the network away (`true`) or gives it back. */
+    outage(down) {
+      outage = down;
+    },
     /** Lets `seconds` of playback pass, and the observers run. */
     async elapse(seconds) {
-      if (playing && video.duration > 0) {
+      if (playing && outage) fail(TIMEOUT);
+      else if (playing && video.duration > 0) {
         const position = Math.min(video.duration, video.position + seconds);
         change('position', position);
         if (position === video.duration) {
