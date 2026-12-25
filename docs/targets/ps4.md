@@ -9,10 +9,11 @@ whole interaction model is the pointer: movement focuses, a click selects.
 
 ## What it is built from
 
-- Backend: WebGL by default. `build ps4 --legacy` builds the Canvas 2D
-  variant for an engine without WebGL 2: it resolves the `canvas` package
-  condition and compiles with `@vitejs/plugin-legacy`. The normal build emits
-  ES2017 syntax, which the console browser accepts.
+- Backend: WebGL by default. `build ps4 --backend canvas` builds the Canvas
+  2D variant for an engine without WebGL 2: it resolves the `canvas` package
+  condition and starts on `ps4Host(canvasHost)`. Both emit ES2017 syntax,
+  which the console browser accepts. `--legacy` is the Canvas 2D variant
+  compiled for Chromium 38 with `@vitejs/plugin-legacy`.
 - Host: `ps4Host(webHost)` from
   `@solid-multiplatform/platform/browser-tv/input`. It is the browser TV host
   with `bindPS4`: the same fixed 1920×1080 stage fitted in the window
@@ -51,7 +52,7 @@ corepack pnpm build ps4           # targets/ps4/dist (ES2017, WebGL)
 corepack pnpm build ps4 --legacy  # targets/ps4/dist-legacy (Canvas 2D)
 ```
 
-`init --targets ps4` writes `targets/ps4` as a Vite project and the generated
+Each build writes its Vite project into `targets/ps4/work`, and the generated
 `work/main.ts` starts the app through `ps4Host(...)`. Serve `targets/ps4/dist`
 from the page the console browser opens.
 

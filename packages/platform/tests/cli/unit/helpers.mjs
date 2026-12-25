@@ -83,7 +83,8 @@ export function machine({
     },
     out: (line) => out.push(String(line)),
     err: (line) => err.push(String(line)),
-    buildProject: (...args) => calls.push(['build', ...args.slice(1)]),
+    buildProject: (_root, target, options) =>
+      calls.push(['build', target, options]),
     ...rest,
   };
   return {
@@ -129,8 +130,9 @@ export const cliMain = fileURLToPath(
 
 /**
  * A real app directory whose builds run no tool: the `corepack` first on
- * PATH does nothing, except that `pnpm dev` touches $STUB_DEV and waits as
- * a dev server does. `run` starts the real CLI in the app. POSIX only.
+ * PATH does nothing, except that a Vite dev server (`pnpm exec vite
+ * --config ...`, no `build`) touches $STUB_DEV and waits as one does. `run`
+ * starts the real CLI in the app. POSIX only.
  */
 export function stubbedApp(t, files = {}) {
   const root = scratch(t, {
@@ -154,7 +156,7 @@ export function stubbedApp(t, files = {}) {
   t.after(() => rmSync(bin, { recursive: true, force: true }));
   writeFileSync(
     path.join(bin, 'corepack'),
-    '#!/bin/sh\nif [ "$2" = dev ]; then : > "$STUB_DEV"; exec sleep 60; fi\n',
+    '#!/bin/sh\nif [ "$3 $4" = "vite --config" ]; then : > "$STUB_DEV"; exec sleep 60; fi\n',
   );
   chmodSync(path.join(bin, 'corepack'), 0o755);
   const env = {

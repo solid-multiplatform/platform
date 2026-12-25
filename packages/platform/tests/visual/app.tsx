@@ -1,11 +1,12 @@
-import { createSignal } from 'solid-js';
+import { createSignal, type JSXElement } from 'solid-js';
 import {
   For,
   Config,
   createRenderer,
   loadFonts,
 } from '@solid-multiplatform/platform';
-import { useCanvas } from '@solid-multiplatform/platform/browser-tv/canvas';
+import { startApp } from '@solid-multiplatform/platform/host';
+import { canvasHost } from '@solid-multiplatform/platform/browser-tv/canvas';
 import atlas from '../webgl/fonts/Lato-Regular.msdf.png?url';
 import description from '../webgl/fonts/Lato-Regular.msdf.json?url';
 
@@ -17,9 +18,31 @@ const settings = {
   resizable: true,
   numImageWorkers: 0,
 };
-if (canvas) useCanvas(settings);
-else Config.fontSettings = { fontFamily: 'Lato', fontSize: 22 };
-const { renderer, render } = createRenderer(settings as never, 'app');
+let renderer: { ops?: unknown[]; resize(w: number, h: number, dpr: number): void };
+let render: (scene: () => JSXElement) => unknown;
+if (canvas) {
+  // The Canvas 2D host, keeping the renderer it builds for resize().
+  const host = canvasHost({ pointer: false, semantics: false });
+  render = (scene) =>
+    startApp(
+      {
+        target: host.target,
+        launch: (run) =>
+          host.launch((context) =>
+            run({
+              ...context,
+              createRenderer: (options) =>
+                (renderer = context.createRenderer(options) as never),
+            }),
+          ),
+      },
+      scene,
+      { renderer: settings as never },
+    );
+} else {
+  Config.fontSettings = { fontFamily: 'Lato', fontSize: 22 };
+  ({ renderer, render } = createRenderer(settings as never, 'app'));
+}
 const [moved, move] = createSignal(false);
 const [width, setWidth] = createSignal(320);
 const [barrier, setBarrier] = createSignal(false);
@@ -94,7 +117,7 @@ async function run() {
   Object.assign(window, {
     visual: {
       setBarrier,
-      drawOps: () => renderer.ops.length,
+      drawOps: () => renderer.ops!.length,
       move() {
         move(true);
       },

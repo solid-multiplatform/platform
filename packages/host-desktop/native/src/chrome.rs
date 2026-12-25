@@ -105,11 +105,10 @@ pub fn os() -> &'static str {
     }
 }
 
-/// `resources/app.json`, read before SDL starts: what the packaging step
-/// wrote about the app. An absent or unreadable file, or an unknown value,
-/// asks for nothing.
-pub fn mode_from_app_json(directory: &std::path::Path) -> Option<Mode> {
-    let text = std::fs::read_to_string(directory.join("app.json")).ok()?;
+/// The title bar mode in the text of `resources/app.json`, read before SDL
+/// starts: what the packaging step wrote about the app. An absent or
+/// unreadable file, or an unknown value, asks for nothing.
+pub fn mode_from_app_json(text: &str) -> Option<Mode> {
     // The file has one object with simple values; no parser is linked for
     // anything else, so find `"titleBar"` and the string after its colon.
     let at = text.find("\"titleBar\"")?;
@@ -130,12 +129,12 @@ fn injected(which: &str) -> bool {
         && std::env::var("SOLID_DESKTOP_CHROME_FAIL").ok().as_deref() == Some(which)
 }
 
-/// Creates the window in `requested` mode. A borderless window that cannot
-/// be made, or whose hit test cannot be installed, is replaced by a native
-/// one before anything is drawn, and the mode reported afterwards is
-/// `native`.
+/// Creates the window in `requested` mode, hidden: `window::open` sizes and
+/// shows it. A borderless window that cannot be made, or whose hit test
+/// cannot be installed, is replaced by a native one before anything is
+/// drawn, and the mode reported afterwards is `native`.
 pub unsafe fn create_window(title: &CStr, width: i32, height: i32, requested: Mode) -> Result<*mut SDL_Window, String> {
-    let base = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    let base = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
     let mut effective = requested;
     let mut window = ptr::null_mut();
     if requested != Mode::Native && !injected("borderless") {

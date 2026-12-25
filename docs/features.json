@@ -32,7 +32,7 @@
             },
             "tizen,webos,vizio": {
               "status": "preview",
-              "note": "Same backend as web. The generated Tizen build is only smoke-run in desktop Chromium; no TV hardware."
+              "note": "Same backend as web; the default backend of a TV build. The generated builds are smoke-run in desktop Chromium, and the WebGL build at the webOS 3 floor (`webos.minVersion: \"3\"`) in Chromium 38 under Xvfb; no TV hardware."
             },
             "ps4": {
               "status": "tested",
@@ -85,11 +85,11 @@
             },
             "tizen,webos,vizio": {
               "status": "preview",
-              "note": "`build <target> --legacy`. The Tizen legacy build is only smoke-run in desktop Chromium."
+              "note": "`build <target> --backend canvas`, or `--legacy` for Chromium 38. The generated builds are smoke-run in desktop Chromium, and the Tizen and webOS legacy builds in Chromium 38 under Xvfb with their font loaded; no TV hardware."
             },
             "ps4": {
               "status": "preview",
-              "note": "`build ps4 --legacy` produces the Canvas 2D variant. No test drives a generated PS4 legacy build; the backend itself is tested on web."
+              "note": "`build ps4 --backend canvas` or `--legacy` produces the Canvas 2D variant. No test drives a generated PS4 Canvas build; the backend itself is tested on web."
             }
           }
         },
@@ -266,7 +266,11 @@
             },
             "ios": {
               "status": "preview",
-              "note": "Keys are injected from JavaScript (`host.keys.tap`); no hardware key path yet (input track)."
+              "note": "A hardware keyboard (an iPad's, any Bluetooth one) reaches the scene through the scene controller, the first responder (`hosts/ios/keys.ts`): arrows, Enter, Tab and Shift+Tab, Page Up/Down, Home, End, letters and digits with their modifiers; Escape is Back through the dispatcher; a press no listener consumed goes on to the system. `tests/ios-keys.test.tsx` checks it against UIKit stand-ins. `packages/platform/tests/native-device/apple-probe/KeyboardTests.swift` (test.yml: apple (ios), Check iPad hardware keyboard) drives it with `typeKey` on an iPad simulator but has not run in CI yet."
+            },
+            "apple-tv": {
+              "status": "preview",
+              "note": "The Siri Remote's buttons are keys on the host's key bridge, and a held arrow repeats; the touch surface moves focus one arrow per step of finger travel and coasts after a flick, decelerating as a `UIScrollView` does (`src/hosts/nativescript/remote.ts`). `tests/apple-remote.test.tsx` checks both against tvOS stand-ins; `TVRemoteTests.swift` (test.yml: apple (apple-tv), Check tvOS remote) presses the buttons in a simulator but has not run in CI yet. XCUIRemote has no touch surface: the glide's step distance and deceleration are untuned and not verified on a Siri Remote."
             },
             "desktop-linux": {
               "status": "tested",
@@ -409,7 +413,7 @@
             },
             "desktop-linux": {
               "status": "preview",
-              "note": "The desktop host feeds the same sink; secondary clicks arrive as button 2 and the wheel in layout pixels. The runtime exposes no cursor-shape API, so `setCursor` is not implemented, and no desktop-runtime test drives a context menu."
+              "note": "The desktop host feeds the same sink; secondary clicks arrive as button 2 and the wheel in layout pixels. The cursor follows `cursorStyle` through the runtime's system cursors (`packages/host-desktop/tests/window/run.mjs`, desktop-runtime.yml: linux: text, pointer and default as the pointer crosses a text node, a button and empty space; SDL called only on a change and never in a settled scene), and hover is checked by `packages/host-desktop/tests/host/run.mjs`. No desktop-runtime test drives a context menu or a tooltip."
             },
             "tizen,webos,vizio,roku,android-tv,apple-tv": {
               "status": "unavailable",
@@ -473,9 +477,14 @@
               "status": "preview",
               "note": "The Siri Remote's Menu goes through the dispatcher once per press; at the root the system returns to the Home screen. `packages/platform/tests/native-device/apple-probe/TVRemoteTests.swift` (test.yml: apple (apple-tv), Check tvOS remote) drives it with XCUIRemote in a simulator but has not run in CI yet, and no test asserts keyed restore."
             },
-            "desktop-linux,desktop-windows,desktop-macos": {
-              "status": "unavailable",
-              "note": "The desktop host does not yet supply a dispatcher or exit action; an app's screen history still traverses its history but root Back has no exit."
+            "desktop-linux": {
+              "status": "tested",
+              "evidence": "packages/host-desktop/tests/window/run.mjs (desktop-runtime.yml: linux; the host supplies a memory history and the Back dispatcher; a keyed card opens a detail screen, `restore` reorders the cards, and the mouse's back button and Alt+Left go Back and focus the same card; Escape and a plain Left do not go Back)",
+              "note": "At the root Back does nothing: closing the window ends a desktop app."
+            },
+            "desktop-windows,desktop-macos": {
+              "status": "preview",
+              "note": "The same host code: the mouse's back button, Alt+Left on Windows and Cmd+[ on macOS, and a keyboard's BrowserBack key. Built in CI; no job opens a window there."
             }
           }
         },
@@ -614,12 +623,25 @@
         },
         {
           "id": "reduced-motion",
-          "feature": "Reduced motion (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`)",
+          "feature": "Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving)",
           "default": {
             "status": "preview",
-            "note": "Decided in core, in one place, and covered by `packages/platform/tests/contract-reduced-motion.test.tsx` in jsdom; no test turns the preference on on a target."
+            "note": "One policy in core (`core/motion/policy.ts`): props that move land, alpha and colours fade with the `reducedFade` token (0 on Android phones), runs with role `scroll` or `gesture` run, `Marquee` shows ellipsized text. Covered by `packages/platform/tests/contract-reduced-motion.test.tsx` and `contract-motion-policy.test.tsx` in jsdom; no test turns the preference on on a target."
           },
-          "cells": {}
+          "cells": {
+            "desktop-linux": {
+              "status": "tested",
+              "evidence": "packages/host-desktop/tests/window/run.mjs (desktop-runtime.yml: linux; a stand-in desktop portal on a test bus turns the preference on through GNOME's `enable-animations`, KDE's `AnimationDurationFactor`, `org.freedesktop.appearance reduced-motion` and a version 1 portal; `viewport().reducedMotion` has it in the app's first frame, follows a portal that answers late, and follows again when the window gains focus, an animation started while it is on lands at once, it is false without a portal or a bus, and the scene stays idle)"
+            },
+            "desktop-windows": {
+              "status": "preview",
+              "note": "Read from `SPI_GETCLIENTAREAANIMATION` at start, on focus and on a theme change. Built in CI; no job opens a window on Windows."
+            },
+            "desktop-macos": {
+              "status": "unavailable",
+              "note": "The runtime does not read the macOS setting yet; `reducedMotion` stays false."
+            }
+          }
         },
         {
           "id": "text-scale",
@@ -1018,19 +1040,30 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; a routed GET gives its status, headers and body; a 404 resolves)"
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; a routed GET gives its status, headers and body; a 404 resolves; a response held 3 s rejects with TimeoutError at timeoutMs 300 and with AbortError at once on abort)",
+              "note": "The deadline, abort, redirect and header rules are also tested on every host's provider with its platform faked: packages/platform/tests/request-conformance.test.ts."
             },
             "tizen,webos,vizio,ps4,desktop-windows,desktop-macos": {
               "status": "preview"
             },
+            "android": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: TimeoutError at its deadline, AbortError at once, UTF-8 text and JSON and a binary body read back unchanged, a relative redirect followed and given as is with `redirect: 'manual'`, a response kept 600 s reaches the server once for two requests, and a poster once for two renderer loads across a restart)",
+              "note": "HttpURLConnection on NativeScript's pool with the shared HTTP cache (`HttpResponseCache`, 64 MiB). First run on 2026-12-24, on an API 36 phone emulator: TimeoutError after 2008 ms for timeoutMs 2000, AbortError at once after the abort. Also tested with the Java classes faked: packages/platform/tests/request-conformance.test.ts."
+            },
+            "android-tv": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks request on an API 36 TV emulator: TimeoutError at its deadline, AbortError at once, UTF-8 text and JSON and a binary body read back unchanged, a relative redirect followed and given as is with `redirect: 'manual'`, a response kept 600 s reaches the server once for two requests, and a poster once for two renderer loads across a restart)",
+              "note": "HttpURLConnection on NativeScript's pool with the shared HTTP cache (`HttpResponseCache`, 64 MiB). First run on 2026-12-24: TimeoutError after 2004 ms for timeoutMs 2000, AbortError 1 ms after the abort. Run again in review with the body and redirect cases: TimeoutError after 2003 ms, AbortError 0 ms after the abort, 70 000 bytes and non-ASCII text unchanged (before the review's fix the text came back as Latin-1). Also tested with the Java classes faked: packages/platform/tests/request-conformance.test.ts."
+            },
             "roku": {
               "status": "device",
-              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a public HTTPS page returns 200 and a missing host fails; HOST RESULT passed=48 failed=0)",
-              "note": "Since that run, an abort or a `timeoutMs` deadline rejects at once and the firmware's later answer is dropped (the firmware's fetch takes no signal), headers may be a `Headers` object or pairs, and the input may be a `URL` object (sent as its address) or the firmware's own `Request` (sent as is when the call adds nothing to it). An abort while the firmware's fetch was on its way rejected with `AbortError` on the TV (docs/evidence/2026-12-24-roku-host-capabilities.md); the deadline, the input and header forms are unit-tested only."
+              "evidence": "docs/evidence/2026-12-24-roku-request.md (TCL 50S435, Roku OS 16.1.4; a page returns 200 with its headers read in any case, a 404 resolves, a missing host rejects with TypeError, timeoutMs 2000 rejects with TimeoutError at 1989 ms, an abort rejects with AbortError at once, a redirect is followed)",
+              "note": "The firmware's request cannot be cancelled: after a deadline or an abort its answer is dropped. It has no redirect option, so `redirect: 'manual'` and `'error'` reject with TypeError. The input may be a `URL` object or the firmware's own `Request`, sent as is when the call adds nothing to it. An abort also rejected with AbortError in the host suite on the TV (docs/evidence/2026-12-24-roku-host-capabilities.md). Also tested on a faked firmware: packages/platform/tests/request-conformance.test.ts and packages/platform/tests/host-roku/services.test.ts."
             },
             "desktop-linux": {
               "status": "tested",
-              "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a fetch over the host's request service)"
+              "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a fetch over the host's request service, including its deadline and abort)"
             }
           }
         },
@@ -1553,12 +1586,12 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); `verify --form tv` on an API 36 TV emulator: the same keyEvents checks as the phone's)"
             },
             "ios": {
-              "status": "unavailable",
-              "note": "iOS has no key input until a hardware-keyboard binding exists, so the host installs no `keyEvents` (the services probe requires it absent)."
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the services probe requires the key target to be the host key bridge a hardware keyboard feeds, then a MediaPlayPause tapped on the bridge reaches `bindMediaKeys`, and an ArrowUp and a Command-K reach `createShortcuts` in a simulator)"
             },
             "apple-tv": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the services probe requires the key target to be the host key bridge, then a MediaPlayPause tapped on the bridge reaches `bindMediaKeys` and an ArrowUp reaches `createShortcuts` in a simulator)"
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the services probe requires the key target to be the host key bridge, then a MediaPlayPause tapped on the bridge reaches `bindMediaKeys`, and an ArrowUp and a Command-K reach `createShortcuts` in a simulator)"
             },
             "desktop-linux": {
               "status": "tested",

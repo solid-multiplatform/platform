@@ -91,10 +91,12 @@ Set these before you start the app.
   own.
 - `fontSettings`: defaults for every `<text>`. Default
   `{ fontFamily: 'Ubuntu', fontSize: 100 }`.
-- `animationSettings`: default transition settings. Default
-  `{ duration: 250, easing: 'ease-in-out' }`.
-- `animationsEnabled`: turns transitions on or off. It also reads the user's
-  reduced-motion preference.
+- `animationsEnabled`: the app's switch for animations. `false` puts every
+  transition and `animate()` on its target at once, except runs that continue
+  a gesture. The user's reduced-motion preference is separate; see
+  [Reduced motion](/essentials/transitions.md#reduced-motion). Default timings
+  come from the motion tokens (`setMotion` in
+  [Motion tokens](/essentials/transitions.md#motion-tokens)).
 - `focusStateKey`: the state added to the focused element. Default `'$focus'`.
 - `stateOrder`: see [States](/essentials/states.md).
 - `throttleInput`: minimum time between handled key presses, in ms.

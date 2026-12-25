@@ -187,8 +187,8 @@ describe('Apple service manifest', () => {
     // would hand shortcuts and media keys a target that stays silent.
     expect('keyEvents' in appleServices({ form: 'phone' })).toBe(false);
     expect('keyEvents' in appleServices({ form: 'tv' })).toBe(false);
-    // What runAppleTV passes: its key bridge, whose events carry no
-    // modifier fields and are not DOM KeyboardEvents.
+    // What runAppleTV and runIOS pass: their key bridge, whose events are
+    // not DOM KeyboardEvents.
     const bridge = new KeyBridge();
     install(
       appleServices({
@@ -257,7 +257,8 @@ describe('Apple Info.plist requirements', () => {
       usageDescriptions: [],
       infoPlistKeys: [],
       backgroundModes: [],
-      unavailable: ['calendar', 'contacts', 'sensors', 'keyEvents'],
+      // keyEvents has a provider on both: an iPad's keyboard, the remote.
+      unavailable: ['calendar', 'contacts', 'sensors'],
     });
   });
 
@@ -271,7 +272,7 @@ describe('Apple Info.plist requirements', () => {
           declares: () => true,
           links,
           orientation: hook,
-          keyTarget: form === 'tv' ? new EventTarget() : undefined,
+          keyTarget: new EventTarget(),
         }),
       );
       expect(appleInfoPlistRequirements(names, form).unavailable).toEqual([]);
