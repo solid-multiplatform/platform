@@ -8,6 +8,10 @@ export function bindTVViewport(
   height?: number,
 ): {
   attach(): void;
+  /**
+   * A client point in stage coordinates. Every call returns the same object
+   * with new values: read it, do not keep it.
+   */
   point(event: MouseEvent): Point;
   dispose(): void;
 };

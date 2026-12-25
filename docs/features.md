@@ -20,7 +20,7 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | device      | 28    |
 | preview     | 569   |
 | in progress | 12    |
-| no          | 490   |
+| no          | 489   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |

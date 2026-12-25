@@ -339,3 +339,53 @@ test('webOS: the Magic Remote pointer focuses, and the 5-way keys go on from the
     scene.stop();
   }
 });
+
+test('webOS: the pointer focuses only inside an open modal, and still lands on its card after a resize', async () => {
+  const scene = mount('webos');
+  try {
+    await settle();
+    // Behind an open modal the cards are out of reach: focus stays in it.
+    scene.open();
+    await settle();
+    const inside = activeElement()?.id;
+    expect(inside).not.toMatch(/^(one|two|three|four)$/);
+    pointer(scene.surface)(800, 240);
+    await tick();
+    expect(activeElement()?.id).toBe(inside);
+    press(461);
+    await settle();
+    expect(scene.closed).toHaveBeenCalledTimes(1);
+
+    // The stage is fitted again into a narrower window: the canvas moves and
+    // shrinks, and the host reads its new box (it keeps one between fits).
+    pointer(scene.surface)(1500, 240);
+    await tick();
+    expect(activeElement()?.id).toBe('three');
+    scene.surface.style.width = '960px';
+    window.dispatchEvent(new Event('resize'));
+    await settle();
+    const move = pointer(scene.surface);
+    move(300, 240);
+    await tick();
+    expect(activeElement()?.id).toBe('one');
+    move(300, 620);
+    await tick();
+    expect(activeElement()?.id).toBe('four');
+  } finally {
+    scene.stop();
+  }
+});
+
+test('Tizen: the pointer does not move focus', async () => {
+  samsungTV();
+  const scene = mount('tizen');
+  try {
+    await settle();
+    expect(activeElement()?.id).toBe('one');
+    pointer(scene.surface)(800, 240);
+    await tick();
+    expect(activeElement()?.id).toBe('one');
+  } finally {
+    scene.stop();
+  }
+});
