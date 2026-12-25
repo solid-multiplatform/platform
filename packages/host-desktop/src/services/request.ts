@@ -27,6 +27,7 @@ export const transport: HttpTransport = {
       headers,
       request.body,
       request.redirect === 'follow',
+      request.cache,
       (error, status, statusText, url, redirected, responseHeaders, body) => {
         if (error !== null) {
           done(error);
@@ -50,14 +51,41 @@ export const transport: HttpTransport = {
 /** `fetch` over the runtime's HTTP client. */
 export const desktopFetch: typeof fetch = createFetch(transport);
 
+/** The HTTP cache's budgets; `false` turns it off. */
+export type HttpCacheOptions =
+  | { memoryBytes?: number; diskBytes?: number }
+  | false;
+
+/**
+ * Turns the runtime's HTTP cache on for the app `id` (its disk tier is in
+ * the app's cache directory), with the defaults where a budget is not
+ * given: 32 MB in memory, 256 MB on disk. Nothing is read or written until
+ * a request.
+ */
+export function configureHttpCache(
+  id: string,
+  options?: HttpCacheOptions,
+): void {
+  if (options === false) return;
+  __solid.http.cache.configure(id, options ?? {});
+}
+
+/** Empties the app's HTTP cache, in memory and on disk. */
+export function clearHttpCache(): Promise<void> {
+  return new Promise((resolve, reject) =>
+    __solid.http.cache.clear((error) => (error ? reject(error) : resolve())),
+  );
+}
+
 /**
  * The body of a successful GET, for the asset loader: a status outside
- * 200-299 is a failure there, as a missing file is.
+ * 200-299 is a failure there, as a missing file is. Through the HTTP cache,
+ * as a browser loads an image.
  */
 export function httpBytes(url: string): Promise<ArrayBuffer> {
   return new Promise((resolve, reject) => {
     transport.send(
-      { method: 'GET', url, headers: [], redirect: 'follow' },
+      { method: 'GET', url, headers: [], redirect: 'follow', cache: 'default' },
       (error, response) => {
         if (error !== null)
           reject(new Error(`Cannot load ${url}: ${error.message}`));
