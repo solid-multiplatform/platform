@@ -305,6 +305,7 @@ test("the entry installs the target's playback engine, where it has one", () => 
     ['webos', 'web', 'loadWebVideo'],
     ['vizio', 'web', 'loadWebVideo'],
     ['ps4', 'web', 'loadWebVideo'],
+    ['roku', 'roku', 'rokuVideo'],
   ]) {
     const lines = videoEngine(target);
     const call = module === 'web' ? '\\(\\)' : '';
@@ -320,6 +321,5 @@ test("the entry installs the target's playback engine, where it has one", () => 
   }
   // No surface under the scene there yet: nothing is installed, and
   // `<Video>` reports the missing service.
-  for (const target of ['roku', 'desktop'])
-    assert.equal(videoEngine(target), '', target);
+  assert.equal(videoEngine('desktop'), '');
 });
