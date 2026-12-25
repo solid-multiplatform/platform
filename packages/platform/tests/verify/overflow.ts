@@ -11,6 +11,7 @@
 import type { JSX } from 'solid-js';
 import {
   auditOverflow,
+  Config,
   formatOverflowFinding,
   rootNode,
   type ElementNode,
@@ -91,12 +92,14 @@ export interface OverflowMatrixOptions {
   variant?: 'default' | 'long';
   textScale?: number;
   /**
-   * The host's reduced-motion preference while the entry is shown: every
-   * animation lands on its target at once, so the audit sees the rest
-   * state without waiting out enter motion, and its keys do not depend on
-   * timing. The corpus matrix sets it; default false.
+   * false: `Config.animationsEnabled` is off while the entry is shown (the
+   * motion policy's 'off'), so every ui and scroll run lands on its target
+   * at once, the audit sees the rest state, and its keys never depend on
+   * timing. Reduced Motion does not do this: scroll runs keep running under
+   * it. A gesture run (a fling) still runs; its entry's act waits for it.
+   * The corpus matrix sets it; default true.
    */
-  reducedMotion?: boolean;
+  animations?: boolean;
   /** Describe each profile's size without resizing the scene (`applyProfile`). */
   fixedScene?: boolean;
   rules?: OverflowAuditOptions['rules'];
@@ -121,12 +124,13 @@ export async function runOverflowMatrix(
 ): Promise<Map<ProfileId, OverflowReport>> {
   const settle = o.settle ?? twoTasks;
   const reports = new Map<ProfileId, OverflowReport>();
+  const animations = Config.animationsEnabled;
   for (const p of profiles) {
     const restore = applyProfile(p, {
       textScale: o.textScale,
-      reducedMotion: o.reducedMotion,
       fixedScene: o.fixedScene,
     });
+    if (o.animations === false) Config.animationsEnabled = false;
     let unmount: (() => void) | undefined;
     try {
       unmount = mountEntry(entry, o.variant ?? 'default');
@@ -140,6 +144,7 @@ export async function runOverflowMatrix(
       // Disposes and removes what the entry left at the root (the unit
       // project shares one scene).
       unmount?.();
+      Config.animationsEnabled = animations;
       restore();
     }
   }

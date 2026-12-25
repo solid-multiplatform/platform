@@ -75,7 +75,7 @@ export async function checkOverflowEntry(
       variant: run.variant,
       textScale: run.textScale,
       // The rest state, at once: the audit's keys never wait on motion.
-      reducedMotion: true,
+      animations: false,
       fixedScene: o.fixedScene,
       settle: o.settle,
     });

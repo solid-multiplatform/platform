@@ -329,20 +329,23 @@ adversarial content, against `packages/platform/tests/verify/burndown/overflow.j
 
 | File (in `packages/platform/tests/`)                         | Runs on                      | Profiles                                     | Scopes                                                             | Test time   |
 | ------------------------------------------------------------ | ---------------------------- | -------------------------------------------- | ------------------------------------------------------------------ | ----------- |
-| `verify/overflow-matrix-phone.test.tsx`                      | jsdom                        | `phone-se`, `phone`; `phone` at text scale 2 | `<entry>@phone`, `@phone-long`, `@phone-x2`, `@phone-long-x2`, ... | about 7 s   |
-| `verify/overflow-matrix-phone-landscape.test.tsx`            | jsdom                        | `phone-landscape`, also at text scale 2      | `<entry>@phone-landscape[-long][-x2]`                              | about 5 s   |
-| `verify/overflow-matrix-tablet-desktop.test.tsx`             | jsdom                        | `tablet`, `desktop-odd`                      | `<entry>@tablet[-long]`, `@desktop-odd[-long]`                     | about 5 s   |
-| `verify/overflow-matrix-tv.test.tsx`                         | jsdom                        | `tv-720`, `tv-1080`, `tv-4k`                 | `<entry>@tv-720[-long]`, ...                                       | about 8 s   |
-| `webgl/verify/overflow-text-matrix-phone.test.tsx`           | WebGL in Chromium, MSDF text | `phone`, `long` variant                      | `<entry>@webgl-phone`                                              | about 2.5 s |
-| `webgl/verify/overflow-text-matrix-phone-landscape.test.tsx` | WebGL in Chromium            | `phone-landscape`, `long` variant            | `<entry>@webgl-phone-landscape`                                    | about 2.5 s |
+| `verify/overflow-matrix-phone.test.tsx`                      | jsdom                        | `phone-se`, `phone`; `phone` at text scale 2 | `<entry>@phone`, `@phone-long`, `@phone-x2`, `@phone-long-x2`, ... | about 21 s  |
+| `verify/overflow-matrix-phone-landscape.test.tsx`            | jsdom                        | `phone-landscape`, also at text scale 2      | `<entry>@phone-landscape[-long][-x2]`                              | about 8 s   |
+| `verify/overflow-matrix-tablet-desktop.test.tsx`             | jsdom                        | `tablet`, `desktop-odd`                      | `<entry>@tablet[-long]`, `@desktop-odd[-long]`                     | about 8 s   |
+| `verify/overflow-matrix-tv.test.tsx`                         | jsdom                        | `tv-720`, `tv-1080`, `tv-4k`                 | `<entry>@tv-720[-long]`, ...                                       | about 7 s   |
+| `webgl/verify/overflow-text-matrix-phone.test.tsx`           | WebGL in Chromium, MSDF text | `phone`, `long` variant                      | `<entry>@webgl-phone`                                              | about 5 s   |
+| `webgl/verify/overflow-text-matrix-phone-landscape.test.tsx` | WebGL in Chromium            | `phone-landscape`, `long` variant            | `<entry>@webgl-phone-landscape`                                    | about 3.5 s |
 | `webgl/verify/overflow-text-matrix-tv-1080.test.tsx`         | WebGL in Chromium            | `tv-1080`, `long` variant                    | `<entry>@webgl-tv-1080`                                            | about 2.5 s |
 
-One file per profile family, so vitest runs them in parallel. Each test is one
-entry: every pass applies the profile with the host's reduced-motion preference
-(every animation lands on its target at once, so the audit sees the rest state
-and its keys never depend on timing), mounts, settles, acts, settles, audits
-with `auditScreen({ profile })`, unmounts and puts the profile, text scale and
-motion preference back. The keys of all the entry's passes are checked against
+One file per profile family, so vitest runs them in parallel. Most of the
+phone file's time is `row.touch-fling`: a real fling settles in about 2.6 s,
+six times. Each test is one entry: every pass applies the profile with
+animations off (`animations: false`, the motion policy's `'off'`: every ui and
+scroll run lands on its target at once, so the audit sees the rest state and
+its keys never depend on timing; Reduced Motion would not do this, scroll runs
+keep running under it), mounts, settles, acts, settles, audits with
+`auditScreen({ profile })`, unmounts and puts the profile, text scale and
+animations back. The keys of all the entry's passes are checked against
 the list, strict both ways, within the scopes that ran
 (`tests/verify/overflow-matrix.ts`). jsdom gives text a size only where layout
 gives it a box; text past its box or its panel is seen in Chromium.
@@ -365,10 +368,13 @@ To burn down a key (the owning track's loop):
    const phoneSe = profile('phone-se');
    const reports = await runOverflowMatrix(corpusEntry('controls'), [phoneSe], {
      variant: 'long',
-     reducedMotion: true,
+     animations: false,
    });
    console.log(reports.get('phone-se')!.findings.map(formatOverflowFinding));
    ```
+
+   Run it with `--reporter=verbose`: the default reporter does not print a
+   passing test's console in a non-interactive shell.
 
 2. Fix the cause in the framework: never in the corpus entry, never with
    `data.overflowAuditIgnore` to make it pass.

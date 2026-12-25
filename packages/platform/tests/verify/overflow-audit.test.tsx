@@ -630,6 +630,41 @@ v.describe('overflow audit: geometry', () => {
       v.expect(rootNode.children.length).toBe(before);
     },
   );
+
+  v.it(
+    'runOverflowMatrix with animations off audits a scroll run at its target, then turns animations back on',
+    async () => {
+      // A scroll-role run keeps running under Reduced Motion: only the
+      // policy's 'off' lands it, so the audit never depends on timing.
+      const [x, setX] = createSignal(0);
+      const entry = {
+        id: 'scroll-run',
+        mount: () => (
+          <view
+            x={x()}
+            y={100}
+            width={100}
+            height={40}
+            onEnter={noop}
+            transition={{ x: { duration: 60_000, role: 'scroll' as const } }}
+          />
+        ),
+        async act() {
+          setX(5000);
+        },
+      };
+      const phone = [profile('phone')];
+      const keys = (reports: Map<string, OverflowReport>) =>
+        overflowKeys('scroll-run', 'phone', reports.get('phone')!);
+      // With animations on, the audit sees the run where it is: near 0.
+      v.expect(keys(await runOverflowMatrix(entry, phone))).toEqual([]);
+      setX(0);
+      v.expect(
+        keys(await runOverflowMatrix(entry, phone, { animations: false })),
+      ).toEqual(['scroll-run@phone:cut-off:target']);
+      v.expect(Config.animationsEnabled).toBe(true);
+    },
+  );
 });
 
 v.describe('overflow audit: dev hook', () => {
