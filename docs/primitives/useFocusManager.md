@@ -96,6 +96,9 @@ whether it acted, which counts as handled. `startApp` passes these:
 - **Space** pressed and released on a button, checkbox, radio or switch presses
   Enter on it, once. An element with `onEnter` and no `role` is a button.
 
+With Ctrl, Alt or Meta held, neither does anything: Alt+Tab and Cmd+Space are
+the system's, and Ctrl+Tab may be a shortcut of yours.
+
 Escape has none. It travels the focus path, where an open dialog, menu or
 sheet closes on it, and an Escape nothing takes does nothing. Only a Back key
 goes back: a remote's Back, the keyboard's own Back key, the mouse's back

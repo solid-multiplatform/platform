@@ -11,7 +11,7 @@ import {
 } from './activeElement.js';
 import { focusVisibility } from '../sdk/capabilities.js';
 import { leftScene, nearestLiveAncestor } from './leftScene.js';
-import { requestFocus } from './postMutation.js';
+import { focusRequested, requestFocus } from './postMutation.js';
 
 let _signalWrapper: (cb: () => void) => void = (cb) => cb();
 
@@ -323,11 +323,14 @@ export function pushFocusTrap(root: ElementNode): () => void {
 /** The innermost active focus trap, if any. */
 export function currentFocusTrap(): ElementNode | undefined {
   // A trap whose root was destroyed can no longer release itself: drop it
-  // rather than refuse every focus move for a dialog that is gone.
+  // rather than refuse every focus move for a dialog that is gone. One whose
+  // exit is running holds focus no longer, but may turn round.
   for (let i = focusTraps.length - 1; i >= 0; i--) {
-    if (focusTraps[i]!.destroyed === true) focusTraps.splice(i, 1);
+    const trap = focusTraps[i]!;
+    if (trap.destroyed === true) focusTraps.splice(i, 1);
+    else if (!leftScene(trap)) return trap;
   }
-  return focusTraps[focusTraps.length - 1];
+  return undefined;
 }
 
 const insideFocusTrap = (elm: ElementNode, root: ElementNode): boolean => {
@@ -359,14 +362,22 @@ export const [focusPath, setFocusPath] = createSignal<ElementNode[]>([]);
 /**
  * The nearest live ancestor of `from` that can take focus, focused. Used when
  * the focused element itself is gone: tvOS moves focus to a nearby remaining
- * item rather than leaving the indicator nowhere. Returns false when nothing
- * of the old subtree remains (a screen change owns the next focus).
+ * item rather than leaving the indicator nowhere. An ancestor whose
+ * `forwardFocus` names nothing, or a node that is itself gone, is passed over;
+ * when all of them are, the nearest live ancestor takes focus as it is.
+ * Returns false when nothing of the old subtree remains (a screen change owns
+ * the next focus).
  */
 export function focusNearestLiveAncestor(
   from: ElementNode | undefined,
 ): boolean {
   const live = from === undefined ? undefined : nearestLiveAncestor(from);
-  for (let node = live; node !== undefined; node = node.parent) {
+  if (live === undefined) return false;
+  for (
+    let node: ElementNode | undefined = live;
+    node !== undefined;
+    node = node.parent
+  ) {
     if (
       node.forwardFocus !== undefined ||
       node.onFocus !== undefined ||
@@ -374,14 +385,11 @@ export function focusNearestLiveAncestor(
       node[Config.focusStateKey] !== undefined
     ) {
       node.setFocus();
-      return true;
+      if (focusRequested()) return true;
     }
   }
-  if (live !== undefined) {
-    live.setFocus();
-    return true;
-  }
-  return false;
+  requestFocus(live, false);
+  return true;
 }
 
 /**
@@ -462,6 +470,25 @@ export function followFocus(node: ElementNode, mode: FocusFollow): void {
 }
 
 /**
+ * A child that left moved the ones after it down an index: the containers
+ * around focus select the child it is in where that child is now, so the next
+ * arrow steps from there. Nothing is reported, as focus has not moved.
+ */
+const reselectFocused = (): void => {
+  const path = focusPath();
+  for (let i = 1; i < path.length; i++) {
+    const container = path[i]!;
+    if (
+      typeof container.selected !== 'number' ||
+      typeof container.onChildFocused === 'function'
+    )
+      continue;
+    const index = container.children.indexOf(path[i - 1]!);
+    if (index !== -1) container.selected = index;
+  }
+};
+
+/**
  * Moves focus off the focused element when it has left the scene, so that keys
  * stop reaching the handlers of a node that is gone. Where the ring is
  * always drawn, focus goes to one of the remaining items, as tvOS does when
@@ -481,6 +508,7 @@ export function restoreFocusAfterRemoval(
   from: ElementNode | undefined = activeElement(),
 ): void {
   if (from === undefined) return;
+  reselectFocused();
   const focused = activeElement();
   if (focused !== undefined && !leftScene(focused)) return;
   if (focusVisibility() === 'always') {
@@ -996,6 +1024,9 @@ export interface KeyEventLike {
   readonly repeat: boolean;
   /** Held with the key; optional, as a host's own event objects vary. */
   readonly shiftKey?: boolean;
+  readonly ctrlKey?: boolean;
+  readonly altKey?: boolean;
+  readonly metaKey?: boolean;
   /** The app's own hardware-Back event, not a real key press. */
   readonly synthetic?: boolean;
   /**

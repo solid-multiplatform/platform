@@ -7,8 +7,10 @@ import {
   restoreFocusAfterRemoval,
   setActiveElementCore,
 } from './focusManager.js';
+import { activeElement } from './activeElement.js';
 import { flushLayout } from './layout.js';
 import { leftScene } from './leftScene.js';
+import { isElementNode } from './utils.js';
 
 // Unified post-mutation scheduler.
 //
@@ -85,11 +87,21 @@ function queueFocusCheck(): void {
 /**
  * Marks a view that starts its exit while it stays in the tree, or that turned
  * round and stays. Focus moves off it now, not when the exit has run, and
- * arrows, Tab and the pointer pass it over meanwhile.
+ * arrows, Tab and the pointer pass it over meanwhile. One that turns round
+ * after focus left it asks for focus as one that mounts does.
  */
 export function markLeaving(node: ElementNode, leaving: boolean): void {
   node._leaving = leaving;
   if (leaving) queueFocusCheck();
+  else if (!node._inFocusPath) requestAutofocus(node);
+}
+
+/** The `autofocus` requests under `node`, in the order a render makes them. */
+function requestAutofocus(node: ElementNode): void {
+  for (const child of node.children) {
+    if (isElementNode(child)) requestAutofocus(child);
+  }
+  if (node._autofocus) requestFocus(node, true);
 }
 
 /**
@@ -117,6 +129,11 @@ export function requestFocus(element: ElementNode, resolve: boolean): void {
 export function requestFocusOnRender(element: ElementNode): void {
   if (pendingFocus === null || pendingFocus !== lastUnrendered)
     requestFocus(element, true);
+}
+
+/** Whether a request is pending for a node that is in the scene. */
+export function focusRequested(): boolean {
+  return pendingFocus !== null && !leftScene(pendingFocus);
 }
 
 export function schedulePostMutation() {
@@ -169,7 +186,18 @@ export function runPostMutation() {
     // A node out of the scene never takes focus.
     if (leftScene(element)) restoreFocusAfterRemoval(element);
     else if (resolve) element.setFocus();
-    else setActiveElementCore(element);
+    else {
+      const focused = activeElement();
+      if (focused !== element) {
+        // Focus moving to a node in the scene answers the check, so a step in
+        // a windowed list, which removes the item it scrolls off, costs one
+        // pass. A focus trap can refuse the move.
+        const check = checkFocused;
+        checkFocused = false;
+        setActiveElementCore(element);
+        if (check && activeElement() === focused) checkFocused = true;
+      }
+    }
   }
   if (checkFocused) schedulePostMutation();
 

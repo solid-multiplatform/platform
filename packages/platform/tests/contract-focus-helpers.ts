@@ -40,6 +40,9 @@ export interface KeyOptions {
   keyCode?: number;
   repeat?: boolean;
   shiftKey?: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  metaKey?: boolean;
 }
 
 /** A key-event host only one focus manager listens on. */
@@ -63,6 +66,9 @@ export class KeyTarget implements KeyEventTarget {
       keyCode: opts.keyCode ?? 0,
       repeat: opts.repeat ?? false,
       shiftKey: opts.shiftKey ?? false,
+      ctrlKey: opts.ctrlKey ?? false,
+      altKey: opts.altKey ?? false,
+      metaKey: opts.metaKey ?? false,
       preventDefault: v.vi.fn<() => void>(),
       stopImmediatePropagation: () => {
         stopped = true;

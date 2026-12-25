@@ -164,14 +164,20 @@ export function createFocusTraversal(
 
 /**
  * Moves focus to the next stop under `root` in tree order (the previous one
- * with `reverse`), around at the ends: Tab on a keyboard. A stop is a node a
+ * with `reverse`), around at the ends: Tab on a keyboard. From a node that is
+ * no stop it goes to the one that follows (or precedes) it. A stop is a node a
  * click could focus (it has `onEnter`, `onFocus` or a focus style) and is
  * not disabled; hidden, `skipFocus` and leaving subtrees are skipped, and an
  * active focus trap is the root. False when there is no stop.
  */
 export function focusNext(root: ElementNode, reverse = false): boolean {
   const stops: ElementNode[] = [];
+  const active = activeElement();
+  // Where focus is among them when it is on none, as after a removal left it
+  // on the container.
+  let from = 0;
   const collect = (node: ElementNode) => {
+    if (node === active) from = stops.length;
     if (
       (node.onEnter || node.onFocus || node[Config.focusStateKey]) &&
       node.ariaDisabled !== true
@@ -193,18 +199,14 @@ export function focusNext(root: ElementNode, reverse = false): boolean {
   collect(currentFocusTrap() ?? root);
   if (stops.length === 0) return false;
   const path = focusPath();
-  let index = stops.indexOf(activeElement()!);
+  let index = stops.indexOf(active!);
   // Focus inside a stop counts as being on it.
   for (let i = 0; index === -1 && i < path.length; i++) {
     index = stops.indexOf(path[i]!);
   }
   const next =
-    index === -1
-      ? reverse
-        ? stops.length - 1
-        : 0
-      : (index + (reverse ? -1 : 1) + stops.length) % stops.length;
-  stops[next]!.setFocus();
+    index === -1 ? from - (reverse ? 1 : 0) : index + (reverse ? -1 : 1);
+  stops[(next + stops.length) % stops.length]!.setFocus();
   return true;
 }
 
@@ -244,13 +246,18 @@ const pressesOnSpace = (node: ElementNode): boolean => {
  * - Space pressed and released on a button, checkbox, radio or switch, with
  *   focus still there, presses Enter on it once, as a browser clicks a
  *   button on Space's key-up.
+ *
+ * With Ctrl, Alt or Meta held either is a shortcut, the app's or the system's
+ * (Alt+Tab, Cmd+Space), and does neither.
  */
 export function keyboardDefaults(root: ElementNode): KeyDefaultAction {
   // The control Space went down on, while it is down.
   let spaced: ElementNode | undefined;
   return (event, mapped, up) => {
+    const shortcut = event.ctrlKey || event.altKey || event.metaKey;
     if (mapped === 'Tab') {
-      if (up || !focusNext(root, event.shiftKey === true)) return false;
+      if (up || shortcut || !focusNext(root, event.shiftKey === true))
+        return false;
       event.preventDefault?.();
       return true;
     }
@@ -258,7 +265,9 @@ export function keyboardDefaults(root: ElementNode): KeyDefaultAction {
     const focused = activeElement();
     if (!up) {
       spaced =
-        focused !== undefined && pressesOnSpace(focused) ? focused : undefined;
+        !shortcut && focused !== undefined && pressesOnSpace(focused)
+          ? focused
+          : undefined;
       if (spaced === undefined) return false;
       // A browser scrolls the page on Space.
       event.preventDefault?.();

@@ -180,7 +180,11 @@ the pointer pass an exiting element over.
 - Where the ring is always drawn (TVs), focus goes to the nearest container
   left around the element, and a `Row` or `Column` focuses one of its items.
 - Elsewhere it goes to the nearest element left around it, without a ring. A
-  following Enter does not run the removed element's handler.
+  following Enter does not run the removed element's handler, and Tab goes on
+  from where the element was.
+
+A `Presence` shown again while it exits asks for focus as a new one does: its
+`autofocus` applies again.
 
 A `setFocus()` or `autofocus` made in the same update wins. `setFocus()` on an
 element that is not in the scene does nothing.

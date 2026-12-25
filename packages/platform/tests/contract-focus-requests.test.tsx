@@ -17,14 +17,23 @@ import {
   FocusGroup,
   Modal,
   Presence,
+  Row,
 } from '@solid-multiplatform/platform/primitives';
-import { focusVisible } from '@solid-multiplatform/platform/focusManager';
+import {
+  focusVisible,
+  pushFocusTrap,
+} from '@solid-multiplatform/platform/focusManager';
 import { Button } from '../src/primitives/Button.jsx';
 import { KeepAlive } from '../src/primitives/KeepAlive.jsx';
 import { ScreenTransition } from '../src/primitives/ScreenTransition.jsx';
 import { Checkbox } from '../src/primitives/Choice.jsx';
 import { createBackDispatcher } from '../src/sdk/shortcuts.js';
-import { flush, mountTestApp, type TestApp } from './contract-focus-helpers.js';
+import {
+  flush,
+  mountTestApp,
+  type KeyOptions,
+  type TestApp,
+} from './contract-focus-helpers.js';
 
 const animationsEnabled = lng.Config.animationsEnabled;
 let app: TestApp | undefined;
@@ -43,7 +52,7 @@ v.afterEach(() => {
 
 const focused = () => lng.activeElement();
 const focusedId = () => focused()?.id;
-const press = async (key: string, opts: { shiftKey?: boolean } = {}) => {
+const press = async (key: string, opts: KeyOptions = {}) => {
   app!.keys.down(key, opts);
   app!.keys.up(key, opts);
   await flush();
@@ -389,6 +398,252 @@ v.describe('focus leaves a node taken out of the scene', () => {
     }
   }
 
+  v.it(
+    'a container whose forwardFocus names the leaving node: one pass over it, and focus goes to a node that is there',
+    async () => {
+      lng.setCapabilities('roku');
+      lng.Config.animationsEnabled = true;
+      const [shown, setShown] = createSignal(true);
+      // Asking for the leaving node again on every pass never let the
+      // renderer run: count the passes, and let a runaway one's timers run.
+      const queue = globalThis.queueMicrotask;
+      let queued = 0;
+      globalThis.queueMicrotask = (fn) => {
+        if (++queued < 1000) queue(fn);
+        else setTimeout(fn);
+      };
+      try {
+        app = await mountTestApp(() => (
+          <view id="box" width={800} height={600} forwardFocus={0}>
+            <Presence
+              when={shown()}
+              motion={FADE}
+              id="leaving"
+              width={300}
+              height={100}
+              autofocus
+              onEnter={enter('leaving')}
+            />
+          </view>
+        ));
+        v.expect(focusedId()).toBe('leaving');
+        entered.length = 0;
+        queued = 0;
+        setShown(false);
+        await flush();
+        await flush();
+        v.expect(queued).toBeLessThan(10);
+        v.expect(focusedId()).toBe('box');
+        await press('Enter');
+        v.expect(entered).toEqual([]);
+      } finally {
+        globalThis.queueMicrotask = queue;
+        lng.Config.animationsEnabled = false;
+      }
+    },
+  );
+
+  v.it('a forwardFocus that names nothing does not keep focus', async () => {
+    lng.setCapabilities('roku');
+    const [shown, setShown] = createSignal(true);
+    app = await mountTestApp(() => (
+      <Column id="column">
+        <view width={800} height={100} forwardFocus={() => undefined}>
+          <Show when={shown()}>
+            <view id="gone" width={300} height={100} autofocus />
+          </Show>
+        </view>
+      </Column>
+    ));
+    v.expect(focusedId()).toBe('gone');
+    setShown(false);
+    await flush();
+    await flush();
+    v.expect(focusedId()).not.toBe('gone');
+    v.expect(focused()!.parent!.id).toBe('column');
+  });
+
+  // Row and Column step from `selected`, an index: once a child before the
+  // focused one is gone, it is one less.
+  for (const how of ['removed at once', 'removed after its exit'] as const) {
+    v.it(
+      `an item before the focused one, ${how}: the next arrow goes one item on`,
+      async () => {
+        lng.setCapabilities('roku');
+        lng.Config.animationsEnabled = true;
+        const exits = how === 'removed after its exit';
+        const [items, setItems] = createSignal([0, 1, 2, 3, 4]);
+        const [leaving, setLeaving] = createSignal(-1);
+        const exited = v.vi.fn();
+        const changed = v.vi.fn();
+        let row!: lng.ElementNode;
+        try {
+          app = await mountTestApp(() => (
+            <Row
+              id="row"
+              ref={row}
+              autofocus
+              width={1900}
+              height={100}
+              onSelectedChanged={changed}
+            >
+              <For each={items()}>
+                {(i) => (
+                  <Presence
+                    id={`item${i}`}
+                    when={leaving() !== i}
+                    motion={{ ...FADE, exit: { duration: 30 } }}
+                    onExited={exited}
+                    width={100}
+                    height={100}
+                    onEnter={() => true}
+                  />
+                )}
+              </For>
+            </Row>
+          ));
+          await press('ArrowRight');
+          if (exits) {
+            // The focused item itself: focus goes to the next one at once.
+            setLeaving(1);
+            await flush();
+            await flush();
+            v.expect(focusedId()).toBe('item2');
+            changed.mockClear();
+            await v.vi.waitFor(() => v.expect(exited).toHaveBeenCalled());
+          } else {
+            await press('ArrowRight');
+            v.expect(focusedId()).toBe('item2');
+            changed.mockClear();
+            setItems([1, 2, 3, 4]);
+          }
+          await flush();
+          await flush();
+          v.expect(row.children.length).toBe(4);
+          v.expect(focusedId()).toBe('item2');
+          // Focus has not moved: nothing to report.
+          v.expect(changed).not.toHaveBeenCalled();
+          await press('ArrowRight');
+          v.expect(focusedId()).toBe('item3');
+          await press('ArrowLeft');
+          v.expect(focusedId()).toBe('item2');
+        } finally {
+          lng.Config.animationsEnabled = false;
+        }
+      },
+    );
+  }
+
+  v.it(
+    'a move and a removal in one update cost one pass, as a step in a windowed list',
+    async () => {
+      lng.setCapabilities('roku');
+      const [items, setItems] = createSignal([0, 1, 2]);
+      let list!: lng.ElementNode;
+      app = await mountTestApp(() => (
+        <view id="list" ref={list} width={800} height={100}>
+          <For each={items()}>
+            {(i) => <view id={`item${i}`} width={100} height={100} />}
+          </For>
+        </view>
+      ));
+      (list.children[0] as lng.ElementNode).setFocus();
+      await flush();
+      const queue = v.vi.spyOn(globalThis, 'queueMicrotask');
+      try {
+        (list.children[1] as lng.ElementNode).setFocus();
+        setItems([1, 2]);
+        await flush();
+        v.expect(focusedId()).toBe('item1');
+        v.expect(queue).toHaveBeenCalledTimes(1);
+      } finally {
+        queue.mockRestore();
+      }
+    },
+  );
+
+  v.it('a focus trap stops holding focus as its exit starts', async () => {
+    lng.setCapabilities('roku');
+    lng.Config.animationsEnabled = true;
+    const [shown, setShown] = createSignal(true);
+    let trap!: lng.ElementNode;
+    let release: (() => void) | undefined;
+    try {
+      app = await mountTestApp(() => (
+        <Column id="column" autofocus>
+          <view id="outside" width={300} height={100} />
+          <Presence
+            ref={trap}
+            when={shown()}
+            motion={FADE}
+            width={300}
+            height={100}
+            forwardFocus={0}
+          >
+            <view id="inside" width={300} height={100} />
+          </Presence>
+        </Column>
+      ));
+      release = pushFocusTrap(trap);
+      trap.setFocus();
+      await flush();
+      v.expect(focusedId()).toBe('inside');
+      await press('ArrowUp');
+      v.expect(focusedId()).toBe('inside');
+      setShown(false);
+      await flush();
+      await flush();
+      v.expect(focusedId()).toBe('outside');
+    } finally {
+      release?.();
+      lng.Config.animationsEnabled = false;
+    }
+  });
+
+  v.it(
+    'a panel shown again while it exits gets its autofocus again, as one that mounts',
+    async () => {
+      lng.setCapabilities('roku');
+      lng.Config.animationsEnabled = true;
+      const [shown, setShown] = createSignal(false);
+      let opener!: lng.ElementNode;
+      try {
+        app = await mountTestApp(() => (
+          <view width={800} height={600}>
+            <view id="opener" ref={opener} width={100} height={40} autofocus />
+            <Presence when={shown()} motion={FADE} width={300} height={100}>
+              <Column autofocus>
+                <view id="first" width={100} height={40} />
+                <view id="second" width={100} height={40} />
+              </Column>
+            </Presence>
+          </view>
+        ));
+        const toggle = async (value: boolean) => {
+          setShown(value);
+          await flush();
+          await flush();
+        };
+        await toggle(true);
+        v.expect(focusedId()).toBe('first');
+        await press('ArrowDown');
+        // Turned round before focus left it: nothing asks.
+        setShown(false);
+        await toggle(true);
+        v.expect(focusedId()).toBe('second');
+
+        setShown(false);
+        opener.setFocus();
+        await flush();
+        v.expect(focusedId()).toBe('opener');
+        await toggle(true);
+        v.expect(focusedId()).toBe('second');
+      } finally {
+        lng.Config.animationsEnabled = false;
+      }
+    },
+  );
+
   v.it('a Presence that turns round can be focused again', async () => {
     lng.setCapabilities('roku');
     lng.Config.animationsEnabled = true;
@@ -614,6 +869,54 @@ v.describe('Tab: one key on the focus path', () => {
     );
     await press('Tab');
     v.expect(focusedId()).toBe('two');
+  });
+
+  v.it('after a removal Tab goes on from where the node was', async () => {
+    lng.setCapabilities('web');
+    const [rows, setRows] = createSignal([0, 1, 2]);
+    const stop = { width: 100, height: 40, onEnter: () => true };
+    app = await mountTestApp(() => (
+      <view width={800} height={600}>
+        <view id="top" {...stop} />
+        <view id="list" y={100} width={400} height={300}>
+          <For each={rows()}>
+            {(i) => <view id={`row${i}`} y={i * 50} {...stop} />}
+          </For>
+        </view>
+        <view id="bottom" y={500} {...stop} />
+      </view>
+    ));
+    for (let i = 0; i < 3; i++) await press('Tab');
+    v.expect(focusedId()).toBe('row1');
+    setRows([0, 2]);
+    await flush();
+    await flush();
+    v.expect(focusedId()).toBe('list');
+    await press('Tab');
+    v.expect(focusedId()).toBe('row0');
+    setRows([2]);
+    await flush();
+    await flush();
+    await press('Tab', { shiftKey: true });
+    v.expect(focusedId()).toBe('top');
+  });
+
+  v.it('Tab and Space with Ctrl, Alt or Meta are shortcuts', async () => {
+    const pressed = v.vi.fn(() => true);
+    app = await mountTestApp(() => (
+      <view width={800} height={600}>
+        <view id="one" width={100} height={40} autofocus onEnter={pressed} />
+        <view id="two" x={120} width={100} height={40} onEnter={pressed} />
+      </view>
+    ));
+    for (const modifier of ['ctrlKey', 'altKey', 'metaKey'] as const) {
+      const tab = app.keys.down('Tab', { [modifier]: true });
+      app.keys.up('Tab', { [modifier]: true });
+      await press(' ', { [modifier]: true });
+      v.expect(focusedId()).toBe('one');
+      v.expect(tab.preventDefault).not.toHaveBeenCalled();
+    }
+    v.expect(pressed).not.toHaveBeenCalled();
   });
 
   v.it('an onTab handler on the path takes Tab first', async () => {
