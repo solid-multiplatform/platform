@@ -43,12 +43,17 @@ import {
 } from '@solid-multiplatform/platform/media';
 import {
   locale as sceneLocale,
+  useBoldText,
+  useHighContrast,
   useTextScale,
 } from '@solid-multiplatform/platform/i18n';
 import { request } from '@solid-multiplatform/platform/network';
 import { createPermissions } from '@solid-multiplatform/platform/permissions';
-import { bindPreferences } from '@solid-multiplatform/platform/preferences';
-import { SafeArea } from '@solid-multiplatform/platform/primitives';
+import {
+  bindPreferences,
+  wantsReducedMotion,
+} from '@solid-multiplatform/platform/preferences';
+import { Announcer, SafeArea } from '@solid-multiplatform/platform/primitives';
 import {
   sensorAvailable,
   watchSensor,
@@ -397,7 +402,26 @@ export function mount(
     },
     locale: () => peekService('locale')?.current(),
     colorScheme: () => peekService('colorScheme')?.current(),
-    preferences: () => peekService('preferences')?.get() ?? null,
+    // What the service reads now, and what its binding has applied: the
+    // second follows the system only through the provider's listeners.
+    preferences: () => ({
+      mount,
+      service: peekService('preferences')!.get(),
+      applied: {
+        textScale: useTextScale(),
+        boldText: useBoldText(),
+        highContrast: useHighContrast(),
+        reducedMotion: wantsReducedMotion(),
+      },
+    }),
+    // Through the announcer, as an app speaks; whether a screen reader is on.
+    announce: async (args) => {
+      Announcer.setupTimers();
+      // Functions: strings next to each other are said as one phrase.
+      await Announcer.speak(args.text!.split('|').map((phrase) => () => phrase))
+        .series;
+      return { active: peekService('speech')!.active!() };
+    },
     'colorScheme-subscribe': (_args, id) => {
       const record = recorder(id, {
         current: peekService('colorScheme')?.current(),

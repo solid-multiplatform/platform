@@ -31,9 +31,10 @@ const same = (a: Preferences, b: Preferences): boolean =>
  * animations).
  *
  * `subscribe` holds, only while it has listeners, the application's shared
- * configuration callback (`configuration.ts`: font scale and weight),
- * content observers on the two settings and, on API 34 and later, a
- * contrast listener; a listener is called when a value changed. The host's
+ * configuration callback (`configuration.ts`: font scale and weight), a
+ * content observer on the animator scale, one on high-contrast text (its own
+ * listener on API 36 and later) and, on API 34 and later, a contrast
+ * listener; a listener is called when a value changed. The host's
  * activity handles `fontScale` changes itself, so a text size change
  * reaches the scene in place; a bold text change recreates the activity and
  * the app's next mount reads it.
@@ -43,12 +44,10 @@ export function preferences(app: AndroidApp): PreferencesPort {
   const resolver = () => context.getContentResolver();
   const uiMode = (): android.app.UiModeManager =>
     context.getSystemService(android.content.Context.UI_MODE_SERVICE);
+  const accessibility = (): android.view.accessibility.AccessibilityManager =>
+    context.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE);
   const highTextContrast = (): boolean => {
-    if (sdk() >= 36) {
-      const manager: android.view.accessibility.AccessibilityManager =
-        context.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE);
-      return manager.isHighContrastTextEnabled();
-    }
+    if (sdk() >= 36) return accessibility().isHighContrastTextEnabled();
     try {
       return (
         android.provider.Settings.Secure.getInt(
@@ -100,13 +99,13 @@ export function preferences(app: AndroidApp): PreferencesPort {
     });
     settingChanged = changed;
     const observer = new Observer(mainHandler());
-    for (const uri of [
+    const observe = (uri: android.net.Uri) =>
+      resolver().registerContentObserver(uri, false, observer);
+    observe(
       android.provider.Settings.Global.getUriFor(
         android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
       ),
-      android.provider.Settings.Secure.getUriFor(HIGH_TEXT_CONTRAST),
-    ])
-      resolver().registerContentObserver(uri, false, observer);
+    );
     let contrast: android.app.UiModeManager.ContrastChangeListener | undefined;
     if (sdk() >= 34) {
       contrast = new android.app.UiModeManager.ContrastChangeListener({
@@ -114,11 +113,29 @@ export function preferences(app: AndroidApp): PreferencesPort {
       });
       uiMode().addContrastChangeListener(context.getMainExecutor(), contrast);
     }
+    let highText:
+      | android.view.accessibility.AccessibilityManager.HighContrastTextStateChangeListener
+      | undefined;
+    if (sdk() >= 36) {
+      // `isHighContrastTextEnabled` follows the setting a moment later than
+      // an observer of it hears: the listener is told once it has.
+      highText =
+        new android.view.accessibility.AccessibilityManager.HighContrastTextStateChangeListener(
+          { onHighContrastTextStateChanged: changed },
+        );
+      accessibility().addHighContrastTextStateChangeListener(
+        context.getMainExecutor(),
+        highText,
+      );
+    } else
+      observe(android.provider.Settings.Secure.getUriFor(HIGH_TEXT_CONTRAST));
     return () => {
       if (settingChanged === changed) settingChanged = undefined;
       stopConfiguration();
       resolver().unregisterContentObserver(observer);
       if (contrast) uiMode().removeContrastChangeListener(contrast);
+      if (highText)
+        accessibility().removeHighContrastTextStateChangeListener(highText);
     };
   };
   return {

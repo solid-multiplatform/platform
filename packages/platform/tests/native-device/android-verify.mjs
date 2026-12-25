@@ -869,15 +869,17 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
         .join(', ')}; none after dispose`;
     },
     async preferences() {
+      const same = ({ service, applied }) =>
+        Object.keys(service).every((name) => service[name] === applied[name]);
       const current = await app.step('preferences');
       expect(
-        typeof current?.textScale === 'number' &&
-          typeof current.reducedMotion === 'boolean',
+        typeof current.service.textScale === 'number' &&
+          typeof current.service.reducedMotion === 'boolean' &&
+          same(current),
         'unexpected value ' + JSON.stringify(current),
       );
       if (shared)
-        return `${JSON.stringify(current)} (shared device: settings left alone)`;
-      // Font size and Remove animations, then the service's reading of them.
+        return `${JSON.stringify(current.service)} (shared device: settings left alone)`;
       const saved = (key) => {
         const value = tryShell(`settings get ${key}`).trim();
         restoring(key, () =>
@@ -887,23 +889,69 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
               : `settings put ${key} ${value}`,
           ),
         );
-        return Number(value);
+        return value;
       };
-      const from = saved('system font_scale');
-      saved('global animator_duration_scale');
-      const scale = near(from, 1.3, 0.001) ? 1 : 1.3;
-      shell(`settings put system font_scale ${scale}`);
-      shell('settings put global animator_duration_scale 0');
-      const next = await until(
-        'the service read the new settings',
-        async () => {
+      const seen = [];
+      /**
+       * Puts a system setting and waits until the scene has it: only the
+       * provider's own listeners can tell the scene, which must be the one
+       * already mounted.
+       */
+      const change = async (key, value, field, expected) => {
+        shell(`settings put ${key} ${value}`);
+        await until(`${field} ${expected} in the scene`, async () => {
           const read = await app.step('preferences');
-          return near(read?.textScale, scale, 0.001) && read.reducedMotion
-            ? read
-            : false;
-        },
+          expect(read.mount === current.mount, 'the scene was mounted again');
+          return read.applied[field] === expected && same(read);
+        });
+        seen.push(`${field} ${expected}`);
+      };
+      const scale = Number(saved('system font_scale'));
+      const other = near(scale, 1.3, 0.001) ? 1.15 : 1.3;
+      await change('system font_scale', other, 'textScale', other);
+      saved('global animator_duration_scale');
+      await change('global animator_duration_scale', 0, 'reducedMotion', true);
+      await change('global animator_duration_scale', 1, 'reducedMotion', false);
+      const { sdk } = boot;
+      // The contrast slider (Android 14 and later), then high-contrast text.
+      for (const contrast of [
+        ...(sdk >= 34 ? ['secure contrast_level'] : []),
+        'secure high_text_contrast_enabled',
+      ]) {
+        saved(contrast);
+        await change(contrast, 1, 'highContrast', true);
+        await change(contrast, 0, 'highContrast', false);
+      }
+      return `${seen.join(', ')}: each reached the mounted scene`;
+    },
+    async speech() {
+      // `uiautomator events` is an accessibility service of its own (no
+      // spoken feedback) that prints the events it hears: with none on, the
+      // announcement is not even sent.
+      const file = '/data/local/tmp/probe-announcements.txt';
+      const heard = () =>
+        tryShell(`cat ${file}`)
+          .split('\n')
+          .filter((line) => line.includes('TYPE_ANNOUNCEMENT'))
+          .map((line) => /Text: \[([^\]]*)\]/.exec(line)?.[1]);
+      const listening = () =>
+        tryShell('dumpsys accessibility').includes('Ui Automation[');
+      if (listening()) throw new Skipped('another UiAutomation is connected');
+      const pid = shell(
+        `nohup uiautomator events >${file} 2>/dev/null & echo $!`,
+      ).trim();
+      restoring('uiautomator', () =>
+        shell(`kill ${pid} 2>/dev/null; rm -f ${file}`),
       );
-      return `textScale ${current.textScale} -> ${next.textScale}, reducedMotion ${current.reducedMotion} -> ${next.reducedMotion}`;
+      await until('uiautomator listening', listening);
+      const { active } = await app.step('announce', { text: 'Movies|Two' });
+      await until('both announcements', () => heard().length === 2);
+      expect(
+        heard().join() === 'Movies,Two',
+        'announced ' + JSON.stringify(heard()),
+      );
+      expect(active === false, 'active() without a spoken-feedback service');
+      return 'Movies, Two announced in order to a listening service; active() false without a screen reader';
     },
     async audio() {
       // A focus stack entry names its owner as `-- pack: <package>`.

@@ -57,6 +57,8 @@ const device = vi.hoisted(() => {
         addContrastChangeListener() {},
         removeContrastChangeListener() {},
         isHighContrastTextEnabled: () => false,
+        addHighContrastTextStateChangeListener() {},
+        removeHighContrastTextStateChangeListener() {},
       }),
       getMainExecutor: () => ({}),
       registerComponentCallbacks: (callbacks: never) =>
@@ -171,6 +173,11 @@ function stubAndroid() {
           getUriFor: () => ({}),
         },
         Secure: { getInt: () => 0, getUriFor: () => ({}) },
+      },
+    },
+    view: {
+      accessibility: {
+        AccessibilityManager: { HighContrastTextStateChangeListener: class {} },
       },
     },
     database: { ContentObserver: { extend: () => class {} } },

@@ -8,6 +8,7 @@
 // nothing heard a change on Android.
 import * as v from 'vitest';
 import { vi } from 'vitest';
+import { createComputed, createRoot } from 'solid-js';
 import type { SceneRenderer } from '@solid-multiplatform/renderer/contracts';
 import { preferences as androidPreferences } from '../hosts/nativescript/providers/android/preferences.js';
 import { speech as androidSpeech } from '../hosts/nativescript/providers/android/speech.js';
@@ -85,6 +86,19 @@ v.describe('bindPreferences', () => {
     system.set({ textScale: 1.5, boldText: false });
     v.expect(useTextScale()).toBe(2);
     v.expect(useBoldText()).toBe(true);
+  });
+
+  v.it('a change of several settings is one update', () => {
+    const system = fakePreferences();
+    const seen: unknown[] = [];
+    const dispose = createRoot((stop) => {
+      createComputed(() => seen.push(signals()));
+      return stop;
+    });
+    system.set({ textScale: 1.3, boldText: true, reducedMotion: true });
+    v.expect(seen).toHaveLength(2);
+    dispose();
+    system.dispose();
   });
 
   v.it("a setting the host cannot read keeps the app's value", () => {
@@ -284,6 +298,12 @@ function androidSystem(sdk: number) {
   const callbacks = new Set<{ onConfigurationChanged(c: unknown): void }>();
   const observers = new Map<object, string[]>();
   const contrastListeners = new Set<{ onContrastChanged(c: number): void }>();
+  const textListeners = new Set<{
+    onHighContrastTextStateChanged(enabled: boolean): void;
+  }>();
+  // API 36's `isHighContrastTextEnabled` is the process's own copy of the
+  // setting, which the system updates after observers of the setting ran.
+  let textContrastKnown = false;
   const events: { type: number; text: string[]; packageName?: string }[] = [];
   const interrupts = { count: 0 };
   let ObserverClass: (new () => { onChange(self: boolean): void }) | undefined;
@@ -296,7 +316,11 @@ function androidSystem(sdk: number) {
   };
   const accessibility = {
     isEnabled: () => state.accessibility,
-    isHighContrastTextEnabled: () => state.highTextContrast === 1,
+    isHighContrastTextEnabled: () => textContrastKnown,
+    addHighContrastTextStateChangeListener: (_: unknown, listener: never) =>
+      textListeners.add(listener),
+    removeHighContrastTextStateChangeListener: (listener: never) =>
+      textListeners.delete(listener),
     interrupt: () => interrupts.count++,
     sendAccessibilityEvent(event: (typeof events)[number]) {
       if (!state.accessibility) throw new Error('IllegalStateException');
@@ -371,7 +395,18 @@ function androidSystem(sdk: number) {
         },
       },
     },
-    view: { accessibility: { AccessibilityEvent: Event } },
+    view: {
+      accessibility: {
+        AccessibilityEvent: Event,
+        AccessibilityManager: {
+          HighContrastTextStateChangeListener: class {
+            constructor(implementation: object) {
+              Object.assign(this, implementation);
+            }
+          },
+        },
+      },
+    },
     accessibilityservice: {
       AccessibilityServiceInfo: { FEEDBACK_SPOKEN: 1 },
     },
@@ -410,6 +445,7 @@ function androidSystem(sdk: number) {
       callbacks: callbacks.size,
       observed: [...observers.values()].flat().sort(),
       contrast: contrastListeners.size,
+      textContrast: textListeners.size,
     }),
     configurationChanged() {
       for (const each of [...callbacks]) each.onConfigurationChanged({});
@@ -417,6 +453,13 @@ function androidSystem(sdk: number) {
     settingChanged() {
       for (const observer of observers.keys())
         (observer as { onChange(self: boolean): void }).onChange(false);
+    },
+    highTextContrastChanged(enabled: boolean) {
+      state.highTextContrast = enabled ? 1 : 0;
+      this.settingChanged();
+      textContrastKnown = enabled;
+      for (const each of [...textListeners])
+        each.onHighContrastTextStateChanged(enabled);
     },
     contrastChanged() {
       for (const each of [...contrastListeners])
@@ -475,6 +518,7 @@ v.describe('the Android provider', () => {
         callbacks: 0,
         observed: [],
         contrast: 0,
+        textContrast: 0,
       });
       const listener = vi.fn();
       const stop = port.subscribe!(listener);
@@ -485,6 +529,7 @@ v.describe('the Android provider', () => {
           'secure/high_text_contrast_enabled',
         ],
         contrast: 1,
+        textContrast: 0,
       });
       // A rotation is a configuration change that changes nothing here.
       system.configurationChanged();
@@ -501,6 +546,7 @@ v.describe('the Android provider', () => {
         callbacks: 0,
         observed: [],
         contrast: 0,
+        textContrast: 0,
       });
     },
   );
@@ -524,6 +570,26 @@ v.describe('the Android provider', () => {
       v.expect(system.registered().callbacks).toBe(0);
     },
   );
+
+  for (const sdk of [35, 36])
+    v.it(`API ${sdk}: high-contrast text reaches the scene live`, () => {
+      const system = androidSystem(sdk);
+      removeServices = installServices({
+        preferences: () => androidPreferences(system.app),
+      });
+      const unbind = bindPreferences();
+      system.highTextContrastChanged(true);
+      v.expect(useHighContrast()).toBe(true);
+      system.highTextContrastChanged(false);
+      v.expect(useHighContrast()).toBe(false);
+      unbind();
+      v.expect(system.registered()).toEqual({
+        callbacks: 0,
+        observed: [],
+        contrast: 0,
+        textContrast: 0,
+      });
+    });
 
   v.it('speech: an announcement only while accessibility is on', async () => {
     const system = androidSystem(35);
