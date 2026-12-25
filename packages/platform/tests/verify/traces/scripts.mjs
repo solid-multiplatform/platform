@@ -35,7 +35,13 @@
  *   hz: number,
  *   samples: ScriptSample[],
  *   releaseVelocity?: number,
- *   layout: { content: number, viewport: number, start: number, snap?: number },
+ *   layout: {
+ *     content: number,
+ *     viewport: number,
+ *     start: number,
+ *     snap?: number,
+ *     paging?: boolean,
+ *   },
  *   gating: boolean,
  * }} GestureScript
  */
@@ -268,24 +274,84 @@ export const SCRIPTS = Object.freeze(
       layout: { ...LIST, start: 1000 },
       gating: true,
     },
-  ]).map((s) => {
-    const release = s.samples.find(
-      (x) => x.phase === 'up' || x.phase === 'cancel',
-    );
-    return Object.freeze({ ...s, releaseVelocity: release?.v });
-  }),
+  ]).map(withRelease),
 );
 
 /**
- * The script with this id.
+ * A held drag: down at `t`, `v` for `ms`, then the finger rests `MIN_HOLD_MS`
+ * and lifts at rest (no fling).
+ * @param {number} t @param {number} pos @param {number} v @param {number} ms @param {number} hz
+ * @returns {ScriptSample[]}
+ */
+function heldDrag(t, pos, v, ms, hz) {
+  const s = flick(t, pos, v, ms, hz);
+  const up = last(s);
+  return [
+    ...s.slice(0, -1),
+    { t: up.t + MIN_HOLD_MS, pos: up.pos, phase: 'up', v: 0 },
+  ];
+}
+
+const PAGES = { content: 5000, viewport: 1000, start: 1000, paging: true };
+
+/**
+ * Scripts on a paging rail (`isPagingEnabled`: pages one viewport long).
+ * Apart from SCRIPTS: harness A replays SCRIPTS on a list, and the paging
+ * model is provisional (its curve and one-page limit await a trace).
+ * @type {readonly GestureScript[]}
+ */
+export const PAGING_SCRIPTS = Object.freeze(
+  /** @type {Omit<GestureScript, 'releaseVelocity'>[]} */ ([
+    {
+      id: 'page-flick',
+      title:
+        'a fast flick whose projection passes two pages: it moves one page',
+      axis: 'x',
+      hz: 120,
+      samples: flick(0, 900, -3, 120, 120),
+      layout: PAGES,
+      gating: false,
+    },
+    {
+      id: 'page-drag',
+      title: 'a drag past half a page, held and lifted: the next page',
+      axis: 'x',
+      hz: 120,
+      samples: heldDrag(0, 900, -1, 600, 120),
+      layout: PAGES,
+      gating: false,
+    },
+    {
+      id: 'page-drag-back',
+      title: 'a drag short of half a page, held and lifted: back to its page',
+      axis: 'x',
+      hz: 120,
+      samples: heldDrag(0, 900, -1, 300, 120),
+      layout: PAGES,
+      gating: false,
+    },
+  ]).map(withRelease),
+);
+
+/** @param {Omit<GestureScript, 'releaseVelocity'>} s @returns {GestureScript} */
+function withRelease(s) {
+  const release = s.samples.find(
+    (x) => x.phase === 'up' || x.phase === 'cancel',
+  );
+  return Object.freeze({ ...s, releaseVelocity: release?.v });
+}
+
+/**
+ * The script with this id, from SCRIPTS or PAGING_SCRIPTS.
  * @param {string} id
  * @returns {GestureScript}
  */
 export function script(id) {
-  const found = SCRIPTS.find((s) => s.id === id);
+  const all = [...SCRIPTS, ...PAGING_SCRIPTS];
+  const found = all.find((s) => s.id === id);
   if (found === undefined)
     throw new Error(
-      `no gesture script "${id}" (${SCRIPTS.map((s) => s.id).join(', ')})`,
+      `no gesture script "${id}" (${all.map((s) => s.id).join(', ')})`,
     );
   return found;
 }

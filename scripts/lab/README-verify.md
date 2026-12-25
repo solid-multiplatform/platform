@@ -412,13 +412,17 @@ files are under `packages/platform/tests/verify/`:
 | `reference/uikit-scroll.mjs`       | UIScrollView: deceleration, the rubber band, the bounce, the hand-off frame, catching, the minimum fling, staleness and the axis lock              |
 | `reference/springs.mjs`            | SwiftUI's springs: the damped oscillator, `Spring(duration:bounce:)`, `.spring(response:dampingFraction:)` and the presets                         |
 | `reference/android-scroll.mjs`     | Android's OverScroller, EdgeEffect stretch and ViewConfiguration, in Java float arithmetic (goldens only until the scroll track's Android profile) |
+| `reference/sheets.mjs`             | a sheet's detents (medium half of large), the detent a release goes to and the settle                                                              |
+| `reference/navigation.mjs`         | a navigation stack's push and pop, and whether a released edge swipe pops                                                                          |
+| `reference/platform-metrics.mjs`   | the platforms' numbers, each cited: least touch targets, iOS bars, tvOS safe insets and tab bar, Android TV overscan, Roku's safe zones            |
 | `traces/format.mjs`                | the `smp-trace/1` format, `validateTrace` and `makeTrace`                                                                                          |
-| `traces/scripts.mjs`               | twelve gesture scripts, with event times apart from arrival times, and the display rates (60, 90, 120 Hz and 60 Hz with one 50 ms frame in five)   |
+| `traces/scripts.mjs`               | twelve gesture scripts and three paging ones, with event times apart from arrival times, and the display rates (60, 90, 120 Hz, 60 Hz with drops)  |
 | `traces/tolerances.mjs`            | the tolerances                                                                                                                                     |
 | `traces/compare.mjs`               | `compareTraces`, the CLI and its `--self-test`                                                                                                     |
 | `traces/harness.ts`                | harness A: a fake display clock that replays a script into a scroller frame by frame                                                               |
 | `traces/subjects/scroll-engine.ts` | the adapter for `createScrollEngine` (the scroll track owns it)                                                                                    |
-| `traces/recorder.ts`               | `recordProp`: a node prop on every renderer frame                                                                                                  |
+| `traces/recorder.ts`               | `recordProp`: a node prop on every renderer frame; `recordWorld`: a marker's drawn position on every frame                                         |
+| `traces/touch.ts`                  | harness B: real touch through Chromium's DevTools protocol, paced in real time, and what the page received                                         |
 
 The models, `format.mjs`, `scripts.mjs`, `tolerances.mjs` and `compare.mjs` are
 plain Node ESM: a device agent runs them without vitest or a TypeScript
@@ -433,10 +437,8 @@ Every model and every component of it has a grade:
 | `measured`    | fitted to a committed device or simulator trace                              | yes          |
 | `provisional` | plausible, awaiting a trace                                                  | no: reports  |
 
-A comparison is gated only if every component it used is gated. These are
-provisional today and want a trace: in `uikit-scroll`, a catch out of bounds,
-the snap curve, the repeated-flick multiplier and the clamp of a scroller
-that does not bounce.
+A comparison is gated only if every component it used is gated. What is
+provisional today is listed under [Wants a trace](#wants-a-trace).
 
 ### A model or a component
 
@@ -515,6 +517,112 @@ scroll. `spring-trace.test.tsx` records a spring on the WebGL renderer on
 every frame; its key is `spring.<case>@webgl:springs:x`, owned by motion.
 Each comparison that differs, gated or not, is a test annotation with its
 numbers (`--reporter=verbose` prints them).
+
+### Harness B: real touch in Chromium
+
+```sh
+cd packages/platform
+npx vitest run --config=vitest.webgl.config.ts --project=chromium tests/webgl/verify/touch-traces.test.tsx
+```
+
+`touch-traces.test.tsx` mounts a touch `Column` on the WebGL renderer with
+the web host, plays a script as real touch input and records where a row is
+drawn on every frame (`recordWorld`). `traces/touch.ts` turns on Chromium's
+touch emulation (`Emulation.setTouchEmulationEnabled`) and sends
+`Input.dispatchTouchEvent` over the page's DevTools session (`cdp()` from
+`vitest/browser`), each event at its script time and stamped with it, scene
+coordinates mapped through the canvas and the tester iframe. Blink clamps
+event times to 0.1 ms, so each sample plays at its time on that grid, at the
+finger's place then. The page's pointer events (coalesced moves included)
+are logged with the frame they reached, and the model gets those arrivals
+(`meta.arrivals`) and the scene's touch slop (`meta.slop`): it answers the
+input the browser delivered, when it delivered it. Each script also runs a
+reported comparison (`followFromDown`) that starts the drag where the finger
+went down, which judges UIKit's undecoded pan hysteresis.
+
+The scripts: a short flick, a flick held still before lifting, a pull past
+the edge released and one cancelled, a tap during momentum (it stops the
+content and clicks nothing) and a press held 300 ms (no pressed state before
+150 ms). Tolerances are harness B's. A gated failure is a `traces` key,
+`<script>@cdp:uikit-scroll:offset`, owned by scroll; the tap is
+`catch-150@cdp:tap:click` and the press `press-delay@cdp:pressed:<early|never>`.
+Firefox and WebKit skip with the reason: Playwright gives them no DevTools
+session.
+
+### Record a device trace
+
+Harness C, recording on a device or a simulator, is wave 2. Until then a
+device trace is recorded by hand:
+
+1. Replay a script from `traces/scripts.mjs` (or `PAGING_SCRIPTS`) on the
+   device: a finger, or the simulator's touch injection, at the script's
+   times. Record the content offset on every display frame (a
+   `CADisplayLink` callback reading `contentOffset`; a `Choreographer` frame
+   callback reading `getScrollY()`), and the touch events with their times.
+2. Write `smp-trace/1` (`makeTrace`): samples `[ms from the anchor, value]`,
+   `script`, `unit`, and `meta` with the device model, the OS version and the
+   display rate. Never a serial, a UDID or an address: `validateTrace`
+   refuses them.
+3. Commit it under `traces/fixtures/` with an evidence record (what ran,
+   where, when), compare it with the model it judges
+   (`compare.mjs --reference <device.json> --input <model or impl trace>`),
+   and if it agrees within the tolerance, raise the provisional component it
+   settles to `measured`, citing the fixture.
+
+### Wants a trace
+
+Every provisional model, component and metric, by `model:component`. A
+trace (or, for a metric, a measured screenshot) that settles one moves it to
+`measured`; `reference.test.ts` fails if one is missing here.
+
+| Id                                   | What is assumed                                                                                       |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `uikit-scroll:catch-out-of-bounds`   | a caught bounce continues the drag from where it is drawn, with no jump                               |
+| `uikit-scroll:snap-curve`            | a snap flies to its slot on an exponential that lands on it                                           |
+| `uikit-scroll:pan-hysteresis`        | the content keeps the touched point under the finger once the pan begins (no lag by the slop)         |
+| `uikit-scroll:press-delay`           | `delaysContentTouches` holds a touch 150 ms (`pressDelayMs`) before the content sees it               |
+| `uikit-scroll:page-limit`            | a paging release moves at most one page from the page the touch went down on                          |
+| `uikit-scroll:page-curve`            | a page flies on the snap curve                                                                        |
+| `uikit-scroll:fast-scroll`           | the repeated-flick multiplier is decoded but not modelled: a script that reaches it reports           |
+| `uikit-scroll-nobounce`              | a scroller that does not bounce decelerates freely and stops at the edge                              |
+| `uikit-scroll-nobounce:clamp`        | the deceleration's clamp at the edge (`_getStandardDecelerationOffset`, undecoded)                    |
+| `sheets`                             | the release and the settle (the detents themselves are primary)                                       |
+| `sheets:detent-choice`               | a release rests at the detent nearest its projection at UIScrollView's normal rate                    |
+| `sheets:dismiss`                     | dismissal is a candidate only for a release moving down or at rest                                    |
+| `sheets:settle-curve`                | the sheet settles on a critically damped 0.5 s spring carrying the release velocity                   |
+| `navigation`                         | the transition's geometry, curve and commit (that an edge swipe pops is primary)                      |
+| `navigation:push-geometry`           | the pushed screen enters from the trailing edge; the one under it moves 0.3 of the width (`parallax`) |
+| `navigation:transition-curve`        | push and pop run on a critically damped 0.5 s spring                                                  |
+| `navigation:edge-follow`             | the top screen follows the finger 1:1 during an edge swipe                                            |
+| `navigation:edge-commit`             | a released edge swipe pops when its projection passes half the width (`commitProgress`)               |
+| `platform-metrics:ios.navigationBar` | 44 pt                                                                                                 |
+| `platform-metrics:ios.largeTitleBar` | 96 pt expanded                                                                                        |
+| `platform-metrics:ios.tabBar`        | 49 pt above the home indicator                                                                        |
+| `platform-metrics:ios.homeIndicator` | 34 pt bottom inset on a Face ID iPhone in portrait                                                    |
+
+## Platform fidelity
+
+```sh
+cd packages/platform
+npx vitest run tests/verify/fidelity.test.tsx
+```
+
+`fidelity.test.tsx` mounts every corpus entry in jsdom and checks what a
+platform asks beyond fitting the screen, with the numbers of
+`reference/platform-metrics.mjs`:
+
+- `small-target`: at every touch profile, no pointer target is narrower or
+  shorter than 44 pt (iOS) or 48 dp (Android). The audit's `small-target`
+  rule runs only when it is given `minTarget` (`auditScreen({ minTarget })`).
+- `title-safe`: text and pointer targets stay inside Roku's title-safe zone at
+  `tv-1080`, the Android TV guide's 5% margin at `tv-1080-android`, and tvOS's
+  60 by 80 pt safe insets at `tv-1080-apple` (published to the layout as the
+  host does).
+
+Its keys are `<entry>@<profile>:<small-target|title-safe>:<path>`, checked
+against `burndown/fidelity.json` (strict both ways) and burned down as the
+overflow matrix's are. jsdom does not measure text: a target sized by its
+label is judged at the size the layout gives it there.
 
 ## What gates.sh runs
 

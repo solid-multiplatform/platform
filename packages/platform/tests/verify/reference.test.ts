@@ -6,15 +6,22 @@
 //
 // Goldens hold within 1e-6 relative; integer results (AOSP truncates and
 // rounds to whole pixels and milliseconds) exactly.
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import * as android from './reference/android-scroll.mjs';
+import * as navigation from './reference/navigation.mjs';
+import * as metrics from './reference/platform-metrics.mjs';
 import {
   GRADES,
   validateModel,
   type ReferenceModel,
 } from './reference/provenance.mjs';
+import * as sheets from './reference/sheets.mjs';
 import * as springs from './reference/springs.mjs';
 import * as uikit from './reference/uikit-scroll.mjs';
+import { makeTrace } from './traces/format.mjs';
 import { frameTimes, script } from './traces/scripts.mjs';
 
 function near(actual: number, golden: number) {
@@ -31,6 +38,8 @@ describe('provenance', () => {
     uikit.noBounceModel,
     springs.model,
     android.model,
+    sheets.model,
+    navigation.model,
   ];
 
   it('every exported model has a grade and at least one cite, and so has each component', () => {
@@ -48,6 +57,38 @@ describe('provenance', () => {
   it('model ids are unique', () => {
     const ids = models.map((m) => m.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("every provisional model, component and metric is listed under README-verify's 'wants a trace'", () => {
+    // A path, not new URL('<literal>', import.meta.url): Vite rewrites that.
+    const readme = readFileSync(
+      resolve(
+        dirname(fileURLToPath(import.meta.url)),
+        '../../../../scripts/lab/README-verify.md',
+      ),
+      'utf8',
+    );
+    const at = readme.indexOf('### Wants a trace');
+    expect(at, "README-verify.md has a '### Wants a trace' section").not.toBe(
+      -1,
+    );
+    const end = readme.indexOf('\n#', at + 1);
+    const section = readme.slice(at, end === -1 ? undefined : end);
+    const wanted: string[] = [];
+    // A component a model shares with one listed before it (the no-bounce
+    // model spreads uikit-scroll's) is listed once, under the first.
+    const seen = new Set<object>();
+    for (const m of models) {
+      if (m.provenance.grade === 'provisional') wanted.push(m.id);
+      for (const [id, p] of Object.entries(m.components)) {
+        if (p.grade === 'provisional' && !seen.has(p))
+          wanted.push(`${m.id}:${id}`);
+        seen.add(p);
+      }
+    }
+    for (const id of metrics.provisionalMetrics())
+      wanted.push(`platform-metrics:${id}`);
+    expect(wanted.filter((id) => !section.includes(`\`${id}\``))).toEqual([]);
   });
 });
 
@@ -129,6 +170,186 @@ describe('uikit-scroll', () => {
     });
     near(ref.rest, 2591.0099999999984);
     near(ref.restAt, 3126.068875036499);
+  });
+});
+
+describe('uikit-scroll paging', () => {
+  it('goes to the page nearest the projected end, at most one page from where the touch went down', () => {
+    // Pages 1000 long (the viewport), from page 1 (offset 1000).
+    // python3 -c '
+    // import math
+    // L = abs(math.log(0.998))
+    // for x, v in ((1000 + 360, 3), (1000 + 600, 0), (1000 + 300, 0)):
+    //     p = x + ((abs(v) - 0.01) / L if abs(v) > 0.01 else 0); n = round(p / 1000)
+    //     print(x, p, n, min(2, max(0, n)) * 1000)'
+    // 1360 2853.5045011677 3 2000
+    // 1600 1600 2 2000
+    // 1300 1300 1 1000
+    const at60 = {
+      hz: 60,
+      frames: frameTimes({ hz: 60, drops: null }, 6000),
+    };
+    const flick = uikit.simulate(script('page-flick'), at60);
+    near(flick.rest, 2000);
+    expect(flick.components).toEqual(
+      expect.arrayContaining([
+        'page-stride',
+        'page-target',
+        'page-limit',
+        'page-curve',
+      ]),
+    );
+    // The limit and the curve are provisional: paging reports only.
+    expect(flick.gated).toBe(false);
+    near(uikit.simulate(script('page-drag'), at60).rest, 2000);
+    const back = uikit.simulate(script('page-drag-back'), at60);
+    near(back.rest, 1000);
+    expect(back.components).not.toContain('page-limit');
+    expect(back.gated).toBe(false);
+    near(back.valueAt(back.restAt + 1), 1000);
+  });
+});
+
+describe('sheets', () => {
+  it('rests at the detent nearest the projected height; medium is half of large', () => {
+    // python3 -c '
+    // r = 0.998; P = lambda v: v * r / (1 - r)
+    // for h, v in ((500, 0.8), (500, -0.5), (300, -1.2), (150, 0.05), (150, -0.05)):
+    //     p = h + P(v); c = {"medium": 400, "large": 800}
+    //     if v <= 0: c["dismissed"] = 0
+    //     best = min(c, key=lambda k: abs(c[k] - p)); print(h, v, round(p, 6), best, c[best])'
+    // 500 0.8 899.2 large 800
+    // 500 -0.5 250.5 medium 400
+    // 300 -1.2 -298.8 dismissed 0
+    // 150 0.05 174.95 medium 400
+    // 150 -0.05 125.05 dismissed 0
+    expect(sheets.detentHeights(800)).toEqual({
+      dismissed: 0,
+      medium: 400,
+      large: 800,
+    });
+    const goldens: [number, number, number, number, string][] = [
+      [500, 0.8, 899.2, 800, 'large'],
+      [500, -0.5, 250.5, 400, 'medium'],
+      [300, -1.2, -298.8, 0, 'dismissed'],
+      [150, 0.05, 174.95, 400, 'medium'],
+      [150, -0.05, 125.05, 0, 'dismissed'],
+    ];
+    for (const [height, velocity, projected, target, detent] of goldens) {
+      const c = sheets.chooseDetent({ height, velocity, large: 800 });
+      near(c.projected, projected);
+      expect(c.target).toBe(target);
+      expect(c.detent).toBe(detent);
+    }
+    // Without the dismissal, a release toward it rests at medium.
+    expect(
+      sheets.chooseDetent({
+        height: 300,
+        velocity: -1.2,
+        large: 800,
+        dismissible: false,
+      }).detent,
+    ).toBe('medium');
+  });
+
+  it('settles on the smooth spring carrying the release velocity, and reports only', () => {
+    // python3 -c '
+    // import math
+    // # critically damped, duration 0.5 s: from 500 to 800 at 800 u/s, at 100 and 250 ms
+    // w = 2 * math.pi / 0.5
+    // def crit(x0, to, v0, t): x = x0 - to; e = math.exp(-w * t); b = v0 + w * x; return to + e * (x + b * t)
+    // print(crit(500, 800, 800, 0.1), crit(500, 800, 800, 0.25))'
+    // 630.0906304077516 754.9504497285337
+    near(sheets.settle(500, 800, 0.8, 100), 630.0906304077516);
+    near(sheets.settle(500, 800, 0.8, 250), 754.9504497285337);
+    const trace = makeTrace({
+      id: 'sheet-release',
+      source: 'impl',
+      subject: 'Sheet',
+      unit: 'pt',
+      samples: [[0, 500]],
+      meta: { large: 800, height: 500, velocity: 0.8 },
+    });
+    const ref = sheets.referenceFor(trace);
+    expect(ref.rest).toBe(800);
+    expect(ref.gated).toBe(false);
+    expect(ref.components).toContain('settle-curve');
+  });
+});
+
+describe('navigation', () => {
+  it('pushes from the trailing edge, and a released edge swipe pops past half its width', () => {
+    // python3 -c '
+    // import math
+    // r = 0.998; P = lambda v: v * r / (1 - r); W = 400
+    // print((1 - 0.5) * W, -0.3 * 0.5 * W)
+    // for x, v in ((150, 0.4), (250, -0.5), (220, 0), (100, 0.15)):
+    //     p = min(W, max(0, x)) + P(v); print(x, v, p, p / W > 0.5)
+    // # the pop from 150 at 0.4 u/ms: progress 0.625 to 0 at -0.4/400 per ms, critically damped 0.5 s; the top screen at 100 ms
+    // w = 2 * math.pi / 0.5
+    // def crit(x0, to, v0, t): x = x0 - to; e = math.exp(-w * t); b = v0 + w * x; return to + e * (x + b * t)
+    // print((1 - crit(1 - 150 / 400, 0, -0.4 / 400 * 1000, 0.1)) * W)'
+    // 200.0 -60.0
+    // 150 0.4 349.5999999999998 True
+    // 250 -0.5 0.5000000000002274 False
+    // 220 0 220.0 True
+    // 100 0.15 174.84999999999994 False
+    // 250.81927085083234
+    expect(navigation.pushFrame(0.5, 400)).toEqual({ top: 200, under: -60 });
+    const goldens: [number, number, number, boolean][] = [
+      [150, 0.4, 349.5999999999998, true],
+      [250, -0.5, 0.5000000000002274, false],
+      [220, 0, 220, true],
+      [100, 0.15, 174.84999999999994, false],
+    ];
+    for (const [x, velocity, projected, pops] of goldens) {
+      const r = navigation.edgeRelease({ x, velocity, width: 400 });
+      near(r.projected, projected);
+      expect(r.pops).toBe(pops);
+    }
+    const trace = makeTrace({
+      id: 'edge-release',
+      source: 'impl',
+      subject: 'Navigator',
+      unit: 'pt',
+      samples: [[0, 150]],
+      meta: { transition: 'edge-release', width: 400, x: 150, velocity: 0.4 },
+    });
+    const ref = navigation.referenceFor(trace);
+    near(ref.valueAt(100), 250.81927085083234);
+    expect(ref.rest).toBe(400);
+    expect(ref.gated).toBe(false);
+  });
+});
+
+describe('platform-metrics', () => {
+  it("every metric has a value, a unit and a provenance; the primary ones are the documents' numbers", () => {
+    expect(metrics.validateMetrics()).toEqual([]);
+    expect(metrics.metric('ios', 'minTarget')).toBe(44);
+    expect(metrics.metric('android', 'minTarget')).toBe(48);
+    expect(metrics.metric('tvos', 'safeInsets')).toEqual({
+      top: 60,
+      right: 80,
+      bottom: 60,
+      left: 80,
+    });
+    expect(metrics.metric('tvos', 'tabBar')).toEqual({ height: 68, top: 46 });
+    expect(metrics.metric('androidTv', 'overscan')).toBe(0.05);
+    // 5% of 960x540 dp is the 48 by 27 dp the Android TV guide gives.
+    expect([960 * 0.05, 540 * 0.05]).toEqual([48, 27]);
+    expect(
+      metrics.zoneInsets(metrics.metric('roku', 'titleSafe'), 1920, 1080),
+    ).toEqual({ top: 106, right: 194, bottom: 108, left: 192 });
+    expect(
+      metrics.zoneInsets(metrics.metric('roku', 'actionSafe'), 1920, 1080),
+    ).toEqual({ top: 53, right: 98, bottom: 57, left: 96 });
+    expect(metrics.provisionalMetrics()).toEqual([
+      'ios.navigationBar',
+      'ios.largeTitleBar',
+      'ios.tabBar',
+      'ios.homeIndicator',
+    ]);
+    expect(() => metrics.metric('ios', 'nope')).toThrow('no metric ios.nope');
   });
 });
 
