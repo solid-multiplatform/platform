@@ -24,6 +24,7 @@ const ALLOWED: Record<string, string> = {
   'hosts/web-services/viewport.ts':
     "not a framework timing: the system keyboard's own animation, as the host reports it",
   'hosts/nativescript/KeyBridge.ts': 'not motion: the key auto-repeat delay',
+  'sdk/network.ts': 'not motion: the longest delay setTimeout takes',
   'primitives/Toast.tsx': 'not motion: how long a toast stays',
   'primitives/Tooltip.tsx':
     'not motion: the hover delay before a tooltip shows',
