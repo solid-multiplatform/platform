@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { config, java21, machine } from './helpers.mjs';
+import { aresInstalled, config, java21, machine } from './helpers.mjs';
 
 const sdk = '/opt/android-sdk';
 const android = (extra = {}) =>
@@ -167,15 +167,40 @@ test('the Tizen CLI is needed only when a signing profile is set', async () => {
   assert.match(line(fromEnv, 'tizen', 'tizen-cli'), /^ok /);
 });
 
-test('webOS finds ares-package in the target once a build installed it', async () => {
+test("webOS finds LG's CLI in the target once a build installed it", async () => {
   const before = machine();
   assert.equal(await before.cli('doctor', 'webos'), 0);
   assert.match(line(before, 'webos', 'webos-cli'), /^skipped /);
-  const after = machine({
-    files: ['/app/targets/webos/node_modules/.bin/ares-package'],
-  });
+  const after = machine({ texts: aresInstalled });
   assert.equal(await after.cli('doctor', 'webos'), 0);
-  assert.match(line(after, 'webos', 'webos-cli'), /^ok /);
+  assert.equal(
+    line(after, 'webos', 'webos-cli').replace(/\s+/g, ' '),
+    'ok webos webos-cli ares-package, ares-setup-device, ares-install, ares-launch, ares-inspect in targets/webos',
+  );
+});
+
+test('sdb is found on PATH or in TIZEN_STUDIO_HOME, and never blocks a build', async () => {
+  const none = machine();
+  assert.equal(await none.cli('doctor', 'tizen'), 0);
+  assert.match(
+    line(none, 'tizen', 'sdb'),
+    /^missing .*TIZEN_STUDIO_HOME; run, devices, logs and screenshot need sdb$/,
+  );
+  const onPath = machine({ tools: ['corepack', 'sdb'] });
+  assert.equal(await onPath.cli('doctor', 'tizen'), 0);
+  assert.match(line(onPath, 'tizen', 'sdb'), /^ok /);
+  // Tizen Studio's own layout, with the signing CLI beside it.
+  const studio = machine({
+    env: { TIZEN_STUDIO_HOME: '/opt/tizen-studio' },
+    config: config({ signing: { tizen: { profile: 'release' } } }),
+    files: [
+      '/opt/tizen-studio/tools/sdb',
+      '/opt/tizen-studio/tools/ide/bin/tizen',
+    ],
+  });
+  assert.equal(await studio.cli('doctor', 'tizen'), 0);
+  assert.match(line(studio, 'tizen', 'sdb'), /^ok /);
+  assert.match(line(studio, 'tizen', 'tizen-cli'), /^ok /);
 });
 
 test('desktop checks the runtime the host package resolves', async () => {

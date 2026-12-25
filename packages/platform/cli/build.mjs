@@ -204,7 +204,7 @@ function stageFonts(root, dest, canvas) {
 /** The targets `solid-platform dev` runs. */
 export const devTargets = ['web', 'desktop', 'android', 'ios'];
 
-function buildTarget(root, target, { dev, legacy, backend, device }) {
+function buildTarget(root, target, { dev, legacy, backend, device, host }) {
   // Checks --legacy and --backend before anything is written.
   const profile = buildProfile(target, project(root), { legacy, backend });
   const canvas = profile.backend === 'canvas';
@@ -612,6 +612,7 @@ export function mount(host = { target: '${target}' }) {
       dir,
       profile,
       dev: dev === true,
+      host,
       title: displayName ?? name,
     });
     command('corepack', ['pnpm', 'exec', 'vite', ...vite], dir);
