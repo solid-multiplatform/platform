@@ -20,6 +20,7 @@ import { focusVisibility } from '../sdk/capabilities.js';
 import type { Editor, EditorHost, EditorOptions } from '../sdk/editor.js';
 import { useThemeAccessor } from '../sdk/theme.jsx';
 import { controlWidth } from './utils/controlWidth.js';
+import { FocusGroupContext } from './utils/focusGroupContext.js';
 
 export interface TextFieldProps {
   /** Drawn above the value, on one line, and given to assistive technology. */
@@ -55,7 +56,31 @@ export interface TextFieldProps {
   height?: number;
   /** The host keyboard hint; derived from `password`/`numeric` when omitted. */
   purpose?: EditorOptions['purpose'];
+  /**
+   * How the keyboard capitalises. Credentials, email, codes and numbers are
+   * not capitalised unless this says so; other fields take the platform's
+   * default.
+   */
+  autocapitalize?: EditorOptions['autocapitalize'];
+  /** Autocorrection and suggestions; off by default where capitalising is. */
+  autocorrect?: boolean;
+  /**
+   * What the keyboard's Return key says. `next` moves to the next field of
+   * the enclosing `FocusGroup` on submit and starts editing it, as iOS's
+   * Next does.
+   */
+  returnKey?: EditorOptions['returnKey'];
+  /** The most characters the field takes. */
+  maxLength?: number;
+  ref?: (node: ElementNode) => void;
 }
+
+/**
+ * How to start editing each mounted field: a field whose Return key says
+ * Next opens the next one's editor in the same key press, so a phone keeps
+ * its keyboard up and iOS Safari lets the next input take it.
+ */
+const openers = new WeakMap<ElementNode, () => boolean>();
 
 /** The editor options a field asks the host for. */
 function purposeOf(props: TextFieldProps): EditorOptions['purpose'] {
@@ -91,6 +116,7 @@ const sameRect = (a: Rect | undefined, b: Rect) =>
 export function TextField(props: TextFieldProps): JSX.Element {
   const theme = useThemeAccessor();
   const host: EditorHost | undefined = useContext(AppScope)?.text;
+  const group = useContext(FocusGroupContext);
   const [inner, setInner] = createSignal(props.value ?? '');
   const [editing, setEditing] = createSignal(false);
   const [valueWidth, setValueWidth] = createSignal(0);
@@ -158,6 +184,23 @@ export function TextField(props: TextFieldProps): JSX.Element {
     });
   });
 
+  // Return submitted the value. A Next key hands editing to the field after
+  // this one in its group, in this call: the user asked for it.
+  const submit = (text: string) => {
+    props.onSubmit?.(text);
+    if (
+      props.returnKey !== 'next' ||
+      group === undefined ||
+      node === undefined ||
+      !group.items().includes(node)
+    )
+      return;
+    const next = group.target(1, node);
+    if (next === undefined || next === node) return;
+    const start = openers.get(next);
+    if (start === undefined || !start()) next.setFocus();
+  };
+
   /**
    * Starts editing. True when the field took the activation. A `tap` focuses
    * the editor even while it is open: the host may have hidden its keyboard
@@ -178,8 +221,13 @@ export function TextField(props: TextFieldProps): JSX.Element {
         purpose: purposeOf(props),
         multiline: props.multiline,
         blurOnSubmit: props.blurOnSubmit,
+        autocapitalize: props.autocapitalize,
+        autocorrect: props.autocorrect,
+        returnKey: props.returnKey,
+        maxLength: props.maxLength,
         overlay: host.overlaysScene,
         fontSize: theme().typography.body,
+        lineHeight: valueLine(),
         color: theme().colors.text,
         onBlur() {
           opened = false;
@@ -189,7 +237,7 @@ export function TextField(props: TextFieldProps): JSX.Element {
           setInner(next);
           props.onChange?.(next);
         },
-        onSubmit: props.onSubmit,
+        onSubmit: submit,
       });
     }
     opened = true;
@@ -233,13 +281,18 @@ export function TextField(props: TextFieldProps): JSX.Element {
   });
   onCleanup(() => {
     opened = false;
+    if (node !== undefined) openers.delete(node);
     editor?.dispose();
     editor = undefined;
   });
 
   return (
     <view
-      ref={(el) => (node = el)}
+      ref={(el) => {
+        node = el;
+        openers.set(el, () => open(true));
+        props.ref?.(el);
+      }}
       width={width()}
       height={height()}
       autofocus={props.autofocus}
@@ -292,7 +345,9 @@ export function TextField(props: TextFieldProps): JSX.Element {
             maxLines={1}
             lineHeight={valueLine()}
             fontSize={theme().typography.body}
-            color={value() === '' ? theme().colors.textMuted : theme().colors.text}
+            color={
+              value() === '' ? theme().colors.textMuted : theme().colors.text
+            }
             alpha={editing() ? 0 : 1}
           >
             {shown()}
