@@ -2,6 +2,7 @@ import {
   createSignal,
   createResource,
   createMemo,
+  runWithOwner,
   untrack,
   type Component,
   type JSX,
@@ -188,9 +189,12 @@ export function lazy<T extends Component<any>>(
         .catch(() => {});
       comp = s;
     } else if (!comp) {
-      const [s] = createResource<T>(() =>
-        (p || (p = load())).then((mod) => mod.default),
-      );
+      // Owned by no mount: every mount shares it, and Solid cancels a
+      // resource with its owner. Owned by the first mount, a route left
+      // before its module arrived stayed empty for the rest of the session.
+      const [s] = runWithOwner(null, () =>
+        createResource<T>(() => (p || (p = load())).then((mod) => mod.default)),
+      )!;
       comp = s;
     }
     let Comp: T | undefined;

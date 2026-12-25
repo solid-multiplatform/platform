@@ -13,15 +13,18 @@ export interface Outcome {
   detail?: string;
 }
 
-/** The one document a probe run emits. */
+/**
+ * The one document a probe run emits (APP_RESULT `probe`): what this host
+ * installs and what each service of the table did, every `ServiceName` once.
+ * It is a device probe: on the web its shape checks are not behaviour
+ * evidence (that is the services track's suite).
+ */
 export interface ProbeResult {
   target: string;
-  backend: string;
   capabilities: unknown;
   /** `installedServices()` on this host, to check the table against. */
   installedServices: string[];
   services: Record<string, Outcome>;
-  ui: Record<string, Outcome>;
 }
 
 export const ok = (detail?: string): Outcome => ({ status: 'ok', detail });
