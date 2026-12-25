@@ -117,12 +117,13 @@ function noop(): void {}
 
 /**
  * What WebGL does of the image contract today: `loaded` reports source
- * pixels (images decode at their source size). A flag turns true once
+ * pixels (images decode at their source size); `placeholderSrc` and
+ * `fallbackSrc` are drawn (TextureNodes' alt). A flag turns true once
  * WebGL implements its member.
  */
 const IMAGE_CAPABILITIES: SceneImageCapabilities = Object.freeze({
-  placeholderSrc: false,
-  fallbackSrc: false,
+  placeholderSrc: true,
+  fallbackSrc: true,
   placeholderHash: false,
   fade: false,
   decodeToSize: false,

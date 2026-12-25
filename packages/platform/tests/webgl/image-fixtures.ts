@@ -21,6 +21,9 @@ export const imageFixtures = {
 /** 64 x 32: the left half red, the right half blue (crop tests). */
 export const halvesFixture = fixture('halves.png');
 
+/** 32 x 32, solid green (a placeholder fitted by its own size). */
+export const squareFixture = fixture('square.png');
+
 /** A gate: closed until opened, then open for good. */
 class Gate {
   open = false;

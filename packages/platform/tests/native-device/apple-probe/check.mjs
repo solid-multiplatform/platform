@@ -31,17 +31,21 @@ const everywhere = [
   'openExternal',
   'secureStorage',
   'settings',
+  // The host's key bridge: the Siri Remote on tvOS, a hardware keyboard on
+  // iOS.
+  'keyEvents',
 ];
-// Installed where the host feeds keys: the Siri Remote's key bridge on tvOS.
-// iOS has no key input until a hardware-keyboard binding exists, so the
-// service must be absent there rather than listen where nothing arrives.
-const tvOnly = ['keyEvents'];
 // Installed by the host only when the application-delegate method they need
 // is live. Where it is not, the service is absent: reported, not a failure.
 const hooked = tv ? ['links'] : ['links', 'orientation'];
 // errSecMissingEntitlement: an unsigned simulator build has no Keychain
 // access group. Reported, never counted as verified.
 const missingEntitlement = 'OSStatus -34018';
+// The `simctl ui` settings this simulator refused (apple-smoke.sh): a check
+// that needs one stays unverified instead of failing.
+const refused = (process.env.SOLID_SIMCTL_UNSUPPORTED ?? '')
+  .split(/\s+/)
+  .filter(Boolean);
 const failures = [];
 const warn = (message) => console.log('::warning::' + target + ': ' + message);
 const installed = (name) => results.installed?.includes(name) === true;
@@ -59,17 +63,13 @@ for (const name of phoneOnly) {
 }
 if (tv && installed('orientation'))
   failures.push('orientation must be unavailable on tvOS');
-for (const name of tvOnly) {
-  if (tv) {
-    if (!installed(name)) failures.push(name + ' is not installed');
-  } else if (installed(name))
-    failures.push(name + ' must be absent on iOS: nothing feeds it keys');
-  else console.log(name + ' absent on iOS, as required');
-}
 
 const probed = [
   ...everywhere,
-  ...(tv ? tvOnly : []),
+  // useColorScheme() keeps the system's scheme through a relayout; the
+  // memory port reports the memory warning the probe posts.
+  'colorSchemeStable',
+  'memoryWarning',
   ...(tv ? [] : ['sceneSemantics']),
   // The share sheet is not presented: availability only.
   ...(tv ? [] : phoneOnly.filter((name) => name !== 'share')),
@@ -91,6 +91,58 @@ for (const name of probed) {
 }
 if (tv && [...phoneOnly, 'orientation'].some((name) => name in results))
   failures.push('a phone-only service was probed on tvOS');
+// The smoke script launches iOS light, so a scheme read from the root view
+// the host pins dark shows as a failure. Launched dark, it could not show.
+if (!tv && passed('colorSchemeStable') && results.colorSchemeStable !== 'light')
+  warn(
+    'colorSchemeStable UNVERIFIED: the simulator was ' +
+      results.colorSchemeStable +
+      ', so a dark leak could not show',
+  );
+
+// Dynamic Type and Increase Contrast, set from outside with `simctl ui`.
+// iOS must follow both. tvOS may not honour them: reported, not failed.
+const preferences = {
+  textScale: 'content_size',
+  highContrast: 'increase_contrast',
+};
+for (const [name, setting] of Object.entries(preferences)) {
+  if (passed(name))
+    console.log(name + ' followed the system: ' + results[name]);
+  else if (tv || refused.includes(setting))
+    warn(
+      name +
+        ' UNVERIFIED' +
+        (refused.includes(setting)
+          ? ' (simctl ui ' + setting + ' refused)'
+          : '') +
+        ': ' +
+        results[name],
+    );
+  else failures.push(name + ': ' + results[name]);
+}
+// The host applies the text size on tvOS too: at the default size a TV app
+// must keep its design size, whether or not tvOS honours the setting. If
+// tvOS took the launch size but the switch back never reached the running
+// app, it is still at the largest size: that leaves the check unverified.
+const scaleAt = results.textScaleAt;
+const stillLargest =
+  scaleAt?.defaultCategory === 'UICTContentSizeCategoryAccessibilityXXXL';
+if (
+  tv &&
+  !refused.includes('content_size') &&
+  !(Math.abs(scaleAt?.default - 1) < 0.05)
+) {
+  const message =
+    'useTextScale() is ' +
+    scaleAt?.default +
+    ' at the default text size on tvOS (' +
+    scaleAt?.defaultCategory +
+    ')';
+  if (stillLargest)
+    warn(message + ' UNVERIFIED: the switch to large did not reach the app');
+  else failures.push(message);
+}
 
 // The scene life cycle (the build writes UIApplicationSceneManifest): an app
 // built with the iOS 27 or tvOS 27 SDK does not launch without it. On iOS 13

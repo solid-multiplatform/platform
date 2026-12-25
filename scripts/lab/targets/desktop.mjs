@@ -9,7 +9,7 @@
 // running app), installed.json (what launch runs), app.log (the app's
 // stdout and stderr, with the runtime's SOLID_STATS lines).
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   closeSync,
@@ -206,6 +206,14 @@ const OPENBOX_RC = `<?xml version="1.0" encoding="UTF-8"?>
  * when its lock file holds our server's pid (the other server exits).
  */
 async function startDisplay(ctx, size) {
+  // Newer Xvfb gives its RandR output a size of its own (1280 x 1024) unless
+  // told, and SDL takes a display's bounds from RandR: the runtime would fit
+  // its window to that instead of the screen.
+  const crtcs = spawnSync('Xvfb', ['-help'], {
+    encoding: 'utf8',
+  }).stderr?.includes('-crtcs')
+    ? ['-crtcs', `1@${size.width}x${size.height}`]
+    : [];
   let from = 90;
   for (let attempt = 0; attempt < 10; attempt++) {
     const display = lib.freeDisplay(from);
@@ -221,6 +229,7 @@ async function startDisplay(ctx, size) {
         '-nolisten',
         'tcp',
         '-noreset',
+        ...crtcs,
       ],
       { detached: true, stdio: ['ignore', out, out] },
     );

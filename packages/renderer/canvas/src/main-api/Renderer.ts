@@ -1,4 +1,7 @@
-import type { SceneCapabilities } from '../../../contracts.js';
+import type {
+  SceneCapabilities,
+  SceneImageCapabilities,
+} from '../../../contracts.js';
 import {
   EFFECT_KINDS,
   NO_COMPOSITOR_PROPS,
@@ -37,6 +40,24 @@ import {
 
 /** Shared default `handleLoopError` — swallows the error, keeping the loop alive. */
 const noop = (): void => {};
+
+/**
+ * What Canvas does of the image contract: images decode at their source
+ * size, and `fallbackSrc` takes the node's texture after the final failure
+ * (CoreNode). Its failures carry no reason yet, and it draws no
+ * `placeholderSrc`.
+ */
+const CANVAS_IMAGE_CAPABILITIES: SceneImageCapabilities = Object.freeze({
+  placeholderSrc: false,
+  fallbackSrc: true,
+  placeholderHash: false,
+  fade: false,
+  decodeToSize: false,
+  cancel: false,
+  prefetch: false,
+  trim: false,
+  intrinsicSize: true,
+});
 
 /**
  * FPS Update Event Data
@@ -1251,6 +1272,7 @@ export class RendererMain extends EventEmitter {
     return {
       effects: EFFECT_KINDS.filter((kind) => shaders.hasShaderType(kind)),
       compositorProps: NO_COMPOSITOR_PROPS,
+      images: CANVAS_IMAGE_CAPABILITIES,
     };
   }
 

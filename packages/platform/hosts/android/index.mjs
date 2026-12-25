@@ -6,6 +6,8 @@ import {
   keepNativeScriptBackCallbackOff,
 } from '../nativescript/back.android.ts';
 import { bindSceneTouch } from '../nativescript/touch.mjs';
+import { bindAndroidInput } from '../android-tv/input.android.ts';
+import { sceneCanvasFactory } from '../android-tv/surface.mjs';
 import { lightBarGlyphs } from './bar-glyphs.mjs';
 import { Application, Utils } from '@nativescript/core';
 import { installServices } from '@solid-multiplatform/platform/services';
@@ -17,15 +19,20 @@ const videoSurface = (root, canvas) => () =>
     m.nativeVideoSurface(root, canvas),
   );
 
+// The scene draws into a SurfaceView unless `surface: 'texture-view'` is
+// passed, as on the TV (see android-tv/surface.mjs).
 export function runAndroid(loadApp, options = {}) {
-  const { services } = options;
+  const { surface, services } = options;
+  const createCanvas = options.createCanvas ?? sceneCanvasFactory(surface);
   // Before the first activity: only the host's own Back callback registers.
   keepNativeScriptBackCallbackOff(Application.android);
   return runNativeApp(
     'android',
     loadApp,
     (canvas, bridge, platform, root, history, back) => {
-      const unbindDisplay = bindAndroidCanvas(canvas);
+      const unbindDisplay = bindAndroidCanvas(canvas, false, () =>
+        platform.getRenderer(),
+      );
       // Hardware and gesture Back go through the host's dispatcher while the
       // scene wants them; at the root the system handles the press.
       const stopBack = bindAndroidBack(Application.android, back);
@@ -36,16 +43,23 @@ export function runAndroid(loadApp, options = {}) {
           ...services,
           form: 'phone',
           app: Application.android,
+          keyTarget: bridge,
         }),
         videoSurface: videoSurface(root, canvas),
       });
       Utils.android.setDarkModeHandler({ handler: lightBarGlyphs });
       const viewport = bindMobileViewport(root, 'android');
       const touch = bindSceneTouch(canvas, 'android');
+      // A keyboard, D-pad or gamepad: the TV's key path. Back stays with
+      // bindAndroidBack.
+      const unbindKeys = bindAndroidInput(bridge, canvas.android, {
+        form: 'phone',
+      });
       return {
         input: touch.input,
         dispose() {
           stopBack();
+          unbindKeys();
           touch.dispose();
           viewport.dispose();
           unbindDisplay();
@@ -53,6 +67,6 @@ export function runAndroid(loadApp, options = {}) {
         },
       };
     },
-    options,
+    { ...options, createCanvas },
   );
 }

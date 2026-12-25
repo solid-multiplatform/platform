@@ -1,5 +1,9 @@
 /** The outbound line protocol (design 7.2). */
 import * as v from 'vitest';
+import { readFileSync } from 'node:fs';
+import { createRequire, stripTypeScriptTypes } from 'node:module';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   createProtocol,
   LINE_LIMIT,
@@ -11,6 +15,8 @@ function capture(run?: string) {
   const protocol = createProtocol({ run, write: (line) => lines.push(line) });
   return { lines, protocol };
 }
+
+const here = dirname(fileURLToPath(import.meta.url));
 
 const body = (line: string) => JSON.parse(line.slice(line.indexOf(' ') + 1));
 
@@ -94,3 +100,58 @@ v.test('every line carries the next sequence number', () => {
     failed: ['home'],
   });
 });
+
+/**
+ * Production builds strip `console.*` calls (Terser's `drop_console` in the
+ * NativeScript targets' webpack, esbuild's `drop: ['console']` in `rk build`
+ * on Roku): the protocol must still print once minified that way, or a
+ * device driver reads nothing from Android, iOS and Roku builds.
+ */
+v.test(
+  'the protocol still prints after a minifier drops console calls',
+  async () => {
+    const platform = createRequire(
+      resolve(here, '../../../../packages/platform/package.json'),
+    );
+    const { minify } = platform('terser') as typeof import('terser');
+    // The module as a minified function body that returns its exports.
+    const shipped = async (source: string, names: string[]) => {
+      const body =
+        stripTypeScriptTypes(source).replace(/^export /gm, '') +
+        '\nreturn { ' +
+        names.join(', ') +
+        ' };';
+      const { code } = await minify(body, {
+        parse: { bare_returns: true },
+        compress: { drop_console: true },
+      });
+      return new Function(code!)() as {
+        createProtocol?: typeof createProtocol;
+        plain?: (line: string) => void;
+      };
+    };
+    const printed: unknown[] = [];
+    const spy = v.vi
+      .spyOn(console, 'log')
+      .mockImplementation((line: unknown) => void printed.push(line));
+    try {
+      const built = await shipped(
+        readFileSync(resolve(here, '../../src/automation/protocol.ts'), 'utf8'),
+        ['createProtocol'],
+      );
+      built.createProtocol!({ run: 'min' }).event('ready');
+      v.expect(printed).toEqual([
+        'APP_EVENT {"v":1,"run":"min","seq":1,"type":"ready"}',
+      ]);
+      // The control: a plain console call is gone from the same build.
+      const plain = await shipped(
+        'export const plain = (line) => console.log(line);',
+        ['plain'],
+      );
+      plain.plain!('dropped');
+      v.expect(printed).toHaveLength(1);
+    } finally {
+      spy.mockRestore();
+    }
+  },
+);

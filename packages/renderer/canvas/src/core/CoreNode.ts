@@ -410,6 +410,12 @@ export interface CoreNodeProps {
    */
   placeholderColor: number;
   /**
+   * An image shown once `src` failed for good (scene contract R6), in the
+   * Node's texture: it reports no event and never sizes the Node. A new
+   * `src` replaces it.
+   */
+  fallbackSrc?: string | null;
+  /**
    * The Node's parent Node.
    *
    * @remarks
@@ -840,6 +846,12 @@ export class CoreNode extends EventEmitter {
    */
   public placeholderActive = false;
 
+  /**
+   * True while the Node's texture is its `fallbackSrc`, which reports no
+   * event and does not autosize. The texture setter clears it.
+   */
+  private showingFallback = false;
+
   // Literal 0 rather than a named member: UpdateType is a regular (non-const)
   // enum, so every named access is a property lookup at runtime, and the
   // update loop already compares against 0 directly.
@@ -1145,7 +1157,10 @@ export class CoreNode extends EventEmitter {
   }
 
   protected onTextureLoaded: TextureLoadedEventHandler = (_, dimensions) => {
-    this.applyAutosizeDimensions(dimensions.w, dimensions.h);
+    const fallback = this.showingFallback;
+    if (fallback === false) {
+      this.applyAutosizeDimensions(dimensions.w, dimensions.h);
+    }
     this.refreshTextureCoords();
 
     this.textureLoaded = true;
@@ -1157,8 +1172,8 @@ export class CoreNode extends EventEmitter {
     this.stage.requestRender();
 
     // Any image reports, 1 px too (scene contract R4); a colour texture, a
-    // generated 1 x 1 with no load, does not.
-    if (this.texture?.type !== TextureType.color) {
+    // generated 1 x 1 with no load, does not, nor does a fallback.
+    if (fallback === false && this.texture?.type !== TextureType.color) {
       this.emit('loaded', {
         type: 'texture',
         dimensions,
@@ -1183,18 +1198,49 @@ export class CoreNode extends EventEmitter {
     this.updateTextureOwnership(false);
     this.setUpdateType(UpdateType.IsRenderable);
 
+    const texture = this.texture;
     if (
-      this.texture !== null &&
-      this.texture.retryCount > this.texture.maxRetryCount
+      this.showingFallback === false &&
+      texture !== null &&
+      texture.retryCount > texture.maxRetryCount
     ) {
       this.emit('failed', {
         type: 'texture',
         error,
       } satisfies NodeTextureFailedPayload);
+      // A listener that wrote another src or texture has moved on: the
+      // fallback belongs to the src that failed.
+      if (this.texture === texture) {
+        this.showFallback();
+      }
     }
   };
 
+  /**
+   * `src` failed for good: show `fallbackSrc` in its place (R6), silently.
+   * `props.src` stays, so the same `src` written again is no change.
+   */
+  private showFallback(): void {
+    const props = this.props;
+    const fallback = props.fallbackSrc;
+    if (
+      fallback === undefined ||
+      fallback === null ||
+      fallback === '' ||
+      fallback === props.src
+    ) {
+      return;
+    }
+    this.texture = this.stage.txManager.createTexture('ImageTexture', {
+      src: fallback,
+      w: props.w,
+      h: props.h,
+    });
+    this.showingFallback = true;
+  }
+
   private onTextureFreed: TextureFreedEventHandler = () => {
+    const fallback = this.showingFallback;
     // immediately set isRenderable to false, so that we handle the error
     // without waiting for the next frame loop. With a placeholder set, the
     // same frame's update pass recomputes this to true and renders the
@@ -1205,9 +1251,11 @@ export class CoreNode extends EventEmitter {
     this.updateTextureOwnership(false);
     this.setUpdateType(UpdateType.IsRenderable);
 
-    this.emit('freed', {
-      type: 'texture',
-    } satisfies NodeTextureFreedPayload);
+    if (fallback === false) {
+      this.emit('freed', {
+        type: 'texture',
+      } satisfies NodeTextureFreedPayload);
+    }
   };
   //#endregion Textures
 
@@ -2867,6 +2915,14 @@ export class CoreNode extends EventEmitter {
     return this.props.src;
   }
 
+  get fallbackSrc(): string | null {
+    return this.props.fallbackSrc ?? null;
+  }
+
+  set fallbackSrc(value: string | null | undefined) {
+    this.props.fallbackSrc = value || null;
+  }
+
   set src(imageUrl: string | Blob | ImageData | null) {
     if (this.props.src === imageUrl) {
       return;
@@ -2973,6 +3029,7 @@ export class CoreNode extends EventEmitter {
     if (oldTexture) {
       this.unloadTexture();
     }
+    this.showingFallback = false;
 
     this.textureCoords = undefined;
     this.props.texture = value;

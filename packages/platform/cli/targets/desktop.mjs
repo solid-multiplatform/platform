@@ -9,6 +9,26 @@ import { buildTarget, commonChecks, missing, ok } from '../target-helpers.mjs';
 
 /** @typedef {import('../types.d.ts').TargetContext} TargetContext */
 
+/**
+ * The runtime's flags for the config's window, in layout units: a size
+ * (1280 x 720 for a side not given) and a minimum (0, none, for a side not
+ * given). Nothing when the config has no window.
+ * @param {import('../config.d.ts').DesktopWindowConfig | undefined} window
+ * @returns {string[]}
+ */
+function windowFlags(window) {
+  if (window === undefined) return [];
+  const { width, height, minWidth, minHeight } = window;
+  return [
+    ...(width === undefined && height === undefined
+      ? []
+      : [`--window-size=${width ?? 1280}x${height ?? 720}`]),
+    ...(minWidth === undefined && minHeight === undefined
+      ? []
+      : [`--min-window-size=${minWidth ?? 0}x${minHeight ?? 0}`]),
+  ];
+}
+
 /** The host package's runtime module, when the app (or this checkout) has it.
  * @param {string} root
  */
@@ -83,7 +103,13 @@ export default {
     const titleBar = ctx.config.desktop?.titleBar;
     const result = ctx.exec(
       process.execPath,
-      [cli, 'run', out, ...(titleBar ? [`--title-bar=${titleBar}`] : [])],
+      [
+        cli,
+        'run',
+        out,
+        ...(titleBar ? [`--title-bar=${titleBar}`] : []),
+        ...windowFlags(ctx.config.desktop?.window),
+      ],
       {
         cwd: path.join(ctx.root, 'targets/desktop/work'),
         stdio: 'inherit',
@@ -119,6 +145,7 @@ export default {
         ...(config.desktop?.titleBar
           ? [`--title-bar=${config.desktop.titleBar}`]
           : []),
+        ...windowFlags(config.desktop?.window),
       ],
       { cwd: work, stdio: 'inherit' },
     );

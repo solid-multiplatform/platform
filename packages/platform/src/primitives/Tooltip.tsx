@@ -6,6 +6,7 @@ import {
   type JSX,
 } from 'solid-js';
 import type { Rect } from '../sdk/input.js';
+import { useThemeAccessor } from '../sdk/theme.jsx';
 import { Portal } from './portal.jsx';
 import { OVERLAY_GAP, overlayRoom } from './utils/overlayRoom.js';
 
@@ -81,6 +82,7 @@ export interface TooltipProps {
   /** Bounds of the control the tooltip describes. */
   anchor: Rect | (() => Rect);
   placement?: 'top' | 'bottom';
+  /** The widest the tooltip grows. A menu's width when omitted. */
   width?: number;
   children?: JSX.Element;
 }
@@ -95,6 +97,9 @@ export interface TooltipProps {
  * the hint cannot become the focused element or swallow a click.
  */
 export function Tooltip(props: TooltipProps): JSX.Element {
+  // The tooltip is drawn at the window's origin: its sizes are in window
+  // units.
+  const theme = useThemeAccessor('window');
   const visible = () =>
     typeof props.visible === 'function' ? props.visible() : props.visible;
   // Placed in the safe room (the viewport less the safe area and the
@@ -104,8 +109,14 @@ export function Tooltip(props: TooltipProps): JSX.Element {
     const a =
       typeof props.anchor === 'function' ? props.anchor() : props.anchor;
     const room = overlayRoom();
-    const width = Math.min(props.width ?? 320, room.width);
-    const height = Math.min(38, room.height);
+    const width = Math.min(
+      props.width ?? theme().metrics.menuWidth,
+      room.width,
+    );
+    const height = Math.min(
+      theme().typography.label + 2 * theme().spacing(2),
+      room.height,
+    );
     const gap = OVERLAY_GAP;
     const bottom = room.y + room.height;
     const above = a.y - gap - room.y;
@@ -124,14 +135,21 @@ export function Tooltip(props: TooltipProps): JSX.Element {
   return (
     <Show when={visible()}>
       <Portal>
+        {/* Drawn in the theme's text and background colours swapped, as
+            Material's plain tooltip is: it stands out from any surface. */}
         <view
           {...rect()}
           skipFocus
-          color={0x0b1118f2}
+          color={theme().colors.text}
           role="tooltip"
           ariaLabel={props.label}
         >
-          <text x={12} y={10} fontSize={18} color={0xf2f6faff}>
+          <text
+            x={theme().spacing(3)}
+            y={theme().spacing(2)}
+            fontSize={theme().typography.label}
+            color={theme().colors.background}
+          >
             {props.label}
           </text>
           {props.children}

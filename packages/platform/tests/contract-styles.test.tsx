@@ -11,6 +11,7 @@ import * as v from 'vitest';
 import * as s from 'solid-js';
 import * as lng from '@solid-multiplatform/platform';
 import { renderer } from './setup.js';
+import { motion } from '../src/sdk/motion.js';
 
 const RED = 0xff0000ff;
 const BLUE = 0x0000ffff;
@@ -534,11 +535,9 @@ v.describe('contract: transition', () => {
       v.expect(animate).toHaveBeenCalledTimes(2);
       v.expect(animate.mock.calls[0]!.slice(0, 2)).toEqual(['x', 100]);
       v.expect(animate.mock.calls[1]!.slice(0, 2)).toEqual(['alpha', 0.5]);
-      // Settings are the node's animationSettings, which default to
-      // Config.animationSettings (passed, or resolved inside animate()).
-      v.expect(animate.mock.calls[0]![2]).toEqual(
-        lng.Config.animationSettings,
-      );
+      // Settings are the node's animationSettings, which default to the
+      // platform's standard motion token.
+      v.expect(animate.mock.calls[0]![2]).toBe(motion().standard);
       await settle(() => {
         v.expect(node.x).toBe(100);
         v.expect(node.alpha).toBe(0.5);
@@ -560,9 +559,7 @@ v.describe('contract: transition', () => {
       v.expect(node.y).toBe(0);
       v.expect(animate).toHaveBeenCalledTimes(1);
       v.expect(animate.mock.calls[0]!.slice(0, 2)).toEqual(['y', 80]);
-      v.expect(animate.mock.calls[0]![2]).toEqual(
-        lng.Config.animationSettings,
-      );
+      v.expect(animate.mock.calls[0]![2]).toBe(motion().standard);
       await settle(() => v.expect(node.y).toBe(80));
       dispose();
     },

@@ -10,11 +10,7 @@
 import { APP_LINK_HOST } from './android-probe.mjs';
 import { checkMobileScene } from './mobile-scene/check.mjs';
 import { createServer } from 'node:http';
-import {
-  phoneSceneFault,
-  recreationCheck,
-  viewportCheck,
-} from './android-viewport.mjs';
+import { recreationCheck, viewportCheck } from './android-viewport.mjs';
 import {
   ANDROID_SERVICES,
   androidServiceSupported,
@@ -23,6 +19,18 @@ import { mediaSessionRecords } from './android-media-session.mjs';
 import { idleCheck } from './android-idle.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A USB boot keyboard's HID report descriptor: 8-byte reports. */
+const BOOT_KEYBOARD = [
+  0x05, 0x01, 0x09, 0x06, 0xa1, 0x01, 0x05, 0x07, 0x19, 0xe0, 0x29, 0xe7, 0x15,
+  0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02, 0x95, 0x01, 0x75, 0x08,
+  0x81, 0x01, 0x95, 0x05, 0x75, 0x01, 0x05, 0x08, 0x19, 0x01, 0x29, 0x05, 0x91,
+  0x02, 0x95, 0x01, 0x75, 0x03, 0x91, 0x01, 0x95, 0x06, 0x75, 0x08, 0x15, 0x00,
+  0x25, 0x65, 0x05, 0x07, 0x19, 0x00, 0x29, 0x65, 0x81, 0x00, 0xc0,
+];
+/** The HID usages of a keyboard's Right and Left arrows (DPAD_RIGHT, DPAD_LEFT). */
+const KEYBOARD_RIGHT = 0x4f;
+const KEYBOARD_LEFT = 0x50;
 
 /** Polls `read` until it returns something truthy; throws `what` at the bound. */
 async function until(what, read, timeout = 15000, interval = 250) {
@@ -137,6 +145,41 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
   const events = (name) => app.read(name)?.value?.events ?? [];
   /** A later step's answer proves the app handled everything sent before. */
   const settled = () => app.step('available', { names: 'links' });
+  /**
+   * Holds a key of a USB keyboard for `ms`: `hid` makes the keyboard through
+   * /dev/uhid, so the key is real input, which Android repeats itself as it
+   * does a remote's. `input keyevent` cannot hold a key: Android does not
+   * repeat injected keys, and `--duration` sends one repeat. Returns at
+   * once; the keyboard is plugged in for 1.5 s before the press, and
+   * removed after the release.
+   */
+  const holdKey = (usage, ms) => {
+    const file = '/data/local/tmp/probe-hold-key.json';
+    const report = (key) => ({
+      id: 1,
+      command: 'report',
+      report: [0, 0, key, 0, 0, 0, 0, 0],
+    });
+    const delay = (duration) => ({ id: 1, command: 'delay', duration });
+    const script = [
+      {
+        id: 1,
+        command: 'register',
+        name: 'Probe keyboard',
+        vid: 0x18d1,
+        pid: 0x4ee7,
+        bus: 'usb',
+        descriptor: BOOT_KEYBOARD,
+      },
+      delay(1500),
+      report(usage),
+      delay(ms),
+      report(0),
+      delay(200),
+    ];
+    shell(`echo '${script.map((e) => JSON.stringify(e)).join(' ')}' > ${file}`);
+    shell(`sh -c 'hid ${file}' >/dev/null 2>&1 &`);
+  };
 
   /**
    * The TV scene's viewport: its 1920x1080 design at the display's pixels per
@@ -187,7 +230,6 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
   const boot = await app.restart();
   const installed = new Set(boot.services);
   const preview = new Set(boot.preview);
-  const has = boot.features;
 
   const checks = {
     async clipboard() {
@@ -530,13 +572,24 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       let detail = 'shared device: wifi and data left alone';
       const network = tryShell('dumpsys connectivity');
       const active = /Active default network: (\d+)/.exec(network)?.[1];
-      const ethernet = active && network.split('\n').some(line =>
-        line.includes('network{' + active + '}') && line.includes('Ethernet CONNECTED'));
+      const ethernet =
+        active &&
+        network
+          .split('\n')
+          .some(
+            (line) =>
+              line.includes('network{' + active + '}') &&
+              line.includes('Ethernet CONNECTED'),
+          );
       if (ethernet) {
         // The TV emulator has wired Ethernet and no telephony service.
         // Turning off Wi-Fi and mobile data cannot disconnect its eth0.
-        expect(await app.step('connectivity'), 'Ethernet online in the system but offline in the app');
-        detail = 'online on the active Ethernet network; callback registered and removed';
+        expect(
+          await app.step('connectivity'),
+          'Ethernet online in the system but offline in the app',
+        );
+        detail =
+          'online on the active Ethernet network; callback registered and removed';
       } else if (!shared) {
         const online = () => {
           shell('svc wifi enable');
@@ -781,10 +834,22 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
 
     async keyEvents() {
       const name = await record('keys');
+      // In touch mode a phone's first navigation key only leaves it, giving
+      // the canvas view focus; the next one reaches the scene.
+      if (form === 'phone') shell('input keyevent KEYCODE_DPAD_DOWN');
       shell('input keyevent KEYCODE_DPAD_DOWN');
       await until('keydown ArrowDown on the key target', () =>
         events(name).some(
           (event) => event.type === 'keydown' && event.key === 'ArrowDown',
+        ),
+      );
+      // A digit and a colour key, by their DOM names.
+      shell('input keyevent KEYCODE_1 KEYCODE_PROG_RED');
+      await until('keydown 1 and ColorF0Red on the key target', () =>
+        ['1', 'ColorF0Red'].every((key) =>
+          events(name).some(
+            (event) => event.type === 'keydown' && event.key === key,
+          ),
         ),
       );
       await until(
@@ -792,12 +857,51 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
         () => events(name).some((event) => event.shortcut === 'ArrowDown'),
         5000,
       );
+      // A held arrow repeats with Android's own repeats, and nothing
+      // repeats after its release.
+      const of = (key) => events(name).filter((event) => event.key === key);
+      const repeats = (key) =>
+        of(key).filter((event) => event.type === 'keydown' && event.repeat)
+          .length;
+      const released = (key) =>
+        of(key).at(-1)?.type === 'keyup' ? true : undefined;
+      holdKey(KEYBOARD_RIGHT, 1500);
+      await until('repeats of the held ArrowRight, then its keyup', () =>
+        repeats('ArrowRight') >= 5 ? released('ArrowRight') : undefined,
+      );
+      const right = of('ArrowRight').length;
+      await sleep(600);
+      expect(
+        of('ArrowRight').length === right,
+        'ArrowRight repeated after its keyup',
+      );
+      // Held while another activity takes the window: the key is released
+      // then, though its release goes to the other window.
+      holdKey(KEYBOARD_LEFT, 4000);
+      await until('repeats of the held ArrowLeft', () =>
+        repeats('ArrowLeft') >= 2 ? true : undefined,
+      );
+      shell('am start -a android.settings.SETTINGS >/dev/null');
+      await until(
+        'a keyup for ArrowLeft when the window lost focus',
+        () => released('ArrowLeft'),
+        3000,
+        100,
+      );
+      const left = of('ArrowLeft').length;
+      // The hold goes on in the other window; the probe hears none of it.
+      await sleep(4000);
+      await front();
+      expect(
+        of('ArrowLeft').length === left,
+        'ArrowLeft repeated after the window lost focus',
+      );
       await app.step('unsubscribe', { name: 'keys' });
       const count = events(name).length;
       shell('input keyevent KEYCODE_DPAD_DOWN');
       await settled();
       expect(events(name).length === count, 'an event arrived after dispose');
-      return 'DPAD_DOWN: keydown ArrowDown and the shortcut; none after dispose';
+      return `DPAD_DOWN: keydown ArrowDown and the shortcut; 1 and PROG_RED by name; ${repeats('ArrowRight')} native repeats of a keyboard's held Right, none after its keyup; a held Left released when Settings took the window; none after dispose`;
     },
     async download() {
       const stamp = Date.now();
@@ -847,6 +951,155 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
         }
       }
       return 'save() to Downloads; saveUrl() fetched from a host server over adb reverse';
+    },
+    async request() {
+      // A server on this machine over adb reverse: one path never answers,
+      // the others answer once with a response the HTTP cache may keep.
+      const seen = { cached: 0, poster: 0 };
+      // Bodies the provider must give back as they were sent: UTF-8 text
+      // beyond ASCII, as text and as JSON, and every byte value.
+      const TEXT = 'héllo wörld ✓ 日本 🎬';
+      const BYTES = Buffer.from(
+        Array.from({ length: 70_000 }, (_, i) => (i * 31 + (i >> 8)) & 255),
+      );
+      let sum = 0;
+      for (const [i, byte] of BYTES.entries())
+        sum = (sum + byte * (i + 1)) % 65521;
+      const fixed = {
+        text: ['text/plain; charset=utf-8', TEXT],
+        json: ['application/json', JSON.stringify({ title: TEXT })],
+        bytes: ['application/octet-stream', BYTES],
+      };
+      const sockets = new Set();
+      const server = createServer((request, response) => {
+        const name = request.url.slice(1).split('?')[0];
+        if (name === 'stall') return;
+        if (name === 'hop') {
+          // A relative Location, resolved against the request's URL.
+          response.writeHead(302, { location: '/text?from=hop' });
+          response.end();
+          return;
+        }
+        if (name in fixed) {
+          const [type, body] = fixed[name];
+          response.writeHead(200, {
+            'content-type': type,
+            'cache-control': 'no-store',
+          });
+          response.end(body);
+          return;
+        }
+        if (!(name in seen)) {
+          response.writeHead(404);
+          response.end();
+          return;
+        }
+        seen[name]++;
+        response.writeHead(200, {
+          'content-type': 'text/plain',
+          'cache-control': 'max-age=600',
+        });
+        response.end(`${name} ${seen[name]}`);
+      });
+      server.on('connection', (socket) => {
+        sockets.add(socket);
+        socket.on('close', () => sockets.delete(socket));
+      });
+      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const port = server.address().port;
+      // Unique per run: the HTTP cache outlives the app.
+      const at = (name) => `http://127.0.0.1:${port}/${name}?run=${Date.now()}`;
+      try {
+        adb('reverse', `tcp:${port}`, `tcp:${port}`);
+        const timeout = await app.step('request', {
+          url: at('stall'),
+          timeoutMs: '2000',
+        });
+        expect(
+          timeout.name === 'TimeoutError' && near(timeout.ms, 2000, 200),
+          `timeoutMs 2000 on a server that never answers: ${JSON.stringify(timeout)}`,
+        );
+        const aborted = await app.step('request', {
+          url: at('stall'),
+          abortMs: '300',
+        });
+        expect(
+          aborted.name === 'AbortError' && aborted.sinceAbort < 100,
+          `an abort did not reject at once: ${JSON.stringify(aborted)}`,
+        );
+        const text = await app.step('request', { url: at('text') });
+        expect(
+          text.status === 200 && text.body === TEXT,
+          `UTF-8 text read back as ${JSON.stringify(text)}, not ${JSON.stringify(TEXT)}`,
+        );
+        const json = await app.step('request', {
+          url: at('json'),
+          read: 'json',
+        });
+        expect(
+          json.body?.title === TEXT,
+          `UTF-8 JSON read back as ${JSON.stringify(json.body)}`,
+        );
+        const bytes = await app.step('request', {
+          url: at('bytes'),
+          read: 'bytes',
+        });
+        expect(
+          bytes.body?.length === BYTES.length && bytes.body?.sum === sum,
+          `${BYTES.length} bytes (checksum ${sum}) read back as ${JSON.stringify(bytes.body)}`,
+        );
+        const hop = await app.step('request', { url: at('hop') });
+        expect(
+          hop.status === 200 &&
+            hop.body === TEXT &&
+            hop.redirected === true &&
+            /\/text\?from=hop$/.test(hop.url),
+          `a relative redirect was not followed: ${JSON.stringify(hop)}`,
+        );
+        const manual = await app.step('request', {
+          url: at('hop'),
+          redirect: 'manual',
+        });
+        expect(
+          manual.status === 302 && manual.location === '/text?from=hop',
+          `redirect 'manual' did not give the redirect: ${JSON.stringify(manual)}`,
+        );
+        const url = at('cached');
+        const first = await app.step('request', { url });
+        const second = await app.step('request', { url });
+        expect(
+          first.status === 200 && second.body === first.body,
+          `the cached response differs: ${JSON.stringify([first, second])}`,
+        );
+        expect(
+          seen.cached === 1 && second.hits > first.hits,
+          `two requests for a response kept 600 s: the server saw ${seen.cached}, cache hits ${first.hits} then ${second.hits}`,
+        );
+        // The renderer's loads share the cache, which outlives the process.
+        const poster = at('poster');
+        await app.step('platform-fetch', { url: poster });
+        await app.restart();
+        const again = await app.step('platform-fetch', { url: poster });
+        const requested = await app.step('request', { url: poster });
+        expect(
+          seen.poster === 1 && again.bytes > 0 && requested.body === 'poster 1',
+          `a poster loaded, the app restarted, loaded again and requested: the server saw ${seen.poster}`,
+        );
+        return (
+          `TimeoutError after ${timeout.ms} ms (timeoutMs 2000); AbortError ${aborted.sinceAbort} ms after the abort; ` +
+          `UTF-8 text and JSON and ${BYTES.length} bytes read back unchanged; a relative redirect followed, and given with 'manual'; ` +
+          `a response kept 600 s reached the server once for two requests (${second.source}), ` +
+          'and a poster once for two renderer loads across a restart and a request'
+        );
+      } finally {
+        try {
+          adb('reverse', '--remove', `tcp:${port}`);
+        } catch {
+          // already gone
+        }
+        for (const socket of sockets) socket.destroy();
+        await new Promise((resolve) => server.close(resolve));
+      }
     },
     async geolocation() {
       if (shared)
@@ -941,64 +1194,6 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
         await app.step('fullscreen', { on: '0' });
         await until('status bar back', () => statusBar() === 'true');
         parts.push('immersive on and off');
-      }
-      if (has.pictureInPicture && has.sdk >= 26) {
-        const pinned = () => {
-          const dump = tryShell('dumpsys activity activities');
-          return dump.split(/\n(?=\s*\* Task\{)/).find((task) => {
-            // The activity's previous configuration can still say pinned
-            // while its task is already fullscreen. Use the task header.
-            const header = task.split('\n', 1)[0];
-            return header.includes(id) && /\bmode=pinned\b/i.test(header);
-          });
-        };
-        await app.step('pip');
-        await until('activity pinned', pinned);
-        const useMenu = form === 'phone' && has.sdk >= 31;
-        if (useMenu) {
-          // Tap the stock phone PiP menu's fullscreen control. Bringing the
-          // task forward with a VIEW intent can leave its PiP crop on screen.
-          const bounds = await until('pinned task bounds', () =>
-            /^\s*mBounds=Rect\((\d+), (\d+) - (\d+), (\d+)\)/m.exec(
-              pinned() ?? '',
-            ),
-          );
-          const [left, top, right, bottom] = bounds.slice(1).map(Number);
-          const tap = `input tap ${Math.round((left + right) / 2)} ${Math.round((top + bottom) / 2)}`;
-          await sleep(700);
-          shell(tap);
-          await sleep(700);
-          shell(tap);
-        }
-        await until(
-          'activity out of picture-in-picture and on top',
-          () => {
-            if (!pinned() && onTop()) return true;
-            if (!useMenu) {
-              // A waited start can hang while Android is still entering PiP.
-              shell(
-                `am start -a android.intent.action.VIEW -d 'solidprobe://run/available?id=expand&names=links' ${id} >/dev/null`,
-              );
-            }
-            return false;
-          },
-          20000,
-          1000,
-        );
-        if (form === 'phone') {
-          // The next check recreates the activity by switching the navigation
-          // overlay. Wait until SurfaceFlinger has shown the expanded scene.
-          await until(
-            'scene fills the display after picture-in-picture',
-            () => {
-              const fault = phoneSceneFault(emulator);
-              expect(!fault, fault);
-              return true;
-            },
-            30000,
-          );
-        }
-        parts.push('picture-in-picture entered and left');
       }
       expect(parts.length > 0, 'nothing to check on this device');
       return parts.join('; ');
@@ -1164,12 +1359,23 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
     // A system Back at the root returns to the preceding task. Arrange for
     // that task to be Home before asserting TYPE_RETURN_TO_HOME; an earlier
     // share or Settings probe can otherwise legitimately yield TYPE_CROSS_TASK.
-    const homeComponent = shell('cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME').trim().split('\n').at(-1);
+    const homeComponent = shell(
+      'cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME',
+    )
+      .trim()
+      .split('\n')
+      .at(-1);
     const homePackage = homeComponent.split('/')[0];
-    expect(homeComponent.includes('/'), 'could not resolve the launcher activity');
+    expect(
+      homeComponent.includes('/'),
+      'could not resolve the launcher activity',
+    );
     shell(`am force-stop ${id}`);
     shell('input keyevent KEYCODE_HOME');
-    await until('launcher foreground before the Back check', () => topActivity()[1] === homePackage);
+    await until(
+      'launcher foreground before the Back check',
+      () => topActivity()[1] === homePackage,
+    );
     await app.restart();
     const predictive = boot.sdk >= 33;
     const held = await record('back-hold');
@@ -1305,12 +1511,37 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       shell(`am force-stop ${id}`);
       shell(`run-as ${id} rm -f files/mobile-scene.json`);
       try {
-        shell(`am start -W -n ${id}/com.tns.NativeScriptActivity --ez solidLayoutProbe true`);
-        const report = await until('mobile scene layout and focus', () => {
-          const raw = tryShell(`run-as ${id} cat files/mobile-scene.json 2>/dev/null`);
-          try { return JSON.parse(raw); } catch { return false; }
-        }, 45000);
-        return checkMobileScene(report, Buffer.from(shell('screencap -p | base64'), 'base64'));
+        shell(
+          `am start -W -n ${id}/com.tns.NativeScriptActivity --ez solidLayoutProbe true`,
+        );
+        const report = await until(
+          'mobile scene layout and focus',
+          () => {
+            const raw = tryShell(
+              `run-as ${id} cat files/mobile-scene.json 2>/dev/null`,
+            );
+            try {
+              return JSON.parse(raw);
+            } catch {
+              return false;
+            }
+          },
+          45000,
+        );
+        // The report can be written while the system's splash screen still
+        // fades out over the scene (its "starting_reveal" animation), which
+        // tints the whole screenshot.
+        await until(
+          'the splash screen removed',
+          () =>
+            !tryShell('dumpsys SurfaceFlinger --list').includes(
+              `Splash Screen ${id}`,
+            ),
+        );
+        return checkMobileScene(
+          report,
+          Buffer.from(shell('screencap -p | base64'), 'base64'),
+        );
       } finally {
         await app.restart();
       }

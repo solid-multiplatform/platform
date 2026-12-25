@@ -90,18 +90,12 @@ export function runNativeApp(
     let dispose;
     let renderer;
     let disposeRenderer;
-    let surfaceLost = false;
-    const lost = () => {
-      surfaceLost = true;
-    };
-    const restored = () => {
-      // NativeScript sends surfaceResize after reattaching EGL to the holder.
-      // An idle renderer still owes a frame for the replacement buffer.
-      if (surfaceLost) {
-        surfaceLost = false;
-        renderer?.requestRender?.();
-      }
-    };
+    // The plugin sends surfaceResize after reattaching EGL to a new Surface
+    // and after any change of the canvas's size. Either way the buffers are
+    // new and hold nothing: an idle renderer owes them one frame (a paused
+    // one draws it when it resumes). A resize the renderer made has asked
+    // for that frame already; asking again is the same frame.
+    const resized = () => renderer?.requestRender?.();
     const stop = () => {
       if (!active) return;
       active = false;
@@ -109,10 +103,7 @@ export function runNativeApp(
       Application.off('exit', stop);
       canvas.off('ready', ready);
       lifecycle?.unbind();
-      if (android) {
-        canvas.off('surfaceDestroyed', lost);
-        canvas.off('surfaceResize', restored);
-      }
+      if (android) canvas.off('surfaceResize', resized);
       try {
         dispose?.();
       } finally {
@@ -132,7 +123,9 @@ export function runNativeApp(
       bindCanvas(canvas);
       platform.Config.preventDefaultOnHandledKeys = true;
       platform.setCapabilities(target);
-      const bridge = new KeyBridge();
+      // Android repeats a held key itself: the host raises those repeats
+      // (input.mjs), and the bridge runs no repeat timer of its own.
+      const bridge = new KeyBridge(android ? { repeatDelay: 0 } : undefined);
       const history = suppliedHistory ?? createMemoryHistory();
       const exit = android
         ? () => {
@@ -148,10 +141,7 @@ export function runNativeApp(
       );
       binding = bindDevice(canvas, bridge, platform, root, history, back);
       lifecycle = bindLifecycle(() => renderer, bridge, Application);
-      if (android) {
-        canvas.on('surfaceDestroyed', lost);
-        canvas.on('surfaceResize', restored);
-      }
+      if (android) canvas.on('surfaceResize', resized);
       const app = await loadApp({
         target,
         root,

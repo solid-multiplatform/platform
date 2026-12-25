@@ -34,10 +34,12 @@
 // feature-matrix verifies on android, android-tv: share, deviceInfo, memory, display
 // feature-matrix verifies on android, android-tv: keepAwake, openExternal, locale
 // feature-matrix verifies on android, android-tv: colorScheme, audio, mediaSession
+// feature-matrix verifies on android, android-tv: keyEvents
 // feature-matrix verifies on android, android-tv: mediaCapabilities, download, fileSystem
 // feature-matrix verifies on android: battery, geolocation, sensors, haptics, orientation
 // feature-matrix verifies on android: systemBars, notifications, fullscreen, maps
 // feature-matrix verifies on android: contacts, calendar
+// feature-matrix verifies on android, android-tv: request
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   cpSync,

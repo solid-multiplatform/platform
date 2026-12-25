@@ -26,6 +26,7 @@ import { ShaderHandle } from './shader-handle.js';
 import { planDecor, reportGap, toRokuColor } from './effects.js';
 import type { DecorLayer } from './effects.js';
 import type { EffectEntry } from './effect-cache.js';
+import type { MotionKey, NodeMotion } from './motion/channel.js';
 import type { Face } from './fonts.js';
 import { layoutText, TextAlign, TextContain, TextLayoutResult, VerticalAlign, WordBreak } from './text-layout.js';
 
@@ -144,9 +145,10 @@ export class RokuNode extends Events {
   private _imageUri = '';
   /** True while writePoster has the PosterImage load: a load it finds done is drawn by that same write. */
   private _posterWrite = false;
-  /** The node is a SolidMotionGroup, fixed when it is made: the host runs its x, y and alpha natively. */
+  /** The node is a SolidMotionGroup, fixed when it is made: the render thread can run its x, y and alpha. */
   readonly nativeMotionRoot: boolean;
-  nativeMotionOwned?: Set<string>;
+  /** Its channels on the device, from its first native run on (motion/channel.ts). */
+  motion: NodeMotion | null = null;
 
   private _src = '';
   private _undecodable = false;
@@ -189,11 +191,12 @@ export class RokuNode extends Events {
     this.renderer = renderer;
     this.stage = renderer;
     this._isText = text;
+    renderer.liveNodes++;
     // A motion root is a `SolidMotionGroup`: the component owns one
     // SceneGraph Animation per axis and copies the animated float into
     // `translation`/`opacity` on the render thread. Nodes are motion roots
-    // only when the host can run native animations.
-    this.nativeMotionRoot = !existingRoot && !!this.renderer.host?.createNativeAnimation;
+    // only when the host registered the component.
+    this.nativeMotionRoot = !existingRoot && this.renderer.nativeMotion !== null;
     this.dom = existingRoot || createElement(this.nativeMotionRoot ? 'SolidMotionGroup' : 'group');
     // The component's interpolators address the group by id.
     if (this.nativeMotionRoot) setProp(this.dom, 'id', 's' + this.uid);
@@ -383,10 +386,18 @@ export class RokuNode extends Events {
 
   // ---- geometry / appearance -------------------------------------------
 
-  get x() { return this._x; }
-  set x(v: number) { if (v !== this._x) { this._x = num(v, 0); this.markTransform("position"); } }
-  get y() { return this._y; }
-  set y(v: number) { if (v !== this._y) { this._y = num(v, 0); this.markTransform("position"); } }
+  // x, y and alpha read the presentation while the render thread runs them
+  // (motion/channel.ts); a write then is read back and not sent (R2).
+  get x() { return this.motion !== null && this.motion.x.leg !== undefined ? this.renderer.nativeMotion!.read(this, 'x')! : this._x; }
+  set x(v: number) {
+    if (this.motion !== null) { this.writeMotion('x', num(v, 0)); return; }
+    if (v !== this._x) { this._x = num(v, 0); this.markTransform("position"); }
+  }
+  get y() { return this.motion !== null && this.motion.y.leg !== undefined ? this.renderer.nativeMotion!.read(this, 'y')! : this._y; }
+  set y(v: number) {
+    if (this.motion !== null) { this.writeMotion('y', num(v, 0)); return; }
+    if (v !== this._y) { this._y = num(v, 0); this.markTransform("position"); }
+  }
   // A text node's size is its laid-out text; writing w or h bounds the layout
   // (maxWidth, maxHeight), as on WebGL.
   get w() { return this._isText ? this.textLayout().width : this._w; }
@@ -412,9 +423,14 @@ export class RokuNode extends Events {
   get boxW() { return this._isText ? this.textLayout().boxW : this._w; }
   get boxH() { return this._isText ? this.textLayout().boxH : this._h; }
 
-  get alpha() { return this._alpha; }
-  set alpha(v: number) { this._alpha = Math.max(0, Math.min(1, num(v, 1))); this.markTransform("alpha"); }
-  get visible() { return this._alpha > 0; }
+  get alpha() { return this.motion !== null && this.motion.alpha.leg !== undefined ? this.renderer.nativeMotion!.read(this, 'alpha')! : this._alpha; }
+  set alpha(v: number) {
+    const value = Math.max(0, Math.min(1, num(v, 1)));
+    if (this.motion !== null) { this.writeMotion('alpha', value); return; }
+    this._alpha = value;
+    this.markTransform("alpha");
+  }
+  get visible() { return this.alpha > 0; }
   set visible(v: boolean) { this.alpha = v ? 1 : 0; }
 
   private recomputeCorners() {
@@ -524,11 +540,83 @@ export class RokuNode extends Events {
     this._worldEpoch = geometryEpoch;
   }
 
-  get absX(): number { this.updateWorld(); return this._worldX; }
-  get absY(): number { this.updateWorld(); return this._worldY; }
+  // While a run is attached anywhere, positions are the presentation: the
+  // world cache holds models.
+  get absX(): number {
+    if (this.renderer.nativeMotion !== null && this.renderer.nativeMotion.attached > 0) return this.presentedX();
+    this.updateWorld();
+    return this._worldX;
+  }
+  get absY(): number {
+    if (this.renderer.nativeMotion !== null && this.renderer.nativeMotion.attached > 0) return this.presentedY();
+    this.updateWorld();
+    return this._worldY;
+  }
+
+  private presentedX(): number {
+    const parent = this._parent;
+    const width = this.boxW;
+    const x = this.x;
+    const local = parent && this.rtlResolved ? parent.boxW - x - width : x;
+    return (parent ? parent.presentedX() : 0) + local - this._mountX * width;
+  }
+
+  private presentedY(): number {
+    const parent = this._parent;
+    return (parent ? parent.presentedY() : 0) + this.y - this._mountY * this.boxH;
+  }
+
+  // ---- native motion (motion/channel.ts) ---------------------------------
+
+  /** A write of x, y or alpha on a node that has had a native run. */
+  private writeMotion(key: MotionKey, value: number) {
+    const c = this.motion![key];
+    // Nothing changes: no run, the device holds the model.
+    if (c.leg === undefined && !c.truth && value === this.motionModel(key)) return;
+    const held = this.renderer.nativeMotion!.write(this, key, value);
+    this.setMotionModel(key, value);
+    if (!held) this.markTransform(key === 'alpha' ? 'alpha' : 'position');
+  }
+
+  /** The model of x, y or alpha: what JS last set, not what is presented. */
+  motionModel(key: MotionKey): number {
+    return key === 'x' ? this._x : key === 'y' ? this._y : this._alpha;
+  }
+
+  /** Sets the model, writing nothing (the motion system decides what is sent). */
+  setMotionModel(key: MotionKey, value: number) {
+    if (key === 'alpha') {
+      this._alpha = value;
+      return;
+    }
+    if (key === 'x') this._x = value;
+    else this._y = value;
+    this._worldEpoch = -1;
+    geometryEpoch++;
+  }
+
+  /** The device field value of prop `key` at `value`: x and y through mount and RTL, as writeTransform maps them. */
+  mapped(key: MotionKey, value: number): number {
+    if (key === 'alpha') return value;
+    if (key === 'y') return value - this._mountY * this.boxH;
+    const width = this.boxW;
+    const local = this.rtlResolved && this._parent ? this._parent.boxW - value - width : value;
+    return local - this._mountX * width;
+  }
+
+  /** What the flush last wrote to translation and opacity; NaN for what it never wrote. */
+  writtenTransform(): { x: number; y: number; alpha: number } {
+    const translation = this._writtenGroup.translation;
+    const opacity = this._writtenGroup.opacity;
+    return {
+      x: translation ? translation[0] : NaN,
+      y: translation ? translation[1] : NaN,
+      alpha: opacity === undefined ? NaN : opacity,
+    };
+  }
 
   get renderState(): number {
-    if (this._alpha <= 0) return 0;
+    if (this.alpha <= 0) return 0;
     const x = this.absX;
     const y = this.absY;
     const w = this.boxW;
@@ -881,26 +969,20 @@ export class RokuNode extends Events {
   }
 
   private writeTransform() {
-    let tx = this._x - this._mountX * this.boxW;
-    if (this.rtlResolved && this._parent) {
-      tx = this._parent.boxW - this._x - this.boxW - this._mountX * this.boxW;
-    }
-    const ty = this._y - this._mountY * this.boxH;
-    if (this.nativeMotionOwned?.has('x') || this.nativeMotionOwned?.has('y')) {
-      const previous = this._writtenGroup.translation;
-      if (!this.nativeMotionOwned.has('x') && (!previous || previous[0] !== tx))
-        setProp(this.dom, 'xRequest', { serial: -1, action: 'snap', to: tx });
-      if (!this.nativeMotionOwned.has('y') && (!previous || previous[1] !== ty))
-        setProp(this.dom, 'yRequest', { serial: -1, action: 'snap', to: ty });
-      this._writtenGroup.translation = [tx, ty];
-    } else this.writeGroupIf('translation', [tx, ty]);
+    const tx = this.mapped('x', this._x);
+    const ty = this.mapped('y', this._y);
+    // A node with native runs writes translation and opacity through its
+    // channels: a field under a run is the run's, and the other goes alone.
+    const motion = this.motion;
+    if (motion === null) this.writeGroupIf('translation', [tx, ty]);
+    else this.renderer.nativeMotion!.translate(this, motion, tx, ty);
     this.writeGroupIf('scale', [this._scaleX, this._scaleY]);
     this.writeGroupIf('rotation', this._rotation);
     this.writeGroupIf('scaleRotateCenter', [this._pivotX * this.boxW, this._pivotY * this.boxH]);
     // SceneGraph already multiplies a group's opacity into its children.
     // Writing the cumulative alpha here applied ancestor opacity twice.
-    if (this.nativeMotionOwned?.has('alpha')) this._writtenGroup.opacity = this._alpha;
-    else this.writeGroupIf('opacity', this._alpha);
+    if (motion === null) this.writeGroupIf('opacity', this._alpha);
+    else this.renderer.nativeMotion!.fade(this, motion, this._alpha);
   }
 
   private writeClip() {
@@ -1255,6 +1337,8 @@ export class RokuNode extends Events {
       this._effectDirty = false;
       this.writeDecor();
     }
+    // Its motion requests go out after these writes, at the end of the slice.
+    if (this.motion !== null) this.renderer.nativeMotion!.flushed(this);
   }
 
   // ---- animation --------------------------------------------------------
@@ -1296,23 +1380,6 @@ export class RokuNode extends Events {
   get animations() { return this._anims || new Map(); }
   setAnimationValue(name: string, value: any) { (this as any)[name] = value; }
 
-  /**
-   * Marks a property as driven by a SceneGraph animation on the render
-   * thread: the JS flush must not write it until the animation releases it,
-   * or the write would fight the interpolator. The other axis of a translation
-   * is snapped through its request field instead (see `writeTransform`).
-   */
-  holdNativeMotion(key: string) {
-    if (!this.nativeMotionOwned) this.nativeMotionOwned = new Set();
-    this.nativeMotionOwned.add(key);
-  }
-
-  /** Hands a property back to the JS flush, which writes its final value. */
-  releaseNativeMotion(key: string) {
-    if (!this.nativeMotionOwned?.delete(key)) return;
-    if (this.nativeMotionOwned.size === 0) this.nativeMotionOwned = undefined;
-    this.markTransform(key === 'alpha' ? 'alpha' : 'position');
-  }
   stopAnimation(name: string) {
     const animation = this.animation(name);
     if (animation) animation.stop();
@@ -1324,6 +1391,7 @@ export class RokuNode extends Events {
   destroy() {
     if (this._destroyed) return;
     this._destroyed = true;
+    this.renderer.liveNodes--;
     // Raw removals alone do not open the SDK transaction that commits them.
     setProp(this.dom, "visible", false);
     if (this.renderer.animator) this.renderer.animator.removeFor(this);

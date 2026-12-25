@@ -21,6 +21,8 @@ mod napi;
 mod network;
 #[cfg(all(feature = "notifications", target_os = "linux"))]
 mod notify;
+mod pacing;
+mod prefs;
 mod runtime;
 #[cfg(all(feature = "secure-storage", target_os = "linux"))]
 mod secrets;
@@ -38,8 +40,8 @@ use std::path::{Path, PathBuf};
 use std::process::exit;
 use std::ptr;
 
-const USAGE: &str = "usage: solid-desktop [--headless] [--first-frame-exit] [--title-bar=native|custom|hidden] <script.js | script.hbc> [argument...]
-       solid-desktop [--headless] [--first-frame-exit] [--title-bar=...] --script <script.js | script.hbc> [argument...]
+const USAGE: &str = "usage: solid-desktop [--headless] [--first-frame-exit] [--title-bar=native|custom|hidden] [--window-size=WxH] [--min-window-size=WxH] <script.js | script.hbc> [argument...]
+       solid-desktop [--headless] [--first-frame-exit] [--title-bar=...] [--window-size=WxH] [--min-window-size=WxH] --script <script.js | script.hbc> [argument...]
        solid-desktop --compile <script.js> <script.hbc>
        solid-desktop --version | --diagnostics [--title-bar=...]
 
@@ -50,8 +52,14 @@ screen and ends, for tests that must not leave a window open.
 
 --title-bar chooses the window's chrome at startup: native (the default) keeps
 the window system's decorations, custom and hidden create a borderless window
-whose scene draws its own. The packaging step writes the same setting to
-resources/app.json, which is read before SDL starts; an explicit flag wins.";
+whose scene draws its own. --window-size is the window's size as it opens
+(1280x720 by default) and --min-window-size the smallest it can be made (none
+by default), both in layout units, which the display's scale turns into
+pixels. The packaging step writes the same settings to resources/app.json,
+which is read before SDL starts; an explicit flag wins.";
+
+/// The commit this executable was built from (`build.rs`), or `unknown`.
+const COMMIT: &str = env!("SOLID_DESKTOP_COMMIT");
 
 /// Whether SDL is part of this executable or a library the system supplies.
 const SDL_LINKAGE: &str = if cfg!(feature = "static-sdl") { "static" } else { "dynamic" };
@@ -61,6 +69,7 @@ const SDL_LINKAGE: &str = if cfg!(feature = "static-sdl") { "static" } else { "d
 /// start here: nothing is initialised.
 unsafe fn diagnostics() -> ! {
     println!("solid-desktop {}", env!("CARGO_PKG_VERSION"));
+    println!("commit {COMMIT}");
     println!("target {}-{}", std::env::consts::OS, std::env::consts::ARCH);
     let version = SDL_GetVersion();
     println!("sdl {}.{}.{} {SDL_LINKAGE}", version / 1_000_000, version / 1000 % 1000, version % 1000);
@@ -131,9 +140,12 @@ fn packaged_script() -> Option<String> {
         .map(|path| path.to_string_lossy().into_owned())
 }
 
-/// `--title-bar=native|custom|hidden` (or the value as the next argument),
+/// The options that take a value, as `--name=value` or `--name value`.
+const VALUED: [&str; 3] = ["--title-bar", "--window-size", "--min-window-size"];
+
+/// The value of the last `--name=value` (or `--name value`) before `--`,
 /// wherever it stands in the command line.
-fn title_bar_argument(args: &[String]) -> Option<chrome::Mode> {
+fn option_value<'a>(args: &'a [String], name: &str, needs: &str) -> Option<&'a str> {
     let mut found = None;
     let mut index = 0;
     while index < args.len() {
@@ -141,32 +153,53 @@ fn title_bar_argument(args: &[String]) -> Option<chrome::Mode> {
         if arg == "--" {
             break;
         }
-        let value = match arg.strip_prefix("--title-bar=") {
-            Some(value) => value,
-            None if arg == "--title-bar" => {
-                index += 1;
-                args.get(index).map(String::as_str).unwrap_or_else(|| fail("--title-bar needs native, custom or hidden"))
-            }
-            None => {
-                index += 1;
-                continue;
-            }
-        };
-        let Some(mode) = chrome::Mode::parse(value) else {
-            fail(&format!("--title-bar: \"{value}\" is not native, custom or hidden"));
-        };
-        found = Some(mode);
+        if let Some(value) = arg.strip_prefix(name).and_then(|rest| rest.strip_prefix('=')) {
+            found = Some(value);
+        } else if arg == name {
+            index += 1;
+            found = Some(args.get(index).map(String::as_str).unwrap_or_else(|| fail(&format!("{name} needs {needs}"))));
+        }
         index += 1;
     }
     found
 }
 
-/// What the command line asks for: `(headless, first_frame_exit, script, the
-/// app's arguments, the title bar mode)`. A packaged app's script is its own,
-/// so every plain argument is the app's (a URL it was opened with); otherwise
+/// `--title-bar=native|custom|hidden`.
+fn title_bar_argument(args: &[String]) -> Option<chrome::Mode> {
+    let value = option_value(args, "--title-bar", "native, custom or hidden")?;
+    let Some(mode) = chrome::Mode::parse(value) else {
+        fail(&format!("--title-bar: \"{value}\" is not native, custom or hidden"));
+    };
+    Some(mode)
+}
+
+/// `--window-size=WxH` (each side from 1) or `--min-window-size=WxH` (from
+/// 0, which leaves that side free), in layout units.
+fn size_argument(args: &[String], name: &str, at_least: f64) -> Option<(f64, f64)> {
+    let value = option_value(args, name, "a size such as 1280x720")?;
+    let Some(size) = window::parse_size(value, at_least) else {
+        fail(&format!("{name}: \"{value}\" is not a size such as 1280x720 (each side from {at_least} to 65535)"));
+    };
+    Some(size)
+}
+
+/// What the command line asks for. A packaged app's script is its own, so
+/// every plain argument is the app's (a URL it was opened with); otherwise
 /// the first one names the script.
-fn command_line(args: Vec<String>) -> (bool, bool, String, Vec<String>, Option<chrome::Mode>) {
+struct CommandLine {
+    headless: bool,
+    first_frame_exit: bool,
+    script: String,
+    app_args: Vec<String>,
+    title_bar: Option<chrome::Mode>,
+    window_size: Option<(f64, f64)>,
+    min_window_size: Option<(f64, f64)>,
+}
+
+fn command_line(args: Vec<String>) -> CommandLine {
     let title_bar = title_bar_argument(&args);
+    let window_size = size_argument(&args, "--window-size", 1.0);
+    let min_window_size = size_argument(&args, "--min-window-size", 0.0);
     let (mut headless, mut first_frame_exit, mut script, mut rest) =
         (false, false, None, Vec::new());
     let mut args = args.into_iter().peekable();
@@ -174,11 +207,11 @@ fn command_line(args: Vec<String>) -> (bool, bool, String, Vec<String>, Option<c
         match arg.as_str() {
             "--headless" => headless = true,
             "--first-frame-exit" => first_frame_exit = true,
-            "--title-bar" => {
-                // The value was read (and checked) by title_bar_argument.
+            // The value was read (and checked) above.
+            flag if VALUED.contains(&flag) => {
                 args.next();
             }
-            _ if arg.starts_with("--title-bar=") => {}
+            flag if VALUED.iter().any(|name| flag.strip_prefix(name).is_some_and(|rest| rest.starts_with('='))) => {}
             "--script" => script = Some(args.next().unwrap_or_else(|| fail(USAGE))),
             "--" => rest.extend(&mut args),
             flag if flag.starts_with("--") => fail(USAGE),
@@ -191,7 +224,7 @@ fn command_line(args: Vec<String>) -> (bool, bool, String, Vec<String>, Option<c
         }
         rest.remove(0)
     });
-    (headless, first_frame_exit, script, rest, title_bar)
+    CommandLine { headless, first_frame_exit, script, app_args: rest, title_bar, window_size, min_window_size }
 }
 
 /// The first bytes of Hermes bytecode (its magic number, little-endian).
@@ -241,7 +274,7 @@ fn main() {
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["--compile", input, output] => unsafe { compile(input, output) },
         ["--version"] => {
-            println!("solid-desktop {}", env!("CARGO_PKG_VERSION"));
+            println!("solid-desktop {} {COMMIT}", env!("CARGO_PKG_VERSION"));
             exit(0);
         }
         // `--diagnostics` may be told the title bar mode the next run would
@@ -249,7 +282,8 @@ fn main() {
         [flag, ..] if flag == "--diagnostics" => unsafe { diagnostics() },
         _ => {}
     }
-    let (headless, first_frame_exit, script, app_args, title_bar) = command_line(args);
+    let CommandLine { headless, first_frame_exit, script, app_args, title_bar, window_size, min_window_size } =
+        command_line(args);
     if first_frame_exit {
         runtime::exit_after_first_frame();
     }
@@ -264,19 +298,36 @@ fn main() {
         .map(plain)
         .and_then(|path| path.parent().map(|parent| parent.to_string_lossy().into_owned()))
         .unwrap_or_else(|| fail(&format!("Cannot resolve the directory of {script}")));
-    // The flag wins; a packaged app's resources/app.json is next; native is
-    // the default. This is read before SDL starts, because the window's flags
-    // are fixed at creation.
+    // The flags win; a packaged app's resources/app.json is next; then the
+    // defaults (a native title bar, 1280 x 720 layout units, no minimum).
+    // This is read before SDL starts, because the window's flags are fixed
+    // at creation and its size is set before it is shown.
+    let app_json = std::fs::read_to_string(Path::new(&directory).join("app.json")).unwrap_or_default();
     let requested = title_bar
-        .or_else(|| chrome::mode_from_app_json(Path::new(&directory)))
+        .or_else(|| chrome::mode_from_app_json(&app_json))
         .unwrap_or(chrome::Mode::Native);
+    let (packaged_size, packaged_minimum) = window::sizing_from_app_json(&app_json);
+    let mut sizing = window::Sizing::default();
+    if let Some((width, height)) = window_size.or(packaged_size) {
+        (sizing.width, sizing.height) = (width, height);
+    }
+    if let Some((width, height)) = min_window_size.or(packaged_minimum) {
+        (sizing.min_width, sizing.min_height) = (width, height);
+    }
     unsafe {
         let mut window = ptr::null_mut();
         if !headless {
+            // The system's motion preference, asked now so that the answer
+            // is in by the time the app first looks (`prefs.rs`).
+            prefs::read_at_start();
             // SDL turns the screen saver off for anything with a window unless
             // told otherwise; an app that wants the screen kept awake asks
             // (`window.allowScreenSaver`).
             SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, c"1".as_ptr());
+            // Closing the window asks the app, which may keep it open
+            // (`WindowChrome.onCloseRequest`): SDL must not turn the request
+            // into a quit, which nothing can refuse.
+            SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, c"0".as_ptr());
             // Nothing here opens a joystick or a sensor, and SDL must never
             // start polling for them on its own: with these on and such a
             // device open its event wait wakes every few milliseconds.
@@ -291,8 +342,13 @@ fn main() {
             // The drawing buffer has the display's pixels, not one per point.
             // A custom or hidden title bar makes the window borderless and
             // installs the hit test; a refusal falls back to a native
-            // window here, before the first frame.
-            window = chrome::create_window(c"Solid", 1280, 720, requested).unwrap_or_else(|reason| fail(&reason));
+            // window here, before the first frame. The window is made hidden
+            // at the layout size, which is right where window coordinates
+            // are points; `open` corrects it where they are pixels, then
+            // shows it.
+            let (width, height) = (sizing.width.round() as i32, sizing.height.round() as i32);
+            window = chrome::create_window(c"Solid", width, height, requested).unwrap_or_else(|reason| fail(&reason));
+            window::open(window, sizing);
             worker::wake_through_sdl();
         }
 

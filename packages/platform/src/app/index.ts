@@ -92,9 +92,11 @@ export {
   useBattery,
   useColorScheme,
   useConnectivity,
+  useDesignSize,
   useHost,
   useLifecycle,
   useLocale,
+  useMediaBase,
   usePlugin,
   usePlugins,
   useViewport,
@@ -115,7 +117,13 @@ export { setupI18n, t } from '../sdk/i18n.js';
 
 // Theme.
 export { defineTheme, type ThemeOverrides } from './theme.js';
-export { ThemeProvider, useTheme, type Theme } from '../sdk/theme.jsx';
+export {
+  ThemeProvider,
+  useTheme,
+  useUiFamily,
+  type Theme,
+  type UiFamily,
+} from '../sdk/theme.jsx';
 
 // The types of the optional `options` export of `src/app.tsx`.
 export type { AppSettings } from './entry.js';

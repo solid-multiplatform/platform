@@ -1733,6 +1733,7 @@ export class Stage {
       colorBl,
       colorBr,
       placeholderColor: props.placeholderColor ?? 0,
+      fallbackSrc: props.fallbackSrc ?? null,
       zIndex: props.zIndex ?? 0,
       parent: props.parent ?? null,
       texture: props.texture ?? null,

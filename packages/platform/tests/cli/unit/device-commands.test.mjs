@@ -37,7 +37,7 @@ test('run android-tv builds, installs on the only device and starts the app', as
   const m = androidMachine('android-tv', oneEmulator);
   assert.equal(await m.cli('run', 'android-tv'), 0);
   assert.deepEqual(m.calls, [
-    ['build', 'android-tv', false, false],
+    ['build', 'android-tv', { dev: false }],
     ['/usr/bin/adb', 'devices', '-l'],
     ['/usr/bin/adb', '-s', 'emulator-5554', 'install', '-r', apk('android-tv')],
     [
@@ -168,7 +168,7 @@ test('package android makes a signed release and never prints the passwords', as
     env: { STORE_PASSWORD: 'sentinel-store', KEY_PASSWORD: 'sentinel-key' },
   });
   assert.equal(await m.cli('package', 'android'), 0);
-  assert.deepEqual(m.calls[0], ['build', 'android', false, false]);
+  assert.deepEqual(m.calls[0], ['build', 'android', { dev: false }]);
   const release = m.calls[1];
   assert.deepEqual(release.slice(0, 7), [
     'corepack',
@@ -226,7 +226,7 @@ function rokuMachine(extra = {}) {
 test('run roku builds, sideloads the ZIP and launches the developer app', async () => {
   const m = rokuMachine();
   assert.equal(await m.cli('run', 'roku'), 0);
-  assert.deepEqual(m.calls, [['build', 'roku', false, false]]);
+  assert.deepEqual(m.calls, [['build', 'roku', { dev: false }]]);
   assert.deepEqual(m.device, [
     ['sideload', '/app/targets/roku/dist-roku/solid-multiplatform.zip'],
     ['launch', 'dev'],
@@ -293,9 +293,11 @@ test('Apple run needs macOS, and on macOS boots, installs and launches in a simu
   });
   assert.equal(await mac.cli('run', 'ios'), 0);
   assert.deepEqual(
-    mac.calls.filter(([bin]) => bin === 'xcrun' || bin === 'build').map((c) => c.slice(0, 4).join(' ')),
+    mac.calls
+      .filter(([bin]) => bin === 'xcrun' || bin === 'build')
+      .map((c) => (c[0] === 'build' ? c : c.slice(0, 4).join(' '))),
     [
-      'build ios false false',
+      ['build', 'ios', { dev: false }],
       'xcrun simctl list devices',
       'xcrun simctl boot AAAA-1111',
       'xcrun simctl install AAAA-1111',

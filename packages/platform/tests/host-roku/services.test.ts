@@ -1,8 +1,9 @@
 // The Roku host's mediaCapabilities and request services
 // (hosts/roku/services.ts). Capabilities come from one WorkerTask query per
 // session, shared with the video adapter's features(); the request service
-// bridges a signal and a deadline over the firmware's fetch, which takes
-// neither.
+// is boundedFetch (src/sdk/network.ts) over the firmware's fetch, which takes
+// neither a signal nor a deadline. The common request rules are in
+// tests/request-conformance.test.ts; these are the firmware's inputs.
 import * as v from 'vitest';
 import { vi } from 'vitest';
 import { createKeySource } from '../../hosts/roku/keys.js';
@@ -23,7 +24,7 @@ vi.mock('@roku-sdk/rsg-ts/runtime', () => ({
 }));
 
 type Capabilities = { drm: string[]; codecs: string[]; hdr: boolean };
-type Fetch = (input: string, init?: object) => Promise<unknown>;
+type Fetch = (input: string, init?: object) => Promise<Response>;
 
 function services(media?: RokuMediaQuery) {
   return rokuServices('app', createKeySource(), media) as unknown as {
@@ -154,7 +155,10 @@ v.describe('the video adapter features()', () => {
 });
 
 v.describe('Roku request', () => {
-  /** The firmware's fetch: answers when the test says, takes a Request made without `new`. */
+  /**
+   * The firmware's fetch: answers when the test says, with a firmware
+   * Response holding the given text; takes a Request made without `new`.
+   */
   function firmware() {
     const requests: unknown[] = [];
     let answer!: (value: unknown) => void;
@@ -172,13 +176,19 @@ v.describe('Roku request', () => {
     vi.stubGlobal('Request', (url: string, init: object) => ({ url, init }));
     return {
       requests,
-      answer: (value: unknown) => answer(value),
+      answer: (text: string) =>
+        answer({
+          status: 200,
+          ok: true,
+          headers: { keys: () => [], get: () => undefined },
+          text: () => Promise.resolve(text),
+        }),
       fail: (error: unknown) => fail(error),
     };
   }
-  const outcome = (promise: Promise<unknown>) =>
+  const outcome = (promise: Promise<Response>) =>
     promise.then(
-      (value) => ({ value }),
+      async (response) => ({ value: await response.text() }),
       (error: { name?: string }) => ({ error: error.name ?? error }),
     );
 
@@ -186,7 +196,7 @@ v.describe('Roku request', () => {
     const device = firmware();
     const answered = services().request().fetch('https://x.test/a');
     device.answer('response');
-    v.expect(await answered).toBe('response');
+    v.expect(await (await answered).text()).toBe('response');
     v.expect(device.requests).toEqual(['https://x.test/a']);
   });
 
@@ -196,7 +206,7 @@ v.describe('Roku request', () => {
       .request()
       .fetch('https://x.test/a', null as unknown as undefined);
     device.answer('response');
-    v.expect(await answered).toBe('response');
+    v.expect(await (await answered).text()).toBe('response');
     v.expect(device.requests).toEqual(['https://x.test/a']);
   });
 
@@ -274,12 +284,13 @@ v.describe('Roku request', () => {
         timeoutMs: 500,
       });
       device.answer('response');
-      v.expect(await answered).toBe('response');
+      const response = await answered;
+      v.expect(await response.text()).toBe('response');
       v.expect(vi.getTimerCount()).toBe(0);
       v.expect(remove).toHaveBeenCalledWith('abort', v.expect.any(Function));
       // An abort after the answer changes nothing.
       controller.abort();
-      v.expect(await answered).toBe('response');
+      v.expect(await answered).toBe(response);
     },
   );
 
@@ -343,32 +354,45 @@ v.describe('Roku request', () => {
     v.expect(device.requests).toEqual([made]);
   });
 
-  v.it('rejects when the firmware throws and leaves no listener', async () => {
-    vi.useFakeTimers();
-    vi.stubGlobal('fetch', () => {
-      throw new Error('bad request');
-    });
-    const controller = new AbortController();
-    const add = vi.spyOn(controller.signal, 'addEventListener');
-    const result = await services()
-      .request()
-      .fetch('https://x.test/a', { signal: controller.signal, timeoutMs: 500 })
-      .catch((error: Error) => error.message);
-    v.expect(result).toBe('bad request');
-    v.expect(add).not.toHaveBeenCalled();
-    v.expect(vi.getTimerCount()).toBe(0);
-  });
+  v.it(
+    'rejects with a TypeError when the firmware throws, and leaves no listener',
+    async () => {
+      vi.useFakeTimers();
+      const thrown = new Error('bad request');
+      vi.stubGlobal('fetch', () => {
+        throw thrown;
+      });
+      const controller = new AbortController();
+      const remove = vi.spyOn(controller.signal, 'removeEventListener');
+      const result = await services()
+        .request()
+        .fetch('https://x.test/a', {
+          signal: controller.signal,
+          timeoutMs: 500,
+        })
+        .catch((error: unknown) => error);
+      v.expect(result).toBeInstanceOf(TypeError);
+      v.expect((result as Error).cause).toBe(thrown);
+      v.expect(remove).toHaveBeenCalledWith('abort', v.expect.any(Function));
+      v.expect(vi.getTimerCount()).toBe(0);
+    },
+  );
 
-  v.it('passes a firmware failure through', async () => {
-    const device = firmware();
-    const failure = new Error('host not found');
-    const settled = services()
-      .request()
-      .fetch('https://x.test/a', { signal: new AbortController().signal })
-      .catch((error: unknown) => error);
-    device.fail(failure);
-    v.expect(await settled).toBe(failure);
-  });
+  v.it(
+    "rejects a firmware failure with a TypeError, the firmware's error its cause",
+    async () => {
+      const device = firmware();
+      const failure = new Error('host not found');
+      const settled = services()
+        .request()
+        .fetch('https://x.test/a', { signal: new AbortController().signal })
+        .catch((error: unknown) => error);
+      device.fail(failure);
+      const error = await settled;
+      v.expect(error).toBeInstanceOf(TypeError);
+      v.expect((error as Error).cause).toBe(failure);
+    },
+  );
 
   v.it('sends headers as a plain record', async () => {
     const device = firmware();

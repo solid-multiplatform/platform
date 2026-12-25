@@ -94,6 +94,7 @@ interface SolidInputEvent {
     | 'blur'
     | 'windowstate'
     | 'close'
+    | 'quit'
     | 'theme'
     | 'locale'
     | 'dropfile'
@@ -149,6 +150,23 @@ interface SolidNative {
     size(): SolidWindowSize;
     /** In layout units. */
     setSize(width: number, height: number): void;
+    /**
+     * In layout units, kept across a change of display scale; 0 by 0 removes
+     * it. A smaller window grows to it.
+     */
+    setMinimumSize(width: number, height: number): void;
+    /** A system cursor by name, or `none` to hide it; SDL is called on a change only. */
+    setCursor(
+      name:
+        | 'default'
+        | 'pointer'
+        | 'text'
+        | 'move'
+        | 'not-allowed'
+        | 'wait'
+        | 'crosshair'
+        | 'none',
+    ): void;
     setTitle(title: string): void;
     state(): {
       focused: boolean;
@@ -247,6 +265,16 @@ interface SolidNative {
     };
     locales(): string[];
     openURL(url: string): void;
+    /**
+     * Whether the user asked the system for less motion
+     * (native/src/prefs.rs): the Settings portal on Linux, the client-area
+     * animation setting on Windows, never on macOS yet. Without `done`, the
+     * answer to the question the runtime asked as it opened the window, or
+     * `undefined` when the system has not answered it in time. With `done`,
+     * asked again on a worker thread.
+     */
+    reducedMotion(): boolean | undefined;
+    reducedMotion(done: SolidDone<boolean>): void;
   };
   readonly fs: {
     dirs(id: string): { data?: string; cache?: string; documents?: string };
@@ -379,6 +407,12 @@ interface SolidNative {
       x: number,
       y: number,
     ): void;
+    /**
+     * An event of the window or the system, by name: `close`, `quit`,
+     * `focus`, `blur`, `leave`, `minimized`, `restored`, `hidden`, `shown`,
+     * `occluded`, `exposed`, `display-changed`, `theme`, `locale`. Only the
+     * event: SDL's window flags stay as they are.
+     */
     window(kind: string): void;
     drop(kind: 'file' | 'text', data: string, x: number, y: number): void;
     setScale(scale: number): void;
@@ -395,6 +429,8 @@ interface SolidNative {
       height: number;
       drag: boolean;
     }[];
+    /** The cursor `window.setCursor` last showed, and how often it changed. */
+    cursor(): { name: string; changes: number };
   };
   readFile(
     path: string,
@@ -414,7 +450,17 @@ interface SolidNative {
     done: (error: Error | null, image?: SolidDecodedImage) => void,
   ): void;
   exit(code: number): void;
-  stats(): { wakeups: number; frames: number; presents: number };
+  /**
+   * The loop's counters, for tests, and how it paces frames now: the
+   * display's period, and whether the buffer swap is taken to wait for it.
+   */
+  stats(): {
+    wakeups: number;
+    frames: number;
+    presents: number;
+    periodMs: number;
+    vsync: boolean;
+  };
   write(stream: 1 | 2, text: string): void;
 }
 

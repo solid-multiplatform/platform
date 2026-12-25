@@ -9,6 +9,7 @@ import { nativeSim } from './native-sim.mjs';
 
 const source = { src: 'https://media.test/title.mp4' };
 const missing = { src: 'https://media.test/missing.mp4' };
+const live = { src: 'https://media.test/live.m3u8' };
 
 // Pending timers, counted by wrapping the globals for the life of this file.
 const pending = new Set();
@@ -46,9 +47,16 @@ test('the fake player passes the conformance suite', async (t) => {
           { id: '720', label: '720p', width: 1280, height: 720, bitrate: 3e6 },
         ],
         failures: { [missing.src]: 'not-found' },
+        live: { [live.src]: 4 },
       })),
     source,
     missing,
+    missingCode: 'not-found',
+    live,
+    outage: {
+      begin: () => player.outage(true),
+      end: () => player.outage(false),
+    },
     async elapse(seconds) {
       player.advance(seconds);
     },
@@ -239,6 +247,43 @@ test('load hands the engine the media itself', async () => {
     headers: { authorization: 'Bearer test' },
   });
   assert.equal(player.snapshot.live, true);
+  await player.dispose();
+});
+
+test('a legacy engine reports no window and no live edge, and stamps its positions', async () => {
+  const sim = nativeSim();
+  const player = adaptPlayer(sim.player);
+  await player.load(source);
+  assert.deepEqual(player.snapshot.seekableRange, { start: 0, end: 10 });
+  assert.equal(player.snapshot.liveEdge, null);
+  await assert.rejects(player.seekToLive(), { code: 'unsupported' });
+  await player.play();
+  const before = performance.now();
+  await sim.elapse(1);
+  const s = player.snapshot;
+  assert.equal(s.position, 1);
+  assert.ok(s.positionAt >= before && s.positionAt <= performance.now());
+  // A live source: no duration, no window, no seek.
+  await player.load({ ...source, live: true });
+  assert.equal(player.snapshot.live, true);
+  assert.equal(player.snapshot.duration, null);
+  assert.equal(player.snapshot.seekableRange, null);
+  await assert.rejects(player.seek(1), { code: 'unsupported' });
+  await assert.rejects(player.seekToLive(), { code: 'unsupported' });
+  await player.dispose();
+});
+
+test('a legacy engine opens a load with play playing, after the sound is set', async () => {
+  const sim = nativeSim();
+  const player = adaptPlayer(sim.player);
+  await player.load(source, { play: true });
+  assert.equal(sim.opened[0].paused, false);
+  assert.equal(player.snapshot.state, 'playing');
+  await player.setMuted(true);
+  await player.load(source, { play: true });
+  assert.equal(sim.opened[1].paused, true);
+  assert.deepEqual(sim.calls.at(-1), ['muted', true]);
+  assert.equal(player.snapshot.state, 'playing');
   await player.dispose();
 });
 

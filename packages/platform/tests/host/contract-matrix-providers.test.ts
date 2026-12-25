@@ -117,6 +117,9 @@ vi.mock('../../hosts/android-tv/platform.android.ts', () => ({
 vi.mock('../../hosts/apple/platform.ts', () => ({
   bindAppleCanvas: () => () => {},
 }));
+vi.mock('../../hosts/nativescript/providers/apple/accessibility.ts', () => ({
+  bindAppleTextPreferences: () => () => {},
+}));
 vi.mock('../../hosts/android-tv/input.android.ts', () => ({
   bindAndroidInput: () => () => {},
 }));
@@ -126,6 +129,9 @@ vi.mock('../../hosts/ios/system-bars.mjs', () => ({
 }));
 vi.mock('../../hosts/ios/back.mjs', () => ({
   bindIOSEdgeBack: () => () => {},
+}));
+vi.mock('../../hosts/ios/keys.ts', () => ({
+  bindIOSKeys: () => () => {},
 }));
 vi.mock('@solid-multiplatform/platform/nativescript', () => ({
   bindRemote: () => ({ unbind() {} }),

@@ -7,10 +7,9 @@
 # installed (share). scripts/feature-matrix.mjs reads these lines.
 # feature-matrix verifies on ios, apple-tv: colorScheme, connectivity, deviceInfo
 # feature-matrix verifies on ios, apple-tv: fileSystem, keepAwake, lifecycle, locale
-# feature-matrix verifies on ios, apple-tv: mediaSession, memory, settings
+# feature-matrix verifies on ios, apple-tv: mediaSession, memory, settings, keyEvents
 # feature-matrix verifies on ios: openExternal, links, appReview, battery, biometrics
 # feature-matrix verifies on ios: clipboard, geolocation, haptics, notifications, systemBars
-# feature-matrix verifies on apple-tv: keyEvents
 set -euo pipefail
 target="${1:?expected ios or apple-tv}"
 # A fixed model, so the safe areas tested do not depend on the runner image:
@@ -41,6 +40,7 @@ cp "$probe/app.ts" src/app.tsx
 cp "$probe/services-probe.ts" src/services-probe.ts
 cp "$probe/edge-back-probe.ts" src/edge-back-probe.ts
 cp "$probe/remote-probe.tsx" src/remote-probe.tsx
+cp "$probe/keys-probe.tsx" src/keys-probe.tsx
 cp "$probe/incoming-links.ts" src/incoming-links.ts
 cp "$probe/idle-probe.tsx" src/idle-probe.tsx
 cp "$probe/../mobile-scene/app.tsx" src/mobile-scene.tsx
@@ -120,7 +120,24 @@ xcrun simctl install "$udid" "$app"
 launched_at=$(date '+%Y-%m-%d %H:%M:%S')
 stdout="$scratch/app-stdout.log"
 stderr="$scratch/app-stderr.log"
-trap 'code=$?; if ((code)); then tail -100 "$stdout" "$stderr" 2>/dev/null || true; fi' EXIT
+# The `simctl ui` settings the services probe needs. One this simulator
+# refuses is passed to check.mjs, which leaves its check unverified. Text
+# size and contrast are put back when the script ends, for the steps after.
+refused_ui=""
+ui_changed=
+set_ui() {
+  ui_changed=1
+  if ! xcrun simctl ui "$udid" "$@"; then
+    echo "::warning::$target: simctl ui $* was refused"
+    refused_ui="$refused_ui $1"
+  fi
+}
+restore_ui() {
+  if [[ -z "$ui_changed" ]]; then return 0; fi
+  xcrun simctl ui "$udid" content_size large > /dev/null 2>&1 || true
+  xcrun simctl ui "$udid" increase_contrast disabled > /dev/null 2>&1 || true
+}
+trap 'code=$?; restore_ui; if ((code)); then tail -100 "$stdout" "$stderr" 2>/dev/null || true; fi' EXIT
 
 # The CPU seconds `ps` reports for a process ([hh:]mm:ss.cc).
 cpu_seconds() {
@@ -309,21 +326,38 @@ for attempt in {1..90}; do
       xcrun simctl privacy "$udid" grant location "$bundle"
       xcrun simctl location "$udid" set 48.8584,2.2945
     fi
+    # Light, at the largest accessibility text size, without Increase
+    # Contrast: colorSchemeStable can show a dark leak only on a light
+    # system, textScale reads the size at launch, highContrast waits for
+    # the switch below.
+    set_ui appearance light
+    set_ui content_size accessibility-extra-extra-extra-large
+    set_ui increase_contrast disabled
     SIMCTL_CHILD_SOLID_SERVICES_PROBE=1 xcrun simctl launch --stdout="$stdout" --stderr="$stderr" "$udid" "$bundle"
     linked=
     themed=
+    sized=
+    contrasted=
     for tick in {1..180}; do
       if [[ -z "$themed" ]] && grep -q '"awaitingAppearance":true' "$report" 2>/dev/null; then
         themed=1
         if [[ "$(xcrun simctl ui "$udid" appearance 2>/dev/null)" == dark ]]; then next=light; else next=dark; fi
         xcrun simctl ui "$udid" appearance "$next" || true
       fi
+      if [[ -z "$sized" ]] && grep -q '"awaitingContentSize":true' "$report" 2>/dev/null; then
+        sized=1
+        set_ui content_size large
+      fi
+      if [[ -z "$contrasted" ]] && grep -q '"awaitingContrast":true' "$report" 2>/dev/null; then
+        contrasted=1
+        set_ui increase_contrast enabled
+      fi
       if [[ -z "$linked" ]] && grep -q '"awaitingLink":true' "$report" 2>/dev/null; then
         linked=1
         xcrun simctl openurl "$udid" 'solidprobe://services/probe?from=simctl' || true
       fi
       if grep -q '"done":true' "$report" 2>/dev/null; then
-        node "$probe/check.mjs" "$target" "$report"
+        SOLID_SIMCTL_UNSUPPORTED="$refused_ui" node "$probe/check.mjs" "$target" "$report"
         if [[ "$target" == ios ]]; then check_ios_links; fi
         check_scene_log
         exit

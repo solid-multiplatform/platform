@@ -35,6 +35,8 @@ export interface TargetContext {
   /** Names in a directory; empty when it does not exist. */
   readdir(dir: string): string[];
   readFile(file: string): string;
+  /** The size of a file in bytes; undefined when it does not exist. */
+  fileSize(file: string): number | undefined;
   /** Writes a file, creating its directory. */
   writeFile(file: string, data: string | Uint8Array): void;
   /** Prints one line. Values of device and credential variables are removed. */
@@ -44,9 +46,7 @@ export interface TargetContext {
   buildProject?: (
     root: string,
     target: string,
-    dev?: boolean | 'plugins',
-    legacy?: boolean,
-    device?: string,
+    options: BuildOptions,
   ) => void | Promise<void>;
   /** Test seam for `cli/roku-device.mjs`. */
   rokuDevice?: RokuDeviceModule;
@@ -60,6 +60,11 @@ export interface RokuDeviceModule {
     developerEnabled?: boolean;
   }>;
   sideload(device: unknown, zipFile: string): Promise<unknown>;
+  /** Signs the app in the developer slot; resolves with the .pkg bytes. */
+  signPackage(
+    device: unknown,
+    options: { appName: string; password: string },
+  ): Promise<Uint8Array>;
   launch(device: unknown, appId?: string): Promise<unknown>;
   screenshot(device: unknown): Promise<Uint8Array>;
   readConsole(
@@ -83,8 +88,13 @@ export interface BuildOptions {
   device?: string;
   /** `true` serves or launches after building; `plugins` runs desktop plugins only. */
   dev?: boolean | 'plugins';
-  /** Canvas 2D build for older browser TVs. */
+  /**
+   * A browser TV's or the PS4's Canvas 2D build for Chromium 38, in
+   * `dist-legacy`: `backend: 'canvas'` at the oldest floor.
+   */
   legacy?: boolean;
+  /** What draws a browser TV or PS4 build. Default `webgl`. */
+  backend?: 'webgl' | 'canvas';
 }
 
 export interface RunOptions {

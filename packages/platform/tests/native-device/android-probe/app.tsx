@@ -41,6 +41,7 @@ import {
   enterFullscreen,
   exitFullscreen,
 } from '@solid-multiplatform/platform/media';
+import { request } from '@solid-multiplatform/platform/network';
 import { createPermissions } from '@solid-multiplatform/platform/permissions';
 import { SafeArea } from '@solid-multiplatform/platform/primitives';
 import {
@@ -69,6 +70,7 @@ import {
   useColorScheme,
 } from '@solid-multiplatform/platform/theme';
 import { keyboard, viewport } from '@solid-multiplatform/platform/viewport';
+import { getDefaultPlatform } from '@solid-multiplatform/renderer/platform';
 
 declare const android: any;
 declare const java: any;
@@ -171,7 +173,12 @@ export function mount(
   _input?: unknown,
   host?: { target?: string; keys?: EventTarget; back?: BackDispatcher },
 ) {
-  if (host?.target === 'android' && Application.android.startActivity?.getIntent().getBooleanExtra('solidLayoutProbe', false))
+  if (
+    host?.target === 'android' &&
+    Application.android.startActivity
+      ?.getIntent()
+      .getBooleanExtra('solidLayoutProbe', false)
+  )
     return mountMobileScene(fontRoot, host);
   const form = host?.target === 'android-tv' ? 'tv' : 'phone';
   const mount = ++sceneMounts;
@@ -196,7 +203,7 @@ export function mount(
           delayMs: 3600000,
         },
       },
-      keyTarget: form === 'tv' ? host?.keys : undefined,
+      keyTarget: host?.keys,
       preview: true,
     }),
   );
@@ -392,8 +399,9 @@ export function mount(
       const target = peekService('keyEvents')!.target();
       const record = recorder(id);
       const listener = (event: any) =>
-        record({ type: event.type, key: event.key });
+        record({ type: event.type, key: event.key, repeat: event.repeat });
       target.addEventListener('keydown', listener);
+      target.addEventListener('keyup', listener);
       const layer = createShortcuts([
         {
           combo: 'ArrowDown',
@@ -402,6 +410,7 @@ export function mount(
       ]);
       subscriptions.set('keys', () => {
         target.removeEventListener('keydown', listener);
+        target.removeEventListener('keyup', listener);
         layer.dispose();
       });
       return RECORDING;
@@ -495,6 +504,73 @@ export function mount(
     'download-url': (args) => {
       downloadUrl(args.url!, args.name);
       return args.name;
+    },
+    // A request through the service: its answer or its failure, how long it
+    // took (after the abort, with `abortMs`), and the HTTP cache's hits.
+    // `read` reads the body as `text` (the default), `json` or `bytes` (its
+    // length and a checksum); `redirect` is the request's redirect mode.
+    request: async (args) => {
+      const controller = new AbortController();
+      const started = Date.now();
+      let abortedAt: number | undefined;
+      const timer =
+        args.abortMs === undefined
+          ? undefined
+          : setTimeout(() => {
+              abortedAt = Date.now();
+              controller.abort();
+            }, Number(args.abortMs));
+      try {
+        const response = await request(args.url!, {
+          signal: controller.signal,
+          ...(args.timeoutMs === undefined
+            ? {}
+            : { timeoutMs: Number(args.timeoutMs) }),
+          ...(args.redirect === undefined
+            ? {}
+            : { redirect: args.redirect as RequestRedirect }),
+        });
+        let body: unknown;
+        if (args.read === 'json') body = await response.json();
+        else if (args.read === 'bytes') {
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          let sum = 0;
+          for (const [i, byte] of bytes.entries())
+            sum = (sum + byte * (i + 1)) % 65521;
+          body = { length: bytes.length, sum };
+        } else body = await response.text();
+        return {
+          status: response.status,
+          body,
+          url: response.url,
+          redirected: response.redirected,
+          location: response.headers.get('location'),
+          source: response.headers.get('x-android-response-source'),
+          ms: Date.now() - started,
+          hits: android.net.http.HttpResponseCache.getInstalled()?.getHitCount(),
+        };
+      } catch (error) {
+        return {
+          name: (error as Error).name,
+          message: (error as Error).message,
+          ms: Date.now() - started,
+          sinceAbort: abortedAt === undefined ? null : Date.now() - abortedAt,
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    // The renderer's own load of an image or data URL (AndroidPlatform).
+    'platform-fetch': async (args) => {
+      const Platform = getDefaultPlatform()!;
+      const bytes = (await new Platform().fetch(
+        args.url!,
+        'arraybuffer',
+      )) as ArrayBuffer;
+      return {
+        bytes: bytes.byteLength,
+        hits: android.net.http.HttpResponseCache.getInstalled()?.getHitCount(),
+      };
     },
     geo: (args) =>
       getCurrentPosition({
