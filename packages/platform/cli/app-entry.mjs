@@ -61,30 +61,49 @@ function projectFonts(root, target, files) {
 /**
  * The `settings` argument of `appEntry` for `target`, as source text, with
  * the imports it needs. `fontRoot` is a JavaScript expression for where the
- * target serves assets/fonts. `iconBase` is the URL the target serves the
- * staged icons from. `backend` `canvas` loads font files rather than atlases;
- * `fonts` counts the fonts the settings load.
+ * target serves assets/fonts. `iconBase` and `mediaBase` are the URLs the
+ * target serves the staged icons and media from. `backend` `canvas` loads
+ * font files rather than atlases; `fonts` counts the fonts the settings load.
+ *
+ * Roku draws text from font files, which the generated entry imports: a
+ * `file` of `app.fonts` is read from the app's assets/fonts when it is
+ * there (a target project is generated, so the app keeps its fonts), else
+ * from targets/roku/fonts (where init puts the starter's).
  */
-export function appSettings(root, target, fontRoot, iconBase, backend) {
+export function appSettings(
+  root,
+  target,
+  fontRoot,
+  iconBase,
+  backend,
+  mediaBase,
+) {
   const { designSize, theme, overscan } = project(root).app;
   const files = target === 'roku' || backend === 'canvas';
   const imports = [];
   const fonts = [];
   for (const [i, font] of projectFonts(root, target, files).entries()) {
     const family = JSON.stringify(font.family);
-    if (files) {
-      if (!font.file || !existsSync(path.join(root, fontDir(target), font.file)))
+    if (target === 'roku') {
+      if (!font.file) continue;
+      // From targets/roku/work/main.ts.
+      const from = existsSync(path.join(root, 'assets/fonts', font.file))
+        ? '../../../assets/fonts/'
+        : existsSync(path.join(root, 'targets/roku/fonts', font.file))
+          ? '../fonts/'
+          : undefined;
+      if (from === undefined) continue;
+      imports.push(`import font${i} from ${JSON.stringify(from + font.file)};`);
+      fonts.push(`{ fontFamily: ${family}, fontUrl: font${i} }`);
+    } else if (files) {
+      if (
+        !font.file ||
+        !existsSync(path.join(root, fontDir(target), font.file))
+      )
         continue;
-      if (target === 'roku') {
-        // Roku draws text from font files, which the bundle imports.
-        imports.push(
-          `import font${i} from ${JSON.stringify('../fonts/' + font.file)};`,
-        );
-        fonts.push(`{ fontFamily: ${family}, fontUrl: font${i} }`);
-      } else
-        fonts.push(
-          `{ fontFamily: ${family}, fontUrl: ${fontRoot} + ${JSON.stringify('/' + font.file)} }`,
-        );
+      fonts.push(
+        `{ fontFamily: ${family}, fontUrl: ${fontRoot} + ${JSON.stringify('/' + font.file)} }`,
+      );
     } else if (font.atlas && fontRoot) {
       const url = (ext) =>
         `${fontRoot} + ${JSON.stringify('/' + font.atlas + ext)}`;
@@ -101,6 +120,7 @@ export function appSettings(root, target, fontRoot, iconBase, backend) {
     settings.push(`overscan: ${JSON.stringify(overscan)}`);
   if (theme) settings.push(`theme: ${JSON.stringify(theme)}`);
   if (iconBase) settings.push(`icons: ${JSON.stringify(iconBase)}`);
+  if (mediaBase) settings.push(`media: ${JSON.stringify(mediaBase)}`);
   return {
     imports: imports.join('\n'),
     settings: `{ ${settings.join(', ')} }`,

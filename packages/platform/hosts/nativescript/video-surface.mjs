@@ -9,6 +9,22 @@ import { GridLayout } from '@nativescript/core';
 import { getRenderer } from '@solid-multiplatform/platform';
 import { Cutout } from '@solid-multiplatform/renderer/webgl/shaders';
 
+/**
+ * Shows or hides the scene. A SurfaceView canvas (Android) hides the
+ * SurfaceView itself: its alpha is ignored below Android 10, and a hidden
+ * one gives its Surface up, so it costs nothing while the video has the
+ * window; the host draws one frame when the Surface is back (boot.mjs).
+ * Any other canvas hides its own view.
+ */
+function showScene(canvas, shown) {
+  const surfaceView = canvas.android?.getSurfaceView?.();
+  if (surfaceView?.getParent?.())
+    surfaceView.setVisibility(
+      shown ? android.view.View.VISIBLE : android.view.View.INVISIBLE,
+    );
+  else canvas.visibility = shown ? 'visible' : 'hidden';
+}
+
 export function nativeVideoSurface(root, canvas) {
   let prepared = false;
   // Surfaces created and not released. The scene's layer lets video through
@@ -68,13 +84,13 @@ export function nativeVideoSurface(root, canvas) {
         fullWindow(on) {
           if (released || alone === on) return;
           alone = on;
-          canvas.opacity = on ? 0 : 1;
+          showScene(canvas, !on);
           lay();
         },
         release() {
           if (released) return;
           released = true;
-          if (alone) canvas.opacity = 1;
+          if (alone) showScene(canvas, true);
           root.removeChild(container);
           if (--live === 0 && opaque) {
             canvas.ios.opaque = opaque.view;
