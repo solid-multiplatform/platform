@@ -17,8 +17,8 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | Status      | Cells |
 | ----------- | ----- |
 | tested      | 229   |
-| device      | 30    |
-| preview     | 590   |
+| device      | 29    |
+| preview     | 591   |
 | in progress | 12    |
 | no          | 504   |
 
@@ -29,7 +29,7 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `webos`           | 6      | 0      | 64      | 0           | 35  |
 | `vizio`           | 5      | 0      | 62      | 0           | 38  |
 | `ps4`             | 6      | 0      | 62      | 0           | 37  |
-| `roku`            | 7      | 19     | 25      | 0           | 54  |
+| `roku`            | 7      | 18     | 26      | 0           | 54  |
 | `android`         | 44     | 6      | 35      | 0           | 20  |
 | `android-tv`      | 27     | 5      | 36      | 0           | 37  |
 | `ios`             | 31     | 0      | 42      | 0           | 32  |
@@ -78,7 +78,7 @@ Notes:
 | Accessibility semantics (`src/sdk/semantics.ts`)                                                                                    | tested  | no      | no      | no      | no      | no      | device  | no         | tested  | no       | tested        | no              | no            |
 | Framework icons (`IconImage`, `CloseIcon`, `ChevronIcon`)                                                                           | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Shapes, borders, gradients and shadows                                                                                              | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | preview       | preview         | preview       |
-| Animation (`animateProp`, transitions)                                                                                              | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | preview       | preview         | preview       |
+| Animation (`animateProp`, transitions)                                                                                              | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Spring animations (`spring` in the animation settings)                                                                              | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `Presence`, `Marquee`; scroll and gesture runs keep moving) | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | tested        | preview         | no            |
 | System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`)                                              | no      | no      | no      | no      | no      | no      | preview | preview    | preview | preview  | no            | no              | no            |
@@ -140,8 +140,8 @@ Notes:
 - Framework icons (`IconImage`, `CloseIcon`, `ChevronIcon`), desktop-linux: `tests/cli/projects-smoke.sh` (desktop-runtime.yml: linux) asserts the icons in the desktop bundle; no test draws one in the desktop runtime.
 - Shapes, borders, gradients and shadows, web: Tested through the renderer. `startApp(webHost(...))` registers the default shaders.
 - Shapes, borders, gradients and shadows, roku: Rounded corners, borders, gradients, four-corner colours and shadows; the forced image-fallback tier also passed 26/26.
-- Animation (`animateProp`, transitions), roku: x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and an easing with no SceneGraph curve near it fall back to the JavaScript clock. Frame pacing is measured on the render thread from a Perfetto trace by `packages/platform/tests/performance/run-pacing.mjs` (docs/performance.md, "Measure on Roku": one pass per case on 2026-11-19, 6 to 28 frames in 60 s over 17.67 ms). Since that run the JavaScript clock's `repeat`, `repeatDelay` (the prop rests at the end value), the `delay` before each lap of a loop, `stopMethod`, `restore`, `start()` on a finished animation (it plays again; on the render thread the request now says where from) and easing names were changed to match the other backends, and `ease` maps to `outQuad` on the render thread; those are tested on a fake of the Roku SDK and have not run on a device.
-- Spring animations (`spring` in the animation settings), roku: Runs on the JavaScript clock, not on the render thread. Tested on a fake of the Roku SDK only (`packages/platform/tests/webgl/conformance-roku.test.tsx`); it has not run on a device.
+- Animation (`animateProp`, transitions), roku: x, y and alpha, with their easings, springs, delays and loops, play on the render thread as baked curves: one `SolidMotion` component moves every node with SceneGraph `Animation` nodes. Colour, `scale`, size and the other props run on the JavaScript clock. Tested on a fake of the Roku SDK (`packages/renderer/tests/roku-motion-driver.test.mjs`, `roku-motion-model.test.mjs`, `packages/platform/tests/webgl/conformance-roku.test.tsx`); it has not run on a device. The component it replaced passed on one (docs/evidence/2026-11-18-roku-motion.md, TCL 50S435, Roku OS 16.0.4), and the frame pacing in docs/performance.md, "Measure on Roku", is that component's.
+- Spring animations (`spring` in the animation settings), roku: On x, y and alpha a spring plays on the render thread, baked into a curve; on the other props it runs on the JavaScript clock. Tested on a fake of the Roku SDK only (`packages/platform/tests/webgl/conformance-roku.test.tsx`); it has not run on a device.
 - Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `Presence`, `Marquee`; scroll and gesture runs keep moving), web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv: One policy in core (`core/motion/policy.ts`): props that move land, alpha and colours fade with the `reducedFade` token (0 on Android phones), runs with role `scroll` or `gesture` run, `Marquee` shows ellipsized text. Covered by `packages/platform/tests/contract-reduced-motion.test.tsx` and `contract-motion-policy.test.tsx` in jsdom; no test turns the preference on on a target.
 - Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `Presence`, `Marquee`; scroll and gesture runs keep moving), desktop-windows: Read from `SPI_GETCLIENTAREAANIMATION` at start, on focus and on a theme change. Built in CI; no job opens a window on Windows.
 - Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `Presence`, `Marquee`; scroll and gesture runs keep moving), desktop-macos: The runtime does not read the macOS setting yet; `reducedMotion` stays false.
@@ -660,7 +660,6 @@ Notes:
 - Focus and key handling, roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; focus moves, Select activates, Back is consumed, Play maps through `rokuKeyMap`; HOST RESULT passed=48 failed=0)
 - Accessibility semantics (`src/sdk/semantics.ts`), android: docs/evidence/2026-12-03-android-accessibility-phone.md (API 35 phone emulator; OS accessibility tree and ACTION_CLICK on a generated starter button)
 - Shapes, borders, gradients and shadows, roku: docs/evidence/2026-11-18-roku-visual.md (TCL 50S435, Roku OS 16.0.4; VISUAL DONE tier=device passed=26 failed=0)
-- Animation (`animateProp`, transitions), roku: docs/evidence/2026-11-18-roku-motion.md (TCL 50S435, Roku OS 16.0.4; x/y/alpha run on the SceneGraph render thread; PASS paused, move land, interrupt land, paused alpha, restored, chain, no timers while animating or after settling, native run ended after 5036 ms)
 - `/app` components the starter uses (`Screen`, `Text`, `Button`), android: docs/evidence/2026-12-03-android-starter-phone.md (generated starter on an API 36 phone emulator; the screen renders and three taps update the button and count)
 - `/app` components the starter uses (`Screen`, `Text`, `Button`), android-tv: docs/evidence/2026-11-18-android-starter-tv.md (generated starter on an API 36 TV emulator: `Pressed 3 times`)
 - Generated starter app (one component), android: docs/evidence/2026-12-03-android-starter-phone.md (generated starter on an API 36 phone emulator; launch, three taps and rotation)

@@ -416,6 +416,7 @@ test('a placeholder shared by many tiles stays loaded while one tile gets its im
   const placeholder = named(squareFixture);
   const first = named(imageFixtures.wide);
   const second = named(imageFixtures.pixel);
+  platform.hold(first);
   platform.hold(second);
   const heard = events();
   const dispose = render(() => (
@@ -439,6 +440,11 @@ test('a placeholder shared by many tiles stays loaded while one tile gets its im
     </view>
   ));
   try {
+    await until(
+      () => pixel(25, 50)[1] === 255 && pixel(75, 50)[1] === 255,
+      'both tiles on the placeholder',
+    );
+    platform.release(first);
     await until(() => heard.loaded.length === 1, 'the first tile loading');
     await frame();
     expect(pixel(25, 50), 'the first tile').toEqual(RED);

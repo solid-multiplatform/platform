@@ -11,6 +11,17 @@
 //    and the exit prints one more. The lab reads that line.
 // 3. Without the variable no `solid-stats` thread exists and no line is
 //    printed.
+// 4. `posters.tsx`, the poster wall: 200 posters (1000 x 1500 JPEGs from a
+//    local server) at 200 x 300, scrolled to the end and back while they
+//    load. In every run no poster is downloaded twice (the HTTP cache),
+//    none fails, the JavaScript thread's CPU time and the process's peak
+//    memory stay under their limits, and each texture holds at most the
+//    renderer's bucket for the box once the renderer asks for display-size
+//    decodes (until then: the source size, which this states). The frame
+//    interval's 95th percentile stays within 1.5 periods in one run of up
+//    to three: other processes that want the CPU only ever lengthen it, so
+//    it is not judged (and the output says so) when none does while the
+//    machine's load average is above its number of cores.
 //
 //   xvfb-run -a node tests/perf/run.mjs [out-dir]
 //
@@ -19,6 +30,7 @@
 // runtime than this checkout's build.
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import http from 'node:http';
 import {
   mkdirSync,
   mkdtempSync,
@@ -27,7 +39,7 @@ import {
   rmSync,
 } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { tmpdir } from 'node:os';
+import { availableParallelism, loadavg, tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { bundle, defaultRuntime } from '../../cli/bundle.mjs';
 
@@ -59,9 +71,12 @@ const threads = (pid) =>
  * Runs the app; `onLine(line, child)` hears each line of its output as it
  * comes. Resolves with everything it printed and how it ended.
  */
-function run(args, { env = {}, onLine = () => {}, timeout = 60000 } = {}) {
+function run(
+  args,
+  { env = {}, onLine = () => {}, timeout = 60000, app = script } = {},
+) {
   return new Promise((resolve) => {
-    const child = spawn(runtime, [script, ...args], {
+    const child = spawn(runtime, [app, ...args], {
       env: { ...process.env, ...NO_BUS, ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -94,6 +109,10 @@ function run(args, { env = {}, onLine = () => {}, timeout = 60000 } = {}) {
 const script = await bundle({
   entry: path.join(here, 'app.tsx'),
   outfile: path.join(out, 'perf.js'),
+});
+const posterScript = await bundle({
+  entry: path.join(here, 'posters.tsx'),
+  outfile: path.join(out, 'posters.js'),
 });
 const output = (result) => `${result.stdout}${result.stderr}`;
 
@@ -180,4 +199,112 @@ console.log(
   `perf: idle for ${idle.ms} ms: ${idle.wakeups} wakeups, ${idle.frames} frames, ${idle.presents} presents`,
 );
 console.log('perf: without SOLID_DESKTOP_STATS no stats thread and no line');
+
+// 4. The poster wall.
+/**
+ * The peak resident memory the wall may reach, in MB: the largest measured
+ * plus 25 % (Xvfb and Mesa's llvmpipe, whose textures are in this process's
+ * memory): 277 MB with display-size decodes, 609 MB with source-size ones.
+ */
+const PEAK_MB = { box: 350, source: 760 };
+/**
+ * The CPU time the JavaScript thread may take per frame while the wall
+ * scrolls and its posters load, in ms: twice the 1.4 to 1.6 measured.
+ */
+const SCRIPT_CPU_MS = 3;
+// The renderer's bucket for a 200 x 300 box of a 1000 x 1500 source at
+// scale 1: 1.25^k at or above the scale (images design 4.6).
+const bucket = 1.25 ** Math.ceil(Math.log(200 / 1000) / Math.log(1.25));
+const BOX = [Math.round(1000 * bucket), Math.round(1500 * bucket)];
+const POSTER = readFileSync(path.join(here, 'fixtures/poster.jpg'));
+
+/** One run of the wall with an empty HTTP cache, and what it measured. */
+async function posterWall() {
+  const requests = new Map();
+  const server = http.createServer((request, response) => {
+    const at = new URL(request.url, 'http://x').pathname;
+    requests.set(at, (requests.get(at) ?? 0) + 1);
+    if (!/^\/poster\/\d+\.jpg$/.test(at)) {
+      response.writeHead(404);
+      return response.end();
+    }
+    response.writeHead(200, {
+      'content-type': 'image/jpeg',
+      'cache-control': 'max-age=600',
+    });
+    response.end(POSTER);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const cacheHome = path.join(out, 'cache');
+  rmSync(cacheHome, { recursive: true, force: true });
+  let wall;
+  try {
+    wall = await run([`http://127.0.0.1:${server.address().port}`], {
+      app: posterScript,
+      env: { SOLID_DESKTOP_TEST: '1', XDG_CACHE_HOME: cacheHome },
+      timeout: 120000,
+    });
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+  const text = wall.stdout.split('\n').find((l) => l.startsWith('POSTERS '));
+  assert.ok(text, `no result (exit ${wall.status}):\n${output(wall)}`);
+  const posters = JSON.parse(text.slice('POSTERS '.length));
+  console.log(`perf: posters ${JSON.stringify(posters)}`);
+  assert.equal(wall.status, 0, output(wall));
+  assert.equal(posters.failed, 0, 'posters failed to load');
+  assert.deepEqual(
+    [...requests].filter(([, n]) => n > 1),
+    [],
+    'posters downloaded more than once',
+  );
+  const { largest } = posters.uploads;
+  if (posters.decodeToSize) {
+    assert.ok(
+      largest[0] <= BOX[0] && largest[1] <= BOX[1],
+      `a poster texture is ${largest.join(' x ')}, more than its bucket of ${BOX.join(' x ')}`,
+    );
+  } else {
+    assert.deepEqual(
+      largest,
+      [1000, 1500],
+      'without display-size decodes the renderer uploads the source size',
+    );
+  }
+  assert.ok(
+    posters.scriptCpuMsPerFrame <= SCRIPT_CPU_MS,
+    `the JavaScript thread took ${posters.scriptCpuMsPerFrame} ms of CPU time a frame, over ${SCRIPT_CPU_MS} ms`,
+  );
+  const peakMb = PEAK_MB[posters.decodeToSize ? 'box' : 'source'];
+  assert.ok(
+    posters.peakMb <= peakMb,
+    `the poster wall's peak memory is ${posters.peakMb} MB, over ${peakMb} MB`,
+  );
+  return { ...posters, requested: requests.size };
+}
+
+let posters;
+for (let tries = 3; tries > 0; tries--) {
+  const wall = await posterWall();
+  if (!posters || wall.intervalMs.p95 < posters.intervalMs.p95) posters = wall;
+  if (posters.intervalMs.p95 <= posters.periodMs * 1.5) break;
+}
+const late = posters.intervalMs.p95 > posters.periodMs * 1.5;
+if (late) {
+  const said = `the 95th percentile frame interval while posters load is ${posters.intervalMs.p95.toFixed(2)} ms at best, the period ${posters.periodMs.toFixed(2)} ms`;
+  // More work waits than the machine has cores: the interval is theirs.
+  const load = loadavg()[0];
+  assert.ok(load > availableParallelism(), said);
+  console.log(
+    `perf: NOT JUDGED (load average ${load.toFixed(1)} on ${availableParallelism()} cores): ${said}`,
+  );
+}
+console.log(
+  `perf: poster wall: ${posters.requested} posters requested once each, ${posters.loaded} loaded, ${posters.uploads.count} uploads, ` +
+    `textures up to ${posters.uploads.largest.join(' x ')} (${posters.decodeToSize ? 'its bucket' : 'source size: the renderer does not ask for display-size decodes yet'}), ` +
+    `${posters.scriptCpuMsPerFrame.toFixed(2)} ms of script CPU a frame, ` +
+    `frame interval p50 ${posters.intervalMs.p50.toFixed(2)} ms p95 ${posters.intervalMs.p95.toFixed(2)} ms (period ${posters.periodMs.toFixed(2)} ms, ${posters.over1_5} over 1.5 periods), ` +
+    `peak ${posters.peakMb.toFixed(0)} MB, resident ${posters.rssMb.toFixed(0)} MB at the end`,
+);
 if (!keep) rmSync(out, { recursive: true, force: true });
