@@ -49,8 +49,9 @@
  * - R8 A node's runs end with it, and the driver forgets its handle.
  * - R9 A run of no length lands at once: a plain write.
  * - R10 A change of what a prop maps to on the device (mount, RTL, the box or
- *   parent width) while a run moves it is sent at once: the run goes on from
- *   where the device has it, moved by the change.
+ *   parent width, the visual offset) is sent at once also where the device
+ *   holds a value JS does not know, under a run or after one was stopped: it
+ *   goes on, or stays, where the device has it, moved by the change.
  */
 import { setProp } from '@roku-sdk/solid';
 import type { RokuNode } from '../node.js';
@@ -79,9 +80,6 @@ export interface Leg {
   live: boolean;
   /** Its start went out. */
   sent: boolean;
-  /** The map to device space of the op that last sent it: device = slope * value + offset. */
-  slope: number;
-  offset: number;
   /** Its op's report ends it (it ends last there); else the flight timer does, at its own end. */
   reports: boolean;
 }
@@ -103,6 +101,9 @@ export interface Component {
   target: number;
   /** What the device shows when no run moves it, as JS knows it (device space); NaN while it does not know. */
   shown: number;
+  /** The map to device space it was last sent under: device = slope * value + offset. */
+  slope: number;
+  offset: number;
 }
 
 /** What the device's pair does with a field: none plays it, or one runs or is paused. */
@@ -139,7 +140,7 @@ export interface NodeMotion {
 function makeField(node: RokuNode, name: Field['name'], keys: MotionKey[], shown: number[]): Field {
   const field: Field = { node, name, comps: [], pair: 'none', moving: [], held: [], op: 0, dirty: false };
   for (let i = 0; i < keys.length; i++) {
-    field.comps.push({ key: keys[i]!, field, leg: undefined, truth: false, pendingFrom: undefined, target: shown[i]!, shown: shown[i]! });
+    field.comps.push({ key: keys[i]!, field, leg: undefined, truth: false, pendingFrom: undefined, target: shown[i]!, shown: shown[i]!, slope: 1, offset: 0 });
     field.moving.push(undefined);
     field.held.push(NaN);
   }
@@ -252,7 +253,7 @@ export class MotionSystem {
   attach(run: RokuMotionController, key: MotionKey, to: number, timing: Timing, v: number, from?: number): Leg {
     const node = run.node;
     const c = this.channels(node)[key];
-    const leg: Leg = { run, key, from: 0, to, timing, v, curve: bake(timing), live: false, sent: false, slope: 1, offset: 0, reports: true };
+    const leg: Leg = { run, key, from: 0, to, timing, v, curve: bake(timing), live: false, sent: false, reports: true };
     const prev = c.leg;
     if (from !== undefined) leg.from = from;
     else if (c.pendingFrom !== undefined) leg.from = c.pendingFrom;
@@ -317,8 +318,9 @@ export class MotionSystem {
     c.truth = false;
     const end = endOf(leg);
     node.setMotionModel(leg.key, end);
-    c.target = node.mapped(leg.key, end);
-    // The pair holds it there (its keys end there), or is set there.
+    // The pair holds it there (its keys end there), or is set there. A map
+    // that changed since is the next flush's to send.
+    c.target = c.slope * end + c.offset;
     c.shown = lost ? NaN : c.target;
     if (lost && !node.destroyed) this.mark(c.field);
   }
@@ -382,10 +384,10 @@ export class MotionSystem {
   }
 
   /** The opacity the flush computed, as `translate`. */
-  fade(_node: RokuNode, motion: NodeMotion, alpha: number): void {
+  fade(node: RokuNode, motion: NodeMotion, alpha: number): void {
     const c = motion.alpha;
     c.target = alpha;
-    if (stale(_node, c)) motion.opacity.dirty = true;
+    if (stale(node, c)) motion.opacity.dirty = true;
   }
 
   // ---- composing ---------------------------------------------------------------
@@ -443,6 +445,7 @@ export class MotionSystem {
     const n = comps.length;
     const legs: (Leg | undefined)[] = [];
     const holds: number[] = [];
+    const shifts: number[] = [];
     let moving = 0;
     for (let i = 0; i < n; i++) {
       const c = comps[i]!;
@@ -451,13 +454,21 @@ export class MotionSystem {
       if (leg !== undefined && leg.run.playing) moving++;
       else if (leg !== undefined) hold = leg.sent || leg.live ? NaN : node.mapped(c.key, leg.from);
       else if (!c.truth) hold = c.target;
+      // The device's own value moves with its map (R10); under one that turned
+      // round (RTL), JS's estimate is what there is to send.
+      let shift = 0;
+      if (hold !== hold) {
+        if (node.slope(c.key) === c.slope) shift = node.offset(c.key) - c.offset;
+        else hold = node.mapped(c.key, leg !== undefined ? this.estimate(leg) : node.motionModel(c.key));
+      }
       legs.push(leg !== undefined && leg.run.playing ? leg : undefined);
       holds.push(hold);
+      shifts.push(shift);
     }
     const id = motion.id;
     const name = field.name;
     if (moving === 0) {
-      if (field.pair !== 'none' && this.holding(field, holds)) {
+      if (field.pair !== 'none' && this.holding(field, holds, shifts)) {
         // Every run of the pair paused, nothing else changed.
         if (field.pair === 'running') {
           field.pair = 'paused';
@@ -468,7 +479,10 @@ export class MotionSystem {
       let known = 0;
       let changed = false;
       for (let i = 0; i < n; i++) {
-        if (holds[i] !== holds[i]) continue;
+        if (holds[i] !== holds[i]) {
+          if (shifts[i] !== 0) changed = true;
+          continue;
+        }
         known++;
         if (holds[i] !== comps[i]!.shown) changed = true;
       }
@@ -484,12 +498,12 @@ export class MotionSystem {
         // Values to set, beside the device's own; a pair stops.
         this.release(field);
         motion.named = true;
-        ops.push({ o: 'set', id, field: name, kind: n === 1 ? 'f' : 'v2', comps: holds.map(heldComp) });
+        ops.push({ o: 'set', id, field: name, kind: n === 1 ? 'f' : 'v2', comps: holds.map((hold, i) => heldComp(hold, shifts[i]!)) });
       }
-      for (let i = 0; i < n; i++) comps[i]!.shown = holds[i]!;
+      for (let i = 0; i < n; i++) this.placed(node, comps[i]!, holds[i]!);
       return;
     }
-    if (field.pair !== 'none' && this.unchanged(node, field, legs, holds)) {
+    if (field.pair !== 'none' && this.unchanged(node, field, legs, holds, shifts)) {
       if (field.pair === 'paused') {
         field.pair = 'running';
         ops.push({ o: 'resume', id, field: name });
@@ -505,11 +519,11 @@ export class MotionSystem {
         tracks.push(undefined);
         continue;
       }
-      const track = this.track(node, leg, now);
+      const track = this.track(node, comps[i]!, leg, now);
       if (track.rest > longest) longest = track.rest;
       tracks.push(track);
     }
-    const start = startOp(tracks, holds, name === 'opacity');
+    const start = startOp(tracks, holds, shifts, name === 'opacity');
     const r = ++nextOp;
     this.pairs.delete(field.op);
     this.pairs.set(r, field);
@@ -522,10 +536,8 @@ export class MotionSystem {
       const leg = legs[i];
       field.moving[i] = leg;
       field.held[i] = leg === undefined ? holds[i]! : node.mapped(c.key, endOf(leg));
-      c.shown = leg === undefined ? holds[i]! : NaN;
+      this.placed(node, c, leg === undefined ? holds[i]! : NaN);
       if (leg === undefined) continue;
-      leg.slope = node.slope(c.key);
-      leg.offset = node.offset(c.key);
       // The run that ends last ends with the pair's report; one that ends
       // before it, on the flight timer at its own end.
       leg.reports = !start.loop && tracks[i]!.rest >= longest - 1e-6;
@@ -537,20 +549,28 @@ export class MotionSystem {
     }
   }
 
+  /** An op puts `c` at `shown` (NaN: the device's own value, or a run's), under the node's map now. */
+  private placed(node: RokuNode, c: Component, shown: number): void {
+    c.shown = shown;
+    c.slope = node.slope(c.key);
+    c.offset = node.offset(c.key);
+  }
+
   /** A leg as the op plays it: in device space, from where it is now. */
-  private track(node: RokuNode, leg: Leg, now: number): Track {
+  private track(node: RokuNode, c: Component, leg: Leg, now: number): Track {
     const slope = node.slope(leg.key);
     const offset = node.offset(leg.key);
     const to = slope * leg.to + offset;
     const d = slope * (leg.from - leg.to);
     const v = slope * leg.v;
     const total = totalMs(leg.timing);
+    // Under a map that turned round (RTL), it goes on from JS's estimate.
+    const turned = slope !== c.slope;
+    const shift = turned ? 0 : offset - c.offset;
     if (!leg.sent) {
-      return { curve: leg.curve, to, from: leg.live ? NaN : to + d, d, v, elapsed: 0, goesOn: false, shift: 0, rest: total };
+      return { curve: leg.curve, to, from: leg.live && !turned ? NaN : to + d, d, v, elapsed: 0, goesOn: false, shift, rest: total };
     }
     const elapsed = leg.run.elapsed(now);
-    // Under a map that turned round (RTL), it goes on from JS's estimate.
-    const turned = slope !== leg.slope;
     return {
       curve: leg.curve,
       to,
@@ -559,16 +579,17 @@ export class MotionSystem {
       v,
       elapsed,
       goesOn: !turned,
-      shift: turned ? 0 : offset - leg.offset,
+      shift,
       // Past its end by JS's clock (its report on the way): one more ms.
       rest: total === Infinity ? Infinity : Math.max(1, total - elapsed),
     };
   }
 
   /** The pair plays nothing new: each run it moves is attached and paused, and the others are held where it holds them. */
-  private holding(field: Field, holds: number[]): boolean {
+  private holding(field: Field, holds: number[], shifts: number[]): boolean {
     let paused = false;
     for (let i = 0; i < field.comps.length; i++) {
+      if (shifts[i] !== 0) return false;
       const leg = field.moving[i];
       if (leg !== undefined && field.comps[i]!.leg === leg) paused = true;
       else if (!same(holds[i]!, field.held[i]!)) return false;
@@ -577,14 +598,15 @@ export class MotionSystem {
   }
 
   /** The pair plays what it should: the same runs on the same maps, the others held where it holds them. */
-  private unchanged(node: RokuNode, field: Field, legs: (Leg | undefined)[], holds: number[]): boolean {
+  private unchanged(node: RokuNode, field: Field, legs: (Leg | undefined)[], holds: number[], shifts: number[]): boolean {
     for (let i = 0; i < field.comps.length; i++) {
       const c = field.comps[i]!;
       const leg = legs[i];
       const sent = field.moving[i];
       if (leg !== undefined) {
-        if (leg !== sent || node.slope(c.key) !== leg.slope || node.offset(c.key) !== leg.offset) return false;
-      } else if (sent !== undefined && c.leg === sent) return false;
+        if (leg !== sent || remapped(node, c)) return false;
+      } else if (shifts[i] !== 0) return false;
+      else if (sent !== undefined && c.leg === sent) return false;
       else if (!same(holds[i]!, field.held[i]!)) return false;
     }
     return true;
@@ -661,9 +683,12 @@ export class MotionSystem {
   }
 }
 
-/** The device does not show what the flush asks: a held value that changed, or a run whose map moved (R10). */
+/** The node's map of `c` to device space is not the one it was last sent under. */
+const remapped = (node: RokuNode, c: Component) => node.slope(c.key) !== c.slope || node.offset(c.key) !== c.offset;
+
+/** The device does not show what the flush asks: a value that changed, or one of the device's own whose map moved (R10). */
 function stale(node: RokuNode, c: Component): boolean {
   const leg = c.leg;
-  if (leg === undefined) return !c.truth && c.target !== c.shown;
-  return leg.sent && (node.slope(c.key) !== leg.slope || node.offset(c.key) !== leg.offset);
+  const own = leg !== undefined ? leg.sent || leg.live : c.truth;
+  return own ? remapped(node, c) : c.target !== c.shown;
 }

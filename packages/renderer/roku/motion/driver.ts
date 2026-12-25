@@ -96,8 +96,8 @@ export class MotionDriver {
 
 // ---- encoding ------------------------------------------------------------------
 
-/** A held component: a known value, or (NaN) the device's own. */
-export const heldComp = (value: number): Comp => (value === value ? { from: value } : {});
+/** A held component: a known value, or (NaN) the device's own, moved by `shift`. */
+export const heldComp = (value: number, shift: number): Comp => (value === value ? { from: value } : shift !== 0 ? { shift } : {});
 
 /**
  * One run in a start, in device space: the field value is
@@ -115,7 +115,7 @@ export interface Track {
   readonly elapsed: number;
   /** It started before this op: it goes on from where the device has it. */
   readonly goesOn: boolean;
-  /** Added to the live value: the change of the field's map since the run was sent (R10). */
+  /** Added to the live value: the change of the field's map since the device got it (R10). */
   readonly shift: number;
   /** ms of its timeline left (Infinity for a loop). */
   readonly rest: number;
@@ -130,7 +130,7 @@ export interface Start {
 
 /**
  * The start op of a field from its components: a track for each that moves,
- * a held value (NaN: the device's own) for the rest.
+ * a held value (NaN: the device's own, plus its shift) for the rest.
  *
  * Runs that start together on one curve play its own keys. Otherwise the op
  * plays over the longest time left, on the union of every track's own keys
@@ -142,7 +142,7 @@ export interface Start {
  * values) is one lap, from where it is; beside a run with an end it is
  * played out to that end, and the field is composed again then.
  */
-export function startOp(tracks: readonly (Track | undefined)[], holds: readonly number[], opacity: boolean): Start {
+export function startOp(tracks: readonly (Track | undefined)[], holds: readonly number[], shifts: readonly number[], opacity: boolean): Start {
   const n = tracks.length;
   const clamp = opacity ? OPACITY : undefined;
   let first: Track | undefined;
@@ -160,7 +160,7 @@ export function startOp(tracks: readonly (Track | undefined)[], holds: readonly 
     const curve = first!.curve;
     for (let i = 0; i < n; i++) {
       const track = tracks[i];
-      comps.push(track === undefined ? heldComp(holds[i]!) : fresh(track, curve.a, curve.b, clamp));
+      comps.push(track === undefined ? heldComp(holds[i]!, shifts[i]!) : fresh(track, curve.a, curve.b, clamp));
     }
     return { key: curve.key, ms: curve.ms, loop: curve.loop, comps };
   }
@@ -183,7 +183,7 @@ export function startOp(tracks: readonly (Track | undefined)[], holds: readonly 
   for (let i = 0; i < n; i++) {
     const track = tracks[i];
     if (track === undefined) {
-      comps.push(heldComp(holds[i]!));
+      comps.push(heldComp(holds[i]!, shifts[i]!));
       continue;
     }
     const a: number[] = [];
@@ -225,6 +225,7 @@ export function startOp(tracks: readonly (Track | undefined)[], holds: readonly 
 function fresh(track: Track, a: readonly number[], b: readonly number[] | null, clamp: readonly [number, number] | undefined): Comp {
   const comp: Comp = { to: track.to, v: track.v, a };
   if (track.from === track.from) comp.from = track.from;
+  else if (track.shift !== 0) comp.shift = track.shift;
   if (b !== null) comp.b = b;
   if (clamp !== undefined) comp.clamp = clamp;
   return comp;

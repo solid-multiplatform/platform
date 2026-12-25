@@ -376,6 +376,36 @@ for (const rtl of [false, true])
     assert.equal(translation(node)[0], map(600), 'the flush after the end moved the node');
   });
 
+test('R10: a mapping that changes after a stop, or as the next run starts, moves the value only the device knows', async (t) => {
+  const { renderer, advance } = setup(t);
+  const node = box(renderer);
+  renderer.flush();
+  await turn();
+  const run = node.animateProp('x', 1000, LINEAR);
+  renderer.flush();
+  await turn();
+  advance(400);
+  run.stop();
+  node.y = 30;
+  renderer.flush();
+  await turn();
+  assert.deepEqual(translation(node), [400, 30]);
+  node.translateX = 200;
+  renderer.flush();
+  await turn();
+  assert.deepEqual(translation(node), [600, 30]);
+  assert.equal(node.x, 400);
+  // The next run starts from the device's value, under a new mount: -50.
+  node.animateProp('x', 0, LINEAR);
+  node.mountX = 0.5;
+  renderer.flush();
+  await turn();
+  assert.deepEqual(translation(node), [550, 30]);
+  advance(500);
+  await turn();
+  assert.ok(Math.abs(translation(node)[0] - (200 + 150)) < 0.5, 'half way at ' + translation(node)[0]);
+});
+
 test('R10: a mapping that changes under a run moves the run at once, and it ends where the flush puts it', async (t) => {
   const { renderer, advance } = setup(t);
   const node = box(renderer);
@@ -738,4 +768,90 @@ test('baked curves: an underdamped spring on alpha plays where JS reads it, held
   assert.equal(low, 0);
   assert.equal(run.state, 'stopped');
   assert.equal(node.alpha, 0);
+});
+
+test('random runs, writes, stops, pauses and mapping changes: after every flush the device shows what JS reads', async (t) => {
+  const { renderer, clock, advance } = setup(t);
+  // The renderer's flight timer runs on the test's clock too.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const SETTINGS = [
+    { duration: 300, easing: 'ease-in-out' },
+    { duration: 170, easing: 'linear' },
+    { duration: 200, delay: 60, easing: 'ease-out' },
+    { duration: 120, loop: true, stopMethod: 'reverse', easing: 'linear' },
+    { spring: { stiffness: 200, damping: 20 } },
+  ];
+  const step = async (ms) => {
+    advance(ms);
+    t.mock.timers.tick(ms);
+    await turn();
+    t.mock.timers.tick(0);
+    await turn();
+  };
+  for (let seed = 1; seed <= 30; seed++) {
+    let state = seed;
+    const random = () => (state = (state * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+    const pick = (list) => list[Math.floor(random() * list.length)];
+    const parent = renderer.createNode({ w: 1000, h: 800, rtl: random() < 0.3, parent: renderer.root });
+    const node = box(renderer, { x: 10, y: 20, parent });
+    const runs = [];
+    const off = () => {
+      const { translation: [x, y], opacity } = device(node.dom);
+      return Math.max(Math.abs(x - node.mapped('x', node.x)), Math.abs(y - node.mapped('y', node.y)), 500 * Math.abs(opacity - node.alpha));
+    };
+    const act = () => {
+      const action = random();
+      const run = runs.length > 0 ? pick(runs) : undefined;
+      if (action < 0.5) {
+        const props = { [pick(['x', 'y'])]: Math.round(random() * 500) };
+        if (random() < 0.4) props.x = Math.round(random() * 500);
+        if (random() < 0.4) props.alpha = random();
+        const settings = pick(SETTINGS);
+        runs.push(node.animate(props, settings).start());
+        return 'animate ' + JSON.stringify([props, settings]);
+      }
+      if (action < 0.62) {
+        const key = pick(['x', 'y']);
+        node[key] = Math.round(random() * 500);
+        return 'write ' + key;
+      }
+      if (action < 0.67) {
+        node.alpha = random();
+        return 'write alpha';
+      }
+      if (action < 0.76) {
+        run?.stop();
+        return 'stop';
+      }
+      if (action < 0.84) {
+        if (run?.state === 'paused') run.start();
+        else run?.pause();
+        return 'pause or resume';
+      }
+      if (action < 0.92) {
+        node.mountX = pick([0, 0.5, 1]);
+        return 'mountX';
+      }
+      node.translateX = Math.round(random() * 100);
+      return 'translateX';
+    };
+    for (let i = 0; i < 40; i++) {
+      const done = [act()];
+      if (random() < 0.5) done.push(act());
+      renderer.flush();
+      await turn();
+      // A read at the instant a loop or a repeat jumps may be on either side of it.
+      for (let k = 0; k < 3 && off() > 3; k++) await step(4);
+      assert.ok(off() <= 3, `seed ${seed}, step ${i} (${done.join(', ')}): the device is ${off()} off what JS reads`);
+      await step(Math.floor(random() * 90));
+    }
+    for (const run of runs) run.stop();
+    renderer.flush();
+    await turn();
+    assert.equal(device.animations, 0, `seed ${seed}: a pair still plays`);
+    assert.deepEqual([renderer.motion.attached, renderer.motion.live.size], [0, 0]);
+    parent.destroy();
+    await step(1);
+  }
+  assert.ok(clock.now > 10_000);
 });

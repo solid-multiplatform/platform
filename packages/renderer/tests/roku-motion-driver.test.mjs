@@ -484,6 +484,34 @@ test('a mount change under a run shifts it at once, and the run goes on from the
   assert.equal(translation(node)[0], 950);
 });
 
+test('a visual offset written under a run moves it at once and leaves x and its end alone', async (t) => {
+  const { renderer, advance } = await setup(t);
+  const node = box(renderer, { y: 40 });
+  renderer.flush();
+  await turn();
+  const run = node.animateProp('x', 1000, LINEAR);
+  renderer.flush();
+  await turn();
+  advance(400);
+  await turn();
+  node.translateX = 30;
+  node.translateY = -10;
+  renderer.flush();
+  await turn();
+  const near = (got, want) => got.forEach((v, i) => assert.ok(Math.abs(v - want[i]) <= 1, `at ${got}, want ${want}`));
+  near(translation(node), [430, 30]);
+  assert.equal(node.x, 400);
+  advance(300);
+  await turn();
+  near(translation(node), [730, 30]);
+  advance(300);
+  await turn();
+  await macrotask();
+  assert.equal(run.state, 'stopped');
+  assert.equal(node.x, 1000);
+  assert.deepEqual(translation(node), [1030, 30]);
+});
+
 // ---- the controller on the render thread -----------------------------------------------
 
 test('a native property runs without a JS frame timer', async (t) => {
