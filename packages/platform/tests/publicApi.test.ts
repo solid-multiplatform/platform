@@ -31,7 +31,7 @@ import * as scroll from '../src/sdk/scroll.js';
 const names = (mod: object) => Object.keys(mod).sort();
 
 v.describe('Exports: runtime export names of every entry point', () => {
-  v.test('@solid-multiplatform/platform (src/index.ts): 311 names', () => {
+  v.test('@solid-multiplatform/platform (src/index.ts): 314 names', () => {
     v.expect(names(main)).toEqual([
       'Config',
       'DOMNode',
@@ -148,6 +148,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'envFlag',
       'envNumber',
       'estimateTextWidth',
+      'excludeSystemGestures',
       'exitFullscreen',
       'fileDirectories',
       'fileExists',
@@ -208,6 +209,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'keyboardAnimation',
       'launchDialog',
       'launchReady',
+      'layoutMargin',
       'layoutRect',
       'layoutRichText',
       'lightTheme',
@@ -292,6 +294,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'setCursor',
       'setEnvironment',
       'setHighContrast',
+      'setOverscan',
       'setProp',
       'setQueryData',
       'setRendererFactory',
