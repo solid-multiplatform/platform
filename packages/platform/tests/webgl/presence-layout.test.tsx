@@ -10,10 +10,11 @@ import { expect, test, vi } from 'vitest';
 import { frameCount, render, settle } from './setup';
 
 // Long and linear, so a run can be caught in the middle.
+const DURATION = 1500;
 const slide = {
   from: { alpha: 0, translateY: '100%' },
-  enter: { duration: 800, easing: 'linear' },
-  exit: { duration: 800, easing: 'linear' },
+  enter: { duration: DURATION, easing: 'linear' },
+  exit: { duration: DURATION, easing: 'linear' },
 } as const;
 
 const PANEL = 0x3c9d5dff;
@@ -103,12 +104,14 @@ test('a sibling added mid-enter moves where the slide lands, without a jump', as
     });
     const before = panel.translateY;
     s.setBanner(true);
-    await vi.waitFor(() => expect(panel.y).toBe(200));
-    // The offset carries on from where it was: only layout moved the panel.
-    const after = panel.translateY;
-    expect(after).toBeLessThanOrEqual(before);
-    expect(before - after).toBeLessThan(15);
-    expect(s.painted()).toBeCloseTo(200 + after, 5);
+    // The layout pass the insertion queued, before any frame.
+    await Promise.resolve();
+    expect(panel.y).toBe(200);
+    // The offset is where it was: only layout moved the panel.
+    expect(panel.translateY).toBe(before);
+    await nextFrame();
+    expect(s.painted()).toBeCloseTo(200 + panel.translateY, 5);
+    expect(panel.translateY).toBeLessThanOrEqual(before);
     await vi.waitFor(() => expect(panel.translateY).toBe(0), {
       timeout: 3000,
     });
@@ -123,18 +126,30 @@ test('reversing mid-exit turns the same view round, continuously, and nothing ru
   const s = scene();
   try {
     s.setOpen(true);
-    await vi.waitFor(() => expect(s.panel().translateY).toBe(0), {
-      timeout: 3000,
-    });
     const panel = s.panel();
-    await settle();
+    // Entered: alpha is 0 from the mount until the entrance has run.
+    await vi.waitFor(
+      () => {
+        expect(panel.alpha).toBe(1);
+        expect(panel.translateY).toBe(0);
+      },
+      { timeout: 3000 },
+    );
     s.setOpen(false);
-    await vi.waitFor(() => expect(panel.translateY).toBeGreaterThan(20));
+    await vi.waitFor(() => {
+      expect(panel.translateY).toBeGreaterThan(20);
+      expect(panel.translateY).toBeLessThan(60);
+    });
     const before = panel.translateY;
+    const start = performance.now();
     s.setOpen(true);
     await nextFrame();
-    // Not back to the entering pose (80), not snapped to rest: from here.
-    expect(Math.abs(panel.translateY - before)).toBeLessThan(10);
+    // Not back to the entering pose (80), not snapped to rest (0): from
+    // here, no further than twice the run's speed takes it in the time.
+    const speed = 80 / DURATION;
+    expect(Math.abs(panel.translateY - before)).toBeLessThan(
+      2 * speed * (performance.now() - start) + 2,
+    );
     expect(s.panel()).toBe(panel);
     expect(s.panels()).toEqual([panel]);
     await vi.waitFor(

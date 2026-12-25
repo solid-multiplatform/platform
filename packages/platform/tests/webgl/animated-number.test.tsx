@@ -2,6 +2,8 @@ import { ElementNode } from '@solid-multiplatform/platform';
 import { AnimatedNumber } from '@solid-multiplatform/platform/app';
 import { createSignal } from 'solid-js';
 import { expect, test, vi } from 'vitest';
+import { motion, setMotion } from '@solid-multiplatform/platform/motion';
+import { resetMotion } from '../../src/core/motion/tokens';
 import { frameCount, render, settle } from './setup';
 
 test('numeric text uses two renderer runs per change and keeps its layout box', async () => {
@@ -56,7 +58,15 @@ test('numeric text uses two renderer runs per change and keeps its layout box', 
     expect(first.destroyed).toBe(true);
 
     // Two changes in a row: the text leaving from the first keeps leaving
-    // while the second replaces the one that was entering.
+    // while the second replaces the one that was entering. A long exit, so
+    // the first is still leaving when the second comes, however slow the
+    // machine.
+    const slide = motion().presence['slide-up'];
+    setMotion({
+      presence: {
+        'slide-up': { ...slide, exit: { duration: 1500, easing: 'linear' } },
+      },
+    });
     animate.mockClear();
     setValue(5);
     await vi.waitFor(() => expect(animate).toHaveBeenCalledTimes(2));
@@ -88,5 +98,6 @@ test('numeric text uses two renderer runs per change and keeps its layout box', 
   } finally {
     dispose();
     animate.mockRestore();
+    resetMotion();
   }
 });
