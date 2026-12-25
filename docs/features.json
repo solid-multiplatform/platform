@@ -882,12 +882,12 @@
             "android": {
               "status": "tested",
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: offline then online events; no callback after dispose)",
-              "note": "`quality()` reports metered, Data Saver and the transport, and subscribers hear of their changes (tests/contract-signals.test.ts, with a stand-in for Android); not yet checked on an emulator."
+              "note": "`quality()` reports metered, Data Saver and the transport, and subscribers hear of their changes. The probe checks the type against the system's default network and turns Data Saver on and off; seen on the API 36 TV emulator, not yet run on a phone."
             },
             "android-tv": {
               "status": "tested",
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks connectivity on an API 36 TV emulator)",
-              "note": "`quality()` reports metered, Data Saver and the transport, and subscribers hear of their changes (tests/contract-signals.test.ts, with a stand-in for Android); not yet checked on an emulator."
+              "note": "`quality()` reports metered, Data Saver and the transport, and subscribers hear of their changes. On the API 36 TV emulator the probe read `{metered: false, saveData: false, type: 'ethernet'}` and saw Data Saver on and off reach `saveData` and the subscriber."
             },
             "ios": {
               "status": "tested",
@@ -1264,12 +1264,12 @@
             "android": {
               "status": "tested",
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: deviceMemoryGb from MemTotal)",
-              "note": "`subscribe` holds a `ComponentCallbacks2` while subscribed (UI_HIDDEN and BACKGROUND are `moderate`; the RUNNING_ levels, delivered below API 34 only, and COMPLETE and onLowMemory map as in tests/contract-signals.test.ts) and `appLimitMb` is the memory class: tested with a stand-in for Android only, not yet on an emulator."
+              "note": "`subscribe` holds a `ComponentCallbacks2` while subscribed (UI_HIDDEN and BACKGROUND are `moderate`; the RUNNING_ levels, sent below API 34 only, COMPLETE and onLowMemory as in tests/contract-signals.test.ts) and `appLimitMb` is the memory class. The probe checks both (leaving the app, then `am send-trim-memory HIDDEN`); seen on the API 36 TV emulator, not yet run on a phone."
             },
             "android-tv": {
               "status": "tested",
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks memory on an API 36 TV emulator)",
-              "note": "`subscribe` holds a `ComponentCallbacks2` while subscribed (UI_HIDDEN and BACKGROUND are `moderate`; the RUNNING_ levels, delivered below API 34 only, and COMPLETE and onLowMemory map as in tests/contract-signals.test.ts) and `appLimitMb` is the memory class: tested with a stand-in for Android only, not yet on an emulator."
+              "note": "`subscribe` holds a `ComponentCallbacks2` while subscribed and `appLimitMb` is the memory class. The probe checks both: on the API 36 TV emulator leaving the app and then `am send-trim-memory HIDDEN` each gave `moderate`, and `appLimitMb` was 192 (the heap growth limit)."
             },
             "ios": {
               "status": "tested",
