@@ -304,6 +304,16 @@ async function fakeTime() {
 }
 const tick = (ms: number) => v.vi.advanceTimersByTimeAsync(ms);
 
+/**
+ * Where the backend draws `node` this frame. The element's own `x`/`y` read
+ * the value a running animation lands on (core-engine-04, flipped in
+ * layout-u01), so a read mid-flight goes to the backend node. Once a touch
+ * catches the content, its animation is stopped and the element reads the
+ * stopped value again.
+ */
+const drawnX = (node: lng.ElementNode) => (node.lng as { x: number }).x;
+const drawnY = (node: lng.ElementNode) => (node.lng as { y: number }).y;
+
 /** Runs frames until nothing is scheduled: the scrollers are at rest. */
 async function untilRest() {
   for (let i = 0; i < 500 && v.vi.getTimerCount() > 0; i++) await tick(16);
@@ -357,7 +367,7 @@ v.describe('a touch on moving content catches it', () => {
       try {
         await flickRail(m);
         await tick(80);
-        const drawn = m.row.x;
+        const drawn = drawnX(m.row);
         // Moving, and still well inside the rail.
         v.expect(drawn).toBeLessThan(-150);
         v.expect(drawn).toBeGreaterThan(-1100);
@@ -398,16 +408,16 @@ v.describe('a touch on moving content catches it', () => {
           [100, 262, 0],
         ]);
         await tick(16);
-        const rail = m.row.x;
-        const page = m.column.y;
+        const rail = drawnX(m.row);
+        const page = drawnY(m.column);
         await tick(16);
-        v.expect(m.row.x).not.toBe(rail);
-        v.expect(m.column.y).not.toBe(page);
+        v.expect(drawnX(m.row)).not.toBe(rail);
+        v.expect(drawnY(m.column)).not.toBe(page);
 
         const clip = m.row.parent!;
         const y = (clip.absY || 0) + 60;
-        const atRail = m.row.x;
-        const atPage = m.column.y;
+        const atRail = drawnX(m.row);
+        const atPage = drawnY(m.column);
         m.pointer.down(4, { x: 100, y, time: performance.now() });
         await tick(300);
         v.expect(m.row.x).toBe(atRail);
@@ -438,8 +448,8 @@ v.describe('a touch on moving content catches it', () => {
         v.expect(pulled).toBeCloseTo(rubberBandDistance(140, 300), 6);
         m.pointer.cancel(1);
         // The return is under way: catch it near 30 past the edge.
-        for (let i = 0; i < 200 && m.column.y > 30; i++) await tick(4);
-        const drawn = m.column.y;
+        for (let i = 0; i < 200 && drawnY(m.column) > 30; i++) await tick(4);
+        const drawn = drawnY(m.column);
         v.expect(drawn).toBeGreaterThan(20);
         v.expect(drawn).toBeLessThanOrEqual(30);
 
@@ -475,7 +485,7 @@ v.describe('a touch on moving content catches it', () => {
       try {
         await flickRail(m);
         await tick(80);
-        const drawn = m.row.x;
+        const drawn = drawnX(m.row);
         v.expect(drawn).toBeLessThan(-150);
         // The press catches the rail; the drag is vertical, so the page
         // takes it and the rail stays where it was caught.
@@ -509,24 +519,27 @@ v.describe('a touch on moving content catches it', () => {
     },
   );
 
-  v.test('a caught press the platform cancels lets the rail settle', async () => {
-    const m = await mount();
-    await fakeTime();
-    try {
-      await flickRail(m);
-      await tick(80);
-      m.pointer.down(2, { x: 100, y: 150, time: performance.now() });
-      const drawn = m.row.x;
-      await tick(50);
-      v.expect(m.row.x).toBe(drawn);
-      m.pointer.cancel(2);
-      await untilRest();
-      v.expect(-m.row.x).toBe(Math.round(-drawn / 150) * 150);
-    } finally {
-      v.vi.useRealTimers();
-      m.dispose();
-    }
-  });
+  v.test(
+    'a caught press the platform cancels lets the rail settle',
+    async () => {
+      const m = await mount();
+      await fakeTime();
+      try {
+        await flickRail(m);
+        await tick(80);
+        m.pointer.down(2, { x: 100, y: 150, time: performance.now() });
+        const drawn = m.row.x;
+        await tick(50);
+        v.expect(m.row.x).toBe(drawn);
+        m.pointer.cancel(2);
+        await untilRest();
+        v.expect(-m.row.x).toBe(Math.round(-drawn / 150) * 150);
+      } finally {
+        v.vi.useRealTimers();
+        m.dispose();
+      }
+    },
+  );
 
   v.test(
     'a bounce caught past the edge and lifted without a drag returns to the edge',
@@ -541,7 +554,7 @@ v.describe('a touch on moving content catches it', () => {
         m.pointer.move(1, { x: 100, y: 420, time: performance.now() });
         m.pointer.cancel(1);
         await tick(32);
-        const drawn = m.column.y;
+        const drawn = drawnY(m.column);
         v.expect(drawn).toBeGreaterThan(20);
         m.pointer.down(2, { x: 100, y: 200, time: performance.now() });
         await tick(300);
@@ -581,7 +594,7 @@ v.describe('a release that does not fling', () => {
           [169, 150, 16],
           [169, 150, 0],
         ]);
-        const left = -m.row.x;
+        const left = -drawnX(m.row);
         v.expect(left).toBeCloseTo(99, 0);
         await untilRest();
         // Without slots the same release stays where it is; with them it

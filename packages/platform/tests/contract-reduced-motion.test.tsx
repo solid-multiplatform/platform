@@ -252,6 +252,10 @@ v.describe('reduced motion keeps the motion of a gesture', () => {
   }
 
   const tick = (ms: number) => v.vi.advanceTimersByTimeAsync(ms);
+  // Where the backend draws the column this frame. `column.y` reads the
+  // value a running animation lands on (core-engine-04, flipped in
+  // layout-u01), so a read mid-run goes to the backend node.
+  const drawnY = (node: lng.ElementNode) => (node.lng as { y: number }).y;
   async function untilRest() {
     for (let i = 0; i < 500 && v.vi.getTimerCount() > 0; i++) await tick(16);
     v.expect(v.vi.getTimerCount()).toBe(0);
@@ -268,13 +272,13 @@ v.describe('reduced motion keeps the motion of a gesture', () => {
         m.pointer.move(1, at(y));
       }
       m.pointer.up(1, at(202));
-      const released = -m.column.y;
+      const released = -drawnY(m.column);
       v.expect(m.runs).toHaveLength(1);
       v.expect(m.runs[0]!.role).toBe('gesture');
       v.expect(m.runs[0]!.duration).toBeGreaterThan(0);
       // Moving, not landed: part of the way after 100 ms.
       await tick(100);
-      v.expect(-m.column.y).toBeGreaterThan(released + 20);
+      v.expect(-drawnY(m.column)).toBeGreaterThan(released + 20);
       await untilRest();
       v.expect(-m.column.y).toBeGreaterThan(released + 300);
       v.expect(m.runs).toHaveLength(1);
@@ -301,8 +305,8 @@ v.describe('reduced motion keeps the motion of a gesture', () => {
       v.expect(m.runs[0]!.role).toBe('gesture');
       v.expect(m.runs[0]!.duration).toBeGreaterThan(0);
       await tick(48);
-      v.expect(m.column.y).toBeGreaterThan(0);
-      v.expect(m.column.y).toBeLessThan(pulled);
+      v.expect(drawnY(m.column)).toBeGreaterThan(0);
+      v.expect(drawnY(m.column)).toBeLessThan(pulled);
       await untilRest();
       v.expect(m.column.y).toBe(0);
     } finally {
@@ -321,7 +325,10 @@ v.describe('reduced motion keeps the motion of a gesture', () => {
     v.expect(animated).toBe(0);
     const run = el.animate({ x: 300 }, { duration: 500, role: 'gesture' });
     run.start();
-    v.expect(el.x).toBe(100);
+    // The element reads where the gesture run lands; the backend starts
+    // from where the ui run landed (core-engine-04, flipped in layout-u01).
+    v.expect(el.x).toBe(300);
+    v.expect((el.lng as unknown as { x: number }).x).toBe(100);
     v.expect(animated).toBe(1);
     run.stop();
     dispose();

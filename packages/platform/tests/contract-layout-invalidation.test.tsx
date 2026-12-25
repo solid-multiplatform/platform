@@ -13,6 +13,7 @@ import { describe, it, expect, vi } from 'vitest';
 import * as s from 'solid-js';
 import * as lng from '@solid-multiplatform/platform';
 import { renderer } from './setup.js';
+import { layoutRect } from '../src/core/utils.js';
 
 /** The DOM backend measures text in a promise callback: one task settles it. */
 const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -416,6 +417,20 @@ describe('contract: a layout input write lays out again in the same microtask', 
     await nextTask();
     expect(m.layouts()).toBe(before);
     m.dispose();
+  });
+
+  it('layoutRect runs a pending layout first: it reads the box a write a moment ago moved', async () => {
+    const m = await mount(row(), [sq(50, 50), sq(60, 50)]);
+    try {
+      m.kids[0]!.width = 100;
+      // Before the microtask: the plain read is the last layout's...
+      expect(m.kids[1]!.x).toBe(50);
+      // ...a geometry query lays out what is pending.
+      expect(layoutRect(m.kids[1]!).x - layoutRect(m.node).x).toBe(100);
+      expect(m.kids[1]!.x).toBe(100);
+    } finally {
+      m.dispose();
+    }
   });
 });
 

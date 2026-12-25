@@ -2,6 +2,7 @@ import type { SceneNode } from '@solid-multiplatform/renderer/contracts';
 import { Config, isDev } from './config.js';
 import type { ElementText } from './intrinsicTypes.js';
 import { ElementNode } from './elementNode.js';
+import { flushLayout } from './layout.js';
 import { NodeType, TextNode } from './nodeTypes.js';
 
 function hasDebug(node: any) {
@@ -215,8 +216,11 @@ export function sceneRect(node: ElementNode): Rect {
  * pivot, without rotation. Unlike {@link sceneRect} on a backend that
  * composes world bounds, it needs no frame: a prop written a moment ago
  * (a layout, a move set at once) and a node not yet drawn count already.
+ * A layout input written since the last layout runs the pending layouts
+ * first, rather than at the end of the microtask.
  */
 export function layoutRect(node: ElementNode): Rect {
+  flushLayout();
   let x0 = 0;
   let y0 = 0;
   let x1 = node.width || 0;

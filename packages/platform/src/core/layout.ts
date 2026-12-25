@@ -61,6 +61,20 @@ export function requestLayout(node: ElementNode): void {
  * input from its own layout. Returns how many layouts ran.
  */
 export function flushLayout(): number {
+  // A read inside a flush (`layoutRect` from an `onLayout`) gets the
+  // geometry as it stands: the running flush finishes the queue.
+  if (flushing) return 0;
+  flushing = true;
+  try {
+    return flushRounds();
+  } finally {
+    flushing = false;
+  }
+}
+
+let flushing = false;
+
+function flushRounds(): number {
   let performed = 0;
   for (let round = 0; layoutQueue.size > 0; round++) {
     if (round === LAYOUT_ROUNDS) {

@@ -161,6 +161,11 @@ Paint props (`color`, `alpha`, `scale`, `rotation`, `zIndex`) and `x`/`y`
 never run layout. To make a focused item look bigger without moving its
 siblings, use `scale`, not `width`.
 
+Until that microtask, a child's `x`, `y`, `width` and `height` read the last
+layout. `layoutRect(node)` runs the pending layout first, so code that needs
+the new geometry at once (keyboard avoidance, a menu anchored to a field)
+reads it there.
+
 A prop in a transition or an `animate()` run reads the value it is heading to,
 not the value on screen this frame. Layout and focus navigation use that value.
 
