@@ -124,6 +124,11 @@ export interface SwipeActions {
   offset: Accessor<number>;
   direction: Accessor<'start' | 'end' | null>;
   open: Accessor<boolean>;
+  /**
+   * Pass to the same node's `dragAxis`: the row takes horizontal drags only,
+   * so a vertical drag that starts on it scrolls the list around it.
+   */
+  readonly dragAxis: 'x';
   /** Pass to a node's `onPointerDrag`. */
   drag(
     phase: 'start' | 'move' | 'end' | 'cancel',
@@ -155,6 +160,7 @@ export function createSwipeActions(
     offset,
     direction,
     open,
+    dragAxis: 'x',
     drag(phase, point, origin) {
       if (phase === 'start') {
         setOffset(0);

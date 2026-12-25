@@ -24,6 +24,8 @@ const ALLOWED: Record<string, string> = {
   'primitives/Toast.tsx': 'not motion: how long a toast stays',
   'primitives/Tooltip.tsx':
     'not motion: the hover delay before a tooltip shows',
+  'sdk/scroll.ts':
+    'not motion: how long a touch on scroll content waits before it shows as pressed (UIScrollView delaysContentTouches)',
 };
 
 /** A timing written as a literal. */
