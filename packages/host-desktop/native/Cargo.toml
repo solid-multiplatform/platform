@@ -66,9 +66,14 @@ accessibility = ["dep:accesskit", "dep:accesskit_unix", "dep:blocking"]
 
 [dependencies]
 sdl3-sys = "0.7.3"
-# Decoders only, all in Rust: no encoders, no C libraries. Needed on every
-# platform (`images.rs`).
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+# Decoders only, all in Rust: no encoders, no C libraries. GIF gives its
+# first frame. AVIF is left out: its decoder (dav1d) is C and assembly to
+# build on three systems. Needed on every platform (`images.rs`).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+# Resampling for `createImageBitmap`'s resize options, with SIMD (SSE4.1,
+# AVX2, NEON) picked at run time. RGBA8 only. Needed on every platform
+# (`images.rs`).
+fast_image_resize = { version = "6.2", features = ["only_u8x4"] }
 # Where one user-perceived character ends and the next begins, for the caret
 # of a text field: tables only, no dependencies. Needed on every platform
 # (`input.rs`).

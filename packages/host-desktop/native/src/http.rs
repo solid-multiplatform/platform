@@ -2,14 +2,18 @@
 //! blocks in the socket, through the app's HTTP cache (`http_cache.rs`). No
 //! thread exists before the first request and none runs between requests.
 //!
-//! `http.send(method, url, headers, body, follow, cache, done)` starts a
-//! request and returns its id. `headers` is a flat array of names and
+//! `http.send(method, url, headers, body, follow, cache, done, asset)`
+//! starts a request and returns its id. `headers` is a flat array of names and
 //! values, `body` bytes or `undefined`, `follow` whether redirects are
 //! followed (up to 20, with `fetch`'s rules for the method, the body and the
 //! credentials) or the redirect itself is the response, `cache` the cache
 //! mode as `fetch` names it (`default`, `no-store`, `reload`, `no-cache`,
 //! `force-cache`, `only-if-cached`, which never reaches the network;
-//! `undefined` is `default`). Later:
+//! `undefined` is `default`), `asset` true for a load of the renderer's
+//! asset loader (an image, a font atlas): those wait behind the app's own
+//! requests, take at most four of the six request threads, and fail with a
+//! timeout when one exchange has not ended in 30 s, its body included, as
+//! the renderer's contract asks of an image request. Later:
 //! `done(error)` or `done(null, status, statusText, url, redirected,
 //! headers, body)`, with the whole body in an `ArrayBuffer`, decompressed.
 //! A response revalidated with a 304 arrives as the stored one, with the
@@ -55,14 +59,15 @@ const REDIRECTS: [u16; 5] = [301, 302, 303, 307, 308];
 const BODY_FIELDS: [&str; 4] = ["content-encoding", "content-language", "content-location", "content-type"];
 
 /// How long the client waits, in milliseconds: connecting, the response's
-/// headers, the whole body (the request's or the response's), and any one
-/// read or write.
-const LIMITS_MS: [u64; 4] = [30_000, 120_000, 300_000, 60_000];
+/// headers, the whole body (the request's or the response's), any one read
+/// or write, and the whole of one exchange of an asset load (the renderer's
+/// REQUEST_TIMEOUT).
+const LIMITS_MS: [u64; 5] = [30_000, 120_000, 300_000, 60_000, 30_000];
 
 /// The limits, or those `SOLID_DESKTOP_HTTP_TIMEOUTS_MS` gives
-/// (`connect,response,body[,read]`, `read` also limiting a write) when
-/// `SOLID_DESKTOP_TEST` is set, so that a test of them takes seconds.
-fn limits() -> [Duration; 4] {
+/// (`connect,response,body[,read[,asset]]`, `read` also limiting a write)
+/// when `SOLID_DESKTOP_TEST` is set, so that a test of them takes seconds.
+fn limits() -> [Duration; 5] {
     let mut limits = LIMITS_MS;
     if std::env::var_os("SOLID_DESKTOP_TEST").is_some() {
         if let Some(given) = std::env::var("SOLID_DESKTOP_HTTP_TIMEOUTS_MS").ok().as_deref().and_then(parse_limits) {
@@ -72,10 +77,16 @@ fn limits() -> [Duration; 4] {
     limits.map(Duration::from_millis)
 }
 
-/// Three or four numbers of milliseconds, separated by commas.
+/// Three to five numbers of milliseconds, separated by commas.
 fn parse_limits(text: &str) -> Option<Vec<u64>> {
     let values = text.split(',').map(|value| value.trim().parse().ok()).collect::<Option<Vec<u64>>>()?;
-    (3..=4).contains(&values.len()).then_some(values)
+    (3..=5).contains(&values.len()).then_some(values)
+}
+
+/// How long one exchange of an asset load may take, its body included.
+fn asset_limit() -> Duration {
+    static LIMIT: OnceLock<Duration> = OnceLock::new();
+    *LIMIT.get_or_init(|| limits()[4])
 }
 
 thread_local! {
@@ -88,7 +99,7 @@ thread_local! {
 fn agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
-        let [connect, response, body, read] = limits();
+        let [connect, response, body, read, _] = limits();
         ureq::Agent::config_builder()
             // 4xx and 5xx are responses, as in `fetch`.
             .http_status_as_error(false)
@@ -117,6 +128,8 @@ struct Request {
     follow: bool,
     /// As the request's own fields leave it (`http_cache::effective_mode`).
     mode: Mode,
+    /// A load of the asset loader: one exchange has `asset_limit()`.
+    asset: bool,
 }
 
 struct Response {
@@ -141,12 +154,13 @@ fn aborted(abandoned: &AtomicBool) -> Result<(), String> {
     }
 }
 
-/// One exchange with the server.
+/// One exchange with the server, within `limit` as a whole when given.
 fn network(
     method: &str,
     url: &str,
     headers: &[(String, String)],
     body: Option<&[u8]>,
+    limit: Option<Duration>,
     abandoned: &AtomicBool,
 ) -> Result<Response, String> {
     // Abandoned while it waited for a thread or between redirects: it never
@@ -157,7 +171,10 @@ fn network(
     for (name, value) in headers {
         builder = builder.header(name, value);
     }
-    let request = builder.body(body.unwrap_or_default()).map_err(|reason| reason.to_string())?;
+    let mut request = builder.body(body.unwrap_or_default()).map_err(|reason| reason.to_string())?;
+    if let Some(limit) = limit {
+        request = agent().configure_request(request).timeout_global(Some(limit)).build();
+    }
     let mut response = agent().run(request).map_err(|reason| reason.to_string())?;
     // Abandoned while the server took its time: the body is not read.
     aborted(abandoned)?;
@@ -218,6 +235,7 @@ fn from_cache(cache: &Cache, request: &Request) -> Option<Result<Response, Strin
 }
 
 /// One exchange through the cache (RFC 9111, `fetch`'s cache modes).
+#[allow(clippy::too_many_arguments)]
 fn exchange(
     cache: Option<&Cache>,
     method: &str,
@@ -225,6 +243,7 @@ fn exchange(
     headers: &[(String, String)],
     body: Option<&[u8]>,
     mode: Mode,
+    limit: Option<Duration>,
     abandoned: &AtomicBool,
 ) -> Result<Response, String> {
     let has =
@@ -241,7 +260,7 @@ fn exchange(
         if mode == Mode::OnlyIfCached {
             return Err(format!("{url} is not in the cache (only-if-cached)"));
         }
-        let response = network(method, url, &sent, body, abandoned)?;
+        let response = network(method, url, &sent, body, limit, abandoned)?;
         // A request that may change what the URL names leaves what was
         // stored for it out of date (RFC 9111, 4.4).
         if let Some(cache) = cache.filter(|_| !matches!(method, "HEAD" | "OPTIONS" | "TRACE")) {
@@ -265,7 +284,7 @@ fn exchange(
         sent.extend(conditions.iter().cloned());
     }
     let request_time = http_cache::now_seconds();
-    let response = network(method, url, &sent, None, abandoned)?;
+    let response = network(method, url, &sent, None, limit, abandoned)?;
     let response_time = http_cache::now_seconds();
 
     if let (304, Some(stored), Some(_)) = (response.status, &stored, &validating) {
@@ -383,11 +402,13 @@ fn origin(url: &str) -> Option<(String, String, u16)> {
 }
 
 fn perform(request: Request, abandoned: &AtomicBool) -> Result<Response, String> {
-    let Request { mut method, mut url, mut headers, mut body, follow, mode } = request;
+    let Request { mut method, mut url, mut headers, mut body, follow, mode, asset } = request;
     let cache = http_cache::active();
+    let limit = asset.then(asset_limit);
     let mut redirects = 0;
     loop {
-        let mut response = exchange(cache.as_deref(), &method, &url, &headers, body.as_deref(), mode, abandoned)?;
+        let mut response =
+            exchange(cache.as_deref(), &method, &url, &headers, body.as_deref(), mode, limit, abandoned)?;
         response.redirected = redirects > 0;
         let location = match http_cache::field(&response.headers, "location") {
             Some(location) if follow && REDIRECTS.contains(&response.status) => location,
@@ -441,9 +462,9 @@ unsafe fn strings(env: napi_env, array: napi_value) -> Option<Vec<String>> {
     Some(result)
 }
 
-/// `http.send(method, url, headers, body, follow, cache, done)`.
+/// `http.send(method, url, headers, body, follow, cache, done, asset)`.
 unsafe extern "C" fn send(env: napi_env, info: napi_callback_info) -> napi_value {
-    let [method, url, headers, body, follow, cache, done] = arguments::<7>(env, info);
+    let [method, url, headers, body, follow, cache, done, asset] = arguments::<8>(env, info);
     let (Some(method), Some(url)) = (string_argument(env, method), string_argument(env, url)) else {
         return throw(env, "http.send: the method and the URL must be strings");
     };
@@ -472,6 +493,8 @@ unsafe extern "C" fn send(env: napi_env, info: napi_callback_info) -> napi_value
     };
     let mut follows = true;
     napi_get_value_bool(env, follow, &mut follows);
+    let mut is_asset = false;
+    napi_get_value_bool(env, asset, &mut is_asset);
     napi_typeof(env, cache, &mut kind);
     let mode = if kind == NAPI_UNDEFINED {
         Some(Mode::Default)
@@ -496,12 +519,16 @@ unsafe extern "C" fn send(env: napi_env, info: napi_callback_info) -> napi_value
     });
     let done = Callback(reference(env, done));
     let mode = http_cache::effective_mode(mode, &headers);
-    let request = Request { method, url, headers, body, follow: follows, mode };
+    let request = Request { method, url, headers, body, follow: follows, mode, asset: is_asset };
     let network = move |request: Request, abandoned: Arc<AtomicBool>, done: Callback| {
-        worker::submit_request(move || {
-            let result = perform(request, &abandoned);
-            respond(id, abandoned, done, result)
-        })
+        let asset = request.asset;
+        worker::submit_request(
+            move || {
+                let result = perform(request, &abandoned);
+                respond(id, abandoned, done, result)
+            },
+            asset,
+        )
     };
     let cache = http_cache::active()
         .filter(|_| request.method == "GET" && !matches!(request.mode, Mode::NoStore | Mode::Reload));
@@ -627,10 +654,12 @@ mod tests {
     }
 
     #[test]
-    fn test_limits_take_three_or_four_numbers() {
+    fn test_limits_take_three_to_five_numbers() {
         assert_eq!(parse_limits("2000,2000,1500"), Some(vec![2000, 2000, 1500]));
         assert_eq!(parse_limits("1, 2, 3, 4"), Some(vec![1, 2, 3, 4]));
+        assert_eq!(parse_limits("1,2,3,4,5"), Some(vec![1, 2, 3, 4, 5]));
         assert_eq!(parse_limits("1,2"), None);
+        assert_eq!(parse_limits("1,2,3,4,5,6"), None);
         assert_eq!(parse_limits("1,x,3"), None);
     }
 }

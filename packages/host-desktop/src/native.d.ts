@@ -51,6 +51,24 @@ interface SolidIntl {
   zoneOffset(zone: string, epochSeconds: number): number;
 }
 
+/** What `decodeImage` does besides decoding; every member is optional. */
+interface SolidDecodeOptions {
+  /** The source rectangle, in the oriented image's pixels; it may reach past its edges, where it is transparent. */
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  /** Whole numbers from 1; one alone keeps the proportions. */
+  resizeWidth?: number;
+  resizeHeight?: number;
+  /** The filter: nearest, bilinear (the default), Catmull-Rom, Lanczos 3. */
+  resizeQuality?: 'pixelated' | 'low' | 'medium' | 'high';
+  /** 'from-image', the default, applies the EXIF orientation; 'none' does not. */
+  imageOrientation?: 'from-image' | 'none' | 'flipY';
+  /** Multiply colour by alpha. */
+  premultiply?: boolean;
+}
+
 /**
  * A decoded image: 8-bit RGBA pixels, row by row from the top. The pixels
  * are the runtime's own memory, which the collector does not count: close
@@ -319,6 +337,11 @@ interface SolidNative {
         headers?: string[],
         body?: ArrayBuffer,
       ) => void,
+      /**
+       * A load of the renderer's asset loader: it waits behind the app's
+       * own requests and takes at most four of the six request threads.
+       */
+      asset?: boolean,
     ): number;
     abort(id: number): void;
     /** The app's HTTP cache, in memory and on disk (native/src/http_cache.rs). */
@@ -466,15 +489,26 @@ interface SolidNative {
     path: string,
     done: (error: Error | null, text?: string) => void,
   ): void;
+  /**
+   * Decodes on the decode pool, in `createImageBitmap`'s order: EXIF
+   * orientation, the rectangle, the resize, flipY. The error has a
+   * `reason`: 'decode' (no image it knows, or a broken one) or
+   * 'unsupported' (a format it does not decode, or too large). Returns the
+   * id `cancelDecode` takes.
+   */
   decodeImage(
     encoded: ArrayBuffer | ArrayBufferView,
-    x: number | undefined,
-    y: number | undefined,
-    width: number | undefined,
-    height: number | undefined,
-    premultiply: boolean,
-    done: (error: Error | null, image?: SolidDecodedImage) => void,
-  ): void;
+    options: SolidDecodeOptions,
+    done: (
+      error: (Error & { reason?: 'decode' | 'unsupported' }) | null,
+      image?: SolidDecodedImage,
+    ) => void,
+  ): number;
+  /**
+   * `done` of that decode is never called, and its pixels are freed as soon
+   * as its thread sees it. Nothing happens for a decode that has called back.
+   */
+  cancelDecode(id: number): void;
   exit(code: number): void;
   /**
    * The loop's counters, for tests, and how it paces frames now: the
