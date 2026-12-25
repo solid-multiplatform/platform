@@ -108,7 +108,7 @@ describe('tokens are data', () => {
       'utf8',
     ).split('\n');
     const keys = new RegExp(
-      `^\\s+(${[...SPEC_KEYS, 'marquee', 'presence', 'smooth', 'snappy', 'bouncy', 'easing', 'lead'].join('|')}):`,
+      `^\\s+(${[...SPEC_KEYS, 'marquee', 'presence', 'screen', 'smooth', 'snappy', 'bouncy', 'easing', 'lead'].join('|')}):`,
     );
     let checked = 0;
     source.forEach((line, i) => {
@@ -119,8 +119,8 @@ describe('tokens are data', () => {
       expect(above, `tokens.ts:${i + 1} ${line.trim()}`).toMatch(/^\/\/ \S/);
       checked++;
     });
-    // 4 families x 8 tokens, the 3 springs and the 2 tracking constants.
-    expect(checked).toBe(4 * 8 + 3 + 2);
+    // 4 families x 9 tokens, the 3 springs and the 2 tracking constants.
+    expect(checked).toBe(4 * 9 + 3 + 2);
   });
 });
 
@@ -135,6 +135,34 @@ describe('the tv family runs on the Roku compositor', () => {
     expect(spec.repeat).toBeUndefined();
   });
 
+  /** Fails unless every spec runs alpha on the render thread. */
+  const expectNativeFades = (specs: readonly MotionSpec[], name: string) => {
+    const renderer = new SceneGraphRenderer(
+      { flushBudgetMs: Infinity },
+      createElement('group'),
+      createRokuMotionHost(),
+    );
+    const node = renderer.createNode({
+      w: 10,
+      h: 10,
+      alpha: 0,
+      parent: renderer.root,
+    });
+    const before = renderer.stats();
+    specs.forEach((spec, i) => {
+      const settings = spec as Record<string, unknown>;
+      expect(settings.spring, name).toBeUndefined();
+      expect(settings.delay ?? 0, name).toBe(0);
+      expect(settings.loop, name).toBeUndefined();
+      expect(settings.repeat, name).toBeUndefined();
+      node.animate({ alpha: i % 2 === 0 ? 1 : 0 }, spec as never).start();
+    });
+    const after = renderer.stats();
+    renderer.destroy();
+    expect(after.nativeRuns - before.nativeRuns, name).toBe(specs.length);
+    expect(after.jsRuns - before.jsRuns, name).toBe(0);
+  };
+
   test.each(Object.keys(tv.presence) as (keyof typeof tv.presence)[])(
     'tv.presence.%s: a crossfade on the render thread',
     (kind) => {
@@ -142,33 +170,20 @@ describe('the tv family runs on the Roku compositor', () => {
       // Alpha only, until the Roku host runs translate and scale natively.
       expect(Object.keys(presence.from)).toEqual(['alpha']);
       expect(presence.to).toBeUndefined();
-      const renderer = new SceneGraphRenderer(
-        { flushBudgetMs: Infinity },
-        createElement('group'),
-        createRokuMotionHost(),
-      );
-      const node = renderer.createNode({
-        w: 10,
-        h: 10,
-        alpha: 0,
-        parent: renderer.root,
-      });
-      const before = renderer.stats();
-      for (const spec of [presence.enter, presence.exit] as Record<
-        string,
-        unknown
-      >[]) {
-        expect(spec.spring).toBeUndefined();
-        expect(spec.delay ?? 0).toBe(0);
-        expect(spec.loop).toBeUndefined();
-        expect(spec.repeat).toBeUndefined();
-      }
-      node.animate({ alpha: 1 }, presence.enter as never).start();
-      node.animate({ alpha: 0 }, presence.exit as never).start();
-      const after = renderer.stats();
-      renderer.destroy();
-      expect(after.nativeRuns - before.nativeRuns, kind).toBe(2);
-      expect(after.jsRuns - before.jsRuns, kind).toBe(0);
+      expectNativeFades([presence.enter, presence.exit], kind);
+    },
+  );
+
+  test.each(Object.keys(tv.screen) as (keyof typeof tv.screen)[])(
+    'tv.screen.%s: a crossfade on the render thread, back again too',
+    (kind) => {
+      const { incoming, outgoing, incomingOnTop, backdrop } = tv.screen[kind];
+      expect(incoming.from).toEqual({ alpha: 0 });
+      expect(outgoing.to).toEqual({});
+      expect(incoming.fade ?? outgoing.fade).toBeUndefined();
+      expect(incomingOnTop).toBe(true);
+      expect(backdrop).toBeUndefined();
+      expectNativeFades([incoming.spec, outgoing.spec], kind);
     },
   );
 
@@ -265,6 +280,14 @@ describe('setMotion', () => {
     expect(motion().presence.scale).toBe(
       MOTION_FAMILIES.desktop.presence.scale,
     );
+  });
+
+  test('a screen kind replaces the family kind, the others stay', () => {
+    const push = MOTION_FAMILIES.tv.screen.push;
+    setCapabilities('ios');
+    setMotion({ screen: { push } });
+    expect(motion().screen.push).toBe(push);
+    expect(motion().screen.pop).toBe(MOTION_FAMILIES.apple.screen.pop);
   });
 
   test('is the public API of @solid-multiplatform/platform/motion', () => {

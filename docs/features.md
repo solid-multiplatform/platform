@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1352 cells: 104 features on 13 targets.
+1365 cells: 105 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 228   |
+| tested      | 229   |
 | device      | 30    |
-| preview     | 575   |
+| preview     | 587   |
 | in progress | 12    |
 | no          | 507   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 42     | 0      | 36      | 0           | 26  |
-| `tizen`           | 5      | 0      | 63      | 0           | 36  |
-| `webos`           | 6      | 0      | 63      | 0           | 35  |
-| `vizio`           | 5      | 0      | 61      | 0           | 38  |
-| `ps4`             | 6      | 0      | 61      | 0           | 37  |
-| `roku`            | 7      | 19     | 21      | 0           | 57  |
-| `android`         | 44     | 6      | 34      | 0           | 20  |
-| `android-tv`      | 27     | 5      | 35      | 0           | 37  |
-| `ios`             | 31     | 0      | 41      | 0           | 32  |
-| `apple-tv`        | 19     | 0      | 33      | 0           | 52  |
-| `desktop-linux`   | 36     | 0      | 22      | 4           | 42  |
-| `desktop-windows` | 0      | 0      | 53      | 4           | 47  |
-| `desktop-macos`   | 0      | 0      | 52      | 4           | 48  |
+| `web`             | 43     | 0      | 36      | 0           | 26  |
+| `tizen`           | 5      | 0      | 64      | 0           | 36  |
+| `webos`           | 6      | 0      | 64      | 0           | 35  |
+| `vizio`           | 5      | 0      | 62      | 0           | 38  |
+| `ps4`             | 6      | 0      | 62      | 0           | 37  |
+| `roku`            | 7      | 19     | 22      | 0           | 57  |
+| `android`         | 44     | 6      | 35      | 0           | 20  |
+| `android-tv`      | 27     | 5      | 36      | 0           | 37  |
+| `ios`             | 31     | 0      | 42      | 0           | 32  |
+| `apple-tv`        | 19     | 0      | 34      | 0           | 52  |
+| `desktop-linux`   | 36     | 0      | 23      | 4           | 42  |
+| `desktop-windows` | 0      | 0      | 54      | 4           | 47  |
+| `desktop-macos`   | 0      | 0      | 53      | 4           | 48  |
 
 ## Rendering backends
 
@@ -72,6 +72,7 @@ Notes:
 | Touch scrolling (`scroll="touch"` on Row and Column)                                                                                | tested  | no      | no      | no      | preview | no      | preview | no         | preview | no       | preview       | preview         | preview       |
 | Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips)                                                           | tested  | no      | preview | no      | preview | no      | preview | no         | preview | no       | preview       | preview         | preview       |
 | Markdown and agent chat (`Markdown`, `ChatMessage`, `@solid-multiplatform/platform/markdown`)                                       | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
+| Screen push, pop and replace with the platform's motion (`ScreenStack`)                                                             | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Screen history with keyed focus restore (`createScreenHistory`)                                                                     | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | tested        | preview         | preview       |
 | Desktop window chrome (`<TitleBar>`, `desktop.titleBar`)                                                                            | no      | no      | no      | no      | no      | no      | no      | no         | no      | no       | preview       | preview         | preview       |
 | Accessibility semantics (`src/sdk/semantics.ts`)                                                                                    | tested  | no      | no      | no      | no      | no      | device  | no         | tested  | no       | tested        | no              | no            |
@@ -118,6 +119,9 @@ Notes:
 - Markdown and agent chat (`Markdown`, `ChatMessage`, `@solid-multiplatform/platform/markdown`), web: Rendering is asserted by packages/platform/tests/markdown-render.test.tsx (unit job: a heading, strong and inline code, a list, a fenced block, a tool card and a file reference reach the scene) and parsing by tests/markdown-parse.test.ts. No real-browser run yet.
 - Markdown and agent chat (`Markdown`, `ChatMessage`, `@solid-multiplatform/platform/markdown`), tizen, webos, vizio, roku, android-tv, apple-tv: Plain scene nodes; not yet exercised on these targets.
 - Markdown and agent chat (`Markdown`, `ChatMessage`, `@solid-multiplatform/platform/markdown`), android, ios: Plain scene nodes; the mobile demo is the first app to use them. No device run recorded yet.
+- Screen push, pop and replace with the platform's motion (`ScreenStack`), tizen, webos, vizio, ps4, android, android-tv, ios, apple-tv, desktop-windows, desktop-macos: Runs in the shared code the web test covers; no device run yet.
+- Screen push, pop and replace with the platform's motion (`ScreenStack`), roku: The crossfade is one `alpha` run, which the backend plays on the render thread (packages/platform/tests/webgl/verify/native-motion-roku.test.tsx counts no per-frame JavaScript for push, pop and replace); no device run yet.
+- Screen push, pop and replace with the platform's motion (`ScreenStack`), desktop-linux: Run by hand on the runtime (Xvfb, software GL): Enter and Alt+Left push and pop with the 200 ms crossfade, at most two screens are mounted, and in the 4 s after it no frame is drawn and the loop does not wake. No automated test.
 - Screen history with keyed focus restore (`createScreenHistory`), tizen, webos, vizio: The browser-TV host delivers its Back key through the same dispatcher and leaves the app through the platform exit on Tizen and webOS. Vizio reports exit unavailable: its exit call is in SmartCast's partner-only companion library and is unconfirmed (docs/targets/browser-tv.md). No TV hardware run.
 - Screen history with keyed focus restore (`createScreenHistory`), ps4: The console's Back is delivered through the dispatcher; exit reports unavailable.
 - Screen history with keyed focus restore (`createScreenHistory`), roku: Back goes through the dispatcher and the host's exitApp; no device run of keyed restore yet.
@@ -472,6 +476,7 @@ Notes:
 - Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the services probe fails unless the 1920x1080 scene reports a safe area on every edge in a tvOS simulator)
 - Touch scrolling (`scroll="touch"` on Row and Column), web: packages/platform/tests/webgl/touch-scroll.test.tsx (test.yml: browser; touch pointer events drag a Row, it flings, snaps and stops, and a mouse drag leaves it while the wheel scrolls it; the suite runs in the Chromium, Firefox and WebKit browser projects)
 - Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; in Chromium and WebKit a real mouse hovers a control, right-clicks a menu and drives it with ArrowDown and Enter, Escape closes it, the wheel scrolls the virtual list, a drag selects and copies a paragraph, and the scene stays idle for 2 s afterwards) with packages/platform/tests/scene-pointer.test.tsx (test.yml: unit; enter/leave fire once per crossing, the cursor follows `cursorStyle`, a secondary click reaches the nearest `onPointerContext` and is not a click, a disabled control stops it, and Escape cancels a drag; with contract-row-column.test.tsx, contract-tooltip.test.ts and contract-scroll-gestures.test.ts for wheel/page steps, tooltip delay and delta normalisation)
+- Screen push, pop and replace with the platform's motion (`ScreenStack`), web: packages/platform/tests/webgl/screen-stack.test.tsx (test.yml: browser; the iOS, Android, TV and desktop motions of a push and a pop, a turn-round and a third screen, read from the pixels of every drawn frame: the window stays covered, at most two screens are drawn, the last frame is the new screen at rest and none follows it)
 - Screen history with keyed focus restore (`createScreenHistory`), web: packages/platform/tests/webgl/screen-history.test.tsx (test.yml: browser; a keyed card opens a detail route, the data is reordered in `restore`, and hardware Back focuses the same card in Chromium, Firefox and WebKit)
 - Screen history with keyed focus restore (`createScreenHistory`), desktop-linux: packages/host-desktop/tests/window/run.mjs (desktop-runtime.yml: linux; the host supplies a memory history and the Back dispatcher; a keyed card opens a detail screen, `restore` reorders the cards, and the mouse's back button and Alt+Left go Back and focus the same card; Escape and a plain Left do not go Back)
 - Accessibility semantics (`src/sdk/semantics.ts`), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase (chromium, firefox, webkit); a real keyboard walk checks the ARIA mirror at every step in each engine)

@@ -210,7 +210,8 @@ On the desktop the host draws the field it edits inside the field's own value li
 - Back and screen state: `createScreenHistory` captures each screen's data
   and its focused element's key path, then restores both after Back or
   Forward. Add `focusKey` to containers and `itemKey` to lists; focus follows
-  the card, never its index. See [Screen history and keyed focus](/essentials/screen-history.md).
+  the card, never its index. `ScreenStack` shows its screens with the
+  platform's push and pop. See [Screen history and keyed focus](/essentials/screen-history.md).
 
 Set `swipeToDismiss` on a `Sheet` to make its header draggable. Releasing
 beyond the dismissal threshold requests close after the panel moves offscreen.
@@ -370,8 +371,17 @@ Content that starts visible is at rest at once. Reopening during an exit
 turns the same view round from where it is, at its current speed.
 `onExited` runs after the completed exit unmounts the subtree.
 
-Route components can set `motion` on `Screen` or render a `ScreenTransition`
-root view from `@solid-multiplatform/platform/app`. A `ScreenTransition` fades
+An app on `createScreenHistory` shows its screens in a `ScreenStack`, which
+plays the platform's push, pop and replace over both screens:
+
+```tsx
+<ScreenStack history={history}>
+  {(entry) => <Page path={entry.path} />}
+</ScreenStack>
+```
+
+With `HashRouter`, route components can set `motion` on `Screen` or render a
+`ScreenTransition` root view from `@solid-multiplatform/platform/app`. A `ScreenTransition` fades
 by default and takes the same `motion` as `Presence`: it enters on the kind's
 `enter` and leaves on its `exit`.
 

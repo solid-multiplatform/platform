@@ -11,4 +11,7 @@ export {
   type PoseValue,
   type PresenceKind,
   type PresenceMotion,
+  type ScreenMotion,
+  type ScreenMotionKind,
+  type ScreenPose,
 } from '../core/motion/tokens.js';

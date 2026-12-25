@@ -36,6 +36,12 @@ discards the screen it replaces. Push truncates anything ahead, so `forward()`
 after a push does nothing. The snapshot (`T`) is app-owned data; never store a
 component, element or node in it.
 
+`current()` is the entry in view. `change()` says how it came to be current:
+`kind` is `'initial'`, `'push'`, `'pop'`, `'forward'`, `'replace'` (also a
+restore that reported `'gone'`) or `'reset'`, and `from` and `to` are entry
+ids. The two change together. `peekBack()` returns the entry Back would go to,
+or undefined at the root, and moves nothing.
+
 ## Back
 
 One dispatcher owns Back on every host:
@@ -130,9 +136,53 @@ behaviour of the host and the router.
 
 ## Screen transitions
 
-Set `motion` on the `Screen` returned by a route component. For a route with
-its own layout, use `ScreenTransition` as its root view. These work with
-`HashRouter` and with a keyed view driven by `createScreenHistory.current()`.
+`ScreenStack` shows the history's current screen and changes screens as the
+platform does: iOS slides a pushed screen over the one below and back, Android
+plays its activity open and close, a TV and a desktop crossfade. The motions
+are the `screen` tokens
+([Screen changes](/essentials/transitions.md#screen-changes)).
+
+```tsx
+import {
+  createScreenHistory,
+  Match,
+  ScreenStack,
+  Switch,
+} from '@solid-multiplatform/platform/app';
+
+const history = createScreenHistory<{ scroll: number }>({ capture, restore });
+
+<ScreenStack history={history}>
+  {(entry) => (
+    <Switch fallback={<Home />}>
+      <Match when={entry.path.startsWith('/detail/')}>
+        <Detail id={entry.path.split('/')[2]!} />
+      </Match>
+    </Switch>
+  )}
+</ScreenStack>;
+```
+
+- The stack and each screen fill the window; a screen paints its own
+  background. Put chrome that stays, such as a tab bar, over or under the
+  stack.
+- `children` is called with the entry each time it is mounted: once for a
+  push, and again for Back and Forward, which `restore` then fills.
+- Focus, input, semantics and Back belong to the arriving screen as soon as the
+  change starts, and a dialog left open on the leaving screen closes. The
+  leaving screen is unmounted when the motion ends; then nothing is scheduled.
+- At most two screens are mounted. Back during a push, or Forward during a
+  Back, turns the two round from where they are, at their speed. A change to a
+  third screen unmounts the older of the two at once.
+- `reset()`, the first screen, `motion={false}`, `withoutTransitions` and
+  animations turned off change screens at once. A restore that reports `'gone'`
+  plays `replace`.
+- Do not set `motion` on a `Screen` inside a `ScreenStack`: both would move it.
+
+With `HashRouter` the router mounts the routes. Set `motion` on the `Screen`
+returned by a route component there, or use `ScreenTransition` as the root view
+of a route with its own layout. Every navigation then enters the same way, Back
+too.
 
 ```tsx
 import { Screen } from '@solid-multiplatform/platform/app';
@@ -145,4 +195,5 @@ function Details() {
 `motion` is a presence kind of the host's motion family, or an object with
 `from`, `enter`, `to` and `exit` ([Presence kinds](/essentials/transitions.md#presence-kinds)).
 Navigation and focus move to the new screen while the renderer finishes the
-outgoing animation. Reduced motion lands the movement and fades.
+outgoing animation. Reduced motion replaces the movement by a fade, in a
+`ScreenStack` too.

@@ -5,7 +5,12 @@
 // real `createMemoryHistory` and assert capture counts, forward truncation,
 // stale/gone/error handling and sequence fencing. No timers are involved.
 import * as v from 'vitest';
-import { createComponent, createRenderEffect, createRoot } from 'solid-js';
+import {
+  createComponent,
+  createRenderEffect,
+  createRoot,
+  untrack,
+} from 'solid-js';
 import { setFocusPath } from '../src/core/focusManager.js';
 import { HostScope } from '../src/app/context.js';
 import { createMemoryHistory } from '../src/core/history.js';
@@ -131,6 +136,141 @@ v.describe('createScreenHistory', () => {
     v.expect(restore.mock.calls.length).toBe(before);
     v.expect(history.read().path).toBe('/c');
   });
+
+  v.it('says how the current entry came to be current', () => {
+    const { history, screenHistory: screens } = setup();
+    const seen: string[] = [];
+    let paired = true;
+    const stop = createRoot((dispose) => {
+      createRenderEffect(() => {
+        const { kind, from, to } = screens.change();
+        // Never a change without its entry, nor an entry without its change.
+        paired &&= to === untrack(screens.current).id;
+        seen.push(kind);
+        v.expect(from === undefined).toBe(kind === 'initial');
+        v.expect(from).not.toBe(to);
+      });
+      return dispose;
+    });
+    const home = screens.change().to;
+    screens.push('/a');
+    v.expect(screens.change()).toEqual({
+      kind: 'push',
+      from: home,
+      to: screens.current().id,
+    });
+    const a = screens.current().id;
+    screens.back();
+    v.expect(screens.change()).toEqual({ kind: 'pop', from: a, to: home });
+    screens.forward();
+    v.expect(screens.change()).toEqual({ kind: 'forward', from: home, to: a });
+    screens.replace('/b');
+    screens.reset('/c');
+    // The host moved around the history: a location it does not know.
+    history.push('/typed');
+    history.emit?.();
+    v.expect(screens.current().path).toBe('/typed');
+    v.expect(seen).toEqual([
+      'initial',
+      'push',
+      'pop',
+      'forward',
+      'replace',
+      'reset',
+      'reset',
+    ]);
+    // The same entry again is not a change.
+    const last = screens.change();
+    screens.invalidate();
+    v.expect(screens.current().stale).toBe(true);
+    v.expect(screens.change()).toBe(last);
+    v.expect(paired).toBe(true);
+    stop();
+  });
+
+  v.it(
+    "a restore that reports 'gone' is a replace, a retry no change",
+    async () => {
+      let result: () => Promise<void | 'gone'> = () =>
+        Promise.reject(new Error('offline'));
+      const { screenHistory: screens } = setup({
+        restore: () => result(),
+        fallbackPath: '/fallback',
+      });
+      screens.push('/a');
+      screens.back();
+      await v.vi.waitFor(() => v.expect(screens.status().phase).toBe('error'));
+      const pop = screens.change();
+      v.expect(pop.kind).toBe('pop');
+      result = () => Promise.resolve('gone');
+      screens.retry();
+      v.expect(screens.change()).toBe(pop);
+      await v.vi.waitFor(() =>
+        v.expect(screens.current().path).toBe('/fallback'),
+      );
+      v.expect(screens.change()).toEqual({
+        kind: 'replace',
+        from: pop.to,
+        to: screens.current().id,
+      });
+    },
+  );
+
+  v.it('peekBack is the entry Back returns to, and moves nothing', () => {
+    const {
+      history,
+      screenHistory: screens,
+      capture,
+      restore,
+    } = setup({
+      capture: () => ({ value: 7 }),
+    });
+    v.expect(screens.peekBack()).toBeUndefined();
+    const home = screens.current().id;
+    screens.push('/a');
+    capture.mockClear();
+    v.expect(screens.peekBack()).toMatchObject({
+      id: home,
+      path: '/',
+      state: { value: 7 },
+    });
+    v.expect(screens.current().path).toBe('/a');
+    v.expect(history.read().path).toBe('/a');
+    v.expect(capture).not.toHaveBeenCalled();
+    v.expect(restore).not.toHaveBeenCalled();
+    screens.back();
+    v.expect(screens.current().id).toBe(home);
+    v.expect(screens.peekBack()).toBeUndefined();
+  });
+
+  v.it(
+    'a screen that navigates as it is shown comes after it in the host',
+    () => {
+      const { history, screenHistory: screens, restore } = setup();
+      let redirect: Record<string, string> = { '/private': '/login' };
+      const stop = createRoot((dispose) => {
+        createRenderEffect(() => {
+          const to = redirect[screens.current().path];
+          if (to !== undefined) screens.replace(to);
+        });
+        return dispose;
+      });
+      screens.push('/private');
+      v.expect(screens.current().path).toBe('/login');
+      v.expect(history.read().path).toBe('/login');
+      v.expect(screens.status().phase).toBe('ready');
+      // One entry above home, in the host too, and home redirects as well.
+      redirect = { '/': '/welcome' };
+      screens.back();
+      v.expect(screens.current().path).toBe('/welcome');
+      v.expect(history.read().path).toBe('/welcome');
+      v.expect(history.canGoBack?.()).toBe(false);
+      v.expect(screens.status().phase).toBe('ready');
+      // The entry it left was never asked for.
+      v.expect(restore).not.toHaveBeenCalled();
+      stop();
+    },
+  );
 
   v.it('runs the root policy when Back has nowhere to go', () => {
     const exit = v.vi.fn();

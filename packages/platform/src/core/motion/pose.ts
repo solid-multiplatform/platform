@@ -3,9 +3,10 @@
 // layout pass during an enter or exit must not be lost (design 2.3,
 // invariant 1). It moves the render offset (`translateX`/`translateY`),
 // which layout never touches, and scales the view's own alpha and scale.
+import type { SceneAnimationController } from '@solid-multiplatform/renderer/contracts';
 import type { ElementNode } from '../elementNode.js';
 import { isElementNode, isElementText } from '../utils.js';
-import type { Pose, PoseValue } from './tokens.js';
+import type { MotionSpec, Pose, PoseValue } from './tokens.js';
 
 /** A view at rest: its own alpha and scale, no render offset. */
 export interface Rest {
@@ -112,4 +113,44 @@ export function writePose(node: ElementNode, props: PoseProps): void {
       key as keyof PoseProps,
       props[key as keyof PoseProps] as number,
     );
+}
+
+/**
+ * Runs `props` on `node` with `spec`, alpha with `fade` when there is one,
+ * and adds what it started to `runs`. A run takes its props over from the one
+ * under way with their speed. A spec that takes no time writes them.
+ */
+export function runPose(
+  node: ElementNode,
+  props: PoseProps,
+  spec: MotionSpec,
+  fade: MotionSpec | undefined,
+  runs: SceneAnimationController[],
+): void {
+  if (fade !== undefined && props.alpha !== undefined) {
+    const { alpha, ...others } = props;
+    runPose(node, { alpha }, fade, undefined, runs);
+    props = others;
+  }
+  if (Object.keys(props).length === 0) return;
+  if (spec.spring === undefined && !(spec.duration > 0)) writePose(node, props);
+  else runs.push(node.animate(props, spec).start());
+}
+
+/** Calls `done` when every run has stopped: now, when none is under way. */
+export function onSettled(
+  runs: readonly SceneAnimationController[],
+  done: () => void,
+): void {
+  if (runs.every((run) => run.state === 'stopped')) {
+    done();
+    return;
+  }
+  // One run, the common case, is waited on directly: done before anyone who
+  // waits on the run after it was started.
+  const settled =
+    runs.length === 1
+      ? runs[0]!.waitUntilStopped()
+      : Promise.all(runs.map((run) => run.waitUntilStopped()));
+  void settled.then(done);
 }

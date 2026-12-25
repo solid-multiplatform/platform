@@ -71,6 +71,45 @@ export interface PresenceMotion {
  */
 export type PresenceKind = 'fade' | 'scale' | 'slide-up' | 'slide-down';
 
+/**
+ * A screen's pose (`ScreenStack`): a `Pose` against the whole window, and how
+ * strongly black covers the screen (0 to 1). A horizontal move is mirrored
+ * for a right-to-left locale.
+ */
+export interface ScreenPose extends Pose {
+  readonly dim?: number;
+}
+
+/**
+ * How two screens change places. The arriving screen runs from `from` to
+ * rest and the leaving one from rest to `to`, each on its own timing, and
+ * the leaving one goes once both have run. What a `to` does not name stays
+ * as it is: `{}` holds the leaving screen in place. `fade` times alpha on
+ * its own.
+ */
+export interface ScreenMotion {
+  readonly incoming: {
+    readonly from: ScreenPose;
+    readonly spec: MotionSpec;
+    readonly fade?: MotionSpec;
+  };
+  readonly outgoing: {
+    readonly to: ScreenPose;
+    readonly spec: MotionSpec;
+    readonly fade?: MotionSpec;
+  };
+  /** Draw the arriving screen over the leaving one, or under it. */
+  readonly incomingOnTop: boolean;
+  /**
+   * Fill the window with the theme's background behind the two screens while
+   * they move: for a motion that leaves a strip of the window uncovered.
+   */
+  readonly backdrop?: boolean;
+}
+
+/** The screen changes with a motion of their own; Forward plays `push`. */
+export type ScreenMotionKind = 'push' | 'pop' | 'replace';
+
 export interface MotionTokens {
   readonly family: MotionFamily;
   /** Opacity-only changes and focus rings. */
@@ -92,19 +131,29 @@ export interface MotionTokens {
   readonly marquee: { readonly cycles: number; readonly hold: number };
   /** `Presence`, `useTransition` and `ScreenTransition` by kind. */
   readonly presence: Readonly<Record<PresenceKind, PresenceMotion>>;
+  /** `ScreenStack` by kind of change. */
+  readonly screen: Readonly<Record<ScreenMotionKind, ScreenMotion>>;
 }
 
 /**
  * An app's overrides for `setMotion`: a spec replaces the family's spec of
  * that name (a `scroll` or `release` without a role keeps its slot's role);
- * `marquee` is merged field by field, `presence` kind by kind.
+ * `marquee` is merged field by field, `presence` and `screen` kind by kind.
  */
 export type MotionOverrides = Partial<
-  Omit<MotionTokens, 'family' | 'marquee' | 'presence'>
+  Omit<MotionTokens, 'family' | 'marquee' | 'presence' | 'screen'>
 > & {
   marquee?: Partial<MotionTokens['marquee']>;
   presence?: Partial<Record<PresenceKind, PresenceMotion>>;
+  screen?: Partial<Record<ScreenMotionKind, ScreenMotion>>;
 };
+
+/** The arriving screen fades in over the leaving one, which holds still. */
+export const crossfade = (spec: MotionSpec): ScreenMotion => ({
+  incoming: { from: { alpha: 0 }, spec },
+  outgoing: { to: {}, spec },
+  incomingOnTop: true,
+});
 
 /** SwiftUI's spring presets, in the Apple form the scene contract takes. */
 export const SPRINGS = {
@@ -131,6 +180,8 @@ export const TRACKING = {
 
 // SwiftUI `.smooth`: what withAnimation animates with, transitions included, since iOS 17.
 const appleSmooth: MotionSpec = { spring: SPRINGS.smooth };
+// approx., unverified: UINavigationController's push and pop, 0.35 s without overshoot.
+const appleScreen: MotionSpec = { spring: { duration: 350, bounce: 0 } };
 
 const apple: MotionTokens = {
   family: 'apple',
@@ -171,7 +222,27 @@ const apple: MotionTokens = {
       exit: appleSmooth,
     },
   },
+  // UINavigationController: the pushed screen slides over the one below, which moves aside by about 30% and dims by about 10% (both approx., unverified); pop is the reverse.
+  screen: {
+    push: {
+      incoming: { from: { translateX: '100%' }, spec: appleScreen },
+      outgoing: { to: { translateX: '-30%', dim: 0.1 }, spec: appleScreen },
+      incomingOnTop: true,
+    },
+    pop: {
+      incoming: { from: { translateX: '-30%', dim: 0.1 }, spec: appleScreen },
+      outgoing: { to: { translateX: '100%' }, spec: appleScreen },
+      incomingOnTop: false,
+    },
+    // approx., unverified: the `fade` token, for a change that is neither way.
+    replace: crossfade({ duration: 250, easing: 'ease' }),
+  },
 };
+
+// AOSP interpolator/fast_out_extra_slow_in.xml has two segments; this is its single-bezier stand-in.
+const activityCurve = 'cubic-bezier(0.2, 0, 0, 1)';
+// The translate of AOSP res/anim/activity_{open,close}_{enter,exit}.xml.
+const activitySlide: MotionSpec = { duration: 450, easing: activityCurve };
 
 const material: MotionTokens = {
   family: 'material',
@@ -220,6 +291,31 @@ const material: MotionTokens = {
       exit: { duration: 150, easing: 'cubic-bezier(0.3, 0, 1, 1)' },
     },
   },
+  // AOSP res/anim/activity_open_enter, activity_open_exit, activity_close_enter and activity_close_exit (android-37.2), the default activity change. Their <extend> stretches the windows' edge pixels over the strip the 96dp move uncovers; the backdrop fills it here.
+  screen: {
+    push: {
+      incoming: {
+        from: { translateX: 96, alpha: 0 },
+        spec: activitySlide,
+        fade: { duration: 83, easing: 'linear', delay: 50 },
+      },
+      outgoing: { to: { translateX: -96 }, spec: activitySlide },
+      incomingOnTop: true,
+      backdrop: true,
+    },
+    pop: {
+      incoming: { from: { translateX: -96 }, spec: activitySlide },
+      outgoing: {
+        to: { translateX: 96, alpha: 0 },
+        spec: activitySlide,
+        fade: { duration: 83, easing: 'linear', delay: 35 },
+      },
+      incomingOnTop: false,
+      backdrop: true,
+    },
+    // approx., unverified: the `fade` token, for a change that is neither way.
+    replace: crossfade({ duration: 200, easing: 'cubic-bezier(0.2, 0, 0, 1)' }),
+  },
 };
 
 // The tv column runs on Roku's compositor without the JS clock: eased
@@ -235,6 +331,9 @@ const tvPresence: PresenceMotion = {
   enter: tvFade,
   exit: tvFadeOut,
 };
+
+// SceneGraph outCubic; duration approx., unverified. Alpha only, for the same reason.
+const tvScreen = crossfade({ duration: 200, easing: 'ease-out-cubic' });
 
 const tv: MotionTokens = {
   family: 'tv',
@@ -259,6 +358,8 @@ const tv: MotionTokens = {
     'slide-up': tvPresence,
     'slide-down': tvPresence,
   },
+  // approx., unverified: TV screens change by a crossfade, the same both ways; on the leaving screen nothing runs.
+  screen: { push: tvScreen, pop: tvScreen, replace: tvScreen },
 };
 
 // approx., unverified: a short web UI fade.
@@ -269,6 +370,9 @@ const m3Standard = 'cubic-bezier(0.2, 0, 0, 1)';
 const desktopStandard: MotionSpec = { duration: 200, easing: m3Standard };
 // approx., unverified: an exit shorter than its entrance that speeds up as it leaves.
 const desktopExit: MotionSpec = { duration: 150, easing: 'ease-in' };
+
+// approx., unverified: a page change on a desktop is a short fade.
+const desktopScreen = crossfade({ duration: 200, easing: 'ease-out' });
 
 const desktop: MotionTokens = {
   family: 'desktop',
@@ -305,6 +409,8 @@ const desktop: MotionTokens = {
       exit: desktopExit,
     },
   },
+  // approx., unverified: the same fade both ways.
+  screen: { push: desktopScreen, pop: desktopScreen, replace: desktopScreen },
 };
 
 /** Each family's tokens, as shipped. */
@@ -376,6 +482,7 @@ export function setMotion(choice: MotionFamily | MotionOverrides): void {
             ...choice,
             marquee: { ...overrides.marquee, ...choice.marquee },
             presence: { ...overrides.presence, ...choice.presence },
+            screen: { ...overrides.screen, ...choice.screen },
           };
   resolved = undefined;
 }
@@ -401,6 +508,8 @@ function override(base: MotionTokens, o: MotionOverrides): MotionTokens {
       o.presence === undefined
         ? base.presence
         : { ...base.presence, ...o.presence },
+    screen:
+      o.screen === undefined ? base.screen : { ...base.screen, ...o.screen },
   };
 }
 

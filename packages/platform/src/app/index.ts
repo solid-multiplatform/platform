@@ -76,6 +76,7 @@ export {
 // Screen history with keyed focus restore.
 export {
   createScreenHistory,
+  type ScreenChange,
   type ScreenEntry,
   type ScreenFocusSnapshot,
   type ScreenHistory,
@@ -84,6 +85,10 @@ export {
   type ScreenRestoreResult,
   type ScreenRestoreStatus,
 } from '../primitives/screenHistory.js';
+export {
+  ScreenStack,
+  type ScreenStackProps,
+} from '../primitives/ScreenStack.jsx';
 
 // The host, plugins and services, without props.
 export {

@@ -12,7 +12,14 @@
  * against the freshly mounted screen and resolves item keys against the list's
  * current data. An index is never written or restored.
  */
-import { createSignal, getOwner, useContext, type Accessor } from 'solid-js';
+import {
+  batch,
+  createSignal,
+  getOwner,
+  untrack,
+  useContext,
+  type Accessor,
+} from 'solid-js';
 import { HostScope } from '../app/context.js';
 import type { HistorySource } from '../core/history.js';
 import { isElementNode } from '../core/utils.js';
@@ -62,10 +69,31 @@ export type ScreenRestoreStatus =
   | { readonly phase: 'restoring' }
   | { readonly phase: 'error'; readonly error: unknown };
 
+/**
+ * How the current entry came to be current. `forward` is a traversal to an
+ * entry that was left with Back. `replace` is also a restore that reported
+ * `'gone'`; `reset` is also a location this history did not make (an address
+ * typed in the browser).
+ */
+export interface ScreenChange {
+  readonly kind: 'initial' | 'push' | 'pop' | 'forward' | 'replace' | 'reset';
+  /** The id of the entry that was current before; none for `initial`. */
+  readonly from?: string;
+  /** The current entry's id. */
+  readonly to: string;
+}
+
 export interface ScreenHistory<T> {
   readonly current: Accessor<ScreenEntry<T>>;
+  /**
+   * The change that made the current entry current. It changes with
+   * `current`, but not when only the entry's `stale` flag does.
+   */
+  readonly change: Accessor<ScreenChange>;
   readonly status: Accessor<ScreenRestoreStatus>;
   canGoBack(): boolean;
+  /** The entry Back would return to, undefined at the root. Moves nothing. */
+  peekBack(): ScreenEntry<T> | undefined;
   push(path: string, state?: T): void;
   replace(path: string, state?: T): void;
   back(): void;
@@ -228,12 +256,20 @@ function findContainer(key: string): ElementNode | undefined {
   const set = containers.get(key);
   if (set === undefined) return undefined;
   // The most recently mounted instance is the current screen; an older one
-  // can outlive its unmount for a tick on some backends.
+  // can outlive its unmount for a tick on some backends. A screen on its way
+  // out can be the newer one (Back before a push had finished).
   let live: ElementNode | undefined;
   for (const node of set) {
-    if (!node.destroyed) live = node;
+    if (!node.destroyed && !takesNoFocus(node)) live = node;
   }
   return live;
+}
+
+/** `node` is in a subtree out of focus: `ScreenStack`'s leaving screen. */
+function takesNoFocus(node: ElementNode): boolean {
+  let at: ElementNode | undefined = node;
+  while (at !== undefined && !at.skipFocus) at = at.parent;
+  return at !== undefined;
 }
 
 function findItemNode(
@@ -449,9 +485,20 @@ export function createScreenHistory<T>(
   history?.replace?.(initialPath, hostState(first.id));
 
   const [current, setCurrent] = createSignal<ScreenEntry<T>>(first);
+  const [change, setChange] = createSignal<ScreenChange>({
+    kind: 'initial',
+    to: first.id,
+  });
   const [status, setStatus] = createSignal<ScreenRestoreStatus>({
     phase: 'ready',
   });
+
+  /** Makes `entry` current. Its change comes with it, never before or after. */
+  const show = (kind: ScreenChange['kind'], entry: ScreenEntry<T>) =>
+    batch(() => {
+      setChange({ kind, from: untrack(current).id, to: entry.id });
+      setCurrent(entry);
+    });
 
   const setStatusReady = () => setStatus({ phase: 'ready' });
 
@@ -480,7 +527,7 @@ export function createScreenHistory<T>(
     position = 0;
     history?.replace?.(path, hostState(id));
     history?.emit?.();
-    setCurrent(gone);
+    show('replace', gone);
     setStatusReady();
   };
 
@@ -535,7 +582,10 @@ export function createScreenHistory<T>(
     const seq = sequence;
     const restoreController = new AbortController();
     controller = restoreController;
-    setCurrent(entry);
+    if (reason === 'retry') setCurrent(entry);
+    else show(reason === 'back' ? 'pop' : 'forward', entry);
+    // The screen navigated on as it mounted.
+    if (seq !== sequence) return;
     setStatus({ phase: 'restoring' });
     let result: ScreenRestoreResult | Promise<ScreenRestoreResult>;
     try {
@@ -590,7 +640,7 @@ export function createScreenHistory<T>(
     map.set(untracked.id, untracked);
     stack = [untracked.id];
     position = 0;
-    setCurrent(untracked);
+    show('reset', untracked);
     setStatusReady();
   };
 
@@ -668,9 +718,11 @@ export function createScreenHistory<T>(
     map.set(id, entry);
     stack.push(id);
     position = stack.length - 1;
-    setCurrent(entry);
-    setStatusReady();
+    // The host first: the new screen may navigate as it mounts (a redirect),
+    // and its change must come after this one there too.
     history?.push(path, hostState(id));
+    show('push', entry);
+    setStatusReady();
     history?.emit?.();
   };
 
@@ -683,10 +735,10 @@ export function createScreenHistory<T>(
     const entry = entryFor(id, path, state);
     map.set(id, entry);
     stack[position] = id;
-    setCurrent(entry);
-    setStatusReady();
     if (history?.replace !== undefined) history.replace(path, hostState(id));
     else history?.push(path, hostState(id));
+    show('replace', entry);
+    setStatusReady();
     history?.emit?.();
   };
 
@@ -727,7 +779,7 @@ export function createScreenHistory<T>(
     if (history?.replace !== undefined) history.replace(target, hostState(id));
     else history?.push(target, hostState(id));
     history?.emit?.();
-    setCurrent(entry);
+    show('reset', entry);
     setStatusReady();
   };
 
@@ -741,8 +793,10 @@ export function createScreenHistory<T>(
 
   return {
     current,
+    change,
     status,
     canGoBack: () => position > 0,
+    peekBack: () => map.get(stack[position - 1]!),
     push,
     replace,
     back,

@@ -23,6 +23,7 @@ export * from './Marquee.jsx';
 export * from './createFocusStack.jsx';
 export {
   createScreenHistory,
+  type ScreenChange,
   type ScreenEntry,
   type ScreenFocusSnapshot,
   type ScreenHistory,
@@ -31,6 +32,7 @@ export {
   type ScreenRestoreResult,
   type ScreenRestoreStatus,
 } from './screenHistory.js';
+export { ScreenStack, type ScreenStackProps } from './ScreenStack.jsx';
 export * from './useHold.js';
 export * from './KeyboardAvoidingView.jsx';
 export * from './Modal.jsx';

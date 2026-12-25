@@ -455,6 +455,28 @@
           }
         },
         {
+          "id": "screen-stack",
+          "feature": "Screen push, pop and replace with the platform's motion (`ScreenStack`)",
+          "default": {
+            "status": "preview",
+            "note": "Runs in the shared code the web test covers; no device run yet."
+          },
+          "cells": {
+            "web": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/screen-stack.test.tsx (test.yml: browser; the iOS, Android, TV and desktop motions of a push and a pop, a turn-round and a third screen, read from the pixels of every drawn frame: the window stays covered, at most two screens are drawn, the last frame is the new screen at rest and none follows it)"
+            },
+            "roku": {
+              "status": "preview",
+              "note": "The crossfade is one `alpha` run, which the backend plays on the render thread (packages/platform/tests/webgl/verify/native-motion-roku.test.tsx counts no per-frame JavaScript for push, pop and replace); no device run yet."
+            },
+            "desktop-linux": {
+              "status": "preview",
+              "note": "Run by hand on the runtime (Xvfb, software GL): Enter and Alt+Left push and pop with the 200 ms crossfade, at most two screens are mounted, and in the 4 s after it no frame is drawn and the loop does not wake. No automated test."
+            }
+          }
+        },
+        {
           "id": "screen-history",
           "feature": "Screen history with keyed focus restore (`createScreenHistory`)",
           "default": {

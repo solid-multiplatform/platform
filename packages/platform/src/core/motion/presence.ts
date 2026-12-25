@@ -20,9 +20,11 @@ import { onAfterLayout } from '../postMutation.js';
 import { motionPolicy } from './policy.js';
 import {
   awaitingSize,
+  onSettled,
   resolvePose,
   restOf,
   restProps,
+  runPose,
   writePose,
   type PoseProps,
   type Rest,
@@ -125,7 +127,7 @@ export class PresenceRuns {
       if (awaitingSize(node, offset) !== undefined)
         return this.slideWhenSized(offset, spec, turn);
       writePose(node, resolvePose(node, offset, this.rest));
-      run(node, restProps(this.rest, offset), spec, this.runs);
+      runPose(node, restProps(this.rest, offset), spec, undefined, this.runs);
     }, true);
   }
 
@@ -191,41 +193,12 @@ export class PresenceRuns {
       return;
     }
     const runs: SceneAnimationController[] = [];
-    if (fade !== undefined && props.alpha !== undefined) {
-      const { alpha, ...others } = props;
-      run(node, { alpha }, fade, runs);
-      run(node, others, spec, runs);
-    } else run(node, props, spec, runs);
+    runPose(node, props, spec, fade, runs);
     this.runs = runs;
-    if (runs.every((r) => r.state === 'stopped')) {
-      done();
-      return;
-    }
-    // One run, the common case, is waited on directly: done before anyone
-    // who waits on the run after it was started.
-    const settled =
-      runs.length === 1
-        ? runs[0]!.waitUntilStopped()
-        : Promise.all(runs.map((r) => r.waitUntilStopped()));
-    void settled.then(() => {
+    onSettled(runs, () => {
       if (turn === this.turn) done();
     });
   }
-}
-
-/** Starts one run of `props`, or writes them when `spec` takes no time. */
-function run(
-  node: ElementNode,
-  props: PoseProps,
-  spec: MotionSpec,
-  runs: SceneAnimationController[],
-): void {
-  if (Object.keys(props).length === 0) return;
-  if (spec.spring === undefined && !(spec.duration > 0)) {
-    writePose(node, props);
-    return;
-  }
-  runs.push(node.animate(props, spec).start());
 }
 
 export interface PresenceOptions {

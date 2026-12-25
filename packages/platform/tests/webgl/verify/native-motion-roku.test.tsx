@@ -4,28 +4,41 @@
 // SDK, each scenario's animation schedules a handful of callbacks, none of
 // them once per frame (expectNoJsClock).
 //
-// Gated: Row and Column focus scrolls both ways, a screen push and pop,
-// presence fades and slides in and out. Their failures are listed in
-// tests/verify/burndown/native-motion.json, strict both ways. Reported (a
-// printed table, not gated): Modal, Toast, SharedElementFlight, a Virtual
-// shift, a focus scale, a default spring. A planted scenario that writes x
-// from a requestAnimationFrame loop must fail: the detector's control.
+// Gated: Row and Column focus scrolls both ways, a screen push and pop by
+// hand and in a ScreenStack, presence fades and slides in and out. Their
+// failures are listed in tests/verify/burndown/native-motion.json, strict
+// both ways. Reported (a printed table, not gated): Modal, Toast,
+// SharedElementFlight, a Virtual shift, a focus scale, a default spring. A
+// planted scenario that writes x from a requestAnimationFrame loop must fail:
+// the detector's control.
 //
 // Built on scheduling, not on the Roku host's hooks: the roku track replaces
 // the host and the frame clock (roku-u04, roku-u05) and this test stays.
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
-import { createSignal, For, Show, type JSX, type Setter } from 'solid-js';
+import {
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+  type JSX,
+  type Setter,
+} from 'solid-js';
 import type { ElementNode } from '@solid-multiplatform/platform';
 import {
   Column,
+  createScreenHistory,
   Modal,
   Presence,
   Row,
+  ScreenStack,
   SharedElementFlight,
   Toast,
   useFocusManager,
   VirtualRow,
+  type ScreenHistory,
 } from '@solid-multiplatform/platform/primitives';
+import { HostScope } from '../../../src/app/context';
+import { createMemoryHistory } from '../../../src/core/history';
 import { ScreenTransition } from '../../../src/primitives/ScreenTransition';
 import { startRokuLikeProduction } from '../../verify/backends';
 import { expectBurnDown } from '../../verify/burndown.mjs';
@@ -253,11 +266,67 @@ const gated: Scenario[] = [
       };
     },
   },
+  {
+    id: 'screen-stack',
+    mount() {
+      const keys = new CorpusKeys();
+      let screens!: ScreenHistory<undefined>;
+      function Screens() {
+        screens = createScreenHistory<undefined>({
+          capture: () => undefined,
+          restore: () => undefined,
+          fallbackPath: '/home',
+        });
+        onCleanup(screens.dispose);
+        return (
+          <ScreenStack history={screens}>
+            {(entry) => (
+              <view width={1920} height={1080} color={0x243145ff}>
+                <text x={80} y={80} fontSize={32} color={0xffffffff}>
+                  {entry.path}
+                </text>
+              </view>
+            )}
+          </ScreenStack>
+        );
+      }
+      return {
+        view: (
+          <HostScope.Provider value={{ history: createMemoryHistory('/home') }}>
+            <Stage keys={keys}>
+              <Screens />
+            </Stage>
+          </HostScope.Provider>
+        ),
+        moves: {
+          push: () => screens.push('/details'),
+          pop: () => screens.back(),
+          replace: () => screens.replace('/other'),
+        },
+      };
+    },
+  },
   toggleScenario('presence.fade', (shown) => (
-    <Presence when={shown()} motion="fade" x={80} y={80} width={400} height={240} color={0x3c9d5dff} />
+    <Presence
+      when={shown()}
+      motion="fade"
+      x={80}
+      y={80}
+      width={400}
+      height={240}
+      color={0x3c9d5dff}
+    />
   )),
   toggleScenario('presence.slide', (shown) => (
-    <Presence when={shown()} motion="slide-up" x={80} y={80} width={400} height={240} color={0x3c9d5dff} />
+    <Presence
+      when={shown()}
+      motion="slide-up"
+      x={80}
+      y={80}
+      width={400}
+      height={240}
+      color={0x3c9d5dff}
+    />
   )),
 ];
 
@@ -270,7 +339,9 @@ const reported: Scenario[] = [
   )),
   toggleScenario(
     'toast',
-    (shown) => <Toast visible={shown} message="Added to your list" duration={0} />,
+    (shown) => (
+      <Toast visible={shown} message="Added to your list" duration={0} />
+    ),
     ['in'],
   ),
   toggleScenario(
@@ -296,7 +367,13 @@ const reported: Scenario[] = [
         view: (
           <Stage keys={keys}>
             <view x={60} y={120} width={1200} height={200} clipping>
-              <VirtualRow autofocus gap={24} each={range(40)} displaySize={5} bufferSize={1}>
+              <VirtualRow
+                autofocus
+                gap={24}
+                each={range(40)}
+                displaySize={5}
+                bufferSize={1}
+              >
                 {(i) => card(i())}
               </VirtualRow>
             </view>
@@ -347,7 +424,14 @@ const reported: Scenario[] = [
         return {
           view: (
             <Stage keys={keys}>
-              <view x={x()} y={120} width={240} height={180} color={0x3c9d5dff} transition={{ x: { spring: {} } }} />
+              <view
+                x={x()}
+                y={120}
+                width={240}
+                height={180}
+                color={0x3c9d5dff}
+                transition={{ x: { spring: {} } }}
+              />
             </Stage>
           ),
           moves: { right: () => setX?.(600) },
@@ -360,7 +444,9 @@ const reported: Scenario[] = [
 test('a planted requestAnimationFrame loop fails expectNoJsClock (the control)', async () => {
   let node!: ElementNode;
   dispose = mountEntry({
-    mount: () => <view ref={node} width={100} height={100} color={0xffffffff} />,
+    mount: () => (
+      <view ref={node} width={100} height={100} color={0xffffffff} />
+    ),
   });
   await settleScene();
   let frames = 0;

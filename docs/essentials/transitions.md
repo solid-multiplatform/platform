@@ -339,6 +339,52 @@ TV kind animates alpha only, so it runs there; a `translateX`/`translateY`
 run (a custom pose, `LayoutTransition`) runs on the JavaScript clock until
 Roku runs the render offset natively.
 
+## Screen changes
+
+[`ScreenStack`](/essentials/screen-history.md#screen-transitions) takes its
+motion from `motion().screen`: `push` (Forward plays it too), `pop` and
+`replace`. A motion moves two screens: `incoming` runs from its `from` pose to
+rest and `outgoing` from rest to its `to` pose, each on its own `spec`, with an
+optional `fade` that times alpha apart. `incomingOnTop` says which is drawn
+over the other. A screen's pose also has `dim`, how strongly black covers it.
+
+| Family   | `push`                                                                                                                                                   | `pop`                                                                                                    | `replace`                                      |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| apple    | from 100% on top; the screen below moves to -30% and dims by 0.1; a 350 ms spring without bounce                                                         | the reverse, the leaving screen on top                                                                   | crossfade, 250 ms `ease`                       |
+| material | from 96 on top, alpha over 83 ms after 50 ms; the screen below moves to -96; 450 ms `cubic-bezier(0.2, 0, 0, 1)` (AOSP `activity_open_enter` and `exit`) | the screen below from -96; the leaving one to 96 on top, alpha over 83 ms after 35 ms (`activity_close`) | crossfade, 200 ms `cubic-bezier(0.2, 0, 0, 1)` |
+| tv       | crossfade, 200 ms `ease-out-cubic`                                                                                                                       | the same                                                                                                 | the same                                       |
+| desktop  | crossfade, 200 ms `ease-out`                                                                                                                             | the same                                                                                                 | the same                                       |
+
+In a crossfade the arriving screen fades in over the leaving one, which holds
+still. On Roku that is one `alpha` run, on the render thread. Under a
+right-to-left locale the horizontal moves are mirrored. `backdrop` (material)
+fills the strip the two screens uncover with the theme's background while they
+move.
+
+```tsx
+// For the app: replaces one kind, keeps the others.
+setMotion({
+  screen: {
+    push: {
+      incoming: {
+        from: { translateY: '100%' },
+        spec: motion().emphasized,
+      },
+      outgoing: { to: {}, spec: motion().emphasized },
+      incomingOnTop: true,
+    },
+  },
+});
+
+// For one stack: every `replace` moves as a push; the rest is the family's.
+<ScreenStack history={history} motion={{ replace: motion().screen.push }}>
+  {(entry) => <Page entry={entry} />}
+</ScreenStack>;
+```
+
+An app that replaces `push` replaces `pop` with it, so that Back is its
+reverse.
+
 ## Reduced motion
 
 When the user has asked their device for less motion, movement is replaced
@@ -355,6 +401,8 @@ the user's own input keeps going:
 - `Presence`, `useTransition` and `ScreenTransition` fade a view in and out
   where layout puts it: every kind keeps only its poses' `alpha`, so a slide
   or a scale never jumps to its offset before it fades.
+- `ScreenStack` crossfades with the `reducedFade` token for every kind, an
+  app's own motions too; on Android phones the screens change at once.
 - An animation that repeats does not play: a `loop` or `stopMethod: 'reverse'`
   moves nothing, a `repeat` lands. `Marquee` does not scroll and shows its
   text ellipsized.

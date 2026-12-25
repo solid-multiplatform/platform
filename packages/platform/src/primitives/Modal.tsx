@@ -1,4 +1,4 @@
-import { Show, createEffect, onCleanup, type JSX } from 'solid-js';
+import { Show, createEffect, onCleanup, useContext, type JSX } from 'solid-js';
 import type { ElementNode } from '../core/elementNode.js';
 import { activeElement } from '../core/activeElement.js';
 import type { ForwardFocusHandler } from '../core/focusKeyTypes.js';
@@ -10,6 +10,7 @@ import { isElementNode } from '../core/utils.js';
 import { supports } from '../sdk/capabilities.js';
 import { viewport } from '../sdk/viewport.js';
 import { Portal } from './portal.jsx';
+import { ScreenLeaving } from './screenScope.js';
 
 // Focus on the dialog goes to its content: the first child of the safe-area
 // view that takes focus. With none the dialog keeps it, so that Back closes.
@@ -67,8 +68,12 @@ export interface ModalProps {
  * focus is the panel or an explicit `initialFocus` child.
  */
 export function Modal(props: ModalProps): JSX.Element {
+  // A dialog goes with its screen: it is drawn over the whole scene and traps
+  // focus, so left open it would cover the screen the app went to.
+  const leaving = useContext(ScreenLeaving);
   const visible = () =>
-    typeof props.visible === 'function' ? props.visible() : props.visible;
+    !leaving() &&
+    (typeof props.visible === 'function' ? props.visible() : props.visible);
   let dialog: ElementNode | undefined;
   let previous: ElementNode | undefined;
   let releaseTrap: (() => void) | undefined;
