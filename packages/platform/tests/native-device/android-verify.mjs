@@ -564,8 +564,8 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       return `${px} px excluded, then given back`;
     },
     // The keyboard the probe's own field raised goes down on
-    // `dismissKeyboard()`, as the input method service sees it (a TV's
-    // keyboard covers the window without an inset).
+    // `dismissKeyboard()`, as the input method service sees it (the TV host
+    // does not publish the keyboard to the scene).
     async softKeyboard() {
       const shown = () =>
         /\bmInputShown=true\b/.test(tryShell('dumpsys input_method'));

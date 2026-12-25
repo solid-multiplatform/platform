@@ -396,7 +396,7 @@
             },
             "web": {
               "status": "preview",
-              "note": "The same `Screen` over the VirtualKeyboard API (Chromium) or `visualViewport`; `dismissKeyboard()` blurs the focused input. Unit tests with jsdom: `tests/contract-keyboard-avoidance.test.tsx`, `tests/contract-keyboard.test.tsx`. No test raises a software keyboard in a browser."
+              "note": "The same `Screen` over the VirtualKeyboard API (Chromium) or `visualViewport`; `dismissKeyboard()` blurs the focused input. `tests/webgl/keyboard-avoidance.test.tsx` draws the move in Chromium for a keyboard published by the test; unit tests with jsdom: `tests/contract-keyboard-avoidance.test.tsx`, `tests/contract-keyboard.test.tsx`. No test raises a software keyboard in a browser."
             }
           }
         },
@@ -1497,9 +1497,13 @@
             "status": "unavailable"
           },
           "cells": {
-            "web,tizen,webos,vizio,ps4": {
+            "web": {
               "status": "preview",
-              "note": "`dismissKeyboard()` and a tap on a Screen's empty space blur the focused `input` or `textarea` (the scene's editor), which closes the browser's keyboard. Unit test with jsdom: `tests/contract-keyboard-avoidance.test.tsx`. Not run on a phone browser or a TV."
+              "note": "`dismissKeyboard()` and a tap on a Screen's empty space blur the focused `input` or `textarea` (the scene's editor), which closes the browser's keyboard. Unit test with jsdom: `tests/contract-keyboard-avoidance.test.tsx`. Not run on a phone browser."
+            },
+            "tizen,webos,vizio,ps4": {
+              "status": "preview",
+              "note": "`dismissKeyboard()` blurs the focused `input` or `textarea`, as on the web. The browser-TV host reports no keyboard (`hosts/web-tv/viewport.mjs`), so a tap on a Screen's empty space does not. Not run on a TV."
             },
             "android": {
               "status": "device",

@@ -90,14 +90,15 @@ A `SafeArea` is the window's size unless it is given `width` and `height`: insid
 
 `keyboard()` is `{ height, animation? }`: the height the keyboard covers at the bottom of the window once its current animation ends, and the host's animation of that change (`duration` in milliseconds, `easing`, `startedAt`). The host publishes it once per change, at the start of the animation, never per frame. `keyboardAnimation()` returns what is left of the animation that is running now, or `undefined`. `useKeyboard()` wraps both as `visible()`, `height()` and `animation()`.
 
-| Host               | Where the keyboard comes from                                                                         | Its timing                                                                                           |
-| ------------------ | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Android phone      | `WindowInsetsAnimationCompat`: the end state the system dispatches, published at `onStart`            | the system's duration times the animator duration scale (none when animations are off) and its curve |
-| iOS                | `UIKeyboardWillChangeFrameNotification`: the end frame in the screen's coordinates; a docked keyboard | UIKit's duration and curve; a floating or undocked iPad keyboard covers nothing                      |
-| Web (Chromium)     | the VirtualKeyboard API (`overlaysContent` set from script, `geometrychange`)                         | 285 ms, `cubic-bezier(0.2, 0, 0, 1)`                                                                 |
-| Web (others)       | `visualViewport`, at any zoom                                                                         | none: the browser reports after the keyboard has moved                                               |
-| Browser TVs        | the web host's, as above: whatever the TV's browser reports (not measured on a TV)                    |                                                                                                      |
-| Other TVs, desktop | none: `keyboard().height` stays 0 (Android TV's keyboard covers the window without an inset)          |                                                                                                      |
+| Host           | Where the keyboard comes from                                                                         | Its timing                                                                                                 |
+| -------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Android phone  | `WindowInsetsAnimationCompat`: the end state the system dispatches, published at `onStart`            | the system's duration times the animator duration scale (none when animations are off) and its curve       |
+| iOS            | `UIKeyboardWillChangeFrameNotification`: the end frame in the screen's coordinates; a docked keyboard | UIKit's duration and curve; a floating or undocked iPad keyboard covers nothing                            |
+| Web (Chromium) | the VirtualKeyboard API (`overlaysContent` set from script, `geometrychange`)                         | Android's own, assumed (the API gives none; not measured on a phone): 285 ms, `cubic-bezier(0.2, 0, 0, 1)` |
+| Web (others)   | `visualViewport`, at any zoom                                                                         | none: the browser reports after the keyboard has moved                                                     |
+| TVs, desktop   | none: `keyboard().height` stays 0                                                                     |                                                                                                            |
+
+Android TV's on-screen keyboard, and one a TV's browser opens, are not reported by their hosts: the keyboard covers the bottom of the scene, and nothing below moves a field out from under it. Place text fields in the upper half of a TV screen.
 
 ### Keeping the focused field visible
 
@@ -132,7 +133,7 @@ On Roku, Tizen, webOS, Vizio, PS4 and Android TV, `insets('overscan')` is never 
 | Web                      | `env(safe-area-inset-*)`                   | not separated: zero                                                                             | VirtualKeyboard or `visualViewport` | yes                 |
 | Android TV               | what the TV reports, at least the 5% floor | `overscan`                                                                                      | none                                | yes                 |
 | Apple TV                 | tvOS's safe area                           | `overscan`                                                                                      | none                                | no                  |
-| Tizen, webOS, Vizio, PS4 | the 5% floor                               | `overscan`                                                                                      | the web host's                      | yes                 |
+| Tizen, webOS, Vizio, PS4 | the 5% floor                               | `overscan`                                                                                      | none                                | yes                 |
 | Roku                     | the 5% floor                               | `overscan`                                                                                      | none                                | no                  |
 | Desktop                  | the scene's own title bar, at the top      | `captionBar`                                                                                    | none                                | no                  |
 
