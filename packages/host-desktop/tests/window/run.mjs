@@ -300,9 +300,64 @@ try {
       `${source}: ${JSON.stringify(report.shrunk)}`,
     );
   }
+  // The app sets and removes its minimum while it runs, in layout units at
+  // 150 %.
+  {
+    const { report } = await run('size', {
+      factor: '1.5',
+      screen: '1920x1080',
+      args: ['setmin'],
+    });
+    assert.deepEqual(report.setMinimum, [
+      [500, 300],
+      [300, 200],
+    ]);
+  }
+  // The minimum follows the display's scale: at 200 % it is twice the
+  // pixels, so the layout still cannot go below 640 x 400.
+  {
+    writeFileSync(appJson, JSON.stringify(sized));
+    const { report } = await run('size', {
+      screen: '2560x1440',
+      args: ['rescale'],
+    });
+    assert.deepEqual(report.rescaled, {
+      width: 640,
+      height: 400,
+      pixelWidth: 1280,
+      pixelHeight: 800,
+    });
+  }
   rmSync(appJson);
+  // A size larger than any screen is fitted to it with its proportions
+  // kept: a square stays square.
+  {
+    const { report } = await run('size', {
+      flags: ['--window-size=65535x65535'],
+    });
+    assert.deepEqual(
+      [report.start.width, report.start.height],
+      [720, 720],
+      JSON.stringify(report.start),
+    );
+  }
+  // Sizes the runtime cannot take are refused before anything opens.
+  for (const flag of [
+    '--window-size=0x600',
+    '--window-size=1280x0',
+    '--window-size=65536x720',
+    '--window-size=1280',
+    '--min-window-size=-1x0',
+  ]) {
+    const refused = spawnSync(defaultRuntime, [flag, script], {
+      env: environment,
+      encoding: 'utf8',
+    });
+    assert.equal(refused.status, 2, `${flag}: ${refused.stderr}`);
+    assert.match(refused.stderr, /is not a size such as 1280x720/, flag);
+  }
   console.log(
-    'window: 1000 x 600 with a 640 x 400 minimum from app.json and from the flags (which win), at 100 % and 150 %',
+    'window: 1000 x 600 with a 640 x 400 minimum from app.json and from the flags (which win), at 100 % and 150 %, and in layout units after the scale changed; a huge size fitted to the screen; bad sizes refused',
   );
 
   // 4. Cursors.
@@ -334,8 +389,20 @@ try {
     ]);
     // Back focuses the card that was focused, though `restore` moved it
     // from second to last.
-    assert.deepEqual(report.focused, ['b', 'detail', 'b', 'detail', 'b', 'detail', 'detail', 'detail']);
+    assert.deepEqual(report.focused, [
+      'b',
+      'detail',
+      'b',
+      'detail',
+      'b',
+      'detail',
+      'detail',
+      'detail',
+    ]);
     assert.deepEqual(report.order, ['c', 'a', 'b']);
+    // Alt+Left held down with five repeats goes back once, and three
+    // presses of the back button there leave the app where it is.
+    assert.deepEqual(report.held, ['/more', '/detail', '']);
     console.log(
       'window: the mouse back button and Alt+Left go back and focus the same card after a reorder; Escape and Left do not',
     );
@@ -405,7 +472,7 @@ try {
     // No session bus at all: not reduced, and nothing on standard error.
     {
       const { report, errors } = await run('motion');
-      assert.deepEqual(report.reducedMotion, [false, false]);
+      assert.deepEqual(report.reducedMotion, [false]);
       assert.deepEqual(errors, []);
       assert.ok(report.idleWakeups <= 1, `idle: ${report.idleWakeups} wakeups`);
     }
@@ -434,10 +501,13 @@ try {
     // A bus without a portal: not reduced, nothing on standard error.
     {
       const { report, errors } = await run('motion', { env: onBus });
-      assert.deepEqual(report.reducedMotion, [false, false]);
+      assert.deepEqual(report.reducedMotion, [false]);
       assert.deepEqual(errors, []);
     }
-    for (const kind of ['gnome', 'kde', 'appearance', 'old']) {
+    // The app's first frame has the setting (asked as the window opened);
+    // a portal that answers only after the app started (`slow`) is asked
+    // again and followed when it answers.
+    for (const kind of ['gnome', 'kde', 'appearance', 'old', 'slow']) {
       const portal = await start(
         'python3',
         [path.join(here, 'portal-stub.py'), kind],
@@ -445,9 +515,10 @@ try {
       );
       assert.equal(portal.lines[0], 'READY');
       const flip = kind === 'gnome';
+      const late = kind === 'slow';
       const { report, errors } = await run('motion', {
         env: onBus,
-        args: flip ? ['flip'] : [],
+        args: flip ? ['flip'] : late ? ['late'] : [],
         onStep(step) {
           assert.equal(step, 'flip');
           portal.child.kill('SIGUSR1');
@@ -455,7 +526,7 @@ try {
       });
       assert.deepEqual(
         report.reducedMotion,
-        flip ? [false, true, false] : [false, true],
+        flip ? [true, false] : late ? [false, true] : [true],
         kind,
       );
       // An animation started while it was on landed at once.
@@ -478,7 +549,7 @@ try {
     }
     await stopped(daemon.child);
     console.log(
-      'window: reduced motion from the portal (GNOME, KDE, the appearance key, a version 1 portal), an animation landing at once while it is on, read again when the window gains focus; not reduced without a portal or a bus; idle afterwards',
+      "window: reduced motion from the portal (GNOME, KDE, the appearance key, a version 1 portal) in the app's first frame, followed when a slow portal answers late, an animation landing at once while it is on, read again when the window gains focus; not reduced without a portal or a bus; idle afterwards",
     );
   }
   console.log('window tests passed');

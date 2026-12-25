@@ -10,14 +10,17 @@
 //! - Windows: `SPI_GETCLIENTAREAANIMATION` (off is reduced).
 //! - macOS: not read yet; always not reduced.
 //!
-//! Nothing here watches: the host asks as it starts and again when the
-//! window gains focus or the system's theme changes, the moments a changed
-//! setting can matter. Each question is one call on a thread of the file
+//! Nothing here watches. The runtime asks as it opens the window, so that
+//! the app's first frame has the answer (`read_at_start`); the host asks
+//! again when the window gains focus or the system's theme changes, the
+//! moments a changed setting can matter, each time on a thread of the file
 //! pool.
 
 use crate::napi::*;
 use crate::runtime::invoke;
 use crate::worker::{self, Callback};
+use std::sync::{Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 #[cfg(all(feature = "reduced-motion", target_os = "linux"))]
 mod portal {
@@ -119,14 +122,60 @@ fn reduced_motion() -> bool {
     false
 }
 
-/// `system.reducedMotion(done)`: `done(null, reduced)` on the JavaScript
-/// thread once the system has answered.
+/// The answer to the question asked as the window opens (`read_at_start`):
+/// `None` until it is in. With when it was asked, so that the app's first
+/// look waits only for what is left of `AT_START_LIMIT`.
+static AT_START: Mutex<(Option<Instant>, Option<bool>)> = Mutex::new((None, None));
+static ANSWERED: Condvar = Condvar::new();
+/// How long after it was asked the app's first look waits for the answer.
+/// The window is made, the engine started and the script read meanwhile,
+/// so a portal that is running has answered long before; one that has to
+/// be started may not have, and the host then asks again and takes the
+/// answer when it comes.
+const AT_START_LIMIT: Duration = Duration::from_millis(200);
+
+/// Asks the system as the window opens, on a thread of its own that ends
+/// with the answer, so that the app's first frame already has it: an app
+/// that animates its way in must not when the user asked for less motion.
+pub fn read_at_start() {
+    AT_START.lock().unwrap().0 = Some(Instant::now());
+    let spawned = std::thread::Builder::new().name("solid-prefs".into()).spawn(|| {
+        let reduced = reduced_motion();
+        AT_START.lock().unwrap().1 = Some(reduced);
+        ANSWERED.notify_all();
+    });
+    if spawned.is_err() {
+        AT_START.lock().unwrap().0 = None;
+    }
+}
+
+/// The answer of `read_at_start`, waiting for what is left of
+/// `AT_START_LIMIT`; `None` when it was not asked or has not answered.
+fn answer_at_start() -> Option<bool> {
+    let state = AT_START.lock().unwrap();
+    let asked = state.0?;
+    let left = AT_START_LIMIT.saturating_sub(asked.elapsed());
+    let (state, _) = ANSWERED.wait_timeout_while(state, left, |state| state.1.is_none()).unwrap();
+    state.1
+}
+
+/// `system.reducedMotion()`: the answer the runtime had asked for as the
+/// window opened, or `undefined` when it has none (no window, or a system
+/// slow to answer). `system.reducedMotion(done)`: asked again,
+/// `done(null, reduced)` on the JavaScript thread once the system has
+/// answered.
 unsafe extern "C" fn read_reduced_motion(env: napi_env, info: napi_callback_info) -> napi_value {
     let [done] = arguments::<1>(env, info);
     let mut kind = NAPI_UNDEFINED;
     napi_typeof(env, done, &mut kind);
+    if kind == NAPI_UNDEFINED {
+        return match answer_at_start() {
+            Some(reduced) => boolean(env, reduced),
+            None => undefined(env),
+        };
+    }
     if kind != NAPI_FUNCTION {
-        return throw(env, "system.reducedMotion: pass a callback");
+        return throw(env, "system.reducedMotion: pass a callback, or nothing for the answer at start");
     }
     let done = Callback(reference(env, done));
     worker::submit_waiting(move || {

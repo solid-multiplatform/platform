@@ -317,6 +317,9 @@ fn main() {
     unsafe {
         let mut window = ptr::null_mut();
         if !headless {
+            // The system's motion preference, asked now so that the answer
+            // is in by the time the app first looks (`prefs.rs`).
+            prefs::read_at_start();
             // SDL turns the screen saver off for anything with a window unless
             // told otherwise; an app that wants the screen kept awake asks
             // (`window.allowScreenSaver`).

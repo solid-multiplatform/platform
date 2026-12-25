@@ -3,8 +3,11 @@
 // <name>` when run.mjs is to act from outside (the app then waits for the
 // effect), and `DISPOSED` from the app's cleanup. The cases:
 //
-// - `size [shrink]`: the viewport and the window's pixels before the first
-//   turn of the loop; with `shrink`, after `setSize(300, 200)` too.
+// - `size [shrink] [setmin] [rescale]`: the viewport and the window's
+//   pixels before the first turn of the loop; with `shrink`, after
+//   `setSize(300, 200)` too; with `setmin`, the same after the surface's
+//   `setMinimumSize(500, 300)` and after `setMinimumSize(0, 0)`; with
+//   `rescale`, after the display's scale became 2 and `setSize(300, 200)`.
 // - `cursor`: the cursor the runtime shows as the pointer crosses a text
 //   node, a button and empty space, and that a settled scene calls nothing.
 // - `back`: a screen history of keyed cards and a detail screen; the
@@ -13,9 +16,11 @@
 // - `close`: a close listener that refuses, a real close request from the
 //   window manager (`STEP wm-close`), then one that accepts.
 // - `quit`: a close listener that refuses, then the system's quit.
-// - `motion`: the system's reduced-motion setting at start, an animation
-//   started while it is on, and the setting after run.mjs changed it
-//   (`STEP flip`) and the window gained focus.
+// - `motion [flip|late]`: the system's reduced-motion setting as the app
+//   was mounted, any change in the next moments (`late`: the portal
+//   answers after the app started), an animation started while it is on,
+//   and with `flip` the setting after run.mjs changed it (`STEP flip`) and
+//   the window gained focus.
 import { createSignal, onCleanup, Show } from 'solid-js';
 import { activeElement, type ElementNode } from '@solid-multiplatform/platform';
 import { createScreenHistory, List } from '@solid-multiplatform/platform/app';
@@ -93,8 +98,12 @@ function Screens() {
   );
 }
 
+/** The motion preference the app read as it was mounted. */
+let mountedMotion: boolean | undefined;
+
 function App(host: HostContext<DesktopSurface>) {
   context = host;
+  mountedMotion = viewport().reducedMotion;
   onCleanup(() => console.log('DISPOSED'));
   if (mode === 'back') return <Screens />;
   return (
@@ -129,6 +138,35 @@ async function size(): Promise<void> {
     await sleep(500);
     const after = __solid.window!.size();
     result.shrunk = {
+      width: viewport().width,
+      height: viewport().height,
+      pixelWidth: after.pixelWidth,
+      pixelHeight: after.pixelHeight,
+    };
+  }
+  if (options.includes('setmin')) {
+    // The app's own minimum while it runs, through its surface; then none.
+    const sizes: number[][] = [];
+    const shrink = async (): Promise<void> => {
+      __solid.window!.setSize(300, 200);
+      await sleep(500);
+      sizes.push([viewport().width, viewport().height]);
+    };
+    context.surface.setMinimumSize(500, 300);
+    await shrink();
+    context.surface.setMinimumSize(0, 0);
+    await shrink();
+    result.setMinimum = sizes;
+  }
+  if (options.includes('rescale')) {
+    // As if the window moved to a display at 200 %: the minimum, kept in
+    // layout units, is twice as many pixels there.
+    __solid.test!.setScale(2);
+    await turn();
+    __solid.window!.setSize(300, 200);
+    await sleep(500);
+    const after = __solid.window!.size();
+    result.rescaled = {
       width: viewport().width,
       height: viewport().height,
       pixelWidth: after.pixelWidth,
@@ -198,6 +236,27 @@ async function back(): Promise<void> {
   result.focused = focused;
   // Focus came back by key: the card was second and is now last.
   result.order = order();
+  // A held Alt+Left is one Back: its repeats go nowhere, and neither does
+  // its release.
+  push('/more');
+  await sleep(100);
+  const held: string[] = [path()];
+  const [scancode, keycode] = LEFT;
+  __solid.test!.key(true, scancode!, keycode!, KMOD_LALT, false);
+  for (let i = 0; i < 5; i++) {
+    __solid.test!.key(true, scancode!, keycode!, KMOD_LALT, true);
+  }
+  __solid.test!.key(false, scancode!, keycode!, KMOD_LALT, false);
+  await sleep(100);
+  held.push(path());
+  // Back at the root does nothing: closing the window ends the app.
+  for (let i = 0; i < 3; i++) {
+    __solid.test!.mouse('down', 640, 400, 4);
+    __solid.test!.mouse('up', 640, 400, 4);
+  }
+  await sleep(100);
+  held.push(path());
+  result.held = held;
 }
 
 async function close(): Promise<void> {
@@ -242,9 +301,14 @@ async function quit(): Promise<void> {
 }
 
 async function motion(): Promise<void> {
-  const seen: boolean[] = [viewport().reducedMotion];
-  await until(() => viewport().reducedMotion !== seen[0], 2000);
-  seen.push(viewport().reducedMotion);
+  // What the app's first frame had, then a change only when the system
+  // answered after the app had started.
+  const seen: boolean[] = [mountedMotion!];
+  const change = (): boolean =>
+    viewport().reducedMotion !== seen[seen.length - 1];
+  if (await until(change, options.includes('late') ? 3000 : 500)) {
+    seen.push(viewport().reducedMotion);
+  }
   if (viewport().reducedMotion) {
     // With the preference on, an animation lands at once and runs no frame.
     const controller = button!.animate({ y: 300 }, { duration: 1000 });
@@ -257,11 +321,13 @@ async function motion(): Promise<void> {
     // host reads it again.
     await sleep(500);
     __solid.test!.window('focus');
-    await until(() => viewport().reducedMotion !== seen[1], 2000);
+    await until(change, 2000);
     seen.push(viewport().reducedMotion);
   }
   result.reducedMotion = seen;
-  await sleep(300);
+  // A slow portal still has the question the window's focus asked to
+  // answer (a second each); after that nothing is left to wake the loop.
+  await sleep(options.includes('late') ? 2500 : 300);
   const before = __solid.stats();
   await sleep(1000);
   result.idleWakeups = __solid.stats().wakeups - before.wakeups;

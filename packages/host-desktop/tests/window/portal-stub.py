@@ -9,6 +9,8 @@
 #   appearance  org.freedesktop.appearance reduced-motion (1: reduced)
 #   old         GNOME's setting through version 1 of the interface, which
 #               has only Read, and wraps the value in one more variant
+#   slow        GNOME's setting, answered a second after it was asked, as
+#               a portal that has to be started first answers
 #
 # It starts with motion reduced; SIGUSR1 turns it back on. Any other setting
 # is not found, as on a portal that does not have it.
@@ -62,7 +64,11 @@ def call(connection, sender, path, interface, method, parameters, invocation):
         return
     if method == "Read":
         value = GLib.Variant("v", value)
-    invocation.return_value(GLib.Variant("(v)", (value,)))
+    reply = GLib.Variant("(v)", (value,))
+    if KIND == "slow":
+        GLib.timeout_add(1000, lambda: invocation.return_value(reply) or GLib.SOURCE_REMOVE)
+        return
+    invocation.return_value(reply)
 
 
 def get_property(connection, sender, path, interface, name):

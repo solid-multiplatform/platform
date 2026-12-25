@@ -627,7 +627,7 @@
           "cells": {
             "desktop-linux": {
               "status": "tested",
-              "evidence": "packages/host-desktop/tests/window/run.mjs (desktop-runtime.yml: linux; a stand-in desktop portal on a test bus turns the preference on through GNOME's `enable-animations`, KDE's `AnimationDurationFactor`, `org.freedesktop.appearance reduced-motion` and a version 1 portal; `viewport().reducedMotion` follows at start and again when the window gains focus, an animation started while it is on lands at once, it is false without a portal or a bus, and the scene stays idle)"
+              "evidence": "packages/host-desktop/tests/window/run.mjs (desktop-runtime.yml: linux; a stand-in desktop portal on a test bus turns the preference on through GNOME's `enable-animations`, KDE's `AnimationDurationFactor`, `org.freedesktop.appearance reduced-motion` and a version 1 portal; `viewport().reducedMotion` has it in the app's first frame, follows a portal that answers late, and follows again when the window gains focus, an animation started while it is on lands at once, it is false without a portal or a bus, and the scene stays idle)"
             },
             "desktop-windows": {
               "status": "preview",

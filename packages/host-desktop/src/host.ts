@@ -160,10 +160,12 @@ function applyWindowSize(): void {
 
 /**
  * Reads the system's motion preference off the JavaScript thread and puts
- * it in the viewport when it changed. Asked as the app starts, and again
- * when the window gains focus or the system's theme changes (where a
- * changed setting can show); nothing watches in between. One question is in
- * flight at a time: one asked meanwhile is asked once more after it.
+ * it in the viewport when it changed. The app starts with the answer the
+ * runtime asked for as it opened the window; this asks again when the
+ * window gains focus or the system's theme changes (where a changed setting
+ * can show), and as the app starts when that first answer was late; nothing
+ * watches in between. One question is in flight at a time: one asked
+ * meanwhile is asked once more after it.
  */
 function motionReader(): { read(): void; stop(): void } {
   let reading = false;
@@ -238,11 +240,15 @@ export function launchDesktop(
       keys: keys as unknown as EventTarget,
     }),
   );
-  // Before the app runs: its layout reads the viewport from its first line.
+  // Before the app runs: its layout reads the viewport from its first line,
+  // and an app that animates its way in reads the motion preference there.
+  // A system that had not answered by now is asked again, and the
+  // preference follows when it does.
+  const motionAtStart = __solid.system.reducedMotion();
+  reducedMotion = motionAtStart ?? false;
   applyWindowSize();
-  // The motion preference follows as soon as the system answers.
   const motion = motionReader();
-  motion.read();
+  if (motionAtStart === undefined) motion.read();
   const stopScheme = bindColorScheme();
   const editors = desktopEditors(primaryModifier(), options.field);
   // Nothing native starts for it until the app registers a node.

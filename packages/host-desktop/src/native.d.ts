@@ -266,10 +266,14 @@ interface SolidNative {
     locales(): string[];
     openURL(url: string): void;
     /**
-     * Whether the user asked the system for less motion, read on a worker
-     * thread (native/src/prefs.rs): the Settings portal on Linux, the
-     * client-area animation setting on Windows, never on macOS yet.
+     * Whether the user asked the system for less motion
+     * (native/src/prefs.rs): the Settings portal on Linux, the client-area
+     * animation setting on Windows, never on macOS yet. Without `done`, the
+     * answer to the question the runtime asked as it opened the window, or
+     * `undefined` when the system has not answered it in time. With `done`,
+     * asked again on a worker thread.
      */
+    reducedMotion(): boolean | undefined;
     reducedMotion(done: SolidDone<boolean>): void;
   };
   readonly fs: {
