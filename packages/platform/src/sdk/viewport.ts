@@ -354,16 +354,23 @@ let overscanSetting: OverscanSetting = 'auto';
  *
  * The floor joins `insets('overscan')`, so `insets('safeArea')`, `Screen`
  * and the overlays keep their content inside it. Set it from the project's
- * `app.overscan` setting or the app's `options` export.
+ * `app.overscan` setting or the app's `options` export. A fraction is at
+ * most 0.5 (two edges meet in the middle); a negative or non-finite amount
+ * is 0.
  */
 export function setOverscan(value: OverscanSetting): void {
+  const amount = (n: number, most = Infinity) =>
+    Number.isFinite(n) && n > 0 ? Math.min(n, most) : 0;
   overscanSetting =
     typeof value === 'number'
-      ? Number.isFinite(value) && value > 0
-        ? value
-        : 0
+      ? amount(value, 0.5)
       : typeof value === 'object'
-        ? { ...value }
+        ? {
+            top: amount(value.top),
+            right: amount(value.right),
+            bottom: amount(value.bottom),
+            left: amount(value.left),
+          }
         : 'auto';
   republish();
 }

@@ -45,6 +45,20 @@ const sameRects = (a: readonly Rect[], b: readonly Rect[]) =>
       rect.height === b[i]!.height,
   );
 
+/**
+ * Whether `node` is in the drawn tree. A removed node keeps its `parent`
+ * and its last world bounds: it is not on screen, so it does not keep an
+ * edge from the system.
+ */
+function inScene(node: ElementNode): boolean {
+  let top = node;
+  for (let parent = node.parent; parent !== undefined; parent = parent.parent) {
+    if (!parent.children.includes(top)) return false;
+    top = parent;
+  }
+  return top.lng === getRenderer()?.root;
+}
+
 /** Sends the registered nodes' drawn rects, when they changed. */
 function sync(): void {
   const port = peekService('systemGestures');
@@ -52,7 +66,8 @@ function sync(): void {
   const rects: Rect[] = [];
   for (const node of nodes) {
     const element = node();
-    if (element === undefined || !element.rendered) continue;
+    if (element === undefined || !element.rendered || !inScene(element))
+      continue;
     const rect = visibleSceneRect(element);
     if (rect.width > 0 && rect.height > 0) rects.push(rect);
   }

@@ -141,8 +141,9 @@ function ScreenFrame(props: ScreenProps): JSX.Element {
       Math.max(0, edge - bar) / scale + pad;
     const left = inset(safe('left'), barX, padX);
     const top = inset(safe('top'), barY, padY);
-    const w = width - left - inset(safe('right'), barX, padX);
-    const h = height - top - inset(safe('bottom'), barY, padY);
+    // Insets wider than the window leave an empty box, never a negative one.
+    const w = Math.max(0, width - left - inset(safe('right'), barX, padX));
+    const h = Math.max(0, height - top - inset(safe('bottom'), barY, padY));
     return {
       scale,
       width: w,

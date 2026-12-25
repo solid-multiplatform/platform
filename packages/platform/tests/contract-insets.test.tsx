@@ -79,23 +79,26 @@ v.describe('narrow signals', () => {
     },
   );
 
-  v.it('a reader of the breakpoint runs when the class changes, not the width', () => {
-    updateViewport(phone);
-    let runs = 0;
-    const dispose = createRoot((dispose) => {
-      createEffect(() => {
-        void breakpoint();
-        runs++;
+  v.it(
+    'a reader of the breakpoint runs when the class changes, not the width',
+    () => {
+      updateViewport(phone);
+      let runs = 0;
+      const dispose = createRoot((dispose) => {
+        createEffect(() => {
+          void breakpoint();
+          runs++;
+        });
+        return dispose;
       });
-      return dispose;
-    });
-    updateViewport({ ...phone, width: 400 });
-    updateViewport({ ...phone, width: 500 });
-    v.expect(runs).toBe(1);
-    updateViewport({ ...phone, width: 700 });
-    v.expect([runs, breakpoint()]).toEqual([2, 'medium']);
-    dispose();
-  });
+      updateViewport({ ...phone, width: 400 });
+      updateViewport({ ...phone, width: 500 });
+      v.expect(runs).toBe(1);
+      updateViewport({ ...phone, width: 700 });
+      v.expect([runs, breakpoint()]).toEqual([2, 'medium']);
+      dispose();
+    },
+  );
 
   v.it('a reader of one kind does not run when another kind changes', () => {
     updateViewport(phone);
@@ -177,7 +180,10 @@ v.describe('kinds and groups', () => {
         height: 300,
         animation: { duration: 250, easing: 'linear', startedAt: 1000 },
       });
-      v.expect(keyboardAnimation()).toEqual({ duration: 250, easing: 'linear' });
+      v.expect(keyboardAnimation()).toEqual({
+        duration: 250,
+        easing: 'linear',
+      });
       // A republish of the same height is not a new transition.
       now.mockReturnValue(1100);
       updateViewport({
@@ -189,7 +195,10 @@ v.describe('kinds and groups', () => {
       });
       v.expect(keyboard().animation?.startedAt).toBe(1000);
       // What is left of it.
-      v.expect(keyboardAnimation()).toEqual({ duration: 150, easing: 'linear' });
+      v.expect(keyboardAnimation()).toEqual({
+        duration: 150,
+        easing: 'linear',
+      });
       now.mockReturnValue(1250);
       v.expect(keyboardAnimation()).toBeUndefined();
       // A change without an animation is immediate.
@@ -271,19 +280,22 @@ v.describe('consumption', () => {
     await waitForUpdate();
   };
 
-  v.it('a SafeArea inside a Screen does not apply the edges again', async () => {
-    updateViewport(phone);
-    let child!: lng.ElementNode;
-    await mount(() => (
-      <Screen padding={8}>
-        <SafeArea>
-          <view ref={child} width={10} height={10} />
-        </SafeArea>
-      </Screen>
-    ));
-    v.expect(child.lng.absY).toBe(59 + 8);
-    v.expect(child.lng.absX).toBe(8);
-  });
+  v.it(
+    'a SafeArea inside a Screen does not apply the edges again',
+    async () => {
+      updateViewport(phone);
+      let child!: lng.ElementNode;
+      await mount(() => (
+        <Screen padding={8}>
+          <SafeArea>
+            <view ref={child} width={10} height={10} />
+          </SafeArea>
+        </Screen>
+      ));
+      v.expect(child.lng.absY).toBe(59 + 8);
+      v.expect(child.lng.absX).toBe(8);
+    },
+  );
 
   v.it('a SafeArea inside a SafeArea applies each edge once', async () => {
     updateViewport({ ...phone, safeArea: edges(30, 5, 20, 10) });
@@ -344,7 +356,11 @@ v.describe('consumption', () => {
       let seen!: Insets;
       let column!: lng.ElementNode;
       await mount(() => (
-        <Screen ref={column} padding={8} safeAreaEdges={['top', 'left', 'right']}>
+        <Screen
+          ref={column}
+          padding={8}
+          safeAreaEdges={['top', 'left', 'right']}
+        >
           <Probe onInsets={(value) => (seen = value)} />
         </Screen>
       ));
@@ -354,7 +370,12 @@ v.describe('consumption', () => {
       dispose!();
 
       // A design size halves the scene: what is left doubles in design units.
-      updateViewport({ ...phone, width: 960, height: 540, safeArea: edges(0, 0, 20, 0) });
+      updateViewport({
+        ...phone,
+        width: 960,
+        height: 540,
+        safeArea: edges(0, 0, 20, 0),
+      });
       await mount(() => (
         <Screen
           padding={0}
@@ -554,6 +575,30 @@ v.describe('platform margins and the TV overscan floor', () => {
     v.expect([size, bars]).toEqual([1, 1]);
     stop();
   });
+
+  v.it(
+    'an overscan larger than the window leaves an empty screen, never a negative or NaN one',
+    async () => {
+      updateViewport(tv);
+      setCapabilities('roku');
+      // Two edges meet in the middle: a fraction is at most 0.5.
+      setOverscan(0.6);
+      v.expect(insets('overscan')).toEqual(edges(540, 960, 540, 960));
+      const { column } = await firstChild();
+      v.expect([column.width, column.height]).toEqual([0, 0]);
+      dispose!();
+      // Exact insets wider than the window, and amounts that are not ones.
+      setOverscan(edges(0, 5000, 0, 5000));
+      v.expect((await firstChild()).column.width).toBe(0);
+      dispose!();
+      setOverscan(edges(Number.NaN, -5, Infinity, 10));
+      v.expect(insets('overscan')).toEqual(edges(0, 0, 0, 10));
+      setOverscan(Number.NaN);
+      v.expect(insets('overscan')).toEqual(zeroInsets);
+      setOverscan(-1);
+      v.expect(insets('safeArea')).toEqual(zeroInsets);
+    },
+  );
 });
 
 function Probe(props: {

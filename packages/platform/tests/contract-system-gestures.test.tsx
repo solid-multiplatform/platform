@@ -2,6 +2,7 @@
 // rects go to the host's `systemGestures` port when the scene settles, only
 // when they changed, and nothing at all happens on a host without the port.
 import * as v from 'vitest';
+import { Show, createSignal } from 'solid-js';
 import type * as lng from '@solid-multiplatform/platform';
 import type { Rect } from '../src/sdk/input.js';
 import { installServices, serviceAvailable } from '../src/sdk/registry.js';
@@ -73,6 +74,39 @@ v.it(
     release();
     idle();
     v.expect(sent).toHaveLength(3);
+  },
+);
+
+v.it(
+  'a node taken out of the scene gives its edge back while still registered',
+  async () => {
+    const sent: (readonly Rect[])[] = [];
+    uninstall = installServices({
+      systemGestures: { exclude: (rects) => sent.push(rects) },
+    });
+    const [shown, setShown] = createSignal(true);
+    let slider: lng.ElementNode | undefined;
+    dispose = renderer.render(() => (
+      <Show when={shown()}>
+        <view ref={slider} x={0} y={400} width={300} height={200} />
+      </Show>
+    ));
+    await waitForUpdate();
+    // Registered by a screen around the slider, not by the slider itself.
+    const release = excludeSystemGestures(() => slider);
+    v.expect(sent).toEqual([[{ x: 0, y: 400, width: 300, height: 200 }]]);
+    setShown(false);
+    await waitForUpdate();
+    idle();
+    // The removed node keeps its parent and its last bounds: before, its
+    // rect stayed excluded and Back did not work over the empty edge.
+    v.expect(sent.at(-1)).toEqual([]);
+    setShown(true);
+    await waitForUpdate();
+    idle();
+    v.expect(sent.at(-1)).toEqual([{ x: 0, y: 400, width: 300, height: 200 }]);
+    release();
+    v.expect(sent.at(-1)).toEqual([]);
   },
 );
 
