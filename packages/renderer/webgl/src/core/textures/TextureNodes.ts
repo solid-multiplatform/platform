@@ -463,7 +463,7 @@ export class TextureNodes {
         return current;
       }
     }
-    return this.imageRecord(id, src, type, sx, sy, sw, sh, create);
+    return this.imageRecord(src, type, sx, sy, sw, sh, create);
   }
 
   /**
@@ -472,7 +472,6 @@ export class TextureNodes {
    * texture with default options for it would key it.
    */
   private imageRecord(
-    id: number,
     src: string,
     type: ImageType | null,
     sx: number | null,
@@ -492,16 +491,16 @@ export class TextureNodes {
     if (create === false) {
       return NULL;
     }
-    const s = this.nodes;
     // Complete, in createTexture's shape: a handle made for this record
-    // later reads these.
+    // later reads these. No w or h: the size an app gives an SVG's texture,
+    // where a node's is its box (noteBox), which changes.
     const props: Required<ImageTextureProps> = {
       src,
       premultiplyAlpha: true,
       key: null,
       type,
-      w: s.f64[id * F_STRIDE + F_W]!,
-      h: s.f64[id * F_STRIDE + F_H]!,
+      w: null,
+      h: null,
       sx,
       sy,
       sw,
@@ -547,7 +546,7 @@ export class TextureNodes {
     ) {
       rec = current;
     } else {
-      rec = this.imageRecord(id, url, null, null, null, null, null, true);
+      rec = this.imageRecord(url, null, null, null, null, null, true);
     }
     return rec === pixels ? NULL : rec;
   }
@@ -1112,8 +1111,9 @@ export class TextureNodes {
    * An upgrade replaced `rec`'s texture with a larger decode (scene
    * contract R10): the nodes asking for it, directly, through a
    * SubTexture or as their alt, resolve again in their next visit, which
-   * repacks their UVs (a record that left an atlas page) and their size (an
-   * SVG's raster is its size). Nothing is reported: the image is the same.
+   * repacks their UVs (a record that left an atlas page) and gives their
+   * boxes again (one that grew meanwhile upgrades it further). Nothing is
+   * reported: the image is the same.
    */
   private upgraded(rec: number): void {
     const store = this.store;

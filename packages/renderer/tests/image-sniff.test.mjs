@@ -94,6 +94,33 @@ test('a JPEG tagged with EXIF orientation 6 swaps its sides; one tagged 3 does n
   assert.equal(sniffImage(le).swaps, true, 'little-endian orientation 6');
 });
 
+test('a PNG with an eXIf chunk may be turned by the platform, wherever the chunk is', () => {
+  const png = fixture('sniff-37x23.png');
+  // Length 26, 'eXIf', a TIFF header with orientation 6, a CRC nobody reads.
+  const chunk = new Uint8Array(12 + 26);
+  chunk.set([0, 0, 0, 26, 0x65, 0x58, 0x49, 0x66]);
+  const IHDR_END = 33;
+  const IEND = png.length - 12;
+  for (const at of [IHDR_END, IEND]) {
+    const tagged = new Uint8Array(
+      Buffer.concat([png.subarray(0, at), chunk, png.subarray(at)]),
+    );
+    assert.deepEqual(
+      sniffImage(tagged),
+      { w: 37, h: 23, type: 'image/png', swaps: true },
+      `eXIf at ${at}`,
+    );
+  }
+  // Its bytes inside another chunk are no chunk.
+  const text = chunk.slice();
+  text.set([0x74, 0x45, 0x58, 0x74], 4);
+  text.set([0x65, 0x58, 0x49, 0x66], 12);
+  const plain = new Uint8Array(
+    Buffer.concat([png.subarray(0, IHDR_END), text, png.subarray(IHDR_END)]),
+  );
+  assert.equal(sniffImage(plain).swaps, false);
+});
+
 test('truncated or unknown bytes give null', () => {
   for (const [name] of cases) {
     const bytes = fixture(name);

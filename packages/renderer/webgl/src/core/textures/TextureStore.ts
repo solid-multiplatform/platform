@@ -9,7 +9,7 @@ import {
   I_STRIDE,
 } from '../nodes/NodeLayout.js';
 import { asImageError } from './TextureError.js';
-import { decodeScale } from './sniff.js';
+import { decodeScale, rasterSide, vectorScale } from './sniff.js';
 
 // Record states (spec 9.1): idle -> queued -> loading -> decoded -> uploaded,
 // plus failed and freed; freed -> queued on demand.
@@ -47,18 +47,16 @@ const F_PENDING = 16;
 const F_VIEW_LOAD = 32;
 const F_LRU = 64;
 const F_ORPHAN = 128;
-/** Uploaded with its mipmaps (Uploader): its bytes count a third more. */
-export const F_MIPMAP = 256;
 /** An SVG raster: sized by its owners' boxes, with no source size to stop at. */
-const F_VECTOR = 512;
+const F_VECTOR = 256;
 /**
  * An upgrade came back no larger than the texture it would replace (a
  * platform that resizes short of what it is asked): no other is made until
  * the record is freed, so that the record does not upgrade forever.
  */
-const F_UPGRADE_STUCK = 1024;
+const F_UPGRADE_STUCK = 512;
 /** The data waiting in the upload queue is an upgrade's: WebGL premultiplies it. */
-const F_UPGRADE_PREMULTIPLY = 2048;
+const F_UPGRADE_PREMULTIPLY = 1024;
 
 /**
  * The side state of an upgrade (scene contract R10): an uploaded record
@@ -197,8 +195,7 @@ export class TextureStore {
   /**
    * The source's pixel size after its crop, once decoded: what `loaded`
    * reports and every UV, crop, contain, autosize and SubTexture region is
-   * measured in (scene contract R9), whatever size was decoded. An SVG's is
-   * its raster's.
+   * measured in (scene contract R9), whatever size was decoded.
    */
   srcW!: Float64Array;
   srcH!: Float64Array;
@@ -206,8 +203,9 @@ export class TextureStore {
    * The largest box, in device pixels (an owner's layout size times the
    * pixel ratio), that an owner drawing the record with cover or no fit
    * (`coverW` x `coverH`) or with contain (`containW` x `containH`) needs:
-   * running maxima since the record was created or freed, 0 for none, and
-   * Infinity for an owner that needs the source (decodeSize 'source', an
+   * running maxima since the first want of the record while it held no
+   * pixels (`want`), 0 for none, and Infinity for an owner that needs the
+   * source (decodeSize 'source', an
    * autosize node, a SubTexture). A load reads them (decodeScale), and a
    * larger box on an uploaded record upgrades it. A record nobody gave a
    * box (a font atlas, Texture.load) decodes at its source size.
@@ -218,13 +216,19 @@ export class TextureStore {
   containH!: Float32Array;
   /**
    * The smallest box an owner draws the record in (device pixels; 0 for
-   * none), since it was created or freed: a source decode drawn at less
-   * than half its size gets mipmaps (Uploader).
+   * none), over the same time: a source decode drawn at less than half its
+   * size gets mipmaps (Uploader).
    */
   drawW!: Float32Array;
   drawH!: Float32Array;
   /** UPGRADE_NONE, _QUEUED, _LOADING or _DECODED: see UPGRADE_NONE. */
   upgrade!: Uint8Array;
+  /**
+   * Counts the upgrades started in the slot, never reset: an upgrade is
+   * dropped while its load runs (unwanted, freed, the slot reused), and
+   * what that load then gives must not land on a later one (`upgraded`).
+   */
+  upgradeToken!: Int32Array;
   /** The base UV rect's right and bottom edges: 1, or less for a block-padded compressed texture. */
   u2!: Float64Array;
   v2!: Float64Array;
@@ -422,6 +426,7 @@ export class TextureStore {
     this.drawW = growF32(this.drawW, capacity);
     this.drawH = growF32(this.drawH, capacity);
     this.upgrade = growU8(this.upgrade, capacity);
+    this.upgradeToken = growI32(this.upgradeToken, capacity);
     this.u2 = growF64(this.u2, capacity);
     this.v2 = growF64(this.v2, capacity);
     this.drawId = growI32(this.drawId, capacity);
@@ -485,7 +490,6 @@ export class TextureStore {
     this.h[rec] = 0;
     this.srcW[rec] = 0;
     this.srcH[rec] = 0;
-    this.resetBoxes(rec);
     this.upgrade[rec] = UPGRADE_NONE;
     this.u2[rec] = 1;
     this.v2[rec] = 1;
@@ -542,8 +546,10 @@ export class TextureStore {
 
   /**
    * One more want. The first want of an idle or freed record queues it,
-   * in the viewport queue when the wanting node is in the viewport; a
-   * viewport want on a record queued for the margin promotes it.
+   * in the viewport queue when the wanting node is in the viewport, to load
+   * for the boxes given from now on (wantBox), not for those of owners that
+   * let go of it before; a viewport want on a record queued for the margin
+   * promotes it.
    */
   want(rec: number, viewport: boolean): void {
     const n = this.wantCount[rec]! + 1;
@@ -559,6 +565,7 @@ export class TextureStore {
       }
     }
     if (state === TX_IDLE || state === TX_FREED) {
+      this.resetBoxes(rec);
       this.setPending(rec, TX_QUEUED, true);
       this.enqueue(rec, viewport);
     } else if (state === TX_QUEUED && viewport === true) {
@@ -724,6 +731,7 @@ export class TextureStore {
         if (this.upgrade[rec] === UPGRADE_QUEUED) {
           // Dropped already when it stopped being wanted (unwant, free).
           this.upgrade[rec] = UPGRADE_LOADING;
+          this.upgradeToken[rec] = this.upgradeToken[rec]! + 1;
           return rec;
         }
       } else {
@@ -994,9 +1002,9 @@ export class TextureStore {
    * fit) or `containW` x `containH` (contain), device pixels, Infinity for
    * one that needs the source; `drawW` x `drawH` is the box it draws in (0
    * when unknown), for the mipmap choice. Called on each want and on each
-   * resize of a wanting owner (TextureNodes). The maxima grow, never
-   * shrink, until the record is freed; an uploaded record whose owners now
-   * need a larger decode upgrades (checkUpgrade).
+   * resize of a wanting owner (TextureNodes). The maxima never shrink while
+   * the record is on its way or uploaded; an uploaded record whose owners
+   * now need a larger decode upgrades (checkUpgrade).
    */
   wantBox(
     rec: number,
@@ -1056,8 +1064,8 @@ export class TextureStore {
   /**
    * An uploaded, wanted image whose owners need a larger decode than its
    * texture (the bucket decodeScale gives for its boxes, or for an SVG the
-   * box itself, past a 1.25 step) queues an upgrade in the margin queue,
-   * unless one is under way. A decode never shrinks.
+   * size vectorScale gives, past a 1.25 step) queues an upgrade in the
+   * margin queue, unless one is under way. A decode never shrinks.
    */
   private checkUpgrade(rec: number): void {
     if (
@@ -1071,55 +1079,32 @@ export class TextureStore {
     }
     const w = this.w[rec]!;
     const h = this.h[rec]!;
-    const max = this.maxTextureSize;
-    let tw: number;
-    let th: number;
-    if ((this.flags[rec]! & F_VECTOR) !== 0) {
-      const cw = this.coverW[rec]!;
-      const kw = this.containW[rec]!;
-      const ch = this.coverH[rec]!;
-      const kh = this.containH[rec]!;
-      tw = cw > kw ? cw : kw;
-      th = ch > kh ? ch : kh;
-      // An owner that needs the source gives no size to raster at.
-      if (tw === Infinity || th === Infinity) {
-        return;
-      }
-      // As loadSvg sizes it: the box, scaled down whole to fit `max`.
-      tw = Math.ceil(tw);
-      th = Math.ceil(th);
-      if (tw > max || th > max) {
-        const k = max / (tw > th ? tw : th);
-        tw = Math.round(tw * k);
-        th = Math.round(th * k);
-      }
-      // Its box past a bucket step: a small growth keeps its raster.
-      if (tw <= w * 1.25 && th <= h * 1.25) {
-        return;
-      }
-    } else {
-      if (this.decodeToSize === false) {
-        return;
-      }
-      const iw = this.srcW[rec]!;
-      const ih = this.srcH[rec]!;
-      if (iw === 0 || ih === 0) {
-        return;
-      }
-      const s = decodeScale(
-        iw,
-        ih,
-        this.coverW[rec]!,
-        this.coverH[rec]!,
-        this.containW[rec]!,
-        this.containH[rec]!,
-        max,
-      );
-      tw = Math.max(1, Math.round(iw * s));
-      th = Math.max(1, Math.round(ih * s));
-      if (tw <= w && th <= h) {
-        return;
-      }
+    const iw = this.srcW[rec]!;
+    const ih = this.srcH[rec]!;
+    if (iw === 0 || ih === 0) {
+      return;
+    }
+    const vector = (this.flags[rec]! & F_VECTOR) !== 0;
+    if (vector === false && this.decodeToSize === false) {
+      return;
+    }
+    const scale = vector === true ? vectorScale : decodeScale;
+    const s = scale(
+      iw,
+      ih,
+      this.coverW[rec]!,
+      this.coverH[rec]!,
+      this.containW[rec]!,
+      this.containH[rec]!,
+      this.maxTextureSize,
+    );
+    // An SVG has no buckets: a growth within a bucket's step keeps its raster.
+    if (
+      vector === true
+        ? rasterSide(iw * s) <= w * 1.25 && rasterSide(ih * s) <= h * 1.25
+        : Math.round(iw * s) <= w && Math.round(ih * s) <= h
+    ) {
+      return;
     }
     this.upgrade[rec] = UPGRADE_QUEUED;
     this.pending++;
@@ -1127,15 +1112,13 @@ export class TextureStore {
   }
 
   /**
-   * An upgrade's load finished (the Loader): `loaded` waits in the upload
-   * queue, counted in decodedBytes, while the record draws its texture.
-   * One no longer wanted, or whose record was freed meanwhile, is closed.
+   * The load of upgrade `token` (upgradeToken when it started) finished
+   * (the Loader): `loaded` waits in the upload queue, counted in
+   * decodedBytes, while the record draws its texture. One dropped meanwhile
+   * (no longer wanted, its record freed) is closed.
    */
-  upgraded(rec: number, loaded: UpgradeData): void {
-    if (
-      this.upgrade[rec] !== UPGRADE_LOADING ||
-      this.state[rec] !== TX_UPLOADED
-    ) {
+  upgraded(rec: number, token: number, loaded: UpgradeData): void {
+    if (this.upgradeLoading(rec, token) === false) {
       closeData(loaded.data);
       return;
     }
@@ -1149,11 +1132,18 @@ export class TextureStore {
     this.requestFrame();
   }
 
-  /** An upgrade's load failed: dropped, the record keeps its texture. */
-  upgradeFailed(rec: number): void {
-    if (this.upgrade[rec] === UPGRADE_LOADING) {
+  /** Upgrade `token`'s load failed: dropped, the record keeps its texture. */
+  upgradeFailed(rec: number, token: number): void {
+    if (this.upgradeLoading(rec, token) === true) {
       this.dropUpgrade(rec);
     }
+  }
+
+  /** `rec`'s upgrade under way is `token`, not dropped since its load started. */
+  private upgradeLoading(rec: number, token: number): boolean {
+    return (
+      this.upgrade[rec] === UPGRADE_LOADING && this.upgradeToken[rec] === token
+    );
   }
 
   /** The upgrade's data waiting for upload is straight alpha (WebGL premultiplies it). */
@@ -1192,13 +1182,13 @@ export class TextureStore {
   }
 
   /**
-   * The Uploader put `rec`'s upgrade on the GPU, `bytes` of it (`mipmap`:
-   * with its mipmaps), in place of the texture it drew: the record's size
-   * and bytes are the new ones, and a record on an atlas page has left it
-   * for a texture of its own. Its owners resolve again (onUpgraded) and no
-   * event is raised: what they report did not change.
+   * The Uploader put `rec`'s upgrade on the GPU, `bytes` of it, in place of
+   * the texture it drew: the record's texture size and bytes are the new
+   * ones, its source size the same, and a record on an atlas page has left
+   * it for a texture of its own. Its owners resolve again (onUpgraded) and
+   * no event is raised: what they report did not change.
    */
-  upgradeUploaded(rec: number, bytes: number, mipmap: boolean): void {
+  upgradeUploaded(rec: number, bytes: number): void {
     const loaded = this.upgradeData[rec]!;
     const w = loaded.w;
     const h = loaded.h;
@@ -1217,12 +1207,6 @@ export class TextureStore {
     this.pending--;
     this.w[rec] = w;
     this.h[rec] = h;
-    if ((this.flags[rec]! & F_VECTOR) !== 0) {
-      this.srcW[rec] = w;
-      this.srcH[rec] = h;
-    }
-    const flags = this.flags[rec]! & ~F_MIPMAP;
-    this.flags[rec] = mipmap === true ? flags | F_MIPMAP : flags;
     const change = bytes - this.bytes[rec]!;
     this.bytes[rec] = bytes;
     this.loadedBytes += change;
@@ -1232,7 +1216,7 @@ export class TextureStore {
     this.onUpgraded(rec);
   }
 
-  /** The boxes of a record created or freed: none yet. */
+  /** `rec` is to load anew: no owner has given its box yet. */
   private resetBoxes(rec: number): void {
     this.coverW[rec] = 0;
     this.coverH[rec] = 0;
@@ -1274,8 +1258,6 @@ export class TextureStore {
     this.dropUpgrade(rec);
     this.dropGpu(rec);
     this.state[rec] = TX_FREED;
-    // Wanted again, it decodes for the boxes of its owners then.
-    this.resetBoxes(rec);
     this.flags[rec] = this.flags[rec]! & ~F_UPGRADE_STUCK;
     this.onFreed(rec);
   }
@@ -1344,7 +1326,6 @@ export class TextureStore {
       this.wantedBytes -= bytes;
     }
     this.bytes[rec] = 0;
-    this.flags[rec] = this.flags[rec]! & ~F_MIPMAP;
     this.listRemove(rec, F_LRU);
   }
 

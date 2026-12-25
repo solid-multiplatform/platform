@@ -5,6 +5,7 @@ import {
   type Platform,
 } from '../../platform/Platform.js';
 import { decodeImageBlob, type DecodeBox } from './ImageWorker.js';
+import { rasterSide, vectorScale } from './sniff.js';
 import type { LoadedImage, SourceContext } from './sources.js';
 
 /**
@@ -101,17 +102,19 @@ function freeCanvas(canvas: HTMLCanvasElement): void {
 
 /**
  * Rasterize an SVG for a texture (ported from 1.10's loadSvg): decode it in
- * an `<img>`, draw it into a 2D canvas, and upload that. The raster is the
- * largest box its owners draw it in (`box`, device pixels: their layout
- * size times the live pixel ratio), so it is sharp at its size and a
- * larger owner upgrades it (TextureStore); with no box (a texture loaded
- * by no node, an autosize owner) it is the texture's w/h, else the crop's,
- * else the SVG's own, times the live pixel ratio (never below 1). Either
- * way no side exceeds MAX_TEXTURE_SIZE (`box[4]`). sw/sh crop the SVG
- * itself. An ImageBitmap of the canvas where createImageBitmap exists
- * (already premultiplied), its ImageData otherwise (straight: WebGL
- * premultiplies). The canvas is shrunk once its pixels are copied out. The
- * raster is the SVG's source size (`srcW` x `srcH`, what `loaded` reports).
+ * an `<img>`, draw it into a 2D canvas, and upload that. Its source size
+ * (`srcW` x `srcH`: what `loaded` reports and contain, cover and autosize
+ * fit, scene contract R9) is the texture's w/h, else the crop's, else the
+ * SVG's own; the raster keeps its aspect ratio, whatever its owners' is. It
+ * covers the largest box they draw it in (`box`, device pixels: their
+ * layout size times the live pixel ratio; vectorScale), so it is sharp at
+ * its size and a larger owner upgrades it (TextureStore); with no box (a
+ * texture loaded by no node, an autosize owner) it is the source size times
+ * the live pixel ratio (never below 1). Either way no side exceeds
+ * MAX_TEXTURE_SIZE (`box[4]`). sw/sh crop the SVG itself. An ImageBitmap of
+ * the canvas where createImageBitmap exists (already premultiplied), its
+ * ImageData otherwise (straight: WebGL premultiplies). The canvas is shrunk
+ * once its pixels are copied out.
  */
 export function loadSvg(
   ctx: SourceContext,
@@ -148,26 +151,15 @@ export function loadSvg(
     };
     img.src = url;
   }).then(() => {
-    const boxW = box[0] > box[2] ? box[0] : box[2];
-    const boxH = box[1] > box[3] ? box[1] : box[3];
-    let w: number;
-    let h: number;
-    if (boxW > 0 && boxH > 0 && boxW !== Infinity && boxH !== Infinity) {
-      w = Math.ceil(boxW);
-      h = Math.ceil(boxH);
-    } else {
-      const targetW = firstSize(width, sw, img.naturalWidth, img.width);
-      const targetH = firstSize(height, sh, img.naturalHeight, img.height);
-      const ratio = ctx.pixelRatio > 1 ? ctx.pixelRatio : 1;
-      w = Math.max(1, Math.ceil(targetW * ratio));
-      h = Math.max(1, Math.ceil(targetH * ratio));
-    }
+    // An SVG that states no size (0 in some browsers) reads as 1 x 1.
+    const srcW = firstSize(width, sw, img.naturalWidth, img.width) || 1;
+    const srcH = firstSize(height, sh, img.naturalHeight, img.height) || 1;
     const max = box[4];
-    if (w > max || h > max) {
-      const k = max / (w > h ? w : h);
-      w = Math.max(1, Math.min(max, Math.round(w * k)));
-      h = Math.max(1, Math.min(max, Math.round(h * k)));
-    }
+    const s =
+      vectorScale(srcW, srcH, box[0], box[1], box[2], box[3], max) ||
+      Math.min(Math.max(1, ctx.pixelRatio), max / srcW, max / srcH);
+    const w = rasterSide(srcW * s);
+    const h = rasterSide(srcH * s);
     const canvas = platform.createCanvas();
     canvas.width = w;
     canvas.height = h;
@@ -180,7 +172,7 @@ export function loadSvg(
     const imageData = (): LoadedImage => {
       const data = c2d.getImageData(0, 0, w, h);
       freeCanvas(canvas);
-      return { data, w, h, premultiply: true, srcW: w, srcH: h, vector: true };
+      return { data, w, h, premultiply: true, srcW, srcH, vector: true };
     };
     if (ctx.support === null) {
       return imageData();
@@ -206,8 +198,8 @@ export function loadSvg(
         w,
         h,
         premultiply: false,
-        srcW: w,
-        srcH: h,
+        srcW,
+        srcH,
         vector: true,
       };
     }, imageData);

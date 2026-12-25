@@ -28,7 +28,7 @@ import { ENABLE_COMPRESSED_TEXTURES } from '../../common/flags.js';
 /**
  * A finished load: its data, its pixel size, whether WebGL premultiplies
  * it, and the source's size after the crop (`srcW` x `srcH`: larger than
- * the data's for an image decoded at its box; an SVG's is its raster's).
+ * the data's for an image decoded at its box).
  */
 export interface LoadedImage {
   data: unknown;

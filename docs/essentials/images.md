@@ -163,11 +163,12 @@ from a string). Desktop decodes no SVG, and Roku loads no `data:` URL.
 
 WebGL rasterizes an SVG at the node's size times the current device pixel
 ratio, and again at the larger size when a node grows by more than a quarter.
-An SVG loaded by no node (`createTexture` and `load()`), or for an `autosize`
-node, is rasterized at its own size times that ratio. When
-`renderer.resize(w, h, dpr)` raises the ratio, an SVG a node draws is
-rasterized again at the new one (a lower ratio keeps the raster). Its `loaded`
-size is the raster's, in device pixels.
+The raster keeps the SVG's aspect ratio, so `cover` and `contain` fit it as they
+fit any image, and `loaded` and `autosize` report the SVG's own size (its `width`
+and `height`), not the raster's. An SVG loaded by no node (`createTexture` and
+`load()`), or for an `autosize` node, is rasterized at its own size times that
+ratio. When `renderer.resize(w, h, dpr)` raises the ratio, an SVG drawn at a
+node's size is rasterized again at the new one (a lower ratio keeps the raster).
 
 ## When an image loads
 
@@ -223,12 +224,14 @@ the file's pixels.
   `MAX_TEXTURE_SIZE` on either side: a 9000 x 100 strip goes up at 4096 x 46
   where that is 4096.
 - **The file's size.** The decoder reads it from the PNG, JPEG, WebP or GIF
-  header first and decodes once at the target size. A JPEG whose EXIF
-  orientation may turn it (5 to 8), or a format whose header it does not read,
-  is decoded whole and then resized, so it is never distorted.
-- **Whole decodes.** An `autosize` node, `decodeSize: 'source'`, a
-  `SubTexture`'s sheet, and an image loaded by no node are decoded at the
-  file's size (still within `MAX_TEXTURE_SIZE`).
+  header first and decodes once at the target size. An image whose EXIF data may
+  turn it (a JPEG with orientation 5 to 8, a PNG or WebP with any EXIF), or a
+  format whose header it does not read, is decoded whole and then resized, so it
+  is never distorted.
+- **Whole decodes.** An `autosize` node, a node with no width or no height yet,
+  `decodeSize: 'source'`, a `SubTexture`'s sheet, and an image loaded by no node
+  are decoded at the file's size (still within `MAX_TEXTURE_SIZE`). Give an image
+  its size before it is shown: a decode never shrinks later.
 - **A node that grows** past its size's step, or a higher device pixel ratio
   after `renderer.resize`, gets a larger decode in the background. The node
   draws the smaller one until the larger one is on the GPU, then switches in

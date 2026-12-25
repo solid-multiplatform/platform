@@ -2,11 +2,12 @@
  * What the decoder needs before it decodes: an image's size from its
  * header bytes (sniffImage) and the scale to decode it at for the boxes
  * that draw it (decodeScale). Both run in the image worker as well as on
- * the main thread, so this module follows the worker's rules (see
+ * the main thread, so they follow the worker's rules (see
  * ImageWorker.ts): ES5 only (`var`, no arrow functions, no classes), no
  * imports, nothing referenced from outside each function, and no function
  * inside them, named or assigned to a variable. Each is stringified into
- * the worker's source as it is.
+ * the worker's source as it is. The SVG raster's size (vectorScale,
+ * rasterSide) is the main thread's alone: a worker decodes no SVG.
  */
 
 /** What sniffImage read from an image's header. */
@@ -18,9 +19,9 @@ export interface SniffedImage {
   type: string;
   /**
    * The width and height may swap when the platform applies the image's
-   * orientation: a JPEG whose EXIF orientation is 5 to 8, or a WebP that
-   * carries EXIF at all (its orientation is not read). Such an image is
-   * decoded at its source size first, then resized (scene contract R11).
+   * orientation: a JPEG whose EXIF orientation is 5 to 8, or a WebP or PNG
+   * that carries EXIF at all (its orientation is not read). Such an image
+   * is decoded at its source size first, then resized (scene contract R11).
    */
   swaps: boolean;
 }
@@ -31,7 +32,8 @@ export interface SniffedImage {
  * (AVIF, BMP, ICO, SVG) and for bytes that end before the size does. A
  * JPEG's segments are walked by their lengths, so a SOF behind large EXIF
  * or ICC segments is found; its APP1 EXIF orientation is read only to know
- * whether it is 5 to 8 (`swaps`).
+ * whether it is 5 to 8 (`swaps`). A PNG's chunks are walked for an eXIf one,
+ * which Chromium orients the image by.
  */
 export function sniffImage(bytes: Uint8Array): SniffedImage | null {
   var n = bytes.length;
@@ -61,8 +63,29 @@ export function sniffImage(bytes: Uint8Array): SniffedImage | null {
         (bytes[22]! << 8) |
         bytes[23]!) >>>
       0;
+    // The chunks after IHDR: a length, a type, the data and a CRC.
+    var exif = false;
+    var at = 33;
+    while (at + 8 <= n) {
+      if (
+        bytes[at + 4] === 0x65 &&
+        bytes[at + 5] === 0x58 &&
+        bytes[at + 6] === 0x49 &&
+        bytes[at + 7] === 0x66
+      ) {
+        exif = true;
+        break;
+      }
+      at +=
+        12 +
+        (((bytes[at]! << 24) |
+          (bytes[at + 1]! << 16) |
+          (bytes[at + 2]! << 8) |
+          bytes[at + 3]!) >>>
+          0);
+    }
     return w > 0 && h > 0
-      ? { w: w, h: h, type: 'image/png', swaps: false }
+      ? { w: w, h: h, type: 'image/png', swaps: exif }
       : null;
   }
   // GIF87a / GIF89a: the logical screen's size (little-endian).
@@ -275,3 +298,28 @@ export function decodeScale(
   }
   return s;
 }
+
+/**
+ * The scale to rasterize an `iw` x `ih` SVG at for its boxes (decodeScale's):
+ * exact, with no source size to stop at, and lowered so that neither side
+ * exceeds `max`. 0 where the boxes give no size: none, or an owner that
+ * needs the source (Infinity).
+ */
+export function vectorScale(
+  iw: number,
+  ih: number,
+  coverW: number,
+  coverH: number,
+  containW: number,
+  containH: number,
+  max: number,
+): number {
+  const cover = Math.max(coverW / iw, coverH / ih);
+  const contain = Math.min(containW / iw, containH / ih);
+  const s = Math.max(cover, contain);
+  return s === Infinity ? 0 : Math.min(s, max / iw, max / ih);
+}
+
+/** An SVG raster's side of `size` pixels: whole, and not one up for a division's rounding error. */
+export const rasterSide = (size: number): number =>
+  Math.max(1, Math.ceil(size - 1 / 64));

@@ -127,13 +127,13 @@ export class Loader {
   private destroyed = false;
   /**
    * A load finished: a record's first decode, or an upgrade of an uploaded
-   * one to a larger size (TextureStore.upgraded), which the record draws
-   * its old texture through.
+   * one to a larger size (`upgrade`, its token: TextureStore.upgraded),
+   * which the record draws its old texture through. NULL for a first decode.
    */
   private readonly onLoaded = (
     rec: number,
     loaded: LoadedImage,
-    upgrade: boolean,
+    upgrade: number,
   ): void => {
     this.inFlight--;
     // Landed after the destroy: no upload will take it.
@@ -141,8 +141,8 @@ export class Loader {
       closeData(loaded.data);
       return;
     }
-    if (upgrade === true) {
-      this.store.upgraded(rec, loaded);
+    if (upgrade !== NULL) {
+      this.store.upgraded(rec, upgrade, loaded);
     } else {
       this.store.decoded(
         rec,
@@ -167,11 +167,11 @@ export class Loader {
   private readonly onFailed = (
     rec: number,
     error: unknown,
-    upgrade: boolean,
+    upgrade: number,
   ): void => {
     this.inFlight--;
-    if (upgrade === true) {
-      this.store.upgradeFailed(rec);
+    if (upgrade !== NULL) {
+      this.store.upgradeFailed(rec, upgrade);
     } else {
       this.store.failed(rec, asImageError(error, 'decode'));
     }
@@ -294,7 +294,8 @@ export class Loader {
     this.inFlight++;
     const store = this.store;
     const props = store.props[rec] as ImageTextureProps;
-    const upgrade = store.upgrade[rec] === UPGRADE_LOADING;
+    const upgrade =
+      store.upgrade[rec] === UPGRADE_LOADING ? store.upgradeToken[rec]! : NULL;
     const box: DecodeBox = [
       store.coverW[rec]!,
       store.coverH[rec]!,

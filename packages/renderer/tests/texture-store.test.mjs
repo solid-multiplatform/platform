@@ -26,7 +26,11 @@ import {
   UPGRADE_NONE,
   UPGRADE_QUEUED,
 } from '../dist/webgl/src/core/textures/TextureStore.js';
-import { decodeScale } from '../dist/webgl/src/core/textures/sniff.js';
+import {
+  decodeScale,
+  rasterSide,
+  vectorScale,
+} from '../dist/webgl/src/core/textures/sniff.js';
 import {
   GRACE_PERIOD,
   MemoryManager,
@@ -428,6 +432,17 @@ test('a source decodes at the 1.25 bucket that covers its box, clamped whole to 
   assert.deepEqual(bucket(1000, 1500, 200, 300, 400, 400), [1.25 ** -5, 328, 492]);
 });
 
+/** An upgrade's load: `w` x `h` pixels, whose `closed` counts their close(). */
+function bitmap(w, h) {
+  const loaded = { w, h, premultiply: false, closed: 0 };
+  loaded.data = {
+    close() {
+      loaded.closed++;
+    },
+  };
+  return loaded;
+}
+
 /** `rec` loaded at its owners' box, `w` x `h` of a `srcW` x `srcH` source. */
 function uploadAt(store, rec, w, h, srcW, srcH) {
   assert.equal(store.nextQueued(), rec);
@@ -462,10 +477,10 @@ test('an owner that grows upgrades the record in place, as a side state, and a s
   assert.equal(store.nextQueued(), poster);
   assert.equal(store.upgrade[poster], UPGRADE_LOADING);
   assert.equal(store.state[poster], TX_UPLOADED, 'the texture machine is untouched');
-  store.upgraded(poster, { data: null, w: 410, h: 614, premultiply: false });
+  store.upgraded(poster, store.upgradeToken[poster], bitmap(410, 614));
   assert.equal(store.decodedBytes, 410 * 614 * 4);
   assert.equal(store.nextDecoded(), poster);
-  store.upgradeUploaded(poster, 410 * 614 * 4, false);
+  store.upgradeUploaded(poster, 410 * 614 * 4);
   assert.deepEqual(told, [poster], 'its owners repack');
   assert.equal(store.state[poster], TX_UPLOADED);
   assert.deepEqual(
@@ -490,7 +505,61 @@ test('an owner that grows upgrades the record in place, as a side state, and a s
 
   // Freed, it decodes for its next owners' boxes.
   store.free(poster);
-  assert.equal(store.coverW[poster], 0);
+  store.want(poster, true);
+  store.wantBox(poster, 100, 150, 0, 0, 100, 150);
+  assert.equal(store.coverW[poster], 100);
+});
+
+test('a load cancelled before it started leaves no box: the next owner gets its own size', () => {
+  const store = new TextureStore(new NodeStore());
+  store.decodeToSize = true;
+  const poster = image(store, 'poster.jpg');
+  // A hero scrolled away in the queue, then a thumbnail.
+  store.want(poster, true);
+  store.wantBox(poster, 1000, 1500, 0, 0, 1000, 1500);
+  store.unwant(poster);
+  assert.equal(store.nextQueued(), NULL);
+  store.want(poster, true);
+  store.wantBox(poster, 100, 150, 0, 0, 100, 150);
+  assert.deepEqual([store.coverW[poster], store.coverH[poster]], [100, 150]);
+  store.unwant(poster);
+  assert.equal(store.nextQueued(), NULL);
+  // Texture.load gives no box: the source, not the thumbnail's.
+  store.load(poster);
+  assert.deepEqual([store.coverW[poster], store.coverH[poster]], [0, 0]);
+});
+
+/** A record uploaded for a 200 x 300 box, its upgrade to 400 x 600 loading. */
+function upgrading(store, src) {
+  const rec = image(store, src);
+  store.want(rec, true);
+  store.wantBox(rec, 200, 300, 0, 0, 200, 300);
+  uploadAt(store, rec, 210, 315, 1000, 1500);
+  store.wantBox(rec, 400, 600, 0, 0, 400, 600);
+  assert.equal(store.nextQueued(), rec);
+  assert.equal(store.upgrade[rec], UPGRADE_LOADING);
+  return rec;
+}
+
+test("a dropped upgrade's load never lands on a later one: another image in the slot, or the record's next", () => {
+  const store = new TextureStore(new NodeStore());
+  store.decodeToSize = true;
+  const a = upgrading(store, 'a.jpg');
+  const stale = store.upgradeToken[a];
+  store.unwant(a);
+  store.free(a);
+  store.destroy(a);
+  const b = upgrading(store, 'b.jpg');
+  assert.equal(b, a, 'the slot is used again');
+  const pixels = bitmap(410, 614);
+  store.upgraded(b, stale, pixels);
+  assert.equal(pixels.closed, 1, "the first image's pixels are closed");
+  assert.equal(store.nextDecoded(), NULL, 'and never uploaded as the second');
+  store.upgradeFailed(b, stale);
+  assert.equal(store.upgrade[b], UPGRADE_LOADING, "nor its failure b's");
+  store.upgraded(b, store.upgradeToken[b], bitmap(410, 614));
+  assert.equal(store.nextDecoded(), b);
+  assert.equal(store.pending, 1);
 });
 
 test('a failed upgrade keeps the texture; a record decoded at its source never upgrades', () => {
@@ -502,7 +571,7 @@ test('a failed upgrade keeps the texture; a record decoded at its source never u
   uploadAt(store, poster, 210, 315, 1000, 1500);
   store.wantBox(poster, 400, 600, 0, 0, 400, 600);
   assert.equal(store.nextQueued(), poster);
-  store.upgradeFailed(poster);
+  store.upgradeFailed(poster, store.upgradeToken[poster]);
   assert.equal(store.upgrade[poster], UPGRADE_NONE);
   assert.equal(store.pending, 0);
   assert.equal(store.w[poster], 210, 'still drawn at its first decode');
@@ -535,7 +604,7 @@ test('uploads held for room drop a decoded upgrade: its record draws, and nothin
   uploadAt(store, poster, 210, 315, 1000, 1500);
   store.wantBox(poster, 400, 600, 0, 0, 400, 600);
   assert.equal(store.nextQueued(), poster);
-  store.upgraded(poster, { data: null, w: 410, h: 614, premultiply: false });
+  store.upgraded(poster, store.upgradeToken[poster], bitmap(410, 614));
   assert.equal(store.decodedBytes, 410 * 614 * 4, 'counted while it waits');
   // doNotExceedCriticalThreshold holds the uploads (Uploader.held).
   assert.equal(store.releaseUnwantedDecoded(), 0, 'nothing left to wait for room');
@@ -547,4 +616,34 @@ test('uploads held for room drop a decoded upgrade: its record draws, and nothin
   // The next want or resize asks again.
   store.wantBox(poster, 400, 600, 0, 0, 400, 600);
   assert.equal(store.upgrade[poster], UPGRADE_QUEUED);
+});
+
+test('an SVG rasters at its own aspect ratio, exactly as large as its boxes need, and upgrades past a quarter', () => {
+  const raster = (iw, ih, ...boxes) => {
+    const s = vectorScale(iw, ih, ...boxes);
+    return s === 0 ? null : [rasterSide(iw * s), rasterSide(ih * s)];
+  };
+  assert.deepEqual(raster(48, 48, 100, 100, 0, 0, 4096), [100, 100]);
+  // Contain fits the box; cover fills it.
+  assert.deepEqual(raster(48, 48, 0, 0, 200, 100, 4096), [100, 100]);
+  assert.deepEqual(raster(48, 48, 200, 100, 0, 0, 4096), [200, 200]);
+  assert.deepEqual(raster(300, 60, 9000, 1800, 0, 0, 4096), [4096, 820]);
+  assert.equal(raster(48, 48, 0, 0, 0, 0, 4096), null, 'no box: its own size');
+  assert.equal(raster(48, 48, Infinity, Infinity, 0, 0, 4096), null);
+
+  const store = new TextureStore(new NodeStore());
+  const icon = image(store, 'icon.svg');
+  store.want(icon, true);
+  store.wantBox(icon, 0, 0, 200, 100, 200, 100);
+  assert.equal(store.nextQueued(), icon);
+  store.decoded(icon, null, 100, 100, false, 48, 48, true);
+  assert.equal(store.nextDecoded(), icon);
+  store.uploaded(icon, 100 * 100 * 4);
+  assert.equal(store.upgrade[icon], UPGRADE_NONE);
+  store.wantBox(icon, 0, 0, 250, 125, 250, 125);
+  assert.equal(store.upgrade[icon], UPGRADE_NONE, 'a quarter more keeps it');
+  // Without a platform that resizes bitmaps too: a raster needs none.
+  assert.equal(store.decodeToSize, false);
+  store.wantBox(icon, 0, 0, 260, 130, 260, 130);
+  assert.equal(store.upgrade[icon], UPGRADE_QUEUED);
 });

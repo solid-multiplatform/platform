@@ -447,7 +447,7 @@ export class Uploader {
       store.dropUpgrade(rec);
       return;
     }
-    store.upgradeUploaded(rec, uploadBytes(loaded.data, w, h, mipmap), mipmap);
+    store.upgradeUploaded(rec, uploadBytes(loaded.data, w, h, mipmap));
     if (this.memory !== null) {
       this.memory.checkCritical();
     }

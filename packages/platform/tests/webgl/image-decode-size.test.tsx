@@ -4,7 +4,7 @@
  * reports its source size all the same, upgrades in place when a node
  * grows, never exceeds MAX_TEXTURE_SIZE, gets mipmaps on WebGL2 only when
  * decoded at its source for a smaller box, and an SVG rasterizes at the
- * live pixel ratio.
+ * live pixel ratio and its own aspect ratio.
  *
  *   pnpm test:webgl:chromium -- tests/webgl/image-decode-size.test.tsx
  */
@@ -323,7 +323,7 @@ test('(f) an SVG rasterizes at its box times the live pixel ratio, again when it
     const loaded = count(icon, 'loaded');
     await until(() => loaded.n === 1, 'the SVG');
     const rec = record(red);
-    expect(size(rec)).toEqual({ w: 96, h: 96, srcW: 96, srcH: 96 });
+    expect(size(rec)).toEqual({ w: 96, h: 96, srcW: 48, srcH: 48 });
     // A poster in 40 x 60 at ratio 2: cover 80 x 120, 0.08 up to 1.25^-11.
     const poster = node({ x: 150, w: 40, h: 60, src: POSTER });
     const posterLoaded = count(poster, 'loaded');
@@ -333,13 +333,13 @@ test('(f) an SVG rasterizes at its box times the live pixel ratio, again when it
     icon.w = 96;
     icon.h = 96;
     await until(() => size(rec).w === 192, 'the SVG rasterizing again');
-    expect(size(rec)).toEqual({ w: 192, h: 192, srcW: 192, srcH: 192 });
+    expect(size(rec)).toEqual({ w: 192, h: 192, srcW: 48, srcH: 48 });
     expect(loaded.n, 'no second loaded').toBe(1);
 
     renderer.resize(200, 200, 3);
     // The icon drawn already rasterizes again at the new ratio: 96 x 3.
     await until(() => size(rec).w === 288, 'the SVG at the new ratio');
-    expect(size(rec)).toEqual({ w: 288, h: 288, srcW: 288, srcH: 288 });
+    expect(size(rec)).toEqual({ w: 288, h: 288, srcW: 48, srcH: 48 });
     expect(loaded.n, 'no second loaded').toBe(1);
     // So does the poster, whose layout size did not change: 120 x 180 at
     // ratio 3, 0.12 up to 1.25^-9.
@@ -462,6 +462,222 @@ test('(i) a SubTexture made after its sheet was box-decoded for another node dra
     // decode draws the cell, a little blurred.
     expect(seen.filter((px) => !near(px, [255, 255, 0], 40))).toEqual([]);
     expect(size(rec)).toEqual({ w: 200, h: 200, srcW: 200, srcH: 200 });
+  } finally {
+    done();
+  }
+});
+
+test('(j) an SVG keeps its aspect ratio and reports its own size, whatever its boxes and the ratio (R7, R9)', async () => {
+  const { pixel, record, size, node, done } = scene({
+    appWidth: 300,
+    appHeight: 200,
+    devicePhysicalPixelRatio: 2,
+  });
+  try {
+    const green = svg('lime');
+    const logo = node({
+      w: 200,
+      h: 100,
+      src: green,
+      textureOptions: { resizeMode: { type: 'contain' } },
+    });
+    const loaded = count(logo, 'loaded');
+    await until(() => loaded.n === 1, 'the SVG');
+    expect(loaded.payloads[0]).toEqual({
+      type: 'texture',
+      dimensions: { w: 48, h: 48 },
+    });
+    const rec = record(green);
+    // The 100 x 100 it fits in the box, at ratio 2.
+    expect(size(rec)).toEqual({ w: 200, h: 200, srcW: 48, srcH: 48 });
+    await frame();
+    await frame();
+    // Centred, with nothing in the bars beside it.
+    expect(pixel(200, 100)).toEqual([0, 255, 0, 255]);
+    expect([pixel(90, 100)[3], pixel(310, 100)[3]]).toEqual([0, 0]);
+
+    // An owner of another shape does not bend it.
+    node({ x: 0, y: 120, w: 280, h: 60, src: green });
+    await until(() => size(rec).w === 560, 'the larger raster');
+    await frame();
+    await frame();
+    expect(size(rec)).toEqual({ w: 560, h: 560, srcW: 48, srcH: 48 });
+    expect(pixel(200, 100)).toEqual([0, 255, 0, 255]);
+    expect([pixel(90, 100)[3], pixel(310, 100)[3]]).toEqual([0, 0]);
+
+    const auto = node({ x: 250, autosize: true, src: green });
+    await until(() => auto.w > 0, 'the autosize node');
+    expect([auto.w, auto.h]).toEqual([48, 48]);
+  } finally {
+    done();
+  }
+});
+
+/** `blob`, a PNG, with an eXIf chunk of orientation 6 after its IHDR. */
+async function tagged(blob: Blob): Promise<string> {
+  const png = new Uint8Array(await blob.arrayBuffer());
+  // 'eXIf', then a big-endian TIFF of one entry: 0x0112, SHORT, 1, 6.
+  // prettier-ignore
+  const chunk = [
+    0x65, 0x58, 0x49, 0x66, 0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1,
+    1, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0,
+  ];
+  let crc = ~0;
+  for (const byte of chunk) {
+    crc ^= byte;
+    for (let i = 0; i < 8; i++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  }
+  crc = ~crc;
+  // prettier-ignore
+  const bytes = new Uint8Array([
+    ...png.slice(0, 33),
+    0, 0, 0, chunk.length - 4, ...chunk,
+    crc >>> 24, (crc >>> 16) & 255, (crc >>> 8) & 255, crc & 255,
+    ...png.slice(33),
+  ]);
+  return URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+}
+
+test('(k) a PNG the platform turns by its eXIf chunk is not distorted either (R11)', async () => {
+  const canvas = document.createElement('canvas');
+  canvas.width = 300;
+  canvas.height = 200;
+  canvas.getContext('2d')!.fillRect(0, 0, 300, 200);
+  const url = await tagged(
+    await new Promise<Blob>((resolve) =>
+      canvas.toBlob((blob) => resolve(blob!), 'image/png'),
+    ),
+  );
+  // How this browser shows it with the options the renderer uses.
+  const shown = await createImageBitmap(await (await fetch(url)).blob(), {
+    imageOrientation: 'none',
+  } as unknown as ImageBitmapOptions);
+  const { record, size, node, done } = scene();
+  try {
+    const photo = node({ w: 20, h: 30, src: url });
+    const loaded = count(photo, 'loaded');
+    await until(() => loaded.n === 1, 'the photo');
+    expect(loaded.payloads[0]).toEqual({
+      type: 'texture',
+      dimensions: { w: shown.width, h: shown.height },
+    });
+    const { w, h, srcW, srcH } = size(record(url));
+    expect(w).toBeLessThan(srcW);
+    expect(
+      Math.abs((w * srcH) / srcW - h),
+      `${w}x${h} of ${srcW}x${srcH}`,
+    ).toBeLessThanOrEqual(1);
+  } finally {
+    done();
+    URL.revokeObjectURL(url);
+  }
+});
+
+test('(l) an image box-decoded onto an atlas page leaves it when it grows; it and its neighbours draw every frame', async () => {
+  const { store, pixel, record, size, node, done } = scene({
+    imageAtlas: true,
+  });
+  const { drawId } = store as unknown as { drawId: Int32Array };
+  const RED = [255, 0, 0];
+  const LIME = [0, 255, 0];
+  const BLUE = [0, 0, 255];
+  const YELLOW = [255, 255, 0];
+  try {
+    const sheet = node({ y: 100, w: 60, h: 60, src: SHEET });
+    // Cover, its right half: green over yellow.
+    const half = node({
+      x: 100,
+      w: 30,
+      h: 60,
+      src: `${SHEET}?half`,
+      textureOptions: { resizeMode: { type: 'cover', clipX: 1 } },
+    });
+    const heard = [count(sheet, 'loaded'), count(half, 'loaded')];
+    await until(() => heard.every((h) => h.n === 1), 'both images');
+    const rec = record(SHEET);
+    const other = record(`${SHEET}?half`);
+    expect(size(rec)).toEqual({ w: 66, h: 66, srcW: 200, srcH: 200 });
+    expect(drawId[rec], 'on a page').not.toBe(rec);
+    expect(drawId[other], 'the same one').toBe(drawId[rec]);
+
+    sheet.w = 180;
+    sheet.h = 180;
+    const wrong: unknown[] = [];
+    let after = 0;
+    for (let frames = 0; after < 3; frames++) {
+      await frame();
+      if (size(rec).w === 200) after++;
+      const seen = [
+        [pixel(20, 120), RED],
+        [pixel(160, 120), LIME],
+        [pixel(20, 260), BLUE],
+        [pixel(160, 260), YELLOW],
+        [pixel(115, 10), LIME],
+        [pixel(115, 50), YELLOW],
+      ] as const;
+      if (!seen.every(([px, rgb]) => near(px, rgb, 40)))
+        wrong.push([frames, seen]);
+      if (frames > 600) throw new Error('no upgrade in 600 frames');
+    }
+    expect(wrong).toEqual([]);
+    expect(drawId[rec], 'a texture of its own').toBe(rec);
+    expect(drawId[other]).not.toBe(other);
+  } finally {
+    done();
+  }
+});
+
+test('(m) a box that grows over 30 frames decodes one step at a time, never the same size twice, then nothing runs', async () => {
+  const widths: number[] = [];
+  let running = 0;
+  let most = 0;
+  /** Decodes on the main thread, through this platform, and counts them. */
+  class CountingPlatform extends WebPlatform {
+    override resolveSettings(
+      settings: Partial<ConstructorParameters<typeof RendererMain>[0]>,
+    ) {
+      return { ...settings, numImageWorkers: 0 };
+    }
+    override async createImageBitmap(
+      ...args: Parameters<WebPlatform['createImageBitmap']>
+    ): Promise<ImageBitmap> {
+      most = Math.max(most, ++running);
+      try {
+        const bitmap = await super.createImageBitmap(...args);
+        widths.push(bitmap.width);
+        return bitmap;
+      } finally {
+        running--;
+      }
+    }
+  }
+  const { renderer, record, size, node, done } = scene({
+    platform: CountingPlatform,
+  });
+  try {
+    const poster = node({ w: 100, h: 150, src: POSTER });
+    const loaded = count(poster, 'loaded');
+    await until(() => loaded.n === 1, 'the poster');
+    widths.length = most = 0;
+    for (let i = 1; i <= 30; i++) {
+      poster.w = 100 + 10 * i;
+      poster.h = 150 + 15 * i;
+      await frame();
+    }
+    await until(() => size(record(POSTER)).w === 410, 'the last step');
+    // Buckets 1.25^-9 to 1.25^-4: at most each one once, in order.
+    expect(widths.length).toBeLessThanOrEqual(6);
+    expect(widths).toEqual([...new Set(widths)].sort((a, b) => a - b));
+    expect(most, 'one load at a time').toBe(1);
+    expect(loaded.n).toBe(1);
+    await frame();
+    await frame();
+    let frames = 0;
+    renderer.on('frameTick', () => frames++);
+    const decodes = widths.length;
+    for (let i = 0; i < 30; i++) await frame();
+    expect({ frames, decodes: widths.length }).toEqual({ frames: 0, decodes });
+    expect(renderer.memoryInfo().pending).toBe(0);
   } finally {
     done();
   }
