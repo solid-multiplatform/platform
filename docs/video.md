@@ -31,6 +31,7 @@ The host puts a surface **under** the scene and the target's engine fills it. A 
 
 - The node's children, and anything painted after it, draw **over** the video. Controls, captions and a scrim are ordinary scene nodes.
 - Where the renderer supports `cutout`, it erases everything painted before the node. This lets a `<Video>` work over an opaque background.
+- Only what of the node is seen shows: the part its clipping ancestors and the scene's own edges leave (a scroller's viewport cuts the video off at its edge, and so does the edge of the scene), and nothing while the node's world alpha is 0 (its own `alpha`, or an ancestor's; a fade out shows the video until it ends). A hidden video is not paused: it plays on, sound included, until the app pauses it or unmounts the `<Video>`.
 - The scene does not redraw while the video plays. A playing video costs the scene no frames.
 
 | Prop           | Meaning                                                                                                              |
@@ -132,14 +133,14 @@ installServices({
 
 Written as a function, the engine is loaded when the first `<Video>` mounts, not at start-up. On the web, hls.js is loaded later still: with the first HLS source that needs it.
 
-| Target                    | `videoSurface`               | `videoPlayer`                                                                               |
-| ------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------- |
-| Web (WebGL and Canvas 2D) | `webHost`, `canvasHost`      | `webVideo` from `@solid-multiplatform/video/web`                                            |
-| Android, Android TV       | `runAndroid`, `runAndroidTV` | `androidVideo` from `@solid-multiplatform/video/android` (Media3)                           |
-| Tizen, webOS, Vizio, PS4  | the same host as web         | `webVideo` through the TV browser's `<video>` element (TV hardware preview)                 |
-| iOS, tvOS                 | `runIOS`, `runAppleTV`       | `appleVideo` or `appleTVVideo` from `@solid-multiplatform/video/apple` (AVPlayer, preview)  |
-| Roku                      | not yet                      | not yet. `createRokuPlayer()` from `@solid-multiplatform/video/roku`, [as below](#on-roku). |
-| Desktop                   | not yet                      | no engine yet                                                                               |
+| Target                    | `videoSurface`               | `videoPlayer`                                                                                          |
+| ------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Web (WebGL and Canvas 2D) | `webHost`, `canvasHost`      | `webVideo` from `@solid-multiplatform/video/web`                                                       |
+| Android, Android TV       | `runAndroid`, `runAndroidTV` | `androidVideo` from `@solid-multiplatform/video/android` (Media3)                                      |
+| Tizen, webOS, Vizio, PS4  | the same host as web         | `webVideo` through the TV browser's `<video>` element (TV hardware preview)                            |
+| iOS, tvOS                 | `runIOS`, `runAppleTV`       | `appleVideo` or `appleTVVideo` from `@solid-multiplatform/video/apple` (AVPlayer, preview)             |
+| Roku                      | `rokuHost`                   | `rokuVideo` from `@solid-multiplatform/video/roku` (the SceneGraph `Video` node, [as below](#on-roku)) |
+| Desktop                   | not yet                      | no engine yet                                                                                          |
 
 ### On the web
 
@@ -155,7 +156,15 @@ The browser engine plays every source in one `<video>` element per player, kept 
 
 ### On Roku
 
-`createRokuPlayer()` returns a player for the scene's SceneGraph `Video` node, the layer under the app's tree. `createRokuPlayer({ mediaSession: { title } })` also gives the remote's Play, Rev and Fwd keys to it. It speaks to the node through the Roku host (`hosts/roku/components/SolidVideo.brs`): the commands of one turn go in one write, each numbered, and the host runs every one of them in order, so a quick channel change or two track selections in a row lose nothing.
+The Roku host has one SceneGraph `Video` node, a layer of the scene under the app's tree. Its `videoSurface` hands it out, and moves and sizes it to the `<Video>` element; `rokuVideo` plays on it. The `mediaSession` prop gives the remote's Play, Rev and Fwd keys to the player, as on every host.
+
+- **The scene must be transparent over the `<Video>`.** SceneGraph cannot cut the scene open (the Roku renderer has no `cutout`): the video is seen only where nothing of the app is drawn over it. A screen with an opaque background hides it; give the screen no `color`, or leave a hole where the video is. The node's children and later siblings draw over the video as on every host.
+- The video plane cannot be clipped: a `<Video>` partly cut off by a clipping ancestor shows whole, and one with nothing of it seen, or at a world alpha of 0, is hidden.
+- The surface follows the node when the scene goes idle (the Roku renderer has no frame events): during a move animated on the render thread, the video moves once, to where the move ends, and while an animation loops (a spinner) it stays where it is. The video does not fade with its node: it is hidden once a fade out has ended.
+- There is one `Video` node, so one `<Video>` at a time: a second one's `onError` gets a `CapabilityError` with `capability: 'videoSurface'`. Unmount the first to show another.
+- Without `<Video>`, take a surface of the service, place it and play on it: `const surface = useService('videoSurface').create(); surface.place({ x: 0, y: 0, width: 1920, height: 1080 }); const player = rokuVideo.create(surface);`. The node shows nothing until it is placed. `createRokuPlayer(surface.container)` is the same player.
+
+The player speaks to the node through the surface's bridge (`hosts/roku/components/SolidVideo.brs`): the commands of one turn go in one write, each numbered, and the host runs every one of them in order, so a quick channel change or two track selections in a row lose nothing.
 
 - The stream format comes from `type`, else from the extension: HLS, DASH, Smooth Streaming (`.ism`), MP4 (`.mp4`, `.m4v`, `.mov`, `.m4a`), Matroska (`.mkv`, `.mka`) and MP3. Any other file, or a URL that names no format and has no `type`, rejects with `unsupported-format`.
 - `headers` go with every request of the source, and so do the licence's headers: the node has one set for both.
@@ -181,8 +190,8 @@ A Video node error is typed by its `errorCode` and `errorInfo`; `error.cause` is
 ### Limits
 
 - The surface follows the node from the renderer's frame events. While the node moves (a scroll, an animation) the surface is one frame behind it.
-- A scaled or rotated `<Video>` is not followed: the surface takes the node's position and its unscaled size.
-- A `<Video>` that is hidden but still mounted keeps its surface. Unmount it.
+- The surface takes the box the node is drawn in, scaled with its ancestors. A rotated `<Video>` gets the upright box around it; the video is not rotated.
+- A `<Video>` that is hidden (clipped away, or at a world alpha of 0) but still mounted keeps its surface and its player. Unmount it to release them.
 - The DOM and Roku renderers omit `cutout`. `<Video>` leaves its node transparent on those backends.
 
 ## Get a player
@@ -198,7 +207,7 @@ const player = adaptPlayer(createAndroidPlayer(host.root));
 
 The same call takes `createApplePlayer` (`/apple`). The engine belongs to the player from then on: use it and dispose it through the player only.
 
-On the web the service is already a player: `webVideo.create(surface)` (`/web`) returns one. On Roku, so is `createRokuPlayer()` (`/roku`).
+On the web the service is already a player: `webVideo.create(surface)` (`/web`) returns one. On Roku, so does `rokuVideo.create(surface)` (`/roku`).
 
 A new engine implements a `Driver` and gets the contract from `createPlayer` (`/player`): the snapshot, the capability checks, the order of loads, and the errors. The driver reports what changed; what it reports for a source that a later `load`, `stop` or `dispose` replaced is ignored.
 

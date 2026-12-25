@@ -3,9 +3,14 @@
  * scene's canvas, which is the last child of the host's root. An engine puts
  * its own view (a Media3 PlayerView, an AVPlayer layer) inside the layout.
  *
+ * The layout is the whole node; it sits in a clipping layout that is the
+ * part of the node that is seen, so the video is cut off where the node is.
+ * An absolute layout, because it lets its child be larger than itself: a
+ * grid would shrink the video to fit.
+ *
  * Loaded on the first use of the service; nothing here runs at import.
  */
-import { GridLayout } from '@nativescript/core';
+import { AbsoluteLayout, GridLayout } from '@nativescript/core';
 import { getRenderer } from '@solid-multiplatform/platform';
 import { Cutout } from '@solid-multiplatform/renderer/webgl/shaders';
 import { sceneToHost } from './scene-units.mjs';
@@ -46,28 +51,48 @@ export function nativeVideoSurface(root, canvas) {
         canvas.ios.opaque = false;
         canvas.ios.layer.opaque = false;
       }
+      const clip = new AbsoluteLayout();
+      clip.horizontalAlignment = 'left';
+      clip.verticalAlignment = 'top';
+      clip.clipToBounds = true;
+      // UIKit: where the clip reaches under a notch or into a TV's overscan
+      // area, the layout would move the video in it by that inset.
+      clip.iosIgnoreSafeArea = true;
+      clip.visibility = 'collapse';
       const container = new GridLayout();
-      container.horizontalAlignment = 'left';
-      container.verticalAlignment = 'top';
-      container.visibility = 'collapse';
+      clip.addChild(container);
       // First child: under the canvas and under anything placed earlier.
-      root.insertChild(container, 0);
+      root.insertChild(clip, 0);
       let released = false;
       let placed;
       let alone = false;
       const lay = () => {
+        const seen = placed?.clip ?? placed;
         if (alone) {
-          container.marginLeft = 0;
-          container.marginTop = 0;
+          clip.marginLeft = 0;
+          clip.marginTop = 0;
+          clip.width = '100%';
+          clip.height = '100%';
+          container.left = 0;
+          container.top = 0;
           container.width = '100%';
           container.height = '100%';
         } else if (placed) {
           const scale = sceneToHost(root, getRenderer);
-          container.marginLeft = placed.x * scale;
-          container.marginTop = placed.y * scale;
+          clip.marginLeft = seen.x * scale;
+          clip.marginTop = seen.y * scale;
+          clip.width = seen.width * scale;
+          clip.height = seen.height * scale;
+          container.left = (placed.x - seen.x) * scale;
+          container.top = (placed.y - seen.y) * scale;
           container.width = placed.width * scale;
           container.height = placed.height * scale;
         }
+        // Shown while placed with something of it seen, or the window's.
+        clip.visibility =
+          placed && (alone || (seen.width > 0 && seen.height > 0))
+            ? 'visible'
+            : 'collapse';
       };
       return {
         container,
@@ -75,7 +100,6 @@ export function nativeVideoSurface(root, canvas) {
           if (released) return;
           placed = rect;
           lay();
-          container.visibility = 'visible';
         },
         // The window is the video's while it is shown small: the surface
         // fills it, and the scene, which the host has paused by then, is
@@ -90,7 +114,7 @@ export function nativeVideoSurface(root, canvas) {
           if (released) return;
           released = true;
           if (alone) showScene(canvas, true);
-          root.removeChild(container);
+          root.removeChild(clip);
           if (--live === 0 && opaque) {
             canvas.ios.opaque = opaque.view;
             canvas.ios.layer.opaque = opaque.layer;
