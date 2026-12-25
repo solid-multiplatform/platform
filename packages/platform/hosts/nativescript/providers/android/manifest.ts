@@ -40,6 +40,7 @@ import type { AndroidApp } from './runtime.js';
 import { sensors } from './sensors.js';
 import { softKeyboard } from './soft-keyboard.js';
 import { systemBars } from './system-bars.js';
+import { systemGestures } from './system-gestures.js';
 
 export {
   ANDROID_SERVICES,
@@ -179,9 +180,10 @@ function everyService(options: AndroidServicesOptions): Providers {
   if (has.sensors) map.sensors = () => sensors(app);
   if (!phone) return map;
 
-  map.fullscreen = () =>
-    import('./fullscreen.js').then((m) => m.fullscreen(app));
+  map.fullscreen = () => import('./fullscreen.js').then((m) => m.fullscreen());
   map.systemBars = () => systemBars(app);
+  // Gesture navigation arrived with Android 10.
+  if (has.sdk >= 29) map.systemGestures = () => systemGestures(app);
   map.orientation = () =>
     import('./orientation.js').then((m) => m.orientation(app));
   if (has.vibrator && declares('VIBRATE'))

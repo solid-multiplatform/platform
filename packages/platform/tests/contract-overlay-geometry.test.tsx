@@ -80,9 +80,23 @@ function setViewport(size: Size, keyboard = 0) {
   });
 }
 
-/** The room an overlay may use, worked out here independently of the code. */
-function roomOf(size: Size, keyboard = 0): Box {
-  const s = size.safeArea;
+/**
+ * The room an overlay may use, worked out here independently of the code.
+ * Under a TV `target` (other than Apple TV, which measures its own) the safe
+ * area is never less than the 5% overscan floor.
+ */
+function roomOf(size: Size, keyboard = 0, target?: PlatformTarget): Box {
+  const tv =
+    target !== undefined &&
+    ['roku', 'tizen', 'webos', 'vizio', 'ps4', 'android-tv'].includes(target);
+  const floorX = tv ? size.width * 0.05 : 0;
+  const floorY = tv ? size.height * 0.05 : 0;
+  const s = {
+    top: Math.max(size.safeArea.top, floorY),
+    right: Math.max(size.safeArea.right, floorX),
+    bottom: Math.max(size.safeArea.bottom, floorY),
+    left: Math.max(size.safeArea.left, floorX),
+  };
   const bottom = Math.max(s.bottom, keyboard);
   return {
     x: s.left,
@@ -417,7 +431,7 @@ const SIZES: [Size, PlatformTarget][] = [
 v.describe.each(
   SIZES.map(([size, target]) => ({ size, target, name: size.name })),
 )('$name under $target', ({ size, target }) => {
-  const room = () => roomOf(size);
+  const room = () => roomOf(size, 0, target);
   /** Anchors near each corner of the room and in its middle. */
   const anchors = (): Box[] => {
     const r = room();
