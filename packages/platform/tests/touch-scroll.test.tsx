@@ -519,27 +519,24 @@ v.describe('a touch on moving content catches it', () => {
     },
   );
 
-  v.test(
-    'a caught press the platform cancels lets the rail settle',
-    async () => {
-      const m = await mount();
-      await fakeTime();
-      try {
-        await flickRail(m);
-        await tick(80);
-        m.pointer.down(2, { x: 100, y: 150, time: performance.now() });
-        const drawn = m.row.x;
-        await tick(50);
-        v.expect(m.row.x).toBe(drawn);
-        m.pointer.cancel(2);
-        await untilRest();
-        v.expect(-m.row.x).toBe(Math.round(-drawn / 150) * 150);
-      } finally {
-        v.vi.useRealTimers();
-        m.dispose();
-      }
-    },
-  );
+  v.test('a caught press the platform cancels lets the rail settle', async () => {
+    const m = await mount();
+    await fakeTime();
+    try {
+      await flickRail(m);
+      await tick(80);
+      m.pointer.down(2, { x: 100, y: 150, time: performance.now() });
+      const drawn = m.row.x;
+      await tick(50);
+      v.expect(m.row.x).toBe(drawn);
+      m.pointer.cancel(2);
+      await untilRest();
+      v.expect(-m.row.x).toBe(Math.round(-drawn / 150) * 150);
+    } finally {
+      v.vi.useRealTimers();
+      m.dispose();
+    }
+  });
 
   v.test(
     'a bounce caught past the edge and lifted without a drag returns to the edge',
