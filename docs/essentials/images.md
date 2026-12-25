@@ -187,7 +187,9 @@ and the rest go up within a few frames once it stops.
 **Decodes cannot run ahead of uploads.** Images decoded and not yet uploaded
 count in `memoryInfo().memUsed` and are reported as `decodedBytes`. While they
 exceed `textureMemory.decodedBacklogBytes`, no new image load starts. The
-default is a quarter of the budget, at most 32 MB.
+default is a quarter of the budget, at most 32 MB. Loads already decoding
+still finish, so the backlog can pass the limit by up to
+`imageDecodeConcurrency` images (14 by default).
 
 **Decoding stays off the UI thread.** Images decode in the image worker or
 with the platform's `createImageBitmap`. A decode has no deadline. One that
