@@ -5,6 +5,11 @@
  * open over it, so the video is seen through the node and the node's
  * children draw over the video.
  *
+ * The surface shows only what of the node is seen: the part its clipping
+ * ancestors and the scene's own edges leave (a scroller's viewport), and
+ * nothing while the node's world alpha is 0. Hiding does not pause: that is
+ * the app's to decide.
+ *
  * Nothing here runs while the scene is idle: the node follows its own
  * rectangle from the renderer's frame events, which only come with a frame.
  */
@@ -18,7 +23,10 @@ import {
 import {
   createElement,
   getRenderer,
+  isFadedOut,
+  sceneRect,
   spread,
+  visibleSceneRect,
 } from '@solid-multiplatform/platform';
 import { loadService } from '@solid-multiplatform/platform/services';
 import { bindMediaSession } from './media-session.mjs';
@@ -35,6 +43,25 @@ const OWN = [
   'color',
   'shader',
 ];
+
+/**
+ * `rect` cut to the scene's root: nothing past its edges is drawn, so
+ * nothing of the video is seen there either (a node sliding in from off
+ * screen, a letterboxed stage).
+ */
+function inScene(rect, root) {
+  const x = Math.max(rect.x, 0);
+  const y = Math.max(rect.y, 0);
+  return {
+    x,
+    y,
+    width: Math.max(0, Math.min(rect.x + rect.width, root.w) - x),
+    height: Math.max(0, Math.min(rect.y + rect.height, root.h) - y),
+  };
+}
+
+const same = (a, b) =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 export function Video(props) {
   const [own, node] = splitProps(props, OWN);
@@ -54,23 +81,23 @@ export function Video(props) {
     own.onError(error);
   };
 
-  // The surface goes where the node is. Read on the frames the renderer
-  // runs, and once more when it goes idle: `frameTick` comes before a
-  // frame's own updates.
+  // The surface goes where the node is drawn (scaled with its ancestors),
+  // clipped to what of it is seen. Read on the frames the renderer runs, and
+  // once more when it goes idle: `frameTick` comes before a frame's own
+  // updates.
   const follow = () => {
-    const x = el.absX || 0;
-    const y = el.absY || 0;
-    const width = el.width || 0;
-    const height = el.height || 0;
-    if (
-      placed &&
-      placed.x === x &&
-      placed.y === y &&
-      placed.width === width &&
-      placed.height === height
-    )
-      return;
-    placed = { x, y, width, height };
+    const box = sceneRect(el);
+    const clip = isFadedOut(el)
+      ? { x: box.x, y: box.y, width: 0, height: 0 }
+      : inScene(visibleSceneRect(el, box), renderer.root);
+    if (placed && same(placed, box) && same(placed.clip, clip)) return;
+    placed = {
+      x: box.x,
+      y: box.y,
+      width: box.width,
+      height: box.height,
+      clip,
+    };
     surface.place(placed);
   };
 

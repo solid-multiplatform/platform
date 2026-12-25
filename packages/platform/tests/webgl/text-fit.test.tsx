@@ -42,7 +42,7 @@ const bound = (
 const BLACK = 0x000000ff;
 const WHITE = 0xffffffff;
 
-/** The showcase's fixed-width button label: wider than the button. */
+/** The deleted showcase's fixed-width button label: wider than the button. */
 const LONG_LABEL = 'Text field: no text entry on this host';
 
 /**
@@ -126,7 +126,7 @@ v.test(
   async () => {
     let box!: ElementNode;
     let label!: ElementNode;
-    // The showcase's ui.tsx Button at 1280 by 720: a 280 x 48 view with the
+    // The deleted showcase's Button at 1280 by 720: a 280 x 48 view with the
     // label at x 16, y 10, 22 px. At natural width it runs ~72 px past the
     // view's right edge (the "host" the screenshot showed outside it).
     const dispose = render(() => (

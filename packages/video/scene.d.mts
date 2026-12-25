@@ -49,6 +49,8 @@ export interface VideoProps extends Omit<
 
 /**
  * A scene node that shows a video under the scene, through a cut at the
- * node's own rectangle. Its children draw over the video.
+ * node's own rectangle. Its children draw over the video. Only what of the
+ * node is seen shows: what its clipping ancestors and the scene's edges
+ * leave, and nothing at a world alpha of 0 (hidden, not paused).
  */
 export function Video(props: VideoProps): JSX.Element;

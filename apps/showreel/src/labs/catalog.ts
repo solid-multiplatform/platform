@@ -22,13 +22,11 @@ export const labs: readonly LabDef[] = [
     id: 'services',
     title: 'Services',
     summary: 'Every service with its live status on this target.',
-    arrives: 'app-u03',
   },
   {
     id: 'input',
     title: 'Input',
     summary: 'Hover, context menu, wheel, text selection and keyboard walk.',
-    arrives: 'app-u03',
   },
   {
     id: 'motion',
