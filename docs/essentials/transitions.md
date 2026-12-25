@@ -82,7 +82,8 @@ A name is the same curve on every target. An unknown name eases linearly.
 On Roku, `x`, `y` and `alpha` run on the device's render thread whatever the
 easing: the renderer bakes the curve, with its delay, repeats and loop, into
 the device's keyframes, within a thousandth of the run's distance. This is
-tested on a fake of the Roku SDK and has not yet run on a device.
+tested on a fake of the Roku SDK and has run on a TV
+([record](/evidence/2026-12-24-roku-baked-curves.md)).
 
 ## Springs
 
