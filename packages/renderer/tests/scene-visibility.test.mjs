@@ -191,3 +191,64 @@ test('a parent out of the window that shrinks off its children brings them in', 
   core.update();
   assert.equal(child.renderState, IN_VIEWPORT);
 });
+
+test('a clipping node out of the window that stops clipping brings in a child past its box', () => {
+  const { core, box } = scene();
+  // In the window while it clips: its child, past its box, is clipped away.
+  const clip = box(core.root, -300, 100, { w: 400, h: 200, clipping: true });
+  const child = box(clip, 1000);
+  core.update();
+  assert.equal(clip.renderState, IN_VIEWPORT);
+  assert.notEqual(child.renderState, IN_VIEWPORT, 'clipped away');
+  // Narrowed out of the window: its box is [-300, -100]; the child does not
+  // move.
+  clip.w = 200;
+  core.update();
+  assert.equal(clip.renderState, OUT_OF_BOUNDS);
+  core.update();
+  // Its clipping ends: the child, at x 700, paints in the window.
+  clip.clipping = false;
+  core.update();
+  assert.equal(child.renderState, IN_VIEWPORT, 'the child');
+  assert.equal(core.scene.emitted, 1, 'the child is drawn');
+  core.update();
+  assert.equal(child.renderState, IN_VIEWPORT, 'and on the next frame');
+});
+
+test('a clipping node resized while culled by its window seals nothing once it stops clipping', () => {
+  const { core, box } = scene();
+  // Its child, at x 250 to 350 in its box, is inside it.
+  const clip = box(core.root, -300, 100, { w: 400, h: 200, clipping: true });
+  const child = box(clip, 250);
+  core.update();
+  assert.equal(child.renderState, IN_VIEWPORT);
+  // Narrowed out of the window, its box is [-300, -100]: the child, now at
+  // x -50 to 50 and past its box, is clipped away with it.
+  clip.w = 200;
+  core.update();
+  core.update();
+  assert.equal(child.renderState, OUT_OF_BOUNDS);
+  clip.clipping = false;
+  core.update();
+  assert.equal(child.renderState, IN_VIEWPORT, 'the child');
+  assert.equal(core.scene.emitted, 1, 'the child is drawn');
+});
+
+test('a node resized while hidden by alpha 0 brings in a child past its box when shown', () => {
+  const { core, box } = scene();
+  const parent = box(core.root, -300, 100, { w: 400, h: 200 });
+  const child = box(parent, 250);
+  core.update();
+  parent.alpha = 0;
+  core.update();
+  // Hidden, it narrows out of the window; its child is past its box, at x
+  // -50 to 50.
+  parent.w = 200;
+  core.update();
+  core.update();
+  parent.alpha = 1;
+  core.update();
+  assert.equal(parent.renderState, OUT_OF_BOUNDS);
+  assert.equal(child.renderState, IN_VIEWPORT, 'the child');
+  assert.equal(core.scene.emitted, 1, 'the child is drawn');
+});

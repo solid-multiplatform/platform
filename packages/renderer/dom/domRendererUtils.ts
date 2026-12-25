@@ -221,8 +221,9 @@ export function normalizeBoundsMargin(
  * clipping ancestor; a clipping ancestor rotated in place does not clip.
  * Geometry is this backend's: translation and mount, as `absX` (scale and
  * rotation are not applied). Clip windows intersect as the WebGL clip store
- * does: an empty intersection is the empty rect at the origin. A node not
- * attached to the root is `Init`; the root is `InViewport`.
+ * does: windows that do not meet leave one of no area where they cross, and
+ * nothing is InViewport through a window of no area. A node not attached
+ * to the root is `Init`; the root is `InViewport`.
  */
 export function computeRenderStateForNode(
   node: DOMNode,
@@ -276,7 +277,9 @@ export function computeRenderStateForNode(
       y1 = Math.max(y1, cy1);
       x2 = Math.min(x2, cx2);
       y2 = Math.min(y2, cy2);
-      if (!(x2 > x1 && y2 > y1)) x1 = y1 = x2 = y2 = 0;
+      // Windows that do not meet leave one of no area where they cross.
+      if (x2 < x1) x2 = x1;
+      if (y2 < y1) y2 = y1;
     }
     clipped = true;
     cx1 = x1;
@@ -306,7 +309,16 @@ export function computeRenderStateForNode(
   const right = left + width;
   const bottom = top + height;
 
-  if (left <= x2 && right >= x1 && top <= y2 && bottom >= y1) return 8;
+  // A window of no area shows nothing; the margin test reads its edges.
+  if (
+    x1 < x2 &&
+    y1 < y2 &&
+    left <= x2 &&
+    right >= x1 &&
+    top <= y2 &&
+    bottom >= y1
+  )
+    return 8;
 
   const margin = normalizeBoundsMargin(node.stage.renderer.boundsMargin);
   if (

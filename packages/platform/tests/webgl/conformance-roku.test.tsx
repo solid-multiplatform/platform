@@ -26,6 +26,8 @@ for (const c of sceneConformance({
       'layout-overflow-v01',
     'clip margins widen the clip window': 'layout-overflow-v01',
     'nested clip windows intersect': 'layout-overflow-v01',
+    'nothing is in the viewport through an empty clip window':
+      'layout-overflow-v01',
     'a node of zero size out of the window has its parent state':
       'layout-overflow-v01',
     'inViewport and outOfViewport fire once per change': 'layout-overflow-v01',

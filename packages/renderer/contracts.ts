@@ -355,13 +355,19 @@ export interface SceneNode extends SceneNodeProps {
    * viewport intersected with the clip window of every clipping ancestor
    * (`clipping`; the node's own clip bounds its descendants, not itself).
    * `InViewport` when the node's world box meets the window, edges
-   * included; else `InBounds` when it meets the window grown by the
+   * included, and the window has an area (one that left the viewport,
+   * nested clips that do not meet and a clipping node of zero size show
+   * nothing); else `InBounds` when it meets the window grown by the
    * backend's bounds margin; else, for a node of zero width or height, its
    * parent's state; else `OutOfBounds`. Geometry alone decides it: alpha
-   * does not. A node outside the window that does not clip does not take
-   * its descendants with it: they paint where they are, and each is
-   * classified by its own box. It is current from the frame that applied
-   * the write (at once on a backend without frames); `Init` before that.
+   * does not. A node outside the window does not take its descendants with
+   * it unless its own window shows nothing: they paint where they are, and
+   * each is classified by its own box (a clipping node's margins can reach
+   * the viewport while its box is out). It is current from the frame that
+   * applied the write (at once on a backend without frames); `Init` before
+   * that. Under a clipping ancestor whose window shows nothing, the WebGL
+   * and Canvas backends do not classify again: a node attached there keeps
+   * the state it had (`Init` when new) until that window can show it.
    */
   readonly renderState: number;
   /**

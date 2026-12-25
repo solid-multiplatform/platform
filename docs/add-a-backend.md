@@ -89,6 +89,8 @@ The cases check that:
 - `absX` and `absY` add every ancestor offset;
 - `renderState` is one of the `RenderState` values;
 - a clip window bounds the `renderState` of the children (also after the clip narrows, stops clipping or leaves the screen), clip margins widen it on the sides they name, and nested clip windows intersect;
+- nothing is in the viewport through a clip window of no area (one that left the viewport, nested windows that do not meet);
+- clip margins that reach past the bounds margin keep the children they hold in the viewport while the clipping node's box is out;
 - a child is classified by its own box when its parent, which does not clip, is out of the window;
 - a node of zero size out of the window has its parent's state;
 - `inViewport` and `outOfViewport` fire once per change, from `Init` too for a listener attached at creation;

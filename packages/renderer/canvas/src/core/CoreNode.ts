@@ -845,6 +845,13 @@ export class CoreNode extends EventEmitter {
   // update loop already compares against 0 directly.
   public updateType = 0;
   public childUpdateType = 0;
+  /**
+   * The update bits a culled node keeps for the pass that brings it back
+   * (RecalcUniforms, Children, SortZIndexChildren), apart from `updateType`,
+   * which holds only what was written since its last pass: a write below
+   * it, or to its own box, unseals it (`update`).
+   */
+  public deferredUpdateType = 0;
 
   public globalTransform?: Matrix3d;
   public localTransform?: Matrix3d;
@@ -859,12 +866,26 @@ export class CoreNode extends EventEmitter {
    */
   public clippingRect: ClipRect = NO_CLIPPING_RECT;
   /**
-   * The node clips and its global transform lets it scissor, so its own
-   * clip window bounds its descendants (`calculateClippingRect`). Only such
-   * a node out of bounds takes its subtree out of the update and the render
-   * list with it.
+   * The node clips, its global transform lets it scissor, and the window it
+   * closes for its descendants shows nothing once the node is out of
+   * bounds: without clip margins the window lies inside its box; with them,
+   * no child could meet it, the bounds margin included
+   * (`calculateClippingRect`). Only such a node out of bounds takes its
+   * subtree out of the update and the render list with it.
+   */
+  public sealsWhenOut = false;
+  /**
+   * The node clips and its global transform lets it scissor: its window
+   * bounds what its descendants paint (`calculateClippingRect`).
    */
   public closesWindow = false;
+  /**
+   * A descendant's render bound reached past this node's when the children
+   * were last updated (`spillUp` sets it; an update of all the children
+   * derives it again). Out of bounds without it, the subtree is out with
+   * the node.
+   */
+  public spills = false;
   public textureCoords?: TextureCoords;
   public updateShaderUniforms: boolean = false;
   public isRenderable = false;
@@ -1370,23 +1391,26 @@ export class CoreNode extends EventEmitter {
     //parent can be forced to ! because the root node update loop uses updateRoot which implies that
     //all other loops using this update method have a parent
     const parent = props.parent!;
-    // Out of bounds and closing a clip window at the start of the pass: such
-    // a node defers its children below only while it stays so, so that the
-    // pass that takes it out, or makes it clip, still updates them.
+    const fresh = this.updateType;
+    // Out of bounds and sealing its subtree at the start of the pass (the
+    // window it closes shows nothing, or no descendant reached past its
+    // box): such a node defers its children below only while it stays so,
+    // so that the pass that takes it out, or unseals it, still updates them.
     const wasCulled =
       this.renderState === CoreNodeRenderState.OutOfBounds &&
-      this.closesWindow === true;
+      (this.sealsWhenOut === true || this.spills === false);
     // Render state is derived, never stored as an update bit: it is raised
     // only by the Global and Clipping blocks below, both of which run in this
     // same pass. A local flag dedupes the `checkRenderBounds()` call when both
     // ran, and the out-of-bounds early return re-derives it from the Global /
     // Clipping bits it stores back.
     let checkRenderState = false;
-    let updateType = this.updateType;
+    let updateType = fresh | this.deferredUpdateType;
     let childUpdateType = this.childUpdateType;
 
     // reset update type
     this.updateType = 0;
+    this.deferredUpdateType = 0;
     this.childUpdateType = 0;
 
     if (updateType & UpdateType.Local) {
@@ -1461,6 +1485,8 @@ export class CoreNode extends EventEmitter {
     }
 
     if (checkRenderState === true) {
+      // Its box or window moved: the ancestors it reaches past learn it.
+      this.spillUp(parent);
       const newRenderState = this.checkRenderBounds();
 
       // Only a *changed* render state can change renderability. A node
@@ -1545,12 +1571,16 @@ export class CoreNode extends EventEmitter {
     if (
       wasCulled === true &&
       this.renderState === CoreNodeRenderState.OutOfBounds &&
-      this.closesWindow === true
+      (this.sealsWhenOut === true ||
+        (this.spills === false &&
+          (fresh & (UpdateType.Local | UpdateType.Children)) === 0))
     ) {
       // Delay updating children until the node is in bounds. Only a node
-      // that closes a clip window proves its subtree invisible: one that
-      // does not may have children painting past its box, inside the
-      // window they inherit, and they classify themselves.
+      // whose window shows nothing, or with every descendant inside its box
+      // when last updated and nothing written to its box or below it since,
+      // proves its subtree invisible: any other may have children painting
+      // past its box, inside the window they inherit, and they classify
+      // themselves.
       //
       // Only the blocks below this point are deferred: RecalcUniforms (the
       // shader update), Children, and SortZIndexChildren. Everything above —
@@ -1559,7 +1589,17 @@ export class CoreNode extends EventEmitter {
       // back would re-run completed work on every frame the parent keeps
       // updating (e.g. every off-screen card of a scrolling rail redoing its
       // local transform and its four color premultiplies).
-      this.updateType =
+      // Sealed by its window as its box or a child changed, it does not
+      // update its children: whether one now reaches past its box is
+      // unknown, so `spills` says so (the update of all of them derives it
+      // again). Else, once its window opens, a stale `spills` would seal it
+      // with a child in the window.
+      if ((fresh & (UpdateType.Local | UpdateType.Children)) !== 0) {
+        this.spills = true;
+      }
+      // Kept apart from `updateType`, so that its parent does not visit it
+      // for them, and a write below it still reaches it.
+      this.deferredUpdateType =
         updateType &
         (UpdateType.RecalcUniforms |
           UpdateType.Children |
@@ -1585,6 +1625,11 @@ export class CoreNode extends EventEmitter {
       const childClippingRect = this.clippingRect;
       const children = this.children;
       const length = children.length;
+      // Every child's bound is derived again below, and each one that
+      // reaches past this node's sets the bit again (spillUp).
+      if ((childUpdateType & UpdateType.Global) !== 0) {
+        this.spills = false;
+      }
       if (childUpdateType !== 0) {
         // Specialized loop: OR-in the inherited update bits for every child,
         // then update if non-zero. Avoids the per-iter `childUpdateType !== 0`
@@ -1618,6 +1663,52 @@ export class CoreNode extends EventEmitter {
   }
 
   /**
+   * Sets `spills` on each ancestor whose render bound this node's does not
+   * hold, from `parent` up to the first that holds it, or the first that
+   * closes a window (it gets the bit too; its window bounds what is below it
+   * for the ancestors above). A node that closes a window counts its window
+   * too, as its clip margins can reach past its box. An ancestor rotated or
+   * skewed holds nothing: its axis-aligned bound would not hold the child
+   * once it turns.
+   */
+  spillUp(parent: CoreNode): void {
+    const rb = this.renderBound!;
+    let x1 = rb.x1;
+    let y1 = rb.y1;
+    let x2 = rb.x2;
+    let y2 = rb.y2;
+    if (this.closesWindow === true) {
+      const cr = this.clippingRect;
+      if (cr.x < x1) x1 = cr.x;
+      if (cr.y < y1) y1 = cr.y;
+      if (cr.x + cr.w > x2) x2 = cr.x + cr.w;
+      if (cr.y + cr.h > y2) y2 = cr.y + cr.h;
+    }
+    let a: CoreNode | null = parent;
+    while (a !== null) {
+      const ab = a.renderBound;
+      const g = a.globalTransform;
+      if (
+        ab !== undefined &&
+        x1 >= ab.x1 &&
+        y1 >= ab.y1 &&
+        x2 <= ab.x2 &&
+        y2 <= ab.y2 &&
+        g !== undefined &&
+        g.tb === 0 &&
+        g.tc === 0
+      ) {
+        return;
+      }
+      a.spills = true;
+      if (a.closesWindow === true) {
+        return;
+      }
+      a = a.parent;
+    }
+  }
+
+  /**
    * Classify this node against its visible region.
    *
    * The visible region is the viewport, narrowed by the clipping rect of
@@ -1643,12 +1734,11 @@ export class CoreNode extends EventEmitter {
     // Intersect with the clipping rect. Clipping rects are not clamped to the
     // viewport, so an off-screen clipping container must not hand its subtree
     // a visible region that sits outside the screen. The intersection can come
-    // out empty (x1 > x2); the tests below still pass for bounds spanning the
-    // crossed interval, so children of a fully off-screen clipper can classify
-    // InViewport/InBounds. That over-classification matches pre-1.8 behavior
-    // (the scissor keeps them invisible) and preserves the preload runway for
-    // clippers sitting just outside the viewport; do not "fix" it with an
-    // empty-interval early-out without measuring the preload impact.
+    // out empty (x1 >= x2): then nothing is InViewport (the scissor keeps it
+    // invisible, and the scene contract says so), while the InBounds test
+    // still passes for bounds spanning the crossed interval grown by the
+    // margin, which keeps the preload runway for clippers sitting just
+    // outside the viewport.
     const parent = this.parent;
     const cr = parent === null ? NO_CLIPPING_RECT : parent.clippingRect;
     if (cr.valid === true) {
@@ -1669,7 +1759,17 @@ export class CoreNode extends EventEmitter {
     }
 
     const rb = this.renderBound!;
-    if (rb.x1 <= x2 && rb.x2 >= x1 && rb.y1 <= y2 && rb.y2 >= y1) {
+    // A window of no area (a clip that left the viewport, clips that do not
+    // meet, a clipping node of zero size) shows nothing; the bounds margin
+    // test below still reads its crossed edges.
+    if (
+      x1 < x2 &&
+      y1 < y2 &&
+      rb.x1 <= x2 &&
+      rb.x2 >= x1 &&
+      rb.y1 <= y2 &&
+      rb.y2 >= y1
+    ) {
       return CoreNodeRenderState.InViewport;
     }
 
@@ -1931,6 +2031,7 @@ export class CoreNode extends EventEmitter {
     const isRotated = gt!.tb !== 0 || gt!.tc !== 0;
     const nodeClips = clipping !== false && isRotated === false;
     this.closesWindow = nodeClips;
+    this.sealsWhenOut = nodeClips;
     if (
       clipping !== false &&
       isRotated === true &&
@@ -1996,6 +2097,19 @@ export class CoreNode extends EventEmitter {
     if (clippingRect.valid === true) {
       const stage = this.stage;
       updateScissor(clippingRect, stage.pixelRatio, stage.canvasH);
+      if (nodeClips === true && Array.isArray(clipping) === true) {
+        // Margins grow the window past the box: it seals the subtree only
+        // when no child could meet it (checkRenderBounds' test, on the
+        // window the children inherit, grown by the bounds margin).
+        const m = stage.boundsMargin;
+        const x1 = clippingRect.x > 0 ? clippingRect.x : 0;
+        const y1 = clippingRect.y > 0 ? clippingRect.y : 0;
+        const r = clippingRect.x + clippingRect.w;
+        const b = clippingRect.y + clippingRect.h;
+        const x2 = r < stage.viewportW ? r : stage.viewportW;
+        const y2 = b < stage.viewportH ? b : stage.viewportH;
+        this.sealsWhenOut = x1 - m[3] > x2 + m[1] || y1 - m[0] > y2 + m[2];
+      }
     }
   }
 

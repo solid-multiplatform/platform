@@ -471,6 +471,71 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
     notShown(hidden, 'a child in the inner window only');
   });
 
+  add('nothing is in the viewport through an empty clip window', async (r) => {
+    // Its window, x -3000 to -1000, has left the viewport.
+    const gone = r.createNode({
+      x: -3000,
+      y: 100,
+      w: 2000,
+      h: 300,
+      clipping: true,
+      parent: r.root,
+    });
+    // x -1500 to 500: its box crosses the viewport's left edge.
+    const across = block(r, gone, 1500, 20, 2000, 100);
+    // Nested windows that do not meet: an empty intersection.
+    const outer = r.createNode({
+      x: 400,
+      y: 400,
+      w: 400,
+      h: 300,
+      clipping: true,
+      parent: r.root,
+    });
+    const inner = r.createNode({
+      x: 3000,
+      y: 0,
+      w: 400,
+      h: 300,
+      clipping: true,
+      parent: outer,
+    });
+    // Back at the screen's origin, where the box of the inner window is not.
+    const origin = block(r, inner, -3400, -400, 100, 100);
+    await h.settle();
+    await h.settle();
+    notShown(across, 'a child of a window that left the viewport');
+    notShown(origin, 'a child of an empty nested window, at the origin');
+  });
+
+  add('clip margins past the bounds margin keep their children', async (r) => {
+    // Its box, x -900 to -700, is out of bounds; its right margin reaches
+    // x 400, into the viewport.
+    const clip = r.createNode({
+      x: -900,
+      y: 300,
+      w: 200,
+      h: 200,
+      clipping: [0, 1100, 0, 0],
+      parent: r.root,
+    });
+    // x 100 to 200: in the margin and in the viewport.
+    const bleed = block(r, clip, 1000, 50);
+    await h.settle();
+    await h.settle();
+    notShown(clip, 'the clipping node');
+    equal(bleed.renderState, RenderState.InViewport, 'a child in the margin');
+    // The window leaves with the node; the child goes with it.
+    clip.x = -20000;
+    await h.settle();
+    await h.settle();
+    notShown(bleed, 'the child once the window has left');
+    clip.x = -900;
+    await h.settle();
+    await h.settle();
+    equal(bleed.renderState, RenderState.InViewport, 'the child back');
+  });
+
   add(
     'a child is classified by its own box when its non-clipping parent is out',
     async (r) => {

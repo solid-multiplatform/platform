@@ -436,13 +436,46 @@ export class ScenePass {
   }
 
   /**
+   * Whether the node, out of bounds, takes its subtree out with it by the
+   * window it closes. Without clip margins its window lies inside its box,
+   * which is out. Margins grow the window past the box: then only when no
+   * child could meet the window, the bounds margin included (the test
+   * classify makes for each child, on the window they inherit).
+   */
+  private sealsByWindow(id: number): boolean {
+    if (this.closesWindow(id) === false) {
+      return false;
+    }
+    if (this.nodes.clipMargins[id] === null) {
+      return true;
+    }
+    const c = this.clips;
+    const rec = this.nodes.i32[id * I_STRIDE + I_CLIP]!;
+    const view = this.view;
+    const m = view.margin;
+    let x1 = 0;
+    let y1 = 0;
+    let x2 = view.w;
+    let y2 = view.h;
+    const cx = c.x[rec]!;
+    const cy = c.y[rec]!;
+    if (cx > x1) x1 = cx;
+    if (cy > y1) y1 = cy;
+    const cr = cx + c.w[rec]!;
+    const cb = cy + c.h[rec]!;
+    if (cr < x2) x2 = cr;
+    if (cb < y2) y2 = cb;
+    return x1 - m[3] > x2 + m[1] || y1 - m[0] > y2 + m[2];
+  }
+
+  /**
    * Update one node. Returns the inherit mask for its children, or -1 when
-   * the subtree is culled (out of bounds under a window the node closes or
-   * with every descendant inside its box, or world alpha zero) or a hook
-   * destroyed the node. A node out of bounds that closes no window and has
-   * a descendant past its box (ST_SPILLS) is no cull: that descendant may
-   * paint inside the window it inherits, so the walk goes on below it and
-   * each child classifies itself.
+   * the subtree is culled (out of bounds under a window the node closes
+   * that shows nothing, or with every descendant inside its box, or world
+   * alpha zero) or a hook destroyed the node. Any other node out of bounds
+   * is no cull: a descendant past its box (ST_SPILLS), or inside its clip
+   * margins, may paint inside the window it inherits, so the walk goes on
+   * below it and each child classifies itself.
    */
   private visit(id: number, inherit: number): number {
     const s = this.nodes;
@@ -457,7 +490,7 @@ export class ScenePass {
       }
       const vis = (state & ST_VIS_MASK) >>> ST_VIS_SHIFT;
       if (vis === VIS_OUT) {
-        return (state & ST_SPILLS) === 0 || this.closesWindow(id) === true
+        return (state & ST_SPILLS) === 0 || this.sealsByWindow(id) === true
           ? -1
           : 0;
       }
@@ -467,6 +500,9 @@ export class ScenePass {
       return 0;
     }
 
+    // Its children were walked after its last visit (a cull marks them
+    // stale until a walk enters them again).
+    const walked = (state & ST_CHILDREN_STALE) === 0;
     // Taken now: a hook's markDirty on this node lands in the cleared word
     // and is OR-ed with what is still pending at the end, never overwritten.
     s.u32[o + I_DIRTY] = 0;
@@ -562,7 +598,6 @@ export class ScenePass {
     }
 
     const clips = (state & (ST_CLIPS | ST_TEXT_CLIP)) !== 0;
-    const closedBefore = this.closesWindow(id);
     if (
       (d & DIRTY_CLIP) !== 0 ||
       (inherit & INH_CLIP) !== 0 ||
@@ -576,15 +611,16 @@ export class ScenePass {
     if (needVis === true && parent !== NULL) {
       this.spillUp(id, parent, closes);
     }
-    // Out of bounds, the subtree is out with the node: it closes a window,
-    // or every descendant was inside its box when last composed (no
-    // ST_SPILLS) and nothing below it or its own box has changed since. A
-    // write below leaves DIRTY_CHILD here, as the node is culled only
-    // without it: the ancestors of the write that keep the bit above it are
-    // culled by a window they close or by alpha 0, and draw nothing past
-    // their box (spillUp counts a window's margins).
+    // Out of bounds, the subtree is out with the node: the window it closes
+    // shows nothing (sealsByWindow), or every descendant was inside its box
+    // when last composed (no ST_SPILLS) and nothing below it or its own box
+    // has changed since. A write below leaves DIRTY_CHILD here, as the node
+    // is culled only without it: the ancestors of the write that keep the
+    // bit above it are culled by a window they close or by alpha 0, and draw
+    // nothing past their box (spillUp counts a window's margins).
+    const byWindow = closes === true && this.sealsByWindow(id) === true;
     const sealed =
-      closes === true ||
+      byWindow === true ||
       ((state & ST_SPILLS) === 0 && (d & (DIRTY_CHILD | DIRTY_LOCAL)) === 0);
 
     let vis = (state & ST_VIS_MASK) >>> ST_VIS_SHIFT;
@@ -625,9 +661,10 @@ export class ScenePass {
         state &= ~ST_DEFERRED;
         s.u32[o + I_STATE] = state;
       }
-    } else if (vis === VIS_OUT && closes === true && closedBefore === false) {
-      // Out of bounds already, it closes a window from now (clipping turned
-      // on, a rotation ended): nothing below it can show any more.
+    } else if (vis === VIS_OUT && byWindow === true && walked === true) {
+      // Out of bounds already, its window shows nothing from now (clipping
+      // turned on, a rotation ended, its margins left the window), while
+      // its children were walked last time: they may still read in.
       this.sweepOut(id);
       if (s.i32[o + I_UID] === 0) {
         return -1;
@@ -738,16 +775,22 @@ export class ScenePass {
     }
 
     if (vis === VIS_OUT && sealed === false && hidden === false) {
-      // Its own box is out of bounds, but it closes no window and a child
-      // may reach past it: its children may still paint inside the window
-      // they inherit. Its own texture and shader work stays parked, and the
-      // walk goes on below it.
+      // Its own box is out of bounds, but a child may reach past it (or
+      // into its clip margins): its children may still paint inside the
+      // window they inherit. Its own texture and shader work stays parked,
+      // and the walk goes on below it.
       s.u32[o + I_STATE] = state | parked;
       s.u32[o + I_DIRTY] = s.u32[o + I_DIRTY]! | pending;
       return childMask;
     }
     if (vis === VIS_OUT || hidden === true) {
-      s.u32[o + I_STATE] = state | parked | ST_CHILDREN_STALE;
+      // Culled by its window or by alpha 0 as its own box changed, it does
+      // not compose its children: whether one now reaches past its box is
+      // unknown, so the bit says so (the walk that composes them derives it
+      // again). Else, once its window opens or it shows again, a stale bit
+      // would seal it with a child in the window.
+      const spills = (d & DIRTY_LOCAL) !== 0 ? ST_SPILLS : 0;
+      s.u32[o + I_STATE] = state | parked | ST_CHILDREN_STALE | spills;
       s.u32[o + I_DIRTY] = s.u32[o + I_DIRTY]! | (d & DIRTY_CHILD) | pending;
       return -1;
     }
@@ -760,16 +803,16 @@ export class ScenePass {
   }
 
   /**
-   * Node `root` is out of bounds and closes a window, so its subtree will
-   * not be visited: mark every descendant out of bounds too (renderable
-   * cleared) and report each transition, once. A descendant that is out
-   * already is not told again; one that closes a window is not entered
-   * either (its subtree went out with it), while one that does not is (its
-   * children classified themselves). Culling by world alpha 0 does not
-   * sweep visibility: it stays as it was until the subtree is shown (1.10
-   * went on deriving it under an alpha-0 ancestor: spec 14, item 96);
-   * sweepHidden only tells its nodes they are hidden. When the subtree
-   * returns, ST_CHILDREN_STALE on `root` re-derives it.
+   * Node `root` is out of bounds and seals its subtree (visit, `sealed`),
+   * so the subtree will not be visited: mark every descendant out of bounds
+   * too (renderable cleared) and report each transition, once. A
+   * descendant that is out already is not told again; one whose window
+   * shows nothing is not entered either (its subtree went out with it),
+   * while any other is (its children classified themselves). Culling by
+   * world alpha 0 does not sweep visibility: it stays as it was until the
+   * subtree is shown (1.10 went on deriving it under an alpha-0 ancestor:
+   * spec 14, item 96); sweepHidden only tells its nodes they are hidden.
+   * When the subtree returns, ST_CHILDREN_STALE on `root` re-derives it.
    */
   private sweepOut(root: number): void {
     const s = this.nodes;
@@ -801,9 +844,9 @@ export class ScenePass {
    * will not be visited: tell each node in it that is in bounds that it is
    * hidden (hooks.onHidden), and mark ST_HIDDEN each one that asks for
    * onShown on its next visit shown. Visibility does not change. A subtree
-   * out of bounds under a window its root closes, or culled by its own
-   * alpha 0 already (ST_ALPHA_CULLED), was told before and is not entered;
-   * a node out of bounds that closes no window is not told, but its
+   * out of bounds under a window its root closes that shows nothing, or
+   * culled by its own alpha 0 already (ST_ALPHA_CULLED), was told before
+   * and is not entered; any other node out of bounds is not told, but its
    * children are entered; a node told already (ST_HIDDEN:
    * an ancestor culled it, and it has not been shown since) is entered but
    * not told again; a node never classified has no hook state yet, so it
@@ -828,7 +871,7 @@ export class ScenePass {
         continue;
       }
       if (vis === VIS_OUT) {
-        if (this.closesWindow(id) === true) {
+        if (this.sealsByWindow(id) === true) {
           continue;
         }
       } else if (
@@ -867,9 +910,10 @@ export class ScenePass {
     const state = s.u32[o + I_STATE]!;
     const prev = (state & ST_VIS_MASK) >>> ST_VIS_SHIFT;
     if (prev === VIS_OUT) {
-      // Its subtree went out with it if it closes a window; if it does not,
-      // its children classified themselves and may be in.
-      return this.closesWindow(id) === false;
+      // Its subtree went out with it if the window it closes shows nothing
+      // (sealsByWindow); if not, its children classified themselves and may
+      // be in.
+      return this.sealsByWindow(id) === false;
     }
     s.u32[o + I_STATE] = withVisibility(state & ~ST_RENDERABLE, VIS_OUT);
     this.hooks.onVisibility(id, prev, VIS_OUT);
@@ -950,8 +994,9 @@ export class ScenePass {
 
   /**
    * Set ST_SPILLS on each ancestor whose box the node's box does not hold,
-   * from the parent up to the first that holds it or closes a window (its
-   * window bounds what is below it). A node that closes a window counts its
+   * from the parent up to the first that holds it, or the first that closes
+   * a window (it gets the bit too; its window bounds what is below it for
+   * the ancestors above). A node that closes a window counts its
    * window too, as its margins can reach past its box. Runs when the node
    * is composed: the ancestors were composed before it in this walk. An
    * ancestor rotated or skewed holds nothing, as its axis-aligned bounds
@@ -980,9 +1025,6 @@ export class ScenePass {
     const u32 = s.u32;
     let a = parent;
     while (a !== NULL) {
-      if (this.closesWindow(a) === true) {
-        return;
-      }
       const ao = a * F_STRIDE;
       if (
         x0 >= f64[ao + F_BX0]! &&
@@ -996,6 +1038,12 @@ export class ScenePass {
       }
       const ai = a * I_STRIDE + I_STATE;
       u32[ai] = u32[ai]! | ST_SPILLS;
+      // Its window bounds the node for the ancestors above it. The bit is
+      // set on it all the same: once it stops closing (clipping off, a
+      // rotation), the bit alone decides whether it seals its subtree.
+      if (this.closesWindow(a) === true) {
+        return;
+      }
       a = s.i32[a * I_STRIDE + I_PARENT]!;
     }
   }
@@ -1031,7 +1079,17 @@ export class ScenePass {
     const by0 = f64[fo + F_BY0]!;
     const bx1 = f64[fo + F_BX1]!;
     const by1 = f64[fo + F_BY1]!;
-    if (bx0 <= x2 && bx1 >= x1 && by0 <= y2 && by1 >= y1) {
+    // A window of no area (a clip that left the viewport, nested clips that
+    // do not meet, a clipping node of zero size) shows nothing: the tests
+    // below still read its crossed edges, for the bounds margin's runway.
+    if (
+      x1 < x2 &&
+      y1 < y2 &&
+      bx0 <= x2 &&
+      bx1 >= x1 &&
+      by0 <= y2 &&
+      by1 >= y1
+    ) {
       return VIS_IN_VIEWPORT;
     }
     const m = view.margin;

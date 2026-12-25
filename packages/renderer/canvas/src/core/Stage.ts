@@ -1308,12 +1308,13 @@ export class Stage {
       const child = children[i] as CoreNode;
 
       // Skip invisible subtrees: hidden by world alpha 0, or out of bounds
-      // under a clip window the child closes. A child out of bounds that
-      // closes none may have children painting past its box.
+      // under a clip window the child closes that shows nothing, or with
+      // every descendant inside its box. Any other child out of bounds may
+      // have children painting past its box.
       if (
         child.worldAlpha === 0 ||
         (child.renderState === CoreNodeRenderState.OutOfBounds &&
-          child.closesWindow === true)
+          (child.sealsWhenOut === true || child.spills === false))
       ) {
         continue;
       }

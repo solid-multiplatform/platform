@@ -1241,6 +1241,10 @@ export class RokuNode extends Events {
     if (this._transformDirty) {
       this._transformDirty = false;
       this.writeTransform();
+      // The clip rect is the box (and its margins, sides swapped under rtl):
+      // a resize or a direction change moves it. writeGroupIf drops a rect
+      // that did not change.
+      if (this._clipping || this._forceClip) this._clipDirty = true;
     }
     if (this._clipDirty) {
       this._clipDirty = false;
