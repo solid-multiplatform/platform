@@ -190,6 +190,7 @@ A Video node error is typed by its `errorCode` and `errorInfo`; `error.cause` is
 ### Limits
 
 - The surface follows the node from the renderer's frame events. While the node moves (a scroll, an animation) the surface is one frame behind it.
+- On Android a clipping ancestor cuts the video off from Android 13 on (`SurfaceControl.Transaction.setCrop`). Before that, the video of a `<Video>` that is partly cut off also shows beside its ancestor where the scene is transparent; an opaque scene covers it.
 - The surface takes the box the node is drawn in, scaled with its ancestors. A rotated `<Video>` gets the upright box around it; the video is not rotated.
 - A `<Video>` that is hidden (clipped away, or at a world alpha of 0) but still mounted keeps its surface and its player. Unmount it to release them.
 - The DOM and Roku renderers omit `cutout`. `<Video>` leaves its node transparent on those backends.

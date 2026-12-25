@@ -1,8 +1,8 @@
 // The hardware-keyboard probe, launched with SOLID_KEYS_PROBE set and driven
 // by KeyboardTests.swift on an iPad simulator with XCUIElement.typeKey. A
-// home screen with two buttons; Return on the right one opens `detail`, in a
-// screen history registered with the host's Back dispatcher, the way an app
-// navigates, and a `Mod+K` shortcut counts its presses. Native labels mirror
+// home screen with two buttons; Return on the right one opens `detail` in a
+// screen history, the way an app navigates, `detail`'s own `onEscape` goes
+// back (Escape is a key like any other, not the host's Back), and a `Mod+K` shortcut counts its presses. Native labels mirror
 // the scene for the UI test, which reads them through accessibility: where
 // the scene is (`home:left`, `home:right`, `detail`), how many Cmd-K presses
 // the shortcut took (`shortcut:N`), how many key-downs reached the host's key
@@ -151,6 +151,10 @@ export function keysProbe(host: KeysProbeHost): () => void {
               color={focused}
               autofocus
               onEnter={() => true}
+              onEscape={() => {
+                screen.back();
+                return true;
+              }}
             />
           )}
         </Show>
