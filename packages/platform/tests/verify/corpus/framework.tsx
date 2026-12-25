@@ -648,7 +648,7 @@ export const frameworkCorpus: readonly CorpusEntry[] = [
                 width={a.width}
                 height={a.height}
                 color={0x385f92ff}
-                motion={{ type: 'slide-up' }}
+                motion="slide-up"
               >
                 {heading('Details')}
               </ScreenTransition>

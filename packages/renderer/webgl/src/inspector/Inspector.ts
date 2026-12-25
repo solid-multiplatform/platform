@@ -43,6 +43,8 @@ import {
   F_SCALE_X,
   F_SCALE_Y,
   F_STRIDE,
+  F_TRANSLATE_X,
+  F_TRANSLATE_Y,
   F_W,
   F_X,
   F_Y,
@@ -1071,12 +1073,15 @@ export class Inspector {
       // The mirror image within the parent, as composeWorld places it.
       left = nodes.f64[parent * F_STRIDE + F_W]! - x - (1 - mountX) * w;
     }
+    // The visual offset, where composeWorld paints the node.
+    left += nodes.f64[id * F_STRIDE + F_TRANSLATE_X]!;
     style.setProperty('left', `${left}px`);
     style.setProperty(
       'top',
       `${
         nodes.f64[id * F_STRIDE + F_Y]! -
-        h * nodes.f64[id * F_STRIDE + F_MOUNT_Y]!
+        h * nodes.f64[id * F_STRIDE + F_MOUNT_Y]! +
+        nodes.f64[id * F_STRIDE + F_TRANSLATE_Y]!
       }px`,
     );
     style.setProperty('width', w === 0 ? 'auto' : `${w}px`);

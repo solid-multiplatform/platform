@@ -5,10 +5,16 @@
 //
 // A path is what the router routes on. `push` and `replace` do not notify; a
 // host that moves the stack itself calls `go`, which does.
+//
+// `save()` gives the stack's paths and position as one string, which the
+// Android host keeps in the activity's saved state; `saved` is that string,
+// and the history starts with that stack (a fresh one when the string is
+// missing or unreadable). Entry state is the app's and is not kept.
 
-export function createMemoryHistory(initial = '') {
-  const entries = [{ path: initial, state: undefined }];
-  let index = 0;
+export function createMemoryHistory(initial = '', saved) {
+  const restored = restore(saved);
+  const entries = restored?.entries ?? [{ path: initial, state: undefined }];
+  let index = restored?.index ?? 0;
   const listeners = new Set();
 
   return {
@@ -35,5 +41,29 @@ export function createMemoryHistory(initial = '') {
         listeners.delete(listener);
       };
     },
+    save: () =>
+      JSON.stringify({ paths: entries.map((entry) => entry.path), index }),
   };
+}
+
+function restore(saved) {
+  if (typeof saved !== 'string') return undefined;
+  try {
+    const { paths, index } = JSON.parse(saved);
+    if (
+      !Array.isArray(paths) ||
+      paths.length === 0 ||
+      !paths.every((path) => typeof path === 'string') ||
+      !Number.isInteger(index) ||
+      index < 0 ||
+      index >= paths.length
+    )
+      return undefined;
+    return {
+      entries: paths.map((path) => ({ path, state: undefined })),
+      index,
+    };
+  } catch {
+    return undefined;
+  }
 }

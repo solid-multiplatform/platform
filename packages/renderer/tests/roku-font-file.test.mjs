@@ -70,9 +70,11 @@ test('Lato: every advance and every kerning pair equals the MSDF atlas of the sa
     const got = font.kern(font.glyphs[font.codes.indexOf(pair.first)], font.glyphs[font.codes.indexOf(pair.second)]);
     assert.ok(Math.abs(units(pair.amount) - got) < 0.01, `kerning of U+${pair.first.toString(16)} U+${pair.second.toString(16)}`);
   }
-  // And no pair of the atlas's characters kerns here that the atlas does not list.
-  for (const a of atlas.chars) {
-    for (const b of atlas.chars) {
+  // And no pair of the atlas's characters kerns here that the atlas does not list: the 123 msdf-bmfont
+  // made. The glyphs packages/platform/scripts/sdf-atlas.mjs appended after them have no kerning pairs.
+  const made = atlas.chars.slice(0, 123);
+  for (const a of made) {
+    for (const b of made) {
       if (listed.has(a.id + ',' + b.id)) continue;
       assert.equal(font.kern(font.glyphs[font.codes.indexOf(a.id)], font.glyphs[font.codes.indexOf(b.id)]), 0);
     }

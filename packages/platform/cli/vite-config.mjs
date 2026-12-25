@@ -93,10 +93,11 @@ export function buildProfile(target, config, { legacy = false, backend } = {}) {
 }
 
 /**
- * The text of work/vite.config.mjs. `dir` is targets/<target>.
- * @param {{ target: string, dir: string, profile: BuildProfile, dev: boolean }} build
+ * The text of work/vite.config.mjs. `dir` is targets/<target>; `host` is the
+ * address a dev server listens on (`dev web --host`).
+ * @param {{ target: string, dir: string, profile: BuildProfile, dev: boolean, host?: string }} build
  */
-export function viteConfig({ target, dir, profile, dev }) {
+export function viteConfig({ target, dir, profile, dev, host }) {
   const { backend, floor, outDir } = profile;
   const polyfilled = floor !== undefined && floor < defaultFloor;
   const syntax =
@@ -127,7 +128,7 @@ export default defineConfig({
     outDir: ${at(outDir)},
     emptyOutDir: true,${syntax ? `\n    target: '${syntax}',` : ''}
   },
-  define: { SOLIDTV_DOM_RENDERING: false, __DEV__: ${dev} },
+  define: { SOLIDTV_DOM_RENDERING: false, __DEV__: ${dev} },${dev && host !== undefined ? `\n  server: { host: ${JSON.stringify(host)} },` : ''}
   plugins: [
     variantUpdates(${JSON.stringify(target)}${polyfilled ? `, ${floor}` : ''}),
     solid({
@@ -211,7 +212,7 @@ ${target === 'web' ? '    <link rel="manifest" href="/manifest.webmanifest" />\n
 /**
  * Writes the Vite project of one build into targets/<target>/work and
  * returns the `vite` arguments that run it there.
- * @param {{ target: string, dir: string, profile: BuildProfile, dev: boolean, title: string }} build
+ * @param {{ target: string, dir: string, profile: BuildProfile, dev: boolean, host?: string, title: string }} build
  * @returns {string[]}
  */
 export function writeViteProject(build) {

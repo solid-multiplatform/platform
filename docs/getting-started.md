@@ -170,7 +170,27 @@ An app does not have to come from `init`. One that depends on a checkout's packa
 corepack pnpm dev web
 ```
 
-This runs the Vite dev server in `targets/web`. For a production build, run `corepack pnpm build web` and serve `targets/web/dist` with any static file server. The page draws into the element with id `app`.
+This runs the Vite dev server in `targets/web`. `corepack pnpm dev web --host` serves it to the network too, so a phone or a TV on the same network can open it at one of the addresses Vite prints. For a production build, run `corepack pnpm platform run web`: it builds and serves `targets/web/dist` on localhost. The page draws into the element with id `app`.
+
+## Commands per target
+
+Run `corepack pnpm platform <command> <target>` from the app directory. A command a target does not have exits with code 2 and names the targets that have it. `corepack pnpm platform doctor <target>` checks the tools a target needs and says how to install what is missing.
+
+| Target                  | build                | dev             | run                                    | devices                         | logs                    | screenshot             | package                       |
+| ----------------------- | -------------------- | --------------- | -------------------------------------- | ------------------------------- | ----------------------- | ---------------------- | ----------------------------- |
+| `web`                   | Vite                 | Vite dev server | serves the build                       |                                 |                         |                        |                               |
+| `tizen`                 | Vite                 |                 | package, `tizen install`, `tizen run`  | `sdb devices`                   | the TV's web inspector  | the TV's web inspector | `config.xml`, a signed `.wgt` |
+| `webos`                 | Vite                 |                 | package, `ares-install`, `ares-launch` | `ares-setup-device`             | the TV's web inspector  | the TV's web inspector | `appinfo.json`, an `.ipk`     |
+| `vizio`, `ps4`          | Vite                 |                 | serves the build                       |                                 |                         |                        |                               |
+| `roku`                  | Roku SDK, zip        |                 | sideload and launch                    | the configured Roku             | the developer console   | the Roku's screenshot  | signed on the Roku            |
+| `android`, `android-tv` | NativeScript         | `android`       | `adb install`, start                   | adb devices and emulators, AVDs | `adb logcat` of the app | `adb screencap`        | a signed release APK          |
+| `ios`, `apple-tv`       | NativeScript (macOS) | `ios`           | in a simulator                         | simulators                      |                         |                        |                               |
+| `desktop`               | Hermes bytecode      | build and open  | opens the app                          |                                 |                         |                        | an archive                    |
+
+- `run` builds first; `--no-build` uses the last build. `--device <id>` picks a device from `devices`, and is required when more than one is connected. A browser target's `run` takes `--backend` and `--legacy` as `build` does.
+- `run web`, `run vizio` and `run ps4` serve the build on localhost (`--port <n>` picks the port). `--host` serves it on every network of this computer and prints a URL for each address, for a TV, a PS4 or a phone on the same network to open; `--host=<address>` serves on one address. The server does nothing between requests.
+- `run tizen` and `run webos` package the app, then install and launch it with the vendor's CLI. Tizen needs Tizen Studio (`sdb` and `tizen` on `PATH`, or `TIZEN_STUDIO_HOME`) and a certificate profile in `signing.tizen.profile`; webOS uses LG's CLI, which the first build installs in `targets/webos`. `logs` and `screenshot` read the app through the TV's web inspector. Setting up a TV: [Browser TVs](/targets/browser-tv.md#run-on-a-tv).
+- `logs` streams until Ctrl-C, or for `--timeout <seconds>`. `screenshot <target> <file>` writes a PNG.
 
 ## Add a plugin
 

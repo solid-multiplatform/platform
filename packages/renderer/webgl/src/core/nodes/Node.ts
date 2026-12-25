@@ -54,6 +54,8 @@ import {
   F_SCALE_X,
   F_SCALE_Y,
   F_STRIDE,
+  F_TRANSLATE_X,
+  F_TRANSLATE_Y,
   F_W,
   F_WTX,
   F_WTY,
@@ -146,6 +148,9 @@ export interface INodeProps {
   pivot: number;
   pivotX: number;
   pivotY: number;
+  /** A visual offset layout never writes (scene contract `translateX`). */
+  translateX: number;
+  translateY: number;
   zIndex: number;
   clipping: ClippingValue;
   parent: Node | null;
@@ -486,6 +491,19 @@ export class Node extends EventEmitter {
   set pivot(v: number) {
     this.pivotX = v;
     this.pivotY = v;
+  }
+
+  get translateX(): number {
+    return this.renderer.nodes.f64[this.id * F_STRIDE + F_TRANSLATE_X]!;
+  }
+  set translateX(v: number) {
+    setF(this, F_TRANSLATE_X, v, DIRTY_LOCAL);
+  }
+  get translateY(): number {
+    return this.renderer.nodes.f64[this.id * F_STRIDE + F_TRANSLATE_Y]!;
+  }
+  set translateY(v: number) {
+    setF(this, F_TRANSLATE_Y, v, DIRTY_LOCAL);
   }
 
   // Colors (RGBA). `color` reads the top-left corner.
@@ -1161,6 +1179,8 @@ export class Node extends EventEmitter {
       // The mirror image within the parent, as composeWorld places it.
       own = s.f64[p.id * F_STRIDE + F_W]! - x - (1 - mountX) * w;
     }
+    // The visual offset is physical: not mirrored.
+    own += s.f64[id * F_STRIDE + F_TRANSLATE_X]!;
     return (
       own + (p === null ? 0 : p.absX || s.f64[p.id * F_STRIDE + F_WTX]! || 0)
     );
@@ -1182,7 +1202,8 @@ export class Node extends EventEmitter {
     const s = this.renderer.nodes;
     const own =
       s.f64[id * F_STRIDE + F_Y]! -
-      s.f64[id * F_STRIDE + F_H]! * s.f64[id * F_STRIDE + F_MOUNT_Y]!;
+      s.f64[id * F_STRIDE + F_H]! * s.f64[id * F_STRIDE + F_MOUNT_Y]! +
+      s.f64[id * F_STRIDE + F_TRANSLATE_Y]!;
     const p = this.parent;
     return (
       own + (p === null ? 0 : p.absY || s.f64[p.id * F_STRIDE + F_WTY]! || 0)
