@@ -1,7 +1,17 @@
 import { setMotionPreference } from '../core/motionPreference.js';
-import { batch, createSignal, type Accessor, type Setter } from 'solid-js';
+import {
+  batch,
+  createComputed,
+  createRoot,
+  createSignal,
+  on,
+  untrack,
+  type Accessor,
+  type Setter,
+} from 'solid-js';
 import { Config } from '../core/config.js';
 import { getRenderer } from '../core/lightningInit.js';
+import { useCapabilities, type PlatformTarget } from './capabilities.js';
 
 export interface Insets {
   top: number;
@@ -23,7 +33,10 @@ export type InsetKind =
   | 'captionBar'
   /** A notch, punch hole or Dynamic Island, per edge; it follows rotation. */
   | 'displayCutout'
-  /** The part of a TV picture the set may crop. */
+  /**
+   * The part of a TV picture the set may crop: what the host measures, and
+   * never less than the TV floor (`setOverscan`).
+   */
   | 'overscan'
   /** Edges where a swipe is the system's (Back, Home). */
   | 'systemGestures'
@@ -283,7 +296,10 @@ function readInput(next: ViewportInput): HostInput {
  * (or entering fullscreen) sets it back to 0.
  */
 let chromeTop = 0;
-/** The host's last input, so a chrome change republishes with it. */
+/**
+ * The host's last input, so a chrome, overscan or target change republishes
+ * with it.
+ */
 let hostInput: HostInput | undefined;
 
 /**
@@ -299,6 +315,72 @@ export function setChromeInset(top: number): void {
   if (hostInput !== undefined) applyViewport(hostInput, getRenderer());
 }
 
+/**
+ * The TV overscan floor: `'auto'` (the default), a fraction of the window
+ * per edge, or exact insets in scene units.
+ */
+export type OverscanSetting = 'auto' | number | Insets;
+
+/**
+ * The targets drawn on a television, which may crop the edges of the
+ * picture (overscan). Phones, browsers and desktop windows show all of it.
+ */
+const televisions: ReadonlySet<PlatformTarget> = new Set<PlatformTarget>([
+  'roku',
+  'tizen',
+  'webos',
+  'vizio',
+  'ps4',
+  'android-tv',
+  'apple-tv',
+]);
+
+/** True on a target drawn on a television. Reads the capabilities signal. */
+export const isTelevision = (
+  target: PlatformTarget = useCapabilities().target,
+): boolean => televisions.has(target);
+
+let overscanSetting: OverscanSetting = 'auto';
+
+/**
+ * Sets the TV overscan floor: the room kept clear at each edge of a TV
+ * picture that the set may crop, whatever the host measures. `'auto'` (the
+ * default) is 5% of the window on each edge (96 by 54 at 1920 by 1080, the
+ * action-safe zone Roku and Android TV ask for) on every TV but Apple TV,
+ * whose own safe area (60 by 80 at 1080p) is measured. A number is that
+ * fraction of the window on every TV, Apple TV included; insets are exact
+ * scene units; `0` turns the floor off, leaving what the host measures.
+ * Phones, browsers and desktop windows have no overscan and ignore it.
+ *
+ * The floor joins `insets('overscan')`, so `insets('safeArea')`, `Screen`
+ * and the overlays keep their content inside it. Set it from the project's
+ * `app.overscan` setting or the app's `options` export.
+ */
+export function setOverscan(value: OverscanSetting): void {
+  overscanSetting =
+    typeof value === 'number'
+      ? Number.isFinite(value) && value > 0
+        ? value
+        : 0
+      : typeof value === 'object'
+        ? { ...value }
+        : 'auto';
+  republish();
+}
+
+/** The overscan floor of the current target for a window of this size. */
+function overscanFloor(width: number, height: number): Insets {
+  const target = untrackedTarget();
+  if (!televisions.has(target)) return zeroInsets;
+  const setting = overscanSetting;
+  if (typeof setting === 'object') return setting;
+  const fraction =
+    setting === 'auto' ? (target === 'apple-tv' ? 0 : 0.05) : setting;
+  const x = width * fraction;
+  const y = height * fraction;
+  return { top: y, right: x, bottom: y, left: x };
+}
+
 /** Called by host layout events, never from the frame loop. Sizes use scene units. */
 export function updateViewport(
   next: ViewportInput,
@@ -312,8 +394,32 @@ export function updateViewport(
   )
     return;
   hostInput = input;
+  setMotionPreference(input.reducedMotion);
   applyViewport(input, scene);
 }
+
+/**
+ * Resolves the last input again, for a change that is not the host's (the
+ * target, the overscan setting). Before any host has published (Roku never
+ * does), the window as it is, with no insets, describes the scene without
+ * configuring it.
+ */
+function republish(): void {
+  // The size is the one last applied, so the scene is not resized.
+  applyViewport(
+    hostInput ??
+      readInput({
+        ...current.size,
+        reducedMotion: current.reducedMotion,
+        safeArea: zeroInsets,
+        fixedScene: true,
+      }),
+    null,
+  );
+}
+
+const untrackedTarget = (): PlatformTarget =>
+  untrack(() => useCapabilities().target);
 
 /** The values last written, so a publish compares without reading a signal. */
 let current = {
@@ -326,7 +432,6 @@ function applyViewport(
   input: HostInput,
   scene: ReturnType<typeof getRenderer> | null,
 ) {
-  setMotionPreference(input.reducedMotion);
   const prev = current;
   const resized =
     prev.size.width !== input.width ||
@@ -353,6 +458,11 @@ function applyViewport(
     // The scene's title bar and a caption the host reports share the top
     // edge: the taller one is the inset.
     captionBar: { ...caption, top: Math.max(caption.top, chromeTop) },
+    // What the TV measures, and never less than the floor.
+    overscan: largest(
+      input.kinds.overscan,
+      overscanFloor(input.width, input.height),
+    ),
     ime: { ...zeroInsets, bottom: input.keyboard.height },
   } as ViewportInsets;
   resolved.systemBars = largest(
@@ -405,3 +515,16 @@ function applyViewport(
     });
   });
 }
+
+// The overscan floor is the target's: a host that declares itself a TV
+// (Roku, which publishes no viewport, included) gets it without publishing,
+// and one that leaves TV loses it. Runs when the target changes, never per
+// frame.
+createRoot(() =>
+  createComputed(
+    on(
+      () => useCapabilities().target,
+      () => republish(),
+    ),
+  ),
+);

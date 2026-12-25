@@ -16,10 +16,12 @@ import {
 } from '@solid-multiplatform/platform';
 import { Modal, SafeArea } from '@solid-multiplatform/platform/primitives';
 import { Screen } from '@solid-multiplatform/platform/app';
-import { breakpoint } from '../src/sdk/responsive.js';
+import { setCapabilities } from '../src/sdk/capabilities.js';
+import { breakpoint, layoutMargin } from '../src/sdk/responsive.js';
 import type { Insets } from '../src/sdk/viewport.js';
 import {
   setChromeInset,
+  setOverscan,
   updateViewport,
   viewport,
   zeroInsets,
@@ -407,6 +409,150 @@ v.describe('consumption', () => {
     v.expect(area()).toEqual(edges(0, 0, 17, 0));
     updateViewport({ ...phone, safeArea: edges(0, 44, 21, 44) });
     v.expect(area()).toEqual(edges(0, 22, 10.5, 22));
+  });
+});
+
+v.describe('platform margins and the TV overscan floor', () => {
+  let dispose: (() => void) | undefined;
+  v.afterEach(() => {
+    dispose?.();
+    dispose = undefined;
+    setOverscan('auto');
+    setCapabilities('web');
+  });
+
+  /** The world position of a Screen's first child, and the Screen's column. */
+  const firstChild = async (
+    padding?: number,
+  ): Promise<{ at: [number, number]; column: lng.ElementNode }> => {
+    let child!: lng.ElementNode;
+    let column!: lng.ElementNode;
+    dispose = renderer.render(() => (
+      <Screen ref={column} padding={padding}>
+        <view ref={child} width={10} height={10} />
+      </Screen>
+    ));
+    await waitForUpdate();
+    return { at: [child.lng.absX, child.lng.absY], column };
+  };
+  const tv: ViewportInput = {
+    width: 1920,
+    height: 1080,
+    scale: 1,
+    safeArea: zeroInsets,
+    reducedMotion: false,
+  };
+
+  v.it(
+    'a phone Screen pads by the platform margin left and right, and not at the top or bottom',
+    async () => {
+      setCapabilities('ios');
+      updateViewport(phone);
+      v.expect(layoutMargin()).toBe(16);
+      const { at, column } = await firstChild();
+      // UIKit's system minimum layout margins: 16 at compact width.
+      v.expect(at).toEqual([16, 59]);
+      v.expect(column.width).toBe(358);
+      v.expect(column.height).toBe(844 - 59 - 34);
+    },
+  );
+
+  v.it('the margin follows the window class and the platform', async () => {
+    setCapabilities('android');
+    updateViewport({ ...phone, width: 700 });
+    // Material's medium window margin.
+    v.expect((await firstChild()).at[0]).toBe(24);
+    dispose!();
+    setCapabilities('ios');
+    v.expect(layoutMargin()).toBe(20);
+    updateViewport(phone);
+    setCapabilities('android');
+    v.expect(layoutMargin()).toBe(16);
+    for (const target of ['roku', 'android-tv', 'apple-tv', 'tizen'] as const) {
+      setCapabilities(target);
+      v.expect(layoutMargin(), target).toBe(0);
+    }
+  });
+
+  v.it('an explicit padding applies to all four edges', async () => {
+    setCapabilities('ios');
+    updateViewport(phone);
+    v.expect((await firstChild(8)).at).toEqual([8, 59 + 8]);
+  });
+
+  v.it(
+    'a TV that measures nothing keeps content inside the 5% action-safe floor',
+    async () => {
+      updateViewport(tv);
+      v.expect(insets('overscan')).toEqual(zeroInsets);
+      // The target alone moves it: Roku publishes no viewport.
+      setCapabilities('roku');
+      v.expect(insets('overscan')).toEqual(edges(54, 96, 54, 96));
+      v.expect(insets('safeArea')).toEqual(edges(54, 96, 54, 96));
+      v.expect(viewport().safeArea).toEqual(edges(54, 96, 54, 96));
+      v.expect((await firstChild()).at).toEqual([96, 54]);
+      dispose!();
+      // 5% of the window, whatever its size.
+      updateViewport({ ...tv, width: 1280, height: 720 });
+      v.expect(insets('overscan')).toEqual(edges(36, 64, 36, 64));
+      // A measured margin larger than the floor wins, per edge.
+      setCapabilities('android-tv');
+      updateViewport({ ...tv, insets: { overscan: edges(0, 0, 80, 0) } });
+      v.expect(insets('overscan')).toEqual(edges(54, 96, 80, 96));
+      // Leaving TV drops the floor.
+      setCapabilities('web');
+      v.expect(insets('overscan')).toEqual(edges(0, 0, 80, 0));
+    },
+  );
+
+  v.it('setOverscan sets the floor, and 0 turns it off', async () => {
+    updateViewport(tv);
+    setCapabilities('roku');
+    setOverscan(0);
+    v.expect(insets('safeArea')).toEqual(zeroInsets);
+    v.expect((await firstChild()).at).toEqual([0, 0]);
+    dispose!();
+    setOverscan(0.1);
+    v.expect(insets('overscan')).toEqual(edges(108, 192, 108, 192));
+    setOverscan(edges(10, 20, 30, 40));
+    v.expect(insets('overscan')).toEqual(edges(10, 20, 30, 40));
+    // A floor is a TV's: a phone or a browser has no overscan.
+    setCapabilities('web');
+    v.expect(insets('overscan')).toEqual(zeroInsets);
+    setOverscan('auto');
+    setCapabilities('roku');
+    v.expect(insets('overscan')).toEqual(edges(54, 96, 54, 96));
+  });
+
+  v.it('tvOS keeps the safe area it measures', async () => {
+    setCapabilities('apple-tv');
+    updateViewport({
+      ...tv,
+      safeArea: edges(60, 80, 60, 80),
+      insets: { overscan: edges(60, 80, 60, 80) },
+    });
+    v.expect((await firstChild()).at).toEqual([80, 60]);
+  });
+
+  v.it('a floor change re-runs only the readers of the edges it moved', () => {
+    updateViewport(tv);
+    let size = 0;
+    let bars = 0;
+    const stop = createRoot((dispose) => {
+      createEffect(() => {
+        void windowSize();
+        size++;
+      });
+      createEffect(() => {
+        void insets('statusBars');
+        bars++;
+      });
+      return dispose;
+    });
+    setCapabilities('roku');
+    setOverscan(0.1);
+    v.expect([size, bars]).toEqual([1, 1]);
+    stop();
   });
 });
 

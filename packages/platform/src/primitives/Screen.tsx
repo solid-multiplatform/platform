@@ -5,6 +5,7 @@ import { supports } from '../sdk/capabilities.js';
 import { InsetScope, allEdges, type Edge } from '../sdk/insets.js';
 import { avoidKeyboard, dismissKeyboard } from '../sdk/keyboard.js';
 import { useTheme } from '../sdk/theme.jsx';
+import { layoutMargin } from '../sdk/responsive.js';
 import { DesignUnits } from '../sdk/themeScope.js';
 import { insets, keyboard, windowSize } from '../sdk/viewport.js';
 import { Column } from './Column.jsx';
@@ -28,7 +29,11 @@ export interface ScreenProps extends Omit<ColumnProps, 'padding' | 'scale'> {
    * exactly and centres it, leaving bars in the theme's background colour.
    */
   fit?: 'extend' | 'contain';
-  /** Space between the safe area and the content, in design units. */
+  /**
+   * Space between the safe area and the content on every edge, in design
+   * units. Default: the platform's horizontal margin (`layoutMargin()`) on
+   * the left and right, and none at the top and bottom.
+   */
   padding?: number;
   /**
    * The safe-area edges the screen keeps its content clear of. Default: all
@@ -126,13 +131,18 @@ function ScreenFrame(props: ScreenProps): JSX.Element {
     // The bars `contain` leaves already keep content away from the edges.
     const barX = (v.width - width * scale) / 2;
     const barY = (v.height - height * scale) / 2;
-    const pad = (local.padding as number | undefined) ?? theme().spacing(8);
-    const inset = (edge: number, bar: number) =>
+    // An explicit padding is every edge's. The default is the platform's
+    // horizontal margin, on screen whatever the design scale, and nothing
+    // at the top and bottom, as UIKit's and Material's margins.
+    const padding = local.padding as number | undefined;
+    const padX = padding ?? layoutMargin() / scale;
+    const padY = padding ?? 0;
+    const inset = (edge: number, bar: number, pad: number) =>
       Math.max(0, edge - bar) / scale + pad;
-    const left = inset(safe('left'), barX);
-    const top = inset(safe('top'), barY);
-    const w = width - left - inset(safe('right'), barX);
-    const h = height - top - inset(safe('bottom'), barY);
+    const left = inset(safe('left'), barX, padX);
+    const top = inset(safe('top'), barY, padY);
+    const w = width - left - inset(safe('right'), barX, padX);
+    const h = height - top - inset(safe('bottom'), barY, padY);
     return {
       scale,
       width: w,

@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1326 cells: 102 features on 13 targets.
+1339 cells: 103 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
 | tested      | 227   |
 | device      | 28    |
-| preview     | 568   |
+| preview     | 574   |
 | in progress | 12    |
-| no          | 491   |
+| no          | 498   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 42     | 0      | 36      | 0           | 24  |
-| `tizen`           | 5      | 0      | 62      | 0           | 35  |
-| `webos`           | 6      | 0      | 61      | 0           | 35  |
-| `vizio`           | 5      | 0      | 61      | 0           | 36  |
-| `ps4`             | 6      | 0      | 61      | 0           | 35  |
-| `roku`            | 7      | 17     | 20      | 0           | 58  |
-| `android`         | 44     | 6      | 32      | 0           | 20  |
-| `android-tv`      | 27     | 5      | 34      | 0           | 36  |
-| `ios`             | 30     | 0      | 41      | 0           | 31  |
-| `apple-tv`        | 19     | 0      | 33      | 0           | 50  |
-| `desktop-linux`   | 36     | 0      | 22      | 4           | 40  |
-| `desktop-windows` | 0      | 0      | 53      | 4           | 45  |
-| `desktop-macos`   | 0      | 0      | 52      | 4           | 46  |
+| `web`             | 42     | 0      | 36      | 0           | 25  |
+| `tizen`           | 5      | 0      | 63      | 0           | 35  |
+| `webos`           | 6      | 0      | 62      | 0           | 35  |
+| `vizio`           | 5      | 0      | 62      | 0           | 36  |
+| `ps4`             | 6      | 0      | 62      | 0           | 35  |
+| `roku`            | 7      | 17     | 21      | 0           | 58  |
+| `android`         | 44     | 6      | 33      | 0           | 20  |
+| `android-tv`      | 27     | 5      | 34      | 0           | 37  |
+| `ios`             | 30     | 0      | 41      | 0           | 32  |
+| `apple-tv`        | 19     | 0      | 33      | 0           | 51  |
+| `desktop-linux`   | 36     | 0      | 22      | 4           | 41  |
+| `desktop-windows` | 0      | 0      | 53      | 4           | 46  |
+| `desktop-macos`   | 0      | 0      | 52      | 4           | 47  |
 
 ## Rendering backends
 
@@ -68,7 +68,7 @@ Notes:
 | Focus and key handling                                                                                                               | tested  | preview | preview | preview | tested  | device  | preview | preview    | preview | preview  | tested        | preview         | preview       |
 | Focus visibility policy (`focusVisibility`)                                                                                          | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Pointer and touch input (`src/sdk/input.ts`)                                                                                         | tested  | preview | preview | preview | tested  | no      | preview | no         | preview | no       | tested        | preview         | preview       |
-| Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard)                                                    | preview | no      | no      | no      | no      | no      | tested  | tested     | preview | tested   | no            | no              | no            |
+| Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard)                                                    | preview | preview | preview | preview | preview | preview | tested  | tested     | preview | tested   | no            | no              | no            |
 | Touch scrolling (`scroll="touch"` on Row and Column)                                                                                 | tested  | no      | no      | no      | preview | no      | preview | no         | preview | no       | preview       | preview         | preview       |
 | Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips)                                                            | tested  | no      | no      | no      | preview | no      | preview | no         | preview | no       | preview       | preview         | preview       |
 | Markdown and agent chat (`Markdown`, `ChatMessage`, `@solid-multiplatform/platform/markdown`)                                        | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
@@ -102,8 +102,8 @@ Notes:
 - Pointer and touch input (`src/sdk/input.ts`), tizen: `tests/cli/browser-smoke.mjs --tv` (test.yml: projects) maps clicks through four viewport sizes on the generated Tizen build, but in desktop Chromium. No test runs on a Tizen TV.
 - Pointer and touch input (`src/sdk/input.ts`), android, ios: Touch through `hosts/nativescript/touch.mjs`.
 - Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), web: `src/sdk/browser-viewport.ts` reads `env(safe-area-inset-*)` and `visualViewport`. No test reads an inset in a browser that has one.
-- Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), tizen, webos, vizio, ps4: `bindTVViewport` (`hosts/web-tv/viewport.mjs`) publishes a zero safe area: a TV browser reports no overscan margin.
-- Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), roku: The Roku host publishes no viewport; the insets keep their zero defaults.
+- Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), tizen, webos, vizio, ps4: A TV browser reports no overscan margin (`hosts/web-tv/viewport.mjs` publishes a zero safe area), so `insets('overscan')` and the safe area are the SDK's floor: 5% of the screen per edge (96 by 54 at 1920 by 1080), set by `app.overscan` or `setOverscan`. Unit test with jsdom: `tests/contract-insets.test.tsx`. Not checked on a TV.
+- Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), roku: The Roku host publishes no viewport; `insets('overscan')` and the safe area are the SDK's floor for the `roku` target: 5% of the screen per edge (96 by 54 at 1920 by 1080), set by `app.overscan` or `setOverscan`. Unit test with jsdom: `tests/contract-insets.test.tsx`. Not checked on a device.
 - Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), ios: The safe area, its kinds (status bar, home indicator, sensor housing) and the keyboard with UIKit's duration and curve (`hosts/nativescript/ios-insets.mjs`; `tests/native/ios-viewport.test.mjs` with UIKit faked). No test reads them on a simulator.
 - Touch scrolling (`scroll="touch"` on Row and Column), tizen, webos, vizio, roku, android-tv, apple-tv: Touch scrolling is opt-in for pointer-touch hosts; televisions keep the focus-driven scroll modes, even when the browser reports a mouse (webOS).
 - Touch scrolling (`scroll="touch"` on Row and Column), ps4: The PS4 host feeds the same scene pointer and mouse events; no test drives the rail through `ps4Host`.
@@ -186,6 +186,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlaye
 | `orientation` (`src/sdk/device.ts`)                | preview | no      | no      | no      | no      | no      | tested  | no         | preview | no       | no            | no              | no            |
 | `systemBars` (`src/sdk/device.ts`)                 | tested  | no      | no      | no      | no      | no      | tested  | no         | tested  | no       | no            | no              | no            |
 | `softKeyboard` (`src/sdk/keyboard.ts`)             | preview | preview | preview | preview | preview | no      | preview | preview    | preview | no       | no            | no              | no            |
+| `systemGestures` (`src/sdk/systemGestures.ts`)     | no      | no      | no      | no      | no      | no      | preview | no         | no      | no       | no            | no              | no            |
 | `appReview` (`src/sdk/device.ts`)                  | no      | no      | no      | no      | no      | no      | preview | no         | tested  | no       | no            | no              | no            |
 | `locale` (`src/sdk/i18n.ts`)                       | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `colorScheme` (`src/sdk/theme.tsx`)                | tested  | preview | preview | preview | preview | no      | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
@@ -263,6 +264,8 @@ Notes:
 - `softKeyboard` (`src/sdk/keyboard.ts`), web, tizen, webos, vizio, ps4: `dismissKeyboard()` and a tap on a Screen's empty space blur the focused `input` or `textarea` (the scene's editor), which closes the browser's keyboard. Unit test with jsdom: `tests/contract-keyboard-avoidance.test.tsx`. Not run on a phone browser or a TV.
 - `softKeyboard` (`src/sdk/keyboard.ts`), android, android-tv: `WindowInsetsControllerCompat.hide(ime())` on the foreground activity's window and `clearFocus()` on its focused view, so the native field's blur fires. Fake-AndroidX unit test: `tests/android-services.test.ts`. Not run on a device.
 - `softKeyboard` (`src/sdk/keyboard.ts`), ios: `endEditing(true)` on the scene view's window. Fake-UIKit unit test: `tests/native/ios-viewport.test.mjs`. Not run on a simulator.
+- `systemGestures` (`src/sdk/systemGestures.ts`), android: Android 10 and later, phone only: `excludeSystemGestures(node)` sends the node's drawn rect, times the display density, to `View.setSystemGestureExclusionRects` on the decor view when the scene settles and the rect changed. Android honours at most 200 dp per side edge. Fake-AndroidX unit tests: `tests/android-services.test.ts` (the pixels) and `tests/contract-system-gestures.test.tsx` (when the rects are sent). Not run on a device.
+- `systemGestures` (`src/sdk/systemGestures.ts`), ios: An iOS app cannot take the home swipe from the system; deferring it (`preferredScreenEdgesDeferringSystemGestures`) is not exclusion.
 - `appReview` (`src/sdk/device.ts`), android: Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES`): written but not verified on a device; the phone probe reports it unavailable.
 - `locale` (`src/sdk/i18n.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `colorScheme` (`src/sdk/theme.tsx`), apple-tv: The service answers. A simulator appearance change was not reported, so live updates stay unverified on tvOS.
@@ -530,7 +533,7 @@ Notes:
 - `openExternal` (`src/sdk/device.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; an https URL reaches xdg-open, while file and program schemes are refused)
 - `orientation` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: landscape, portrait, then released)
 - `systemBars` (`src/sdk/device.ts`), web: packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; the status bar colour becomes `meta[name=theme-color]`; withdrawing it removes the tag or restores the page's own)
-- `systemBars` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the glyph colour and the visibility of each bar set and restored, the glyphs kept across a system theme change and the bars restored when one style replaces another, read from `dumpsys window`. The same run on an API 36 emulator is recorded in docs/evidence/2026-12-03-android-system-bars-phone.md. `color` applies below Android 15 only and is not run)
+- `systemBars` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the glyph colour and the visibility of each bar set and restored, the glyphs kept across a system theme change and the bars restored when one style replaces another, read from `dumpsys window`. The same run on an API 36 emulator is recorded in docs/evidence/2026-12-03-android-system-bars-phone.md. `color` applies below Android 15 only and is not run; `navigationBar.scrim` and the restore-and-apply batch are unit-tested only, in `tests/android-services.test.ts`)
 - `systemBars` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); generated phone app changed and restored status bar visibility, status bar glyph style and home indicator auto-hide preference on the simulator)
 - `appReview` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe requests a review in a simulator)
 - `locale` (`src/sdk/i18n.ts`), web: packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; `createI18n()` starts from `navigator.language` and sets the page's `lang` and `dir`)

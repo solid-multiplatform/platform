@@ -12,6 +12,7 @@ import {
   type JSXElement,
 } from 'solid-js';
 import { applySystemBarStyle } from '../sdk/device.js';
+import { setOverscan, type OverscanSetting } from '../sdk/viewport.js';
 import { Config } from '../core/config.js';
 import type { AppOptions } from '../host.js';
 import {
@@ -32,6 +33,11 @@ export interface AppSettings extends AppOptions {
   /** `system` (the default) follows the device; or a theme from `defineTheme`. */
   theme?: 'system' | 'light' | 'dark' | Theme;
   /**
+   * The TV overscan floor (`setOverscan`): `'auto'` (the default, 5% of the
+   * screen per edge), a fraction, exact insets, or `0` for none.
+   */
+  overscan?: OverscanSetting;
+  /**
    * Where the target serves the icons its build staged. The generated entry
    * sets it; an app started by hand that serves them elsewhere than
    * `./icons` sets it itself.
@@ -49,6 +55,7 @@ export function appEntry(
     designSize,
     theme = 'system',
     icons,
+    overscan,
     ...options
   } = { ...settings, ...overrides };
   // Text without a family draws in the project's first font.
@@ -57,6 +64,10 @@ export function appEntry(
     Config.fontSettings = { ...Config.fontSettings, fontFamily };
   const root = () => {
     if (theme === 'system') onCleanup(bindColorScheme());
+    if (overscan !== undefined) {
+      setOverscan(overscan);
+      onCleanup(() => setOverscan('auto'));
+    }
     // `/app` fields take the host's editor from here, so an app never has to
     // wrap them in `Controls`.
     const host = useContext(HostScope);

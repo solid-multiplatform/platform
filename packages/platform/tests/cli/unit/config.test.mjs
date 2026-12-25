@@ -14,6 +14,7 @@ const good = {
     fonts: [{ family: 'Lato', atlas: 'Lato-Regular.msdf', file: 'Lato.ttf' }],
     designSize: { width: 1920, height: 1080 },
     theme: 'dark',
+    overscan: 0.03,
   },
   icons: { default: 'assets/icon.png' },
   splash: 'assets/splash.png',
@@ -161,6 +162,7 @@ test('optional sections get empty defaults', () => {
     fonts: undefined,
     designSize: undefined,
     theme: undefined,
+    overscan: undefined,
   });
   assert.equal(config.id, undefined);
   assert.equal(config.version, undefined);
@@ -323,6 +325,10 @@ test('each mistake is reported with the file and the key path', () => {
       { ...good, app: { theme: 'blue' } },
       /^app\.json: app\.theme: expected one of system, light, dark$/,
     ],
+    ...[0.5, -0.1, 'none', { top: 54, bottom: 54 }].map((overscan) => [
+      { ...good, app: { overscan } },
+      /^app\.json: app\.overscan: expected 'auto', a fraction from 0 to 0\.5/,
+    ]),
     [
       { ...good, displayName: ' ' },
       /^app\.json: displayName: expected a non-empty string$/,

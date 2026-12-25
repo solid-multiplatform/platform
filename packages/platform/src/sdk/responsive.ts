@@ -1,5 +1,6 @@
 import { createMemo, createRoot, type Accessor } from 'solid-js';
-import { windowSize } from './viewport.js';
+import { useCapabilities } from './capabilities.js';
+import { isTelevision, windowSize } from './viewport.js';
 
 export type Breakpoint = 'compact' | 'medium' | 'expanded';
 
@@ -40,6 +41,23 @@ export const breakpoint: Accessor<Breakpoint> = () => windowClass();
 
 /** Alias for `breakpoint`, mirroring the other `use…` accessors. */
 export const useBreakpoint: Accessor<Breakpoint> = breakpoint;
+
+/**
+ * The platform's horizontal layout margin, in scene units: the space a
+ * screen keeps between the safe area and its content on the left and right.
+ * 0 on a TV, where the safe area (the overscan floor) is the margin, as on
+ * tvOS and Android TV. iOS: 16 at compact width and 20 wider (UIKit's
+ * system minimum layout margins). Android, the web and desktop: 16 at
+ * compact width and 24 wider (Material's window margins). Never vertical:
+ * neither platform has a top or bottom margin. Reactive; `Screen` pads by it
+ * unless given a `padding`.
+ */
+export function layoutMargin(): number {
+  const target = useCapabilities().target;
+  if (isTelevision(target)) return 0;
+  if (breakpoint() === 'compact') return 16;
+  return target === 'ios' ? 20 : 24;
+}
 
 export type ResponsiveValue<T> =
   | T

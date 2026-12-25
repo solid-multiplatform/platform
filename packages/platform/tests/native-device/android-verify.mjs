@@ -188,7 +188,8 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
   /**
    * The TV scene's viewport: its 1920x1080 design at the display's pixels per
    * unit, and on each edge the inset of the visible system-bar sources the
-   * system reports, in scene units. Nothing else may reserve room on a TV.
+   * system reports, in scene units, with the overscan floor under the safe
+   * area. Nothing else may reserve room on a TV.
    */
   const tvViewport = async () => {
     const sizes = [
@@ -218,12 +219,18 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
     );
     expect(near(v.scale, scale, 1e-6), `scale ${v.scale}, display ${scale}`);
     for (const edge of Object.keys(px)) {
-      const expected = px[edge] / scale;
-      // What the TV measures is also its overscan kind.
-      for (const kind of ['safeArea', 'systemBars', 'overscan'])
+      const measured = px[edge] / scale;
+      // What the TV measures is also its overscan kind, which is never less
+      // than the SDK's floor: 5% of the 1920x1080 scene on each edge.
+      const floor = edge === 'top' || edge === 'bottom' ? 54 : 96;
+      for (const [kind, expected] of [
+        ['systemBars', measured],
+        ['overscan', Math.max(measured, floor)],
+        ['safeArea', Math.max(measured, floor)],
+      ])
         expect(
           near(v.insets[kind][edge], expected, 0.5),
-          `${kind}.${edge} ${v.insets[kind][edge]}, the window reports ${expected}`,
+          `${kind}.${edge} ${v.insets[kind][edge]}, expected ${expected} (the window reports ${measured})`,
         );
       expect(v.insets.ime[edge] === 0, `ime.${edge} ${v.insets.ime[edge]}`);
     }

@@ -31,7 +31,7 @@ const known = new Set([
   'tizen',
   'webos',
 ]);
-const appKeys = ['fonts', 'designSize', 'theme'];
+const appKeys = ['fonts', 'designSize', 'theme', 'overscan'];
 const tizenKeys = ['packageId', 'access', 'privileges', 'minVersion'];
 const webosKeys = ['vendor', 'minVersion'];
 // A Tizen access origin: scheme://host[:port], where `*.` before the host
@@ -369,9 +369,33 @@ export function validateConfig(raw, source = 'config', allowed = available) {
   }
   if (app.theme !== undefined && !themes.includes(app.theme))
     fail('app.theme', 'expected one of ' + themes.join(', '));
+  if (app.overscan !== undefined) {
+    const value = app.overscan;
+    const edges = ['bottom', 'left', 'right', 'top'];
+    const amount = (/** @type {unknown} */ n) =>
+      typeof n === 'number' && Number.isFinite(n) && n >= 0;
+    if (
+      value !== 'auto' &&
+      !(amount(value) && value < 0.5) &&
+      !(
+        isObject(value) &&
+        Object.keys(value).sort().join() === edges.join() &&
+        edges.every((edge) => amount(value[edge]))
+      )
+    )
+      fail(
+        'app.overscan',
+        "expected 'auto', a fraction from 0 to 0.5, or { top, right, bottom, left }",
+      );
+  }
 
   return {
-    app: { fonts: app.fonts, designSize: app.designSize, theme: app.theme },
+    app: {
+      fonts: app.fonts,
+      designSize: app.designSize,
+      theme: app.theme,
+      overscan: app.overscan,
+    },
     id: config.id,
     name: config.name,
     displayName: config.displayName,

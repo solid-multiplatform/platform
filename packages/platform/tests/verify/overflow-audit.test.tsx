@@ -582,13 +582,17 @@ v.describe('overflow audit: geometry', () => {
       const keys = [...reports].flatMap(([scope, report]) =>
         overflowKeys('wide-button', scope, report),
       );
-      // 1000 wide: cut off below 1000, and inside the landscape notch insets.
+      // 1000 wide: cut off below 1000, and inside the landscape notch insets
+      // and, at x 0, inside a TV's overscan floor.
       v.expect(keys).toEqual([
         'wide-button@phone-se:cut-off:target',
         'wide-button@phone:cut-off:target',
         'wide-button@phone-landscape:cut-off:target',
         'wide-button@phone-landscape:unsafe:target',
         'wide-button@tablet:cut-off:target',
+        'wide-button@tv-720:unsafe:target',
+        'wide-button@tv-1080:unsafe:target',
+        'wide-button@tv-4k:unsafe:target',
       ]);
       v.expect(rootNode.children.length).toBe(before);
     },

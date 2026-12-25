@@ -76,6 +76,17 @@ export interface AppConfig {
   designSize?: { width: number; height: number };
   /** `system` (the default) follows the device's light or dark appearance. */
   theme?: 'system' | 'light' | 'dark';
+  /**
+   * The room kept clear at each edge of a TV picture, which the set may
+   * crop. `auto` (the default) is 5% of the screen per edge on every TV but
+   * Apple TV, which measures its own; a fraction applies on every TV;
+   * `{ top, right, bottom, left }` is exact, in the screen's units; `0` turns
+   * it off. Phones, desktop windows and the web ignore it.
+   */
+  overscan?:
+    | 'auto'
+    | number
+    | { top: number; right: number; bottom: number; left: number };
 }
 
 /**

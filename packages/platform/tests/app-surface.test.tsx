@@ -33,7 +33,8 @@ import { HostScope } from '../src/app/context.js';
 import { createScenePointer } from '../src/sdk/input.js';
 import { installServices } from '../src/sdk/registry.js';
 import { sceneSemantics } from '../src/sdk/semantics.js';
-import { updateViewport, zeroInsets } from '../src/sdk/viewport.js';
+import { setCapabilities } from '../src/sdk/capabilities.js';
+import { insets, updateViewport, zeroInsets } from '../src/sdk/viewport.js';
 import { KeyTarget } from './contract-focus-helpers.js';
 import { renderer } from './setup.js';
 
@@ -85,6 +86,7 @@ async function press(key: string) {
 v.afterEach(() => {
   dispose?.();
   dispose = undefined;
+  setCapabilities('web');
   resize(1920, 1080);
 });
 
@@ -242,13 +244,64 @@ v.describe('Screen', () => {
   });
 
   v.test('takes the design size from the project settings', async () => {
+    setCapabilities('android-tv');
     resize(960, 540);
     await mount(() => <Screen ref={column} />, {}, {
       designSize: { width: 1920, height: 1080 },
     });
     v.expect(column.scale).toBe(0.5);
-    // The default padding, in design units.
-    v.expect(column.width).toBe(1920 - 2 * 32);
+    // A TV pads by nothing but the 5% overscan floor: 48 by 27 of the
+    // 960 by 540 window, 96 by 54 in design units.
+    v.expect([column.width, column.height]).toEqual([
+      1920 - 2 * 96,
+      1080 - 2 * 54,
+    ]);
+  });
+
+  v.test('takes the overscan floor from the project settings', async () => {
+    setCapabilities('roku');
+    let child!: lng.ElementNode;
+    await mount(
+      () => (
+        <Screen>
+          <view ref={child} width={10} height={10} />
+        </Screen>
+      ),
+      {},
+      { overscan: 0 },
+    );
+    v.expect([child.lng.absX, child.lng.absY]).toEqual([0, 0]);
+    dispose!();
+    dispose = undefined;
+    // The setting is the app's: unmounting it puts the default back.
+    v.expect(insets('overscan')).toEqual({
+      top: 54,
+      right: 96,
+      bottom: 54,
+      left: 96,
+    });
+    await mount(
+      () => (
+        <Screen>
+          <view ref={child} width={10} height={10} />
+        </Screen>
+      ),
+      {},
+      { overscan: 0.1 },
+    );
+    v.expect([child.lng.absX, child.lng.absY]).toEqual([192, 108]);
+  });
+
+  v.test('pads a phone screen by the platform margin at the sides only', async () => {
+    setCapabilities('android');
+    resize(400, 800, { top: 24, right: 0, bottom: 48, left: 0 });
+    await mount(() => <Screen ref={column} />, {}, {}, 'android');
+    v.expect([column.x, column.y, column.width, column.height]).toEqual([
+      16,
+      24,
+      400 - 32,
+      800 - 24 - 48,
+    ]);
   });
 });
 

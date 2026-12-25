@@ -34,11 +34,13 @@ export {
   insets,
   keyboard,
   keyboardAnimation,
+  setOverscan,
   windowSize,
   type InsetGroup,
   type InsetKind,
   type Insets,
   type KeyboardAnimation,
+  type OverscanSetting,
   type WindowSize,
 } from './sdk/viewport.js';
 export {
@@ -49,6 +51,10 @@ export {
   type InsetEnvironment,
   type InsetScopeProps,
 } from './sdk/insets.js';
+export {
+  excludeSystemGestures,
+  type SystemGesturesPort,
+} from './sdk/systemGestures.js';
 export * from './sdk/form.js';
 export * from './sdk/cursor.js';
 export * from './sdk/data.js';
