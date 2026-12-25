@@ -25,7 +25,9 @@ secondary click. Nodes opt in with props:
 | `onPointerEnter` / `onPointerLeave` | The pointer crosses the node's box; each fires once per crossing                                      |
 | `onPointerContext`                  | A secondary click (right click, Control-click, a trackpad's secondary click) on the node or inside it |
 | `cursorStyle`                       | While the node is hovered, the host shows this cursor                                                 |
-| `onPointerDrag` / `onPointerScroll` | As before; see [useMouse](/primitives/useMouse.md)                                                    |
+| `onPointerDrag` / `onPointerScroll` | As before; see [useMouse](/primitives/useMouse.md) and the routing rules below                        |
+| `dragAxis`                          | `'x'`, `'y'` or `'both'` (the default): the axis of the drags `onPointerDrag` takes                   |
+| `pointerPressDelay`                 | Milliseconds a touch or pen press inside the node waits before it shows `$pressed`                    |
 | `onPointerDownCapture`              | Every press on the node or inside it, before anything else, outermost first; `true` catches the press |
 | `onPointerUpCapture`                | A caught press ended (lifted, cancelled, or its drag ended)                                           |
 
@@ -106,8 +108,30 @@ smoothing animation of its own, so a trackpad keeps its native feel
 whole item slots. Their scroll model follows the selected row, so a wheel
 step moves the selection by a row, like Up/Down; the accumulator keeps small
 trackpad deltas from losing their fraction. At either end the wheel is passed
-to the containing list. PageUp/PageDown move by the number of rows the list
+to the containing list once the list's wheel gesture is over (see below).
+PageUp/PageDown move by the number of rows the list
 shows. A list with `scroll="none"` leaves the wheel to its ancestors.
+
+A `Row` or `Column` with `scroll="touch"` moves its content by the wheel's
+delta on its own axis (a `Row` takes `deltaX`, a `Column` `deltaY`). With no
+delta on that axis, or at its edge in the delta's direction, it passes the
+wheel on, so a vertical wheel over a horizontal rail scrolls the page around
+it.
+
+A wheel gesture stays with the node that took its first event: later events
+go only to it, even at its edge, until 1500 ms pass without a wheel event it
+could use (one its handler did not return `false` from), or the pointer
+leaves it. This is Firefox's wheel transaction
+(`mousewheel.transaction.timeout`): an event the node cannot scroll with does
+not extend it. A trackpad's momentum therefore does not jump to the list
+around the one it was scrolling, and a wheel that keeps turning at a list's
+end passes on to the list around it 1500 ms after the list last moved. This
+is a comparison of event times, not a timer.
+
+A wheel that nothing takes steps focus up or down, as the arrow keys would,
+only on a host whose inputs include a remote (the webOS Magic Remote). On a
+browser or desktop window it is returned to the host, so a wheel at the end
+of a page does not move focus.
 
 ## Tooltips
 
@@ -148,7 +172,25 @@ and [Designing for macOS](https://developer.apple.com/design/human-interface-gui
 
 ## Drag and drop
 
-A press that leaves the tap slop starts the nearest `onPointerDrag` around it.
+The scene pointer alone decides who takes a drag. A press that leaves the
+tap slop (8 units, AOSP `TOUCH_SLOP`) has moved along one axis, the larger of
+its two displacements (a tie is horizontal). The drag goes to the nearest
+node around the press with `onPointerDrag` whose `dragAxis` is that axis or
+`'both'`, and stays with it until the press ends. A swipe row
+(`createSwipeActions`, `dragAxis: 'x'`) inside a vertical list therefore
+swipes on a horizontal drag and lets the list scroll on a vertical one:
+
+```tsx
+const swipe = createSwipeActions({ onAction });
+<view dragAxis={swipe.dragAxis} onPointerDrag={swipe.drag} />;
+```
+
+A handler may decline a drag by returning `false` from its `start` phase: the
+next node out on the same axis is asked. With none, the press stays a press
+and is still a tap if it lifts over the node it started on. A tap on a node
+that can only be dragged (it has `onPointerDrag` and nothing to activate)
+does nothing.
+
 While a drag is active, Escape cancels it (the listener exists only for that
 window) and the `cancel` phase reaches the handler. A drag does not also
 click. Drag images, drop destinations and spring loading are not implemented
@@ -156,6 +198,20 @@ yet; see
 [Drag and drop](https://developer.apple.com/design/human-interface-guidelines/drag-and-drop).
 Text selection wins over an enclosing drag because `SelectableText` has its
 own `onPointerDrag`.
+
+`Row` and `Column` with `scroll="touch"` declare their axis, and do not drag
+with a mouse (`pointerType: 'mouse'`): desktop content views scroll with the
+wheel, the keys and scroll bars, not by dragging their content. A host that
+does not say what its pointer is counts as touch.
+
+A touch or pen press inside a scroller does not show `$pressed` at once,
+because it may be the start of a scroll. The press shows it after the
+largest `pointerPressDelay` around it (150 ms on `Row` and `Column` with
+`scroll="touch"`, after UIScrollView's `delaysContentTouches`; Android waits
+`TAP_TIMEOUT`, 100 ms). A drag or a cancel before then never shows it; a tap
+that lifts sooner shows it for 64 ms (AOSP `PRESSED_STATE_DURATION`) and
+activates as usual. A mouse press shows it at once. The timer exists only
+while the press is down, or for those 64 ms.
 
 On a touch host several fingers can be down at once. A node's drag belongs to
 the finger that started it:
@@ -169,9 +225,9 @@ the finger that started it:
 - While a node is being dragged, a tap or a hold on it, or on anything inside
   it, does nothing: the content is moving under that finger. A tap anywhere
   else still clicks.
-- `Row` and `Column` with `scroll="touch"` apply the same rule to the
-  scroller a drag is routed to: two rails in one page, both dragged along the
-  page, move the page with the first finger only.
+- `Row` and `Column` with `scroll="touch"` are drag targets like any other:
+  two rails in one page, both dragged along the page, move the page with the
+  first finger only.
 
 A press on content that is still moving (a fling, a bounce, a snap) catches
 it, as on iOS and Android: `Row` and `Column` with `scroll="touch"` stop where
