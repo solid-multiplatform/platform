@@ -244,6 +244,10 @@ if (!tv) {
   const trip = results.keyboardTrip;
   if (!trip)
     failures.push('no keyboard round trip recorded: ' + results.keyboard);
+  // The probe's own check threw (no editor, a dispose that failed): never
+  // excused by a hardware keyboard.
+  else if (!passed('keyboard'))
+    failures.push('keyboard round trip failed: ' + results.keyboard);
   else if (!(trip.height > 0)) {
     if (trip.hardwareKeyboard === true)
       warn(

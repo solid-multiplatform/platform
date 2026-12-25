@@ -106,9 +106,11 @@ function phoneInsets() {
       systemBars: edges(54, 0, 34, 0),
       safeArea: edges(62, 0, 34, 0),
     },
+    // UIKit keeps both sides clear in landscape, whichever holds the housing
+    // (ios-insets.mjs: the cutout's sides are the safe area's).
     landscapeInsets: {
       safeArea: edges(0, 62, 21, 62),
-      displayCutout: edges(0, 0, 0, 62),
+      displayCutout: edges(0, 62, 0, 62),
     },
     keyboard: '336 pt over 250 ms, 0 after dismissKeyboard(), 1 blur',
     keyboardTrip: {
@@ -211,6 +213,47 @@ test('ios fails on a keyboard that did not rise, rose unanimated, or stayed up',
     none.out,
     /no keyboard round trip recorded: fail: Error: no editor/,
   );
+});
+
+test('ios fails a keyboard check that threw, hardware keyboard or not', () => {
+  for (const hardwareKeyboard of [true, false, undefined]) {
+    const report = passing('ios');
+    report.keyboard =
+      "fail: TypeError: undefined is not an object (evaluating 'host.text.createEditor')";
+    report.keyboardTrip = { hardwareKeyboard };
+    const { passed, out } = run('ios', report);
+    assert.equal(passed, false, out);
+    assert.match(out, /keyboard round trip failed: fail: TypeError/);
+    assert.doesNotMatch(out, /keyboard UNVERIFIED/);
+  }
+});
+
+test('ios holds only the Dynamic Island models to the island safe area', () => {
+  // A notch-less safe area: passes, unverified, on a model without the
+  // island, and fails on one with it.
+  const short = edges(20, 0, 0, 0);
+  for (const [name, island] of [
+    ['iPhone 14', false],
+    ['iPhone 14 Plus', false],
+    ['iPhone 16e', false],
+    ['iPhone SE (3rd generation)', false],
+    ['iPhone 14 Pro', true],
+    ['iPhone 14 Pro Max', true],
+    ['iPhone 15', true],
+    ['iPhone 15 Plus', true],
+    ['iPhone 16 Pro Max', true],
+    ['iPhone 17', true],
+    ['iPhone Air', true],
+  ]) {
+    const report = passing('ios');
+    report.device = { name };
+    report.insets.statusBars = edges(20, 0, 0, 0);
+    report.insets.safeArea = short;
+    const { passed, out } = run('ios', report);
+    assert.equal(passed, !island, name + ': ' + out);
+    if (island) assert.match(out, /expected top >= 47 and bottom 34/);
+    else assert.match(out, /Dynamic Island safe area UNVERIFIED/);
+  }
 });
 
 test('ios leaves the keyboard unverified when a hardware keyboard kept it down', () => {

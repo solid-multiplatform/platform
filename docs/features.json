@@ -1511,7 +1511,7 @@
             },
             "ios": {
               "status": "preview",
-              "note": "`endEditing(true)` on the scene view's window. Fake-UIKit unit test: `tests/native/ios-viewport.test.mjs`. Not run on a simulator."
+              "note": "`endEditing(true)` on the scene view's window. Fake-UIKit unit test: `tests/native/ios-viewport.test.mjs`. `tests/native-device/apple-probe/check.mjs`, run by `tests/cli/apple-smoke.sh`, fails a phone simulator on which `dismissKeyboard()` leaves the keyboard up or the field editing; preview until CI has run it."
             }
           }
         },

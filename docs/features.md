@@ -283,7 +283,7 @@ Notes:
 - `orientation` (`src/sdk/device.ts`), ios: The probe only warns when the delegate hook is not live, so its check cannot fail.
 - `systemBars` (`src/sdk/device.ts`), tizen, webos, vizio: Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`).
 - `softKeyboard` (`src/sdk/keyboard.ts`), web, tizen, webos, vizio, ps4: `dismissKeyboard()` and a tap on a Screen's empty space blur the focused `input` or `textarea` (the scene's editor), which closes the browser's keyboard. Unit test with jsdom: `tests/contract-keyboard-avoidance.test.tsx`. Not run on a phone browser or a TV.
-- `softKeyboard` (`src/sdk/keyboard.ts`), ios: `endEditing(true)` on the scene view's window. Fake-UIKit unit test: `tests/native/ios-viewport.test.mjs`. Not run on a simulator.
+- `softKeyboard` (`src/sdk/keyboard.ts`), ios: `endEditing(true)` on the scene view's window. Fake-UIKit unit test: `tests/native/ios-viewport.test.mjs`. `tests/native-device/apple-probe/check.mjs`, run by `tests/cli/apple-smoke.sh`, fails a phone simulator on which `dismissKeyboard()` leaves the keyboard up or the field editing; preview until CI has run it.
 - `systemGestures` (`src/sdk/systemGestures.ts`), ios: An iOS app cannot take the home swipe from the system; deferring it (`preferredScreenEdgesDeferringSystemGestures`) is not exclusion.
 - `appReview` (`src/sdk/device.ts`), android: Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES`): written but not verified on a device; the phone probe reports it unavailable.
 - `locale` (`src/sdk/i18n.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.

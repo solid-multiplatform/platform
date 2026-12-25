@@ -383,6 +383,10 @@ export async function runServicesProbe(
     // status bar shown again. check.mjs holds them to the model.
     await check('insetsCheck', async () => {
       expect(await until(() => windowSize().width > 0, 5), 'no window size');
+      // The bar the systemBars check hid and showed again reaches the scene
+      // with the next layout: read once it has, or after 5 s whatever is
+      // there (check.mjs fails a 0).
+      await until(() => insets('statusBars').top > 0, 5);
       results.insets = Object.fromEntries(
         PHONE_INSETS.map((kind) => [kind, insets(kind)]),
       );

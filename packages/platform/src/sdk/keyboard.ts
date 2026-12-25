@@ -61,7 +61,7 @@ export function useKeyboard(): SoftKeyboard {
 /**
  * Hides the software keyboard and ends editing in the focused field, as
  * React Native's `Keyboard.dismiss()`. Does nothing on a host without the
- * `softKeyboard` service (TVs, desktop).
+ * `softKeyboard` service (Roku, Apple TV, desktop).
  */
 export function dismissKeyboard(): void {
   withService('softKeyboard', (port) => port.dismiss()).catch(() => {});

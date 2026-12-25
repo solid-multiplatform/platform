@@ -569,11 +569,16 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
     async softKeyboard() {
       const shown = () =>
         /\bmInputShown=true\b/.test(tryShell('dumpsys input_method'));
+      // The emulator has a hardware keyboard: the software one shows only
+      // with this setting, which a shared device keeps as it is.
+      const before = tryShell(
+        'settings get secure show_ime_with_hard_keyboard',
+      ).trim();
+      if (shared && before !== '1')
+        throw new Skipped(
+          'needs show_ime_with_hard_keyboard, not changed on a shared device',
+        );
       if (!shared) {
-        // The emulator has a hardware keyboard: show the software one too.
-        const before = tryShell(
-          'settings get secure show_ime_with_hard_keyboard',
-        ).trim();
         restoring('show_ime_with_hard_keyboard', () =>
           shell(
             before === 'null'

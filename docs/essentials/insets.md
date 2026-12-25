@@ -49,21 +49,40 @@ A container that keeps its content clear of an edge consumes that edge for every
 `useInsets()` reads what is left at a point of the tree: `safeArea()` (the edges no container above has applied, in local units) and `keyboardHandled()`. A container of your own that pads by `useInsets().safeArea()` wraps its children in `<InsetScope consume={['bottom']}>` so they see that edge as applied.
 
 ```tsx
-import { Screen } from '@solid-multiplatform/platform/app';
+import { Screen, Spacer } from '@solid-multiplatform/platform/app';
+import { useInsets, windowSize } from '@solid-multiplatform/platform';
 import { SafeArea } from '@solid-multiplatform/platform/primitives';
 
-// The tab bar runs under the home indicator; only its labels clear it.
+// The screen applies the top edge only, with no side margins: the tab bar
+// spans the window and takes the other edges itself.
 function Library() {
   return (
-    <Screen safeAreaEdges={['top', 'left', 'right']}>
+    <Screen safeAreaEdges={['top']} padding={0}>
       <Shelves />
-      <SafeArea edges={['bottom']} style={{ color: 0x101826ff }}>
-        <TabBar />
-      </SafeArea>
+      <Spacer />
+      <TabBar />
     </Screen>
   );
 }
+
+// The bar's colour runs under the home indicator and, in landscape, the
+// cutout; its tabs clear both.
+function TabBar() {
+  const { safeArea } = useInsets(); // the edges the screen left
+  return (
+    <SafeArea
+      edges={['left', 'right', 'bottom']}
+      width={windowSize().width}
+      height={49 + safeArea().bottom}
+      style={{ color: 0x101826ff }}
+    >
+      <Tabs height={49} />
+    </SafeArea>
+  );
+}
 ```
+
+A `SafeArea` is the window's size unless it is given `width` and `height`: inside a `Screen`, give it both.
 
 `contentRect({ edges, keyboard })` is the box a window-level surface (a sheet, a dialog) may draw in: the window less the safe area, and less the keyboard at the bottom when `keyboard` is true.
 
@@ -71,13 +90,14 @@ function Library() {
 
 `keyboard()` is `{ height, animation? }`: the height the keyboard covers at the bottom of the window once its current animation ends, and the host's animation of that change (`duration` in milliseconds, `easing`, `startedAt`). The host publishes it once per change, at the start of the animation, never per frame. `keyboardAnimation()` returns what is left of the animation that is running now, or `undefined`. `useKeyboard()` wraps both as `visible()`, `height()` and `animation()`.
 
-| Host           | Where the keyboard comes from                                                                         | Its timing                                                                                           |
-| -------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Android phone  | `WindowInsetsAnimationCompat`: the end state the system dispatches, published at `onStart`            | the system's duration times the animator duration scale (none when animations are off) and its curve |
-| iOS            | `UIKeyboardWillChangeFrameNotification`: the end frame in the screen's coordinates; a docked keyboard | UIKit's duration and curve; a floating or undocked iPad keyboard covers nothing                      |
-| Web (Chromium) | the VirtualKeyboard API (`overlaysContent` set from script, `geometrychange`)                         | 285 ms, `cubic-bezier(0.2, 0, 0, 1)`                                                                 |
-| Web (others)   | `visualViewport`, at any zoom                                                                         | none: the browser reports after the keyboard has moved                                               |
-| TVs, desktop   | none: `keyboard().height` stays 0                                                                     |                                                                                                      |
+| Host               | Where the keyboard comes from                                                                         | Its timing                                                                                           |
+| ------------------ | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Android phone      | `WindowInsetsAnimationCompat`: the end state the system dispatches, published at `onStart`            | the system's duration times the animator duration scale (none when animations are off) and its curve |
+| iOS                | `UIKeyboardWillChangeFrameNotification`: the end frame in the screen's coordinates; a docked keyboard | UIKit's duration and curve; a floating or undocked iPad keyboard covers nothing                      |
+| Web (Chromium)     | the VirtualKeyboard API (`overlaysContent` set from script, `geometrychange`)                         | 285 ms, `cubic-bezier(0.2, 0, 0, 1)`                                                                 |
+| Web (others)       | `visualViewport`, at any zoom                                                                         | none: the browser reports after the keyboard has moved                                               |
+| Browser TVs        | the web host's, as above: whatever the TV's browser reports (not measured on a TV)                    |                                                                                                      |
+| Other TVs, desktop | none: `keyboard().height` stays 0 (Android TV's keyboard covers the window without an inset)          |                                                                                                      |
 
 ### Keeping the focused field visible
 
@@ -88,7 +108,7 @@ A `Screen` keeps the focused element above the keyboard, as Android's `adjustPan
 ### Dismissing the keyboard
 
 - **A tap outside.** While the keyboard is up, a tap on a `Screen`'s empty space, its margins or its safe area dismisses it on hosts with touch (`dismissKeyboardOnTap`, React Native's `keyboardShouldPersistTaps="never"`). A tap on a control still reaches the control, and a tap on another field moves editing there.
-- **In code.** `dismissKeyboard()` ends editing in the focused field and hides the keyboard, as React Native's `Keyboard.dismiss()`: Android hides the IME and clears the native field's focus, iOS calls `endEditing(true)` on the window, the web blurs the page's input. It does nothing on TVs and desktop.
+- **In code.** `dismissKeyboard()` ends editing in the focused field and hides the keyboard, as React Native's `Keyboard.dismiss()`: Android hides the IME and clears the native field's focus, iOS calls `endEditing(true)` on the window, the web and the browser TVs blur the page's input. Android TV puts its on-screen keyboard down the same way as a phone. It does nothing on Roku, Apple TV and desktop.
 - **Return.** A field with `blurOnSubmit` ends editing when Return submits.
 
 A drag on a scroller does not dismiss the keyboard yet.
@@ -105,14 +125,15 @@ On Roku, Tizen, webOS, Vizio, PS4 and Android TV, `insets('overscan')` is never 
 
 ## What each target reports
 
-| Target                         | Safe area                                  | Kinds                                                                                           | Keyboard                            | `dismissKeyboard()` |
-| ------------------------------ | ------------------------------------------ | ----------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------- |
-| Android phone                  | the system bars and the cutout             | each from `WindowInsetsCompat.Type`, in every rotation and navigation mode                      | animated (see above)                | yes                 |
-| iOS                            | UIKit's safe area                          | derived: the status bar, the home indicator, the sensor housing, gestures at the top and bottom | animated                            | yes                 |
-| Web                            | `env(safe-area-inset-*)`                   | not separated: zero                                                                             | VirtualKeyboard or `visualViewport` | yes                 |
-| Android TV                     | what the TV reports, at least the 5% floor | `overscan`                                                                                      | none                                | no                  |
-| Apple TV                       | tvOS's safe area                           | `overscan`                                                                                      | none                                | no                  |
-| Roku, Tizen, webOS, Vizio, PS4 | the 5% floor                               | `overscan`                                                                                      | none                                | no                  |
-| Desktop                        | the scene's own title bar, at the top      | `captionBar`                                                                                    | none                                | no                  |
+| Target                   | Safe area                                  | Kinds                                                                                           | Keyboard                            | `dismissKeyboard()` |
+| ------------------------ | ------------------------------------------ | ----------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------- |
+| Android phone            | the system bars and the cutout             | each from `WindowInsetsCompat.Type`, in every rotation and navigation mode                      | animated (see above)                | yes                 |
+| iOS                      | UIKit's safe area                          | derived: the status bar, the home indicator, the sensor housing, gestures at the top and bottom | animated                            | yes                 |
+| Web                      | `env(safe-area-inset-*)`                   | not separated: zero                                                                             | VirtualKeyboard or `visualViewport` | yes                 |
+| Android TV               | what the TV reports, at least the 5% floor | `overscan`                                                                                      | none                                | yes                 |
+| Apple TV                 | tvOS's safe area                           | `overscan`                                                                                      | none                                | no                  |
+| Tizen, webOS, Vizio, PS4 | the 5% floor                               | `overscan`                                                                                      | the web host's                      | yes                 |
+| Roku                     | the 5% floor                               | `overscan`                                                                                      | none                                | no                  |
+| Desktop                  | the scene's own title bar, at the top      | `captionBar`                                                                                    | none                                | no                  |
 
 Which of these is tested where is in the [feature matrix](/features.md): the `viewport-insets` and `keyboard-avoidance` rows.
