@@ -18,9 +18,9 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | ----------- | ----- |
 | tested      | 228   |
 | device      | 29    |
-| preview     | 579   |
+| preview     | 580   |
 | in progress | 12    |
-| no          | 504   |
+| no          | 503   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
@@ -29,7 +29,7 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `webos`           | 6      | 0      | 63      | 0           | 35  |
 | `vizio`           | 5      | 0      | 61      | 0           | 38  |
 | `ps4`             | 6      | 0      | 61      | 0           | 37  |
-| `roku`            | 7      | 18     | 25      | 0           | 54  |
+| `roku`            | 7      | 18     | 26      | 0           | 53  |
 | `android`         | 44     | 6      | 34      | 0           | 20  |
 | `android-tv`      | 27     | 5      | 35      | 0           | 37  |
 | `ios`             | 31     | 0      | 41      | 0           | 32  |
@@ -74,7 +74,7 @@ Notes:
 | Markdown and agent chat (`Markdown`, `ChatMessage`, `@solid-multiplatform/platform/markdown`)                                       | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Screen history with keyed focus restore (`createScreenHistory`)                                                                     | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | tested        | preview         | preview       |
 | Desktop window chrome (`<TitleBar>`, `desktop.titleBar`)                                                                            | no      | no      | no      | no      | no      | no      | no      | no         | no      | no       | preview       | preview         | preview       |
-| Accessibility semantics (`src/sdk/semantics.ts`)                                                                                    | tested  | no      | no      | no      | no      | no      | device  | no         | tested  | no       | tested        | no              | no            |
+| Accessibility semantics (`src/sdk/semantics.ts`)                                                                                    | tested  | no      | no      | no      | no      | preview | device  | no         | tested  | no       | tested        | no              | no            |
 | Framework icons (`IconImage`, `CloseIcon`, `ChevronIcon`)                                                                           | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Shapes, borders, gradients and shadows                                                                                              | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Animation (`animateProp`, transitions)                                                                                              | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
@@ -129,6 +129,7 @@ Notes:
 - Desktop window chrome (`<TitleBar>`, `desktop.titleBar`), desktop-linux: `packages/host-desktop/tests/chrome/run.mjs` drives it in a borderless window under Openbox in Xvfb (drags, every edge and corner resizes, controls keep their presses, close, insets, the native fallbacks, and an idle run with no timers or frames once settled). CI runs it only as a `continue-on-error` step of `desktop-runtime.yml: linux`, and the host suite skips it there, so a failure does not block a merge.
 - Desktop window chrome (`<TitleBar>`, `desktop.titleBar`), desktop-windows: The hit test maps to `HTCAPTION`/`HT*`, so the OS owns move, resize, snap and the title-bar double-click. Built in CI; no CI job opens a window there, and DWM snap/multi-monitor DPI/RDP are unverified.
 - Desktop window chrome (`<TitleBar>`, `desktop.titleBar`), desktop-macos: SDL on Cocoa ignores the `RESIZE_*` hit-test results and a borderless window has no traffic lights: a borderless custom mode runs but is untested, and real macOS chrome waits for an AppKit phase (see handoff/title-bar-design.md).
+- Accessibility semantics (`src/sdk/semantics.ts`), roku: Audio Guide speaks the focused control (name, role, states, value), the dialog it is in and live regions through the firmware's AudioGuide (`hosts/roku/semantics.ts`); `tests/host-roku/semantics.test.ts` and `tests/host/roku-semantics-anchor.test.tsx` (test.yml: unit) run it on a faked firmware. The host asks TextToSpeech once as the app starts: Audio Guide turned on later takes effect at the next launch. No list position ('3 of 20'), and the words are English. Not heard on a TV.
 - Accessibility semantics (`src/sdk/semantics.ts`), desktop-windows, desktop-macos: No accessibility adapter is implemented for these systems: the runtime builds and runs its headless tests, but `__solid.a11y` is absent.
 - Framework icons (`IconImage`, `CloseIcon`, `ChevronIcon`), tizen: `tests/cli/projects-smoke.sh` (test.yml: projects) asserts the icons in the Tizen build, which is driven in desktop Chromium; the drawing is the web backend tested on `web`. No TV hardware.
 - Framework icons (`IconImage`, `CloseIcon`, `ChevronIcon`), webos, vizio, ps4, android, android-tv, ios, apple-tv, desktop-windows, desktop-macos: Every build stages the framework set beside the fonts, and `tests/cli/unit/icons.test.mjs` (test.yml: unit) asserts the staged files for each target in Node; no test draws an icon on this target, and no icon has been seen on a physical device.
