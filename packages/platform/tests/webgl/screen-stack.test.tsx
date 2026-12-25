@@ -4,7 +4,11 @@
 // frame is drawn once they have settled.
 import { onCleanup } from 'solid-js';
 import { afterEach, expect, test, vi } from 'vitest';
-import type { ElementNode } from '@solid-multiplatform/platform';
+import type { RendererMain } from '@solid-multiplatform/renderer';
+import {
+  createRenderer,
+  type ElementNode,
+} from '@solid-multiplatform/platform';
 import {
   createScreenHistory,
   HostScope,
@@ -23,7 +27,6 @@ import {
   setCapabilities,
   type PlatformTarget,
 } from '../../src/sdk/capabilities';
-import { frameCount, render, renderer, settle } from './setup';
 
 const W = 1920;
 /** Each screen's colour: its red says which one a pixel shows. */
@@ -33,7 +36,29 @@ const COLORS: Record<string, number> = {
   '/c': 0x2040ffff,
 };
 
-const canvas = document.querySelector('canvas')!;
+// A renderer of its own, not setup.ts's: the scene keeps its size and is drawn
+// at a quarter of it. Every frame here covers the window twice and is read
+// back, which at full size held up the timed tests of other files, whose tabs
+// share the software GPU.
+const container = document.createElement('div');
+document.body.appendChild(container);
+const created = createRenderer(
+  { appWidth: W, appHeight: 1080, devicePhysicalPixelRatio: 0.25 },
+  container,
+);
+const render = created.render;
+const renderer = created.renderer as RendererMain;
+let frameCount = 0;
+renderer.on('frameTick', () => void frameCount++);
+/** Waits until no frame is requested for two display frames in a row. */
+async function settle(): Promise<void> {
+  for (let quiet = 0; quiet < 2; ) {
+    await nextFrame();
+    quiet = renderer.frameRequested ? 0 : quiet + 1;
+  }
+}
+
+const canvas = renderer.canvas;
 const gl = (canvas.getContext('webgl2') ??
   canvas.getContext('webgl')) as WebGLRenderingContext;
 type Pixel = [number, number, number, number];
@@ -193,9 +218,9 @@ test.each(['ios', 'android', 'roku', 'desktop'] as const)(
       // The last frame shows that screen alone, edge to edge.
       for (const [r, g, b, a] of played.at(-1)!.row)
         expect(((r << 24) | (g << 16) | (b << 8) | a) >>> 0).toBe(COLORS[path]);
-      const frames = frameCount();
+      const frames = frameCount;
       await new Promise<void>((resolve) => setTimeout(resolve, 100));
-      expect(frameCount()).toBe(frames);
+      expect(frameCount).toBe(frames);
     }
   },
 );
@@ -212,8 +237,8 @@ test('ios: the pushed screen is over the one it dims, the popped one stays over'
       // The edge between them, away from the columns it could land on.
       row.forEach(([r, g], i) => {
         const x = i * 96;
-        if (x >= b.x + 4) expect([r, g]).toEqual([0x20, 0xc0]);
-        else if (x < b.x - 4) {
+        if (x >= b.x + 8) expect([r, g]).toEqual([0x20, 0xc0]);
+        else if (x < b.x - 8) {
           seen++;
           // '/a' behind it, darker by the dim.
           expect(g).toBeLessThanOrEqual(0x40);
@@ -273,8 +298,8 @@ test.each(['ios', 'android', 'roku'] as const)(
     expect(s.layers()).toEqual([
       { path: '/c', x: 0, alpha: 1, dim: undefined },
     ]);
-    const frames = frameCount();
+    const frames = frameCount;
     await new Promise<void>((resolve) => setTimeout(resolve, 100));
-    expect(frameCount()).toBe(frames);
+    expect(frameCount).toBe(frames);
   },
 );
