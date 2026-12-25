@@ -16,7 +16,10 @@
  *   (a target that crosses the safe area edge to edge, a barrier or a sheet,
  *   is judged by what it holds);
  * - `text-overflow`: a bounded text's measured lines are wider (or, with
- *   `contain: 'both'`, taller) than its box.
+ *   `contain: 'both'`, taller) than its box;
+ * - `small-target`: a drawn pointer target is narrower or shorter than
+ *   `minTarget` (44 pt on iOS, 48 dp on Android). Only when `minTarget` is
+ *   given: the platform's minimum is the caller's to name.
  *
  * One depth-first walk over `ElementNode` children carries each node's world
  * transform (translate by the mount, then rotate and scale about the pivot,
@@ -40,7 +43,12 @@ import { getRenderer } from './lightningInit.js';
 import { isPointerTarget } from '../sdk/input.js';
 import { viewport as currentViewport } from '../sdk/viewport.js';
 
-export type OverflowRule = 'cut-off' | 'spill' | 'unsafe' | 'text-overflow';
+export type OverflowRule =
+  | 'cut-off'
+  | 'spill'
+  | 'unsafe'
+  | 'text-overflow'
+  | 'small-target';
 
 export interface Edges {
   top: number;
@@ -63,9 +71,15 @@ export interface OverflowFinding {
   label: string;
   /** The node's axis-aligned box in root coordinates (its ink for `text-overflow`). */
   rect: Rect;
-  /** What it had to stay inside. An unbounded (scroll) axis is infinite. */
+  /**
+   * What it had to stay inside. An unbounded (scroll) axis is infinite. For
+   * `small-target`, the least box it had to fill, centred on it.
+   */
   bounds: Rect;
-  /** How far it escapes on each edge, rounded, never negative. */
+  /**
+   * How far it escapes on each edge, rounded, never negative. For
+   * `small-target`, how far the least box reaches past it on each edge.
+   */
   by: Edges;
   /** The largest of `by`. */
   max: number;
@@ -78,7 +92,12 @@ export interface OverflowAuditOptions {
   safe?: Edges;
   /** Escapes smaller than this are ignored, in scene units. Default 1. */
   tolerance?: number;
-  /** Turn rules on or off. Default: all on. */
+  /**
+   * The least width and height of a pointer target, in scene units (44 on
+   * iOS, 48 on Android). Default none: `small-target` runs only when given.
+   */
+  minTarget?: number;
+  /** Turn rules on or off. Default: all on (`small-target` needs `minTarget`). */
   rules?: Partial<Record<OverflowRule, boolean>>;
 }
 
@@ -110,6 +129,8 @@ let ruleCutOff = true;
 let ruleSpill = true;
 let ruleUnsafe = true;
 let ruleText = true;
+/** `small-target`'s minimum; 0 turns the rule off. */
+let minTarget = 0;
 let safeL = 0;
 let safeT = 0;
 let safeR = 0;
@@ -462,7 +483,7 @@ function labelOf(node: ElementNode, kind: string): string {
 
 /**
  * Records a finding: `[x0, y0, x1, y1]` is what escaped (the box, or its
- * drawn part) and `[l, t, r, b]` what it had to stay inside.
+ * drawn part) and `[l, t, r, b]` what it had to stay inside. Returns it.
  */
 function report(
   rule: OverflowRule,
@@ -477,14 +498,14 @@ function report(
   t: number,
   r: number,
   b: number,
-): void {
+): OverflowFinding {
   const by: Edges = {
     top: Math.max(0, Math.round(t - y0)),
     right: Math.max(0, Math.round(x1 - r)),
     bottom: Math.max(0, Math.round(y1 - b)),
     left: Math.max(0, Math.round(l - x0)),
   };
-  findings.push({
+  const finding: OverflowFinding = {
     rule,
     node,
     path: pathOf(node, kind),
@@ -493,7 +514,9 @@ function report(
     bounds: rectOf(l, t, r, b),
     by,
     max: Math.max(by.top, by.right, by.bottom, by.left),
-  });
+  };
+  findings.push(finding);
+  return finding;
 }
 
 /**
@@ -561,6 +584,32 @@ function judge(node: ElementNode, level: number): void {
       safeR,
       safeB,
     );
+  }
+  if (
+    minTarget > 0 &&
+    isTarget &&
+    drawn &&
+    counts(minTarget - Math.min(rx1 - rx0, ry1 - ry0))
+  ) {
+    // The least box, centred on the target: by how much it reaches past it.
+    const padX = Math.max(0, (minTarget - (rx1 - rx0)) / 2);
+    const padY = Math.max(0, (minTarget - (ry1 - ry0)) / 2);
+    const box = rectOf(rx0, ry0, rx1, ry1);
+    const finding = report(
+      'small-target',
+      node,
+      kind,
+      box,
+      rx0 - padX,
+      ry0 - padY,
+      rx1 + padX,
+      ry1 + padY,
+      rx0,
+      ry0,
+      rx1,
+      ry1,
+    );
+    finding.bounds = rectOf(rx0 - padX, ry0 - padY, rx1 + padX, ry1 + padY);
   }
   if (ruleText && isText) judgeText(node, level);
 }
@@ -685,6 +734,10 @@ function configure(options: OverflowAuditOptions, dev: boolean): void {
   ruleSpill = rules?.spill !== false;
   ruleUnsafe = rules?.unsafe !== false;
   ruleText = rules?.['text-overflow'] !== false;
+  minTarget =
+    rules?.['small-target'] !== false
+      ? Math.max(0, num(options.minTarget, 0))
+      : 0;
   const view = options.viewport;
   const safe = options.safe ?? currentViewport().insets.safeArea;
   safeL = view.x + safe.left;
@@ -728,6 +781,7 @@ const VERBS: Record<OverflowRule, string> = {
   spill: 'spills out of its panel',
   unsafe: 'outside the safe area',
   'text-overflow': 'overflows its text box',
+  'small-target': 'is smaller than the minimum target',
 };
 
 /** One line for a finding: what, which rule, by how much, where. */

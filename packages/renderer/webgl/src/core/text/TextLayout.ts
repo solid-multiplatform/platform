@@ -1,11 +1,11 @@
-import { isProductionEnvironment } from '../../common/flags.js';
 import {
+  GLYPH_UNDRAWN,
   astralOf,
   isInvisible,
   measureRange,
   measureText,
   metricsAt,
-  warnMissingGlyph,
+  missingGlyph,
   type GlyphRecord,
   type NormalizedFontMetrics,
   type SdfFont,
@@ -618,7 +618,10 @@ function wrapRange<F>(
         // one with its first character.
         remainingLines = 0;
         truncated = true;
-        head = overflowSuffix.length > 0 ? overflowSuffix : cut[1].charAt(0);
+        head =
+          overflowSuffix.length > 0
+            ? overflowSuffix
+            : cut[1].substring(0, charAfter(cut[1], 0));
         headWidth =
           overflowSuffix.length > 0
             ? overflowWidth
@@ -864,6 +867,24 @@ export function breakAll<F>(
   return ['', 0, cut[1]];
 }
 
+/** Whether a surrogate pair starts at `i`. */
+function pairAt(text: string, i: number): boolean {
+  const hi = text.charCodeAt(i);
+  // NaN out of range: no pair.
+  const lo = text.charCodeAt(i + 1);
+  return hi >= 0xd800 && hi <= 0xdbff && lo >= 0xdc00 && lo <= 0xdfff;
+}
+
+/** Where the character that ends at `end` starts: a cut never splits a pair. */
+function charBefore(text: string, end: number): number {
+  return pairAt(text, end - 2) === true ? end - 2 : end - 1;
+}
+
+/** Where the character that starts at `start` ends. */
+function charAfter(text: string, start: number): number {
+  return pairAt(text, start) === true ? start + 2 : start + 1;
+}
+
 /**
  * End `currentLine` with the suffix, removing characters from its end
  * until both fit `maxWidth` (1.10 truncateLineEnd); only the suffix when
@@ -888,8 +909,12 @@ export function truncateLineEnd<F>(
   }
 
   let truncated = false;
-  for (let i = currentLine.length - 1; i > 0; i--) {
-    const char = currentLine.charAt(i);
+  for (
+    let end = currentLine.length, i = charBefore(currentLine, end);
+    i > 0;
+    end = i, i = charBefore(currentLine, end)
+  ) {
+    const char = currentLine.substring(i, end);
     const charWidth = measureText(char, font, letterSpacing);
     currentLineWidth -= charWidth;
     if (currentLineWidth + overflowWidth <= maxWidth) {
@@ -934,8 +959,12 @@ export function truncateWord<F>(
   const shouldStartFromBack = excessWidth < wordWidth / 2;
   if (shouldStartFromBack === false) {
     let currentWidth = wordWidth;
-    for (let i = word.length - 1; i > 0; i--) {
-      const char = word.charAt(i);
+    for (
+      let end = word.length, i = charBefore(word, end);
+      i > 0;
+      end = i, i = charBefore(word, end)
+    ) {
+      const char = word.substring(i, end);
       const charWidth = measureText(char, font, letterSpacing);
       currentWidth -= charWidth;
       if (currentWidth <= targetWidth) {
@@ -950,8 +979,9 @@ export function truncateWord<F>(
     return [overflowSuffix, word, overflowWidth];
   }
   let currentWidth = 0;
-  for (let i = 0; i < word.length; i++) {
-    const char = word.charAt(i);
+  for (let i = 0, end = 0; i < word.length; i = end) {
+    end = charAfter(word, i);
+    const char = word.substring(i, end);
     const charWidth = measureText(char, font, letterSpacing);
     if (currentWidth + charWidth > targetWidth) {
       const remainingWord = word.substring(i);
@@ -985,8 +1015,12 @@ export function splitWord<F>(
   const shouldStartFromBack = excessWidth < wordWidth / 2;
   if (shouldStartFromBack === false) {
     let currentWidth = wordWidth;
-    for (let i = word.length - 1; i > 0; i--) {
-      const char = word.charAt(i);
+    for (
+      let end = word.length, i = charBefore(word, end);
+      i > 0;
+      end = i, i = charBefore(word, end)
+    ) {
+      const char = word.substring(i, end);
       const charWidth = measureText(char, font, letterSpacing);
       currentWidth -= charWidth;
       if (currentWidth <= maxWidth) {
@@ -997,8 +1031,9 @@ export function splitWord<F>(
     return ['', word, 0];
   }
   let currentWidth = 0;
-  for (let i = 0; i < word.length; i++) {
-    const char = word.charAt(i);
+  for (let i = 0, end = 0; i < word.length; i = end) {
+    end = charAfter(word, i);
+    const char = word.substring(i, end);
     const charWidth = measureText(char, font, letterSpacing);
     if (currentWidth + charWidth > maxWidth) {
       const remainingWord = word.substring(i);
@@ -1060,6 +1095,20 @@ export interface TextLayout {
   readonly f32: Float32Array;
   readonly u32: Uint32Array;
   readonly glyphCount: number;
+  /**
+   * Each glyph's texture, by glyph: 0 for the font's atlas, else the glyph
+   * page it is on (GlyphRecord.texture), the glyphs of one texture together
+   * (groupByTexture). Null when every glyph is on the atlas: text in the
+   * atlas alone carries no array.
+   */
+  readonly textures: Int32Array | null;
+  /**
+   * A glyph the font lacks is still waiting for its turn to be drawn from
+   * a system font: it is blank here, its room kept, so only the ink is
+   * missing. Such a layout is never cached, and its node lays out again in
+   * a later frame (TextNodes).
+   */
+  readonly pending: boolean;
   /** Local ink-quad bounds in logical pixels, including glyph overhang and atlas padding. */
   readonly inkLeft: number;
   readonly inkTop: number;
@@ -1076,11 +1125,13 @@ export interface TextLayout {
 export const GLYPH_WORDS = 8;
 
 /**
- * How far a layout's painted ink leaves the box the block was placed in. The
- * ink bounds are the glyph quads' own rectangle (advance overhang and atlas
- * padding included); `boxX`/`boxY` are the block's offset in the box. A
- * tolerance of a pixel keeps ordinary side bearings, which sit a fraction of
- * a pixel past the last advance, from asking for a clip.
+ * Whether a layout's painted ink leaves the box the block was placed in. The
+ * ink bounds are the glyph quads' own rectangle, whose outer half distance
+ * range is the SDF's padding, blank: it does not count. (Counted, a 28 px
+ * title ending in a wide glyph asked for a clip, which keeps it from drawing
+ * in one op with its neighbours.) `boxX`/`boxY` are the block's offset in
+ * the box. A tolerance of a pixel keeps ordinary side bearings, which sit a
+ * fraction of a pixel past the last advance, from asking for a clip.
  */
 export function inkExceedsBox(
   layout: TextLayout,
@@ -1093,12 +1144,47 @@ export function inkExceedsBox(
   if (layout.glyphCount === 0) {
     return false;
   }
+  const slack = tolerance + layout.distanceRange * 0.5;
   return (
-    boxX + layout.inkLeft < -tolerance ||
-    boxY + layout.inkTop < -tolerance ||
-    boxX + layout.inkRight > boxW + tolerance ||
-    boxY + layout.inkBottom > boxH + tolerance
+    boxX + layout.inkLeft < -slack ||
+    boxY + layout.inkTop < -slack ||
+    boxX + layout.inkRight > boxW + slack ||
+    boxY + layout.inkBottom > boxH + slack
   );
+}
+
+/**
+ * Reorder the `n` glyphs in `f32` and `textures` so that each texture's are
+ * together, in the order the textures first come, each keeping its own
+ * order: a text then draws one op per texture, however its scripts mix and
+ * whichever pages its characters are on. They share one colour, so where
+ * two overlap the order does not show.
+ */
+function groupByTexture(
+  f32: Float32Array,
+  textures: Int32Array,
+  n: number,
+): void {
+  // Copies (TypedArray.prototype.slice is above the Chrome 38 floor).
+  const glyphs = new Float32Array(f32.subarray(0, n * GLYPH_WORDS));
+  const from = new Int32Array(textures.subarray(0, n));
+  const seen: number[] = [];
+  let k = 0;
+  for (let i = 0; i < n; i++) {
+    const texture = from[i]!;
+    if (seen.indexOf(texture) !== -1) {
+      continue;
+    }
+    seen.push(texture);
+    for (let j = i; j < n; j++) {
+      if (from[j] !== texture) {
+        continue;
+      }
+      const o = j * GLYPH_WORDS;
+      f32.set(glyphs.subarray(o, o + GLYPH_WORDS), k * GLYPH_WORDS);
+      textures[k++] = texture;
+    }
+  }
 }
 
 /**
@@ -1106,10 +1192,11 @@ export function inkExceedsBox(
  * mapTextLayout, each glyph placed at the line's offset and baseline, kerned
  * against the one before it, advanced by its width plus the letter spacing
  * (in design units); a zero width space or an invisible character draws
- * nothing, and a missing glyph the fallback. A glyph without area (the
- * space) advances and kerns as any other but stores no quad, where 1.10
- * drew it as an empty one. Empty text is a layout of no glyphs and no size
- * (1.10 skipped the layout).
+ * nothing, and a missing glyph what the font's glyph source draws for it
+ * (else the fallback). A glyph without area (the space) advances and kerns
+ * as any other but stores no quad, where 1.10 drew it as an empty one.
+ * Empty text is a layout of no glyphs and no size (1.10 skipped the
+ * layout).
  */
 export function layoutText(
   props: TextLayoutProps,
@@ -1124,6 +1211,8 @@ export function layoutText(
       f32: new Float32Array(empty),
       u32: new Uint32Array(empty),
       glyphCount: 0,
+      textures: null,
+      pending: false,
       inkLeft: 0, inkTop: 0, inkRight: 0, inkBottom: 0,
       width: 0,
       height: 0,
@@ -1131,6 +1220,11 @@ export function layoutText(
       lineHeight: 0,
       distanceRange: fontScale * data.distanceField.distanceRange,
     };
+  }
+  // Set by the source when a glyph in the loop below had to wait.
+  const source = font.glyphSource;
+  if (source !== null) {
+    source.incomplete = false;
   }
   const atlasBase = data.common.base;
   const letterSpacing = props.letterSpacing / fontScale;
@@ -1160,8 +1254,11 @@ export function layoutText(
   const f32 = new Float32Array(buffer);
   const u32 = new Uint32Array(buffer);
   const pages = font.pages;
-  const fallback = font.fallback;
   const kernAmounts = font.kernAmounts;
+  // While the font has no glyph but its atlas's, the loop reads no glyph's
+  // texture.
+  let sourced = font.hasSourceGlyphs;
+  let textures: Int32Array | null = null;
   let o = 0;
   let glyphCount = 0;
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
@@ -1194,13 +1291,14 @@ export function layoutText(
         glyph = pages[code >> 8]![code & 255]!;
       }
       if (glyph === null) {
-        if (isProductionEnvironment === false) {
-          warnMissingGlyph(font, code);
-        }
-        glyph = fallback;
+        glyph = missingGlyph(font, code);
         if (glyph === null) {
           continue;
         }
+        sourced = font.hasSourceGlyphs;
+      }
+      if (sourced === true && glyph.texture === GLYPH_UNDRAWN) {
+        glyph = source!.draw(font, code, glyph);
       }
       if (prev !== -1) {
         const row = glyph.kern;
@@ -1232,16 +1330,28 @@ export function layoutText(
       f32[o + 5] = glyph.v1;
       f32[o + 6] = glyph.u2;
       f32[o + 7] = glyph.v2;
+      if (sourced === true && glyph.texture !== 0) {
+        if (textures === null) {
+          // Zero-filled: the atlas, for the glyphs stored before this one.
+          textures = new Int32Array(maxGlyphs);
+        }
+        textures[glyphCount] = glyph.texture;
+      }
       o += GLYPH_WORDS;
       glyphCount++;
       x += glyph.xadvance + letterSpacing;
       prev = glyph.kernColumn;
     }
   }
+  if (textures !== null) {
+    groupByTexture(f32, textures, glyphCount);
+  }
   return {
     f32,
     u32,
     glyphCount,
+    textures,
+    pending: source !== null && source.incomplete === true,
     inkLeft: glyphCount ? left * fontScale : 0,
     inkTop: glyphCount ? top * fontScale : 0,
     inkRight: glyphCount ? right * fontScale : 0,

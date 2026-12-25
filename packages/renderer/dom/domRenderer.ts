@@ -2845,6 +2845,8 @@ export class DOMRendererMain implements IRendererMain {
       trim: false,
       intrinsicSize: false,
     },
+    // Text is DOM text: the browser's font fallback draws any glyph.
+    textFallback: true,
   };
 
   createShader(
