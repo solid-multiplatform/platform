@@ -870,7 +870,7 @@ v.describe('the wheel over touch scrollers', () => {
   );
 
   v.test(
-    "at the rail's end a horizontal wheel chains only after 1500 ms without wheel events",
+    "at the rail's end a horizontal wheel chains 1500 ms after the rail last moved, even while the wheel keeps turning",
     async () => {
       const m = await mount();
       await fakeTime();
@@ -884,11 +884,14 @@ v.describe('the wheel over touch scrollers', () => {
         v.expect(m.row.x).toBe(-1100);
         // At its end, in the same transaction: still the rail's.
         v.expect(wheel(100, 1_100)).toBe(true);
-        v.expect(wheel(100, 2_599)).toBe(true);
+        v.expect(wheel(100, 1_600)).toBe(true);
+        v.expect(wheel(100, 2_100)).toBe(true);
+        v.expect(wheel(100, 2_500)).toBe(true);
         v.expect(outer).not.toHaveBeenCalled();
-        // 1501 ms without wheel events: a new transaction, which the rail at
-        // its end and the vertical page pass on.
-        v.expect(wheel(100, 4_100)).toBe(true);
+        // 1501 ms after the rail last moved: a new transaction, which the
+        // rail at its end and the vertical page pass on, though the wheel
+        // never paused (the events at the rail's end did not extend it).
+        v.expect(wheel(100, 2_501)).toBe(true);
         v.expect(outer).toHaveBeenCalledTimes(1);
         v.expect(m.row.x).toBe(-1100);
         v.expect(m.column.y || 0).toBe(0);

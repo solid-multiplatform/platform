@@ -108,7 +108,8 @@ smoothing animation of its own, so a trackpad keeps its native feel
 whole item slots. Their scroll model follows the selected row, so a wheel
 step moves the selection by a row, like Up/Down; the accumulator keeps small
 trackpad deltas from losing their fraction. At either end the wheel is passed
-to the containing list. PageUp/PageDown move by the number of rows the list
+to the containing list once the list's wheel gesture is over (see below).
+PageUp/PageDown move by the number of rows the list
 shows. A list with `scroll="none"` leaves the wheel to its ancestors.
 
 A `Row` or `Column` with `scroll="touch"` moves its content by the wheel's
@@ -118,11 +119,14 @@ wheel on, so a vertical wheel over a horizontal rail scrolls the page around
 it.
 
 A wheel gesture stays with the node that took its first event: later events
-go only to it, even at its edge, until 1500 ms pass without a wheel event
-(Firefox's `mousewheel.transaction.timeout`) or the pointer leaves it. A
-trackpad's momentum therefore does not jump to the list around the one it
-was scrolling; the next gesture does chain. This is a comparison of event
-times, not a timer.
+go only to it, even at its edge, until 1500 ms pass without a wheel event it
+could use (one its handler did not return `false` from), or the pointer
+leaves it. This is Firefox's wheel transaction
+(`mousewheel.transaction.timeout`): an event the node cannot scroll with does
+not extend it. A trackpad's momentum therefore does not jump to the list
+around the one it was scrolling, and a wheel that keeps turning at a list's
+end passes on to the list around it 1500 ms after the list last moved. This
+is a comparison of event times, not a timer.
 
 A wheel that nothing takes steps focus up or down, as the arrow keys would,
 only on a host whose inputs include a remote (the webOS Magic Remote). On a

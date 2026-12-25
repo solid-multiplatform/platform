@@ -255,9 +255,10 @@ const WHEEL_STEP_MS = 250;
 const PRESSED_FLASH_MS = 64;
 /**
  * A wheel gesture stays with the node that took its first event until this
- * long passes without a wheel event: Firefox's
- * `mousewheel.transaction.timeout` (1500 ms). Browsers and macOS latch a
- * wheel gesture to one scroller the same way.
+ * long passes without a wheel event that node could use: Firefox's
+ * `mousewheel.transaction.timeout` (1500 ms), whose clock only an event the
+ * target can scroll moves. Browsers and macOS latch a wheel gesture to one
+ * scroller the same way.
  */
 const WHEEL_TRANSACTION_MS = 1500;
 
@@ -359,7 +360,7 @@ export function createScenePointer(
   /** The node showing a quick tap's pressed state, and when that ends. */
   let flashed: ElementNode | undefined;
   let flashTimer: ReturnType<typeof setTimeout> | undefined;
-  /** The node holding the current wheel gesture, and its last event's time. */
+  /** The node holding the current wheel gesture, and the time of the last event it used. */
   let wheelLatch: ElementNode | undefined;
   let lastWheel = -Infinity;
   attached.add(root);
@@ -887,11 +888,14 @@ export function createScenePointer(
     const now = argTime ?? performance.now();
     // A wheel gesture stays with the node that took its first event, even
     // at its edge, so trackpad momentum does not jump to the scroller around
-    // it, until WHEEL_TRANSACTION_MS pass without an event or the pointer
-    // leaves it (Firefox's WheelTransaction). A time compare, not a timer.
+    // it, until WHEEL_TRANSACTION_MS pass without an event it could use or
+    // the pointer leaves it. Only an event the node used extends the
+    // gesture, so a wheel that keeps turning at its edge passes on once that
+    // time is up (Firefox's WheelTransaction::UpdateTransaction does not
+    // touch its clock when the target cannot scroll). A time compare, not a
+    // timer.
     const latched =
       now - lastWheel > WHEEL_TRANSACTION_MS ? undefined : wheelLatch;
-    lastWheel = now;
     wheelLatch = undefined;
     const under = hit(argX, argY, true);
     let node = under;
@@ -899,7 +903,8 @@ export function createScenePointer(
       while (node !== undefined && node !== latched) node = node.parent;
       const scroll = latched.onPointerScroll;
       if (node !== undefined && isFunction(scroll)) {
-        scroll.call(latched, wheelEvent, latched);
+        if (scroll.call(latched, wheelEvent, latched) !== false)
+          lastWheel = now;
         wheelLatch = latched;
         result = true;
         return;
@@ -910,6 +915,7 @@ export function createScenePointer(
       const scroll = node.onPointerScroll;
       if (isFunction(scroll) && scroll.call(node, wheelEvent, node) !== false) {
         wheelLatch = node;
+        lastWheel = now;
         result = true;
         return;
       }

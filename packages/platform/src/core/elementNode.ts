@@ -1170,8 +1170,8 @@ export interface ElementNode
    * Called for a wheel or trackpad scroll over the element or anything inside
    * it, innermost handler first. Returning `false` passes the scroll on to
    * the next handler out. The element that takes the first event of a wheel
-   * gesture keeps the rest of it, until 1500 ms pass without wheel events or
-   * the pointer leaves it.
+   * gesture keeps the rest of it, until 1500 ms pass without a wheel event
+   * it did not return `false` from, or the pointer leaves it.
    */
   onPointerScroll?: (
     this: ElementNode,

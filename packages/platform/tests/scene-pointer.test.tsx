@@ -678,12 +678,12 @@ v.describe('hold, drag and scroll', () => {
       v.expect(m.host.wheel(150, 150, 0, 60, 1_050)).toBe(true);
       v.expect(inner.offset).toBe(100);
       // The inner list is at its end. A wheel in the same transaction stays
-      // with it (consumed, nothing moves); the next transaction, after
-      // 1500 ms without wheel events, passes on to the outer one. On
+      // with it (consumed, nothing moves); 1500 ms after the last event it
+      // used (1050), a new transaction passes on to the outer one. On
       // overhaul the outer list scrolled at once, in the same transaction.
       v.expect(m.host.wheel(150, 150, 0, 60, 1_100)).toBe(true);
       v.expect(outer.offset).toBe(0);
-      v.expect(m.host.wheel(150, 150, 0, 60, 2_601)).toBe(true);
+      v.expect(m.host.wheel(150, 150, 0, 60, 2_551)).toBe(true);
       v.expect(inner.offset).toBe(100);
       v.expect(outer.offset).toBe(60);
       // Outside the inner list only the outer one is asked.
@@ -694,7 +694,7 @@ v.describe('hold, drag and scroll', () => {
   );
 
   v.test(
-    'a wheel transaction stays with the scroller that took its first event until 1500 ms pass between events, or the pointer leaves it',
+    'a wheel transaction stays with the scroller that took its first event until 1500 ms pass without an event it used, or the pointer leaves it',
     async () => {
       const outer: number[] = [];
       const inner: number[] = [];
@@ -725,19 +725,25 @@ v.describe('hold, drag and scroll', () => {
         </view>
       ));
       // The first event latches the inner scroller; at its end, later events
-      // of the transaction are consumed by it, even 1499 ms apart.
+      // of the transaction are consumed by it, up to 1500 ms after the last
+      // one it used (10).
       v.expect(m.host.wheel(150, 150, 0, 80, 0)).toBe(true);
       v.expect(m.host.wheel(150, 150, 0, 80, 10)).toBe(true);
-      v.expect(m.host.wheel(150, 150, 0, 80, 1_509)).toBe(true);
-      v.expect(m.host.wheel(150, 150, 0, 80, 3_008)).toBe(true);
+      v.expect(m.host.wheel(150, 150, 0, 80, 1_000)).toBe(true);
+      v.expect(m.host.wheel(150, 150, 0, 80, 1_510)).toBe(true);
       v.expect(inner).toEqual([80, 80]);
       v.expect(outer).toEqual([]);
-      // 1501 ms later a new transaction starts and chains outward.
-      v.expect(m.host.wheel(150, 150, 0, 80, 4_509)).toBe(true);
+      // The wheel never paused, but the events at the end did not extend the
+      // transaction (Firefox's WheelTransaction::UpdateTransaction leaves
+      // its clock alone when the target cannot scroll): 1501 ms after the
+      // last event the inner scroller used, a new one chains outward. Before
+      // the review, a wheel that kept turning stayed with the inner scroller
+      // for as long as it turned.
+      v.expect(m.host.wheel(150, 150, 0, 80, 1_511)).toBe(true);
       v.expect(outer).toEqual([80]);
       // Now the outer one holds the transaction, even over the inner one,
       // which could scroll up.
-      v.expect(m.host.wheel(150, 150, 0, -80, 4_520)).toBe(true);
+      v.expect(m.host.wheel(150, 150, 0, -80, 1_520)).toBe(true);
       v.expect(outer).toEqual([80, -80]);
       v.expect(innerOffset).toBe(100);
 
