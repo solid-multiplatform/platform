@@ -1,18 +1,27 @@
-// The Roku host's mediaCapabilities and request services
-// (hosts/roku/services.ts). Capabilities come from one WorkerTask query per
-// session, shared with the video adapter's features(); the request service
-// is boundedFetch (src/sdk/network.ts) over the firmware's fetch, which takes
-// neither a signal nor a deadline. The common request rules are in
-// tests/request-conformance.test.ts; these are the firmware's inputs.
+// The Roku host's mediaCapabilities, request, connectivity, memory and
+// lifecycle services (hosts/roku/services.ts). Capabilities come from one
+// WorkerTask query per session, shared with the video adapter's features();
+// the request service is boundedFetch (src/sdk/network.ts) over the
+// firmware's fetch, which takes neither a signal nor a deadline. The common
+// request rules are in tests/request-conformance.test.ts; these are the
+// firmware's inputs. Connectivity asks the WorkerTask once for the internet
+// status and the link (services-matrix-v03); the bridge itself, which leaves
+// no timer once answered, is tests/host-roku/worker-task.test.ts's.
 import * as v from 'vitest';
 import { vi } from 'vitest';
 import { createKeySource } from '../../hosts/roku/keys.js';
 import {
   createRokuMediaQuery,
+  memoryPressure,
   rokuServices,
   type RokuMediaQuery,
 } from '../../hosts/roku/services.js';
 import type { RokuMediaAnswers } from '../../hosts/roku/media-capabilities.js';
+import type { MemoryPort, MemoryPressure } from '../../src/sdk/device.js';
+import type {
+  ConnectivityPort,
+  LifecyclePort,
+} from '../../src/sdk/services.js';
 
 const { postRokuTask } = vi.hoisted(() => ({ postRokuTask: vi.fn() }));
 
@@ -443,4 +452,162 @@ v.describe('Roku request', () => {
       },
     ]);
   });
+});
+
+v.describe('Roku connectivity, memory and lifecycle', () => {
+  /** The firmware's DeviceInfo events, and the host's services over them. */
+  function tv() {
+    const handlers = {
+      internet: [] as (((online: boolean) => void) | null)[],
+      memory: [] as (((level: number) => void) | null)[],
+    };
+    const events = {
+      setInternetStatusHandler: (handler: ((online: boolean) => void) | null) =>
+        handlers.internet.push(handler),
+      setLowGeneralMemoryHandler: (handler: ((level: number) => void) | null) =>
+        handlers.memory.push(handler),
+    };
+    vi.stubGlobal('roku', {
+      getRuntimeSingletonSync: (name: string) => {
+        v.expect(name).toBe('DeviceInfo');
+        return events;
+      },
+      MemoryLevel: { NORMAL: 0, LOW: 1, CRITICAL: 2 },
+    });
+    const services = rokuServices('app', createKeySource()) as unknown as {
+      connectivity(): ConnectivityPort;
+      memory(): MemoryPort;
+      lifecycle?(): LifecyclePort | Promise<LifecyclePort>;
+    };
+    return { services, handlers };
+  }
+  /** The WorkerTask's `network-info` answer, settled by the test. */
+  function networkTask() {
+    let answer!: (value: unknown) => void;
+    let fail!: (error: Error) => void;
+    const result = new Promise((resolve, reject) => {
+      answer = resolve;
+      fail = reject;
+    });
+    postRokuTask.mockReturnValueOnce({ result, cancel: () => {} });
+    return { answer, fail };
+  }
+
+  v.it(
+    'asks the device once, so online() is its answer before anyone subscribes',
+    async () => {
+      vi.useFakeTimers();
+      const task = networkTask();
+      const device = tv();
+      const port = device.services.connectivity();
+      v.expect(postRokuTask).toHaveBeenCalledTimes(1);
+      v.expect(postRokuTask).toHaveBeenCalledWith(
+        { op: 'network-info' },
+        { timeoutMs: 2500 },
+      );
+      // The provider schedules nothing of its own.
+      v.expect(vi.getTimerCount()).toBe(0);
+      v.expect(port.online()).toBe(true);
+      v.expect(port.quality!()).toBeUndefined();
+      task.answer({ online: false, connection: 'WiredConnection' });
+      await vi.advanceTimersByTimeAsync(0);
+      v.expect(port.online()).toBe(false);
+      v.expect(port.quality!()).toEqual({ saveData: false, type: 'ethernet' });
+      v.expect(vi.getTimerCount()).toBe(0);
+      v.expect(device.handlers.internet).toEqual([]);
+      // Read, not asked again.
+      port.online();
+      port.quality!();
+      v.expect(postRokuTask).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  v.it('tells subscribers what the answer says', async () => {
+    const task = networkTask();
+    const device = tv();
+    const port = device.services.connectivity();
+    const seen: boolean[] = [];
+    const stop = port.subscribe((online) => seen.push(online));
+    task.answer({ online: false, connection: 'WiFiConnection' });
+    await Promise.resolve();
+    await Promise.resolve();
+    v.expect(seen).toEqual([false]);
+    v.expect(port.quality!()?.type).toBe('wifi');
+    // The firmware's events while subscribed.
+    device.handlers.internet.at(-1)!(true);
+    v.expect(seen).toEqual([false, true]);
+    stop();
+    v.expect(device.handlers.internet.at(-1)).toBeNull();
+  });
+
+  v.it('keeps a firmware event that came before the answer', async () => {
+    const task = networkTask();
+    const device = tv();
+    const port = device.services.connectivity();
+    const seen: boolean[] = [];
+    port.subscribe((online) => seen.push(online));
+    device.handlers.internet.at(-1)!(false);
+    task.answer({ online: true, connection: '' });
+    await Promise.resolve();
+    await Promise.resolve();
+    v.expect(port.online()).toBe(false);
+    v.expect(port.quality!()?.type).toBe('none');
+    v.expect(seen).toEqual([false, false]);
+  });
+
+  v.it(
+    'stays online with no quality when the device cannot answer',
+    async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const task = networkTask();
+      const port = tv().services.connectivity();
+      task.fail(new Error('WorkerTask: no SceneGraph root'));
+      await Promise.resolve();
+      await Promise.resolve();
+      v.expect(port.online()).toBe(true);
+      v.expect(port.quality!()).toBeUndefined();
+      v.expect(error).toHaveBeenCalledWith(
+        v.expect.stringContaining('ROKU_NETWORK_INFO'),
+      );
+    },
+  );
+
+  v.it('passes a low or critical memory level on to subscribers', () => {
+    const device = tv();
+    const port = device.services.memory();
+    const handler = device.handlers.memory.at(-1)!;
+    const seen: MemoryPressure[] = [];
+    const stop = port.subscribe!((pressure) => seen.push(pressure));
+    handler(1);
+    v.expect(port.get()).toEqual({ lowMemory: true });
+    handler(2);
+    handler(0);
+    v.expect(port.get()).toEqual({ lowMemory: false });
+    stop();
+    handler(2);
+    v.expect(seen).toEqual(['moderate', 'critical']);
+    // get() still follows the level: the handler is the provider's own.
+    v.expect(port.get()).toEqual({ lowMemory: true });
+    v.expect(device.handlers.memory).toHaveLength(1);
+  });
+
+  v.it('names the levels as the firmware does, in any case', () => {
+    const levels = { NORMAL: 0, Low: 1, critical: 2, UNKNOWN: 3 };
+    v.expect(
+      [0, 1, 2, 3, 4].map((level) => memoryPressure(levels, level)),
+    ).toEqual([undefined, 'moderate', 'critical', undefined, undefined]);
+  });
+
+  v.it(
+    'has a lifecycle without Instant Resume: active, with no events',
+    async () => {
+      const device = tv();
+      v.expect(device.services.lifecycle).toBeTypeOf('function');
+      const lifecycle = await device.services.lifecycle!();
+      v.expect(lifecycle.active()).toBe(true);
+      const listener = vi.fn();
+      lifecycle.subscribe(listener)();
+      v.expect(listener).not.toHaveBeenCalled();
+    },
+  );
 });

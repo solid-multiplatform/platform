@@ -166,8 +166,15 @@ test('a Canvas 2D build resolves the canvas condition and starts on canvasHost; 
   assert.equal(legacy.config.build.outDir, path.join(dir, 'dist-legacy'));
 
   const app = { component: true, options: false };
-  const entry = (backend, target = 'webos') =>
-    browserEntry(target, backend, 'demo', "'./fonts'", app, '{ fonts: [] }');
+  const entry = (backend, target = 'webos', remoteKeys = ['ColorF0Red']) =>
+    browserEntry(
+      target,
+      backend,
+      { name: 'demo', remoteKeys },
+      "'./fonts'",
+      app,
+      '{ fonts: [] }',
+    );
   assert.match(
     entry('canvas'),
     /import \{ canvasHost \} from '@solid-multiplatform\/platform\/browser-tv\/canvas';/,
@@ -181,6 +188,16 @@ test('a Canvas 2D build resolves the canvas condition and starts on canvasHost; 
   assert.match(entry('webgl'), /tvHost\(webHost, \{ target: 'webos'/);
   assert.doesNotMatch(entry('webgl'), /canvasHost/);
   assert.match(entry('canvas', 'ps4'), /ps4Host\(canvasHost, /);
+  // tizen.remoteKeys reach the Tizen host only.
+  assert.match(
+    entry('webgl', 'tizen'),
+    /tvHost\(webHost, \{ target: 'tizen', namespace: "demo", remoteKeys: \["ColorF0Red"\] \}\)/,
+  );
+  assert.match(
+    entry('webgl', 'tizen', []),
+    /tvHost\(webHost, \{ target: 'tizen', namespace: "demo" \}\)/,
+  );
+  assert.doesNotMatch(entry('webgl'), /remoteKeys/);
 });
 
 test('the project lives in work/: root, public files, output and __DEV__ follow the build', () => {

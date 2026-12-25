@@ -255,6 +255,8 @@ function countStatsOf(ops, hooks) {
     frameWrites: per(nodes, 'frameWrites'),
     animations: per(hooks.animateHooks > 0, 'animations'),
     walks: per(walks, 'walks'),
+    visitedPerWalk:
+      walks && sum('walks') > 0 ? sum('visited') / sum('walks') : null,
     walksPerFrame:
       walks && drawn && frames > 0
         ? ops.reduce((a, o) => a + o.frameWalks, 0) / frames
@@ -557,10 +559,10 @@ export function writeSummary(dir) {
   );
   L.push('');
   L.push(
-    '| scenario | arm | flex passes | node writes | shader writes | in frames | animations | walks/drawn frame | drawn frames | created | creation props | loaded text (emitted / heard) | loaded other (emitted / heard) | runs |',
+    '| scenario | arm | flex passes | node writes | shader writes | in frames | animations | walks/drawn frame | visited/walk | drawn frames | created | creation props | loaded text (emitted / heard) | loaded other (emitted / heard) | runs |',
   );
   L.push(
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
   );
   const textRows = [];
   for (const s of scenarios) {
@@ -574,7 +576,7 @@ export function writeSummary(dir) {
         const st = (r) => (kind === null ? r.stats : r.stats.byKind?.[kind]);
         const v = (k) => c.map((r) => st(r)?.[k] ?? null);
         L.push(
-          `| ${s} | ${a}${kind === null ? '' : ` [${kind}]`} | ${cell(v('flexPasses'), 1)} | ${cell(v('writes'), 1)} | ${cell(v('shaderWrites'), 1)} | ${cell(v('frameWrites'), 1)} | ${cell(v('animations'), 1)} | ${cell(v('walksPerFrame'), 2)} | ${cell(v('drawnFrames'), 1)} | ${cell(v('created'), 1)} | ${cell(v('creationProps'), 1)} | ${cell(v('loadedTextEmits'), 1)} / ${cell(v('loadedText'), 1)} | ${cell(v('loadedOtherEmits'), 1)} / ${cell(v('loadedOther'), 1)} | ${c.length} |`,
+          `| ${s} | ${a}${kind === null ? '' : ` [${kind}]`} | ${cell(v('flexPasses'), 1)} | ${cell(v('writes'), 1)} | ${cell(v('shaderWrites'), 1)} | ${cell(v('frameWrites'), 1)} | ${cell(v('animations'), 1)} | ${cell(v('walksPerFrame'), 2)} | ${cell(v('visitedPerWalk'), 1)} | ${cell(v('drawnFrames'), 1)} | ${cell(v('created'), 1)} | ${cell(v('creationProps'), 1)} | ${cell(v('loadedTextEmits'), 1)} / ${cell(v('loadedText'), 1)} | ${cell(v('loadedOtherEmits'), 1)} / ${cell(v('loadedOther'), 1)} | ${c.length} |`,
         );
       }
       const v = (k) => c.map((r) => r.stats[k]);

@@ -1,6 +1,6 @@
 /** Host resources are available after device startup and before the app mounts. */
 export type PluginHost =
-  | { target: 'web' | 'tizen' | 'webos' | 'vizio' | 'desktop' }
+  | { target: 'web' | 'tizen' | 'webos' | 'vizio' | 'ps4' | 'desktop' }
   | { target: 'roku'; root: object }
   | {
       target: 'android' | 'android-tv' | 'ios' | 'apple-tv';

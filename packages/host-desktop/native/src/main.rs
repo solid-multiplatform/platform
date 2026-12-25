@@ -12,6 +12,7 @@ mod dialog;
 mod files;
 mod gl;
 mod http;
+mod http_cache;
 mod images;
 mod input;
 mod intl;

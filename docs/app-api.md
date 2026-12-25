@@ -42,6 +42,7 @@ Fonts, the design size and the theme come from the `app` section of `solid-platf
 - `fonts`: the fonts to load; the first family is the default. `atlas` names an MSDF atlas in `assets/fonts` without its extension. `file` names a font file in `targets/roku/fonts`, because Roku draws text from font files. When `fonts` is left out, every atlas in `assets/fonts` is loaded (on Roku, every font file in `targets/roku/fonts`), and the family is the file name up to its first hyphen or dot.
 - `designSize`: the coordinate space of the app's TV screens. `Screen` scales it to the device on TV targets (`roku`, `tizen`, `webos`, `vizio`, `android-tv`, `apple-tv`). Phones, desktop windows and the web keep the viewport's own units.
 - `theme`: `system` (the default) follows the device's light or dark appearance; `light` and `dark` fix it.
+- `overscan`: the room kept clear at each edge of a TV picture, which the set may crop. `auto` (the default) is 5% of the screen per edge (96 by 54 at 1920 by 1080) on Roku, Tizen, webOS, Vizio, PS4 and Android TV, and what tvOS measures on Apple TV. A number is that fraction of the screen on every TV, `{ "top", "right", "bottom", "left" }` exact insets in the screen's units, and `0` turns the floor off. Phones, desktop windows and the web ignore it. `Screen`, `SafeArea` and the overlays keep their content inside it (`insets('overscan')`, part of the safe area).
 
 `init` writes `designSize` and `theme`. The CLI rejects an unknown key or a wrong value and names it.
 
@@ -67,7 +68,7 @@ Every target, Roku included, starts the default export through `startApp` on its
 
 The root of a screen. It fills the viewport with the theme's background, keeps its children inside the safe area, lays them out as a column and moves focus between them with up and down. The geometry is computed when the viewport changes, never per frame. The software keyboard does not change it: when the keyboard comes up, the screen moves up with it just enough to keep the focused element in view, in one animation with the keyboard's timing.
 
-- `padding` (default `theme.spacing(8)`): space between the safe area and the content.
+- `padding` (default: `layoutMargin()` on the left and right, none at the top and bottom): space between the safe area and the content. A `padding` you give applies to all four edges. `layoutMargin()` is the platform's horizontal margin: on iOS 16 at compact width and 20 wider, on Android, the web and desktop 16 and 24 (Material's window margins), and 0 on a TV, where the overscan floor is the margin.
 - `gap` (default `theme.spacing(6)`): space between children.
 - `designSize` (default: the config's, on TV targets): lay the children out in this coordinate space and scale it to the viewport.
 - `fit` (default `extend`): what to do when the viewport's aspect ratio differs from the design's.
@@ -174,11 +175,17 @@ export function SignIn() {
 - `editOnFocus`: start editing whenever the field takes focus, however it got it: for a search screen that wants the keyboard at once.
 - `width`: defaults to the width of the theme's other controls, a `Select`'s: the UI family's `metrics.menuWidth` (280 on Android and the desktop, 250 on iOS, 420 on a TV, larger with the OS text size), never wider than the window's safe width less a `gutter` on each side. The field does not grow with its value.
 - `height`: at least the label's line, the value's line and the padding; a smaller one is raised to that.
-- `multiline`, `autofocus`, `disabled`, `onSubmit` and `purpose` are also taken.
+- `autocapitalize` (`none`, `sentences`, `words`, `characters`) and `autocorrect`: an email, username, password, one-time-code or number field is neither capitalised nor corrected unless these say so; other fields take the platform's default.
+- `returnKey`: what the keyboard's Return key says (`done`, `next`, `go`, `search`, `send`; `search` for a `SearchField`). With `next`, submitting moves to the next field of the enclosing `FocusGroup` and starts editing it, keeping the phone keyboard up; give the fields a `ref` and list them in the group's `items`.
+- `blurOnSubmit`: Return ends the edit, on every host. Left unset, a browser field keeps editing, and a native single-line field closes its keyboard on Done.
+- `maxLength`: the most characters the field takes.
+- `multiline`, `autofocus`, `disabled`, `onSubmit`, `purpose` and `ref` are also taken.
 
 The field never draws outside its box. The label is one line that ends in `…` when it is too long. The value (and a password's bullets) is one line clipped to the field's content box; while it is wider than the box its end stays in view, as a platform field keeps the caret in view, and a placeholder shows its start. A host editor that draws over the scene (the web input, the phone's native field) is placed on that value line, wherever the field is drawn (scaled ancestors included), and is told which part of it clipping ancestors leave visible. While it edits the field hides only its own value text; the label stays.
 
 On a host without an editor the field still draws its label, placeholder and value; pressing Enter does nothing. The host editor is the `text` of `HostContext`, so a web build shows a real input and Roku opens its native keyboard dialog.
+
+The web input takes the field's font size and colour, with no background, border or padding of its own; on a touch screen its text is never below 16 CSS pixels, so iOS Safari does not zoom the page. On a browser TV it is placed on the scaled, centred stage. A remote can always leave it: Up and Down (in a single-line field) and Tab end the edit and move focus on; Back, Escape and the TV keyboard's Done and Cancel end the edit and do nothing else. Text keys, modifiers, Left, Right, Home, End, Backspace, Delete, Enter and anything the IME is composing stay in the input (an Enter that commits a composition does not submit); other keys (media keys, function keys) reach the scene while the edit goes on.
 
 ### Spacer, Row and Column
 
@@ -233,19 +240,23 @@ rail, snapping to one item plus the gap:
 
 A vertical `Column` scrolls continuously; a horizontal `Row` snaps to
 `item + gap`. A nested horizontal `Row` inside a vertical `Column` works
-without per-screen code: after a 10-unit slop the gesture locks to its
-dominant axis and stays locked, so the rail takes horizontal drags and the
-page takes vertical ones. Two nested scrollers with the same orientation are
-ambiguous and discouraged, as Apple's guidance says; the innermost one wins.
+without per-screen code: once a press leaves the 8-unit slop, the axis it
+moved along picks the nearest scroller on that axis and stays locked for the
+drag, so the rail takes horizontal drags and the page takes vertical ones.
+Any drag target can declare its axis the same way (`dragAxis`; see
+[Pointer](/primitives/pointer.md#drag-and-drop)). Two nested scrollers with
+the same orientation are ambiguous and discouraged, as Apple's guidance
+says; the innermost one wins.
 
 Focus navigation keeps working on the same view. Moving focus reveals the
 item only as far as needed, without jumping it to the start. A television — a
 remote or browser TV, where focus movement is the model — ignores
 `scroll="touch"` and keeps its focus-driven scrolling; the same is true of
 `VirtualRow`, `VirtualColumn` and `VirtualGrid`, which need offset-driven
-windowing before touch scrolling can be added. Desktop wheel and keyboard
-scrolling are unchanged: wheel events still step focus or reach an app
-handler, and the arrow keys keep their page/line semantics.
+windowing before touch scrolling can be added. A mouse does not drag the
+content; the wheel scrolls it along the scroller's axis and passes on at its
+edge (see [Pointer](/primitives/pointer.md#wheel-and-page-scrolling)), and the
+arrow keys keep their page/line semantics.
 
 The engine is `createScrollEngine` in `@solid-multiplatform/platform/scroll`.
 Its physics are one object, `UIKIT_PHYSICS` (a `ScrollPhysics`), which every
@@ -268,7 +279,10 @@ named source:
 | Same-instant samples   | Samples under 1 ms apart merge into the next one: the movement is kept, the velocity is measured over the longer span                                                                       | One event time per input frame                                                                       |
 | Catch                  | A touch on moving content stops it where it is drawn, in bounds or not, and is not a tap: no pressed state, no hold, no `onEnter`. A drag from there follows the rubber band without a jump | UIScrollView; `RecyclerView` in `SCROLL_STATE_SETTLING`                                              |
 | Reduced Motion         | Flings, bounces and snap glides keep their motion; they continue the user's own gesture                                                                                                     | UIKit and Android keep scroll momentum (HIG: keep motion that tracks a gesture)                      |
-| Axis lock              | Horizontal or vertical, decided once the gesture passes 10 scene units; ties go horizontal                                                                                                  | Unsourced; the scene pointer's 8-unit slop replaces it                                               |
+| Axis                   | Horizontal or vertical, decided once the press passes the 8-unit slop by its larger displacement (ties go horizontal); the nearest scroller on that axis takes the drag for its length      | AOSP `ViewConfiguration.TOUCH_SLOP` (8 dp); `RecyclerView.onInterceptTouchEvent`                     |
+| Pressed delay          | A touch on the content shows `$pressed` after `150` ms (`UIKIT_PHYSICS.pressDelayMs`), never when it becomes a drag; a quicker tap shows it for `64` ms and activates                       | UIScrollView `delaysContentTouches` (length trace-pending); AOSP `PRESSED_STATE_DURATION`            |
+| Mouse                  | A mouse press does not drag the content                                                                                                                                                     | macOS, Windows and Linux content views                                                               |
+| Wheel                  | Moves the content by the delta on its axis; with none, or at its edge, passes on. A wheel gesture stays with its first scroller until 1500 ms pass without an event it could use            | Firefox `mousewheel.transaction.timeout`                                                             |
 | Idle                   | On `Row` and `Column`, the renderer animates flings, snaps, glides and bounces. A drag follows pointer events. A resting scroller schedules nothing                                         | Rule 5 of this repository                                                                            |
 
 Release velocity is measured on the host's event times: `Point.time` from
@@ -379,6 +393,8 @@ visual content from its current position to that box.
 - `usePlugins<T>()`: the project's plugins built for this target, by name.
 - `usePlugin<T>(name)`: one plugin, or `undefined` when it is not built for this target.
 - `useViewport()`: the viewport's `width`, `height`, `scale` and `insets` (`safeArea`, `systemBars`, `displayCutout`, `ime`; see [System bars and insets](/essentials/system-bars.md)), with `safeArea` and `keyboardInset` as shorthands. Reactive.
+- `useDesignSize()`: the design space `Screen` scales to the viewport (the project's `app.designSize`, on TV targets), or `undefined` where screens use the viewport's units. With `useViewport().scale` it gives the device pixels a design unit covers, which an image request is sized by.
+- `useMediaBase()`: where the target serves the app's `assets/media` folder, which the build stages beside the fonts: `./media` on browsers and the desktop, `file:///app/media` on Android and iOS, `pkg:/media` on Roku.
 - `useBreakpoint()`: `compact`, `medium` or `expanded`, from the viewport's width. Reactive.
 - `useUiFamily()`: `phone`, `tablet`, `tv` or `desktop`, the family the theme's type and control sizes are for, from the target and its input (a remote is `tv`) and, on a phone or tablet, the window's short side. Reactive. With `useBreakpoint()` it is the layout class: the family for how the interface is used, the breakpoint for how wide it is. See [Theming](/essentials/theming.md#sizes-per-ui-family).
 - `useTheme()`: the current theme's tokens.

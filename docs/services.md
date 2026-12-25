@@ -119,8 +119,43 @@ App shell:
 - `locale`: `src/sdk/i18n.ts` (`/i18n`)
 - `colorScheme`: `src/sdk/theme.tsx` (`/theme`)
 - `keyEvents`: `src/sdk/shortcuts.ts` (`/shortcuts`)
+- `launch`: `src/sdk/launch.ts` (`/launch`). `launchReady()` says the launch is complete: the home screen, or the screen a deep link opened, has its content and takes input; `launchReady({ after: 'playback' })` says it is complete once the video plays. `launchDialog('start' | 'end')` marks a dialog the user answers before home (sign-in, profile choice). Both do nothing where `launch` is `unavailable`, so shared app code calls them on every target. Only Roku provides it, as its certification beacons ([Roku](/targets/roku.md#launch-beacons)).
 - `menus`: `src/sdk/menus.ts` (`/menus`)
 - `updateDelivery`, `updateSource`: `src/sdk/update.ts` (`/update`)
+
+## Memory pressure and connection quality
+
+Two signals for an app that shows many images: how much memory it may hold, and how much it should download.
+
+`deviceMemory()` (`/device`) reports the device's memory and, where the system states it, `appLimitMb`: the memory the system lets this app use. On Android it is the per-app heap limit, `ActivityManager.getMemoryClass()` (`getLargeMemoryClass()` for a `largeHeap` app). On iOS and tvOS it is what the app can still allocate before the system ends it, read at the call (`os_proc_available_memory()`; absent in the simulator, which sets no limit). Elsewhere it is absent.
+
+`onMemoryPressure(listener)` (`/device`) calls `listener('moderate' | 'critical')` each time the system asks the app to free memory, and returns the function that stops it. The host registers with the system only while something listens.
+
+| Host                | `moderate`                                                                                                   | `critical`                                                                                                                                |
+| ------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Android, Android TV | `onTrimMemory`: `UI_HIDDEN` (the app's screen left), `BACKGROUND`, `MODERATE`, `RUNNING_MODERATE`            | `onTrimMemory`: `COMPLETE`, `RUNNING_LOW`, `RUNNING_CRITICAL`; `onLowMemory`. Android 14 and later send only `UI_HIDDEN` and `BACKGROUND` |
+| iOS, tvOS           |                                                                                                              | UIKit's memory warning                                                                                                                    |
+| Roku                | The firmware's general memory level `LOW`                                                                    | The level `CRITICAL`                                                                                                                      |
+| Web, desktop        | Never: a browser sends no such event, and the desktop runtime reports none yet. The function returns a no-op |                                                                                                                                           |
+
+On Roku the level handler is set when the memory service is first used and stays, because `get().lowMemory` follows the level; it runs only when the level changes.
+
+`connectionQuality()` (`/services`) says what the system knows about the network in use, or `undefined` where the host has no connectivity service or does not know:
+
+- `metered`: the network may charge by use. Android's metered networks; iOS's expensive paths (cellular, a personal hotspot).
+- `saveData`: the user asked apps to use less data. Android's Data Saver (false when the user exempted the app), iOS's Low Data Mode, the browser's Save-Data. Roku has no such setting, so it is false there.
+- `constrained`: the link is limited. iOS's Low Data Mode, which Apple calls a constrained path; a browser's effective type of `slow-2g` or `2g`.
+- `type`: `wifi`, `cellular`, `ethernet`, `other` or `none`.
+
+A field the system does not report is absent, never a guessed `false`: a browser has no metered flag, and a desktop browser no link type. Download less when any of `metered`, `saveData` or `constrained` is true. The `connectivity` service's subscribers are also called, with the current `online()`, when the quality changes; read `connectionQuality()` in the callback.
+
+| Host                | Quality                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Android, Android TV | Read from the active network's `NetworkCapabilities` (`NOT_METERED`, `TEMPORARILY_NOT_METERED` from API 30, the transport) and `getRestrictBackgroundStatus()` when asked. A subscriber holds the default-network callback's `onCapabilitiesChanged` and a receiver of `ACTION_RESTRICT_BACKGROUND_CHANGED`                                                                                                                   |
+| iOS, tvOS           | Only from `NWPathMonitor`, which runs while something subscribes: `nw_path_is_expensive`, `nw_path_is_constrained` and the interface. Without a subscriber it is `undefined`: a read starts no monitor, and a path no monitor watches may be out of date                                                                                                                                                                      |
+| Web, browser TVs    | `navigator.connection` (Chromium) when asked; its `change` listener exists only while subscribed, and reaches subscribers only when one of the fields changes, not for each new bandwidth estimate. `undefined` without the API                                                                                                                                                                                               |
+| Roku                | `roDeviceInfo.GetConnectionType()`: `wifi`, `ethernet` or `none`, with `saveData` false. Asked once on the Task thread when the connectivity service is first used, with `GetInternetStatus()`, so `online()` is the device's answer before anything subscribes; until it comes, `online()` is true and the quality `undefined`. Nothing polls: later changes of reachability come from the firmware's event while subscribed |
+| Desktop             | None yet                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 ## Network requests
 
@@ -170,7 +205,7 @@ Limits of each transport:
 
 The web host (`src/hosts/web.ts`) installs `webServices` and `webAppServices(namespace)` from `@solid-multiplatform/platform/services/web`. The manifests under `src/hosts/web-services/` list what the browser provides:
 
-- `device.manifest.ts`: `clipboard`, `share`, `openExternal`, `orientation`, `keepAwake`, `notifications`, `memory`, `systemBars`, `locale`, `colorScheme`, `keyEvents` (eager); `haptics`, `deviceInfo`, `battery`, `lifecycle`, `connectivity`, `links`, `request` (loaded on first use).
+- `device.manifest.ts`: `clipboard`, `share`, `openExternal`, `orientation`, `keepAwake`, `notifications`, `memory`, `connectivity`, `systemBars`, `locale`, `colorScheme`, `keyEvents` (eager); `haptics`, `deviceInfo`, `battery`, `lifecycle`, `links`, `request` (loaded on first use).
 - `media.manifest.ts`: `audio`, `fullscreen`, `filePicker`, `download`, `camera`, `microphone`, `mediaSession` (eager); `thumbnails`, `mediaCapabilities` (loaded on first use).
 - `sensors.manifest.ts`: `geolocation`, `sensors`.
 - `webAppServices(namespace, worker?)`: `settings` always. With a service worker registration, `notifications` go through the worker, and `push` and `jobs` are present where the worker supports them.
@@ -204,7 +239,7 @@ Each other host's launcher installs its own providers when it starts; nothing in
 - Android and Android TV: `androidServices({ form, app })` from `@solid-multiplatform/platform/services/android`, installed by `runAndroid` and `runAndroidTV`. The services without device evidence need `preview: true` (`ANDROID_PREVIEW_SERVICES`), and background jobs need the app's `jobs`, both passed in the launcher's `services` option. A service that needs a manifest permission or package query (notifications on Android 13 and later, haptics, geolocation, contacts, calendar, biometrics, share, openExternal, maps, filePicker, camera) is there only when the app lists it in `services` of `solid-platform.config.json`, which writes those declarations.
 - iOS and tvOS: `appleServices({ form })` (`hosts/nativescript/providers/apple/manifest.ts`), installed by `runIOS` and `runAppleTV`. `keyEvents` listens on the host's key bridge, which the Siri Remote feeds on tvOS and a hardware keyboard on iOS. Biometrics and geolocation are there only when the app's Info.plist has their usage description (`NSFaceIDUsageDescription`, `NSLocationWhenInUseUsageDescription`), the sentence iOS shows when it asks; the build fails when `services` of `solid-platform.config.json` lists one of them without it, and writes the background modes the listed services need.
 - Desktop: `desktopServices` (`packages/host-desktop/src/services/manifest.ts`), installed by the desktop host.
-- Roku: `rokuServices(namespace, keys)` from `@solid-multiplatform/platform/services/roku`, installed by the Roku host. `lifecycle` needs a channel that opts in to Instant Resume (`instantResume`).
+- Roku: `rokuServices(namespace, keys)` from `@solid-multiplatform/platform/services/roku`, installed by the Roku host. `lifecycle` reports suspend and resume only in a channel that opts in to Instant Resume (`instantResume`); without it the app is always active and no event comes. `launch` is always there; whether the app or the first frame completes the launch is `rokuHost({ launch })`.
 - `mobileServices(namespace, extensions)` from `@solid-multiplatform/platform/services/native` for Android and Apple targets.
 
 Which service is tested on which target is in the [feature matrix](/features.md). `tests/host/contract-matrix-providers.test.ts` runs every launcher with the device faked and fails when the matrix and what they install disagree.

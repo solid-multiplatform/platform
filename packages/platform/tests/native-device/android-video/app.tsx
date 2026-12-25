@@ -130,6 +130,33 @@ export default function App() {
     step('auto-left');
   }
 
+  /**
+   * The driver's `--pip-loop <rounds>`: that many rounds of enterPip and
+   * exitPip and nothing else. The driver looks at the screen after each.
+   */
+  async function pipLoop(rounds: number) {
+    const current = player!;
+    const pip = (result.pip = {
+      available: current.capabilities.pip,
+      auto: current.capabilities.autoPip,
+      steps: [] as string[],
+    });
+    save();
+    if (!pip.available) return;
+    for (let round = 1; round <= rounds; round++) {
+      await driver('start-' + round);
+      await current.enterPip();
+      await reach(() => snapshot?.pip === true, 'snapshot.pip');
+      pip.steps.push('entered-' + round);
+      save();
+      await driver('entered-' + round);
+      await current.exitPip();
+      await reach(() => snapshot?.pip === false, 'snapshot.pip false');
+      pip.steps.push('left-' + round);
+      save();
+    }
+  }
+
   async function conformance() {
     const [surfaces, players] = await Promise.all([
       loadService('videoSurface'),
@@ -240,10 +267,16 @@ export default function App() {
 
   onMount(() => {
     save();
-    conformance()
-      .then(watch)
-      .then(pictureInPicture)
-      .then(backgroundPlayback)
+    // Written by the driver before the launch for `--pip-loop`.
+    const loop = File.fromPath(folder + '/pip-loop');
+    const rounds = File.exists(loop.path) ? Number(loop.readTextSync()) : 0;
+    (rounds > 0
+      ? watch().then(() => pipLoop(rounds))
+      : conformance()
+          .then(watch)
+          .then(pictureInPicture)
+          .then(backgroundPlayback)
+    )
       .catch((error: Error) => {
         result.failure = String(error.stack ?? error);
       })
