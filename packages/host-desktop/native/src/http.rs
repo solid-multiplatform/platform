@@ -8,7 +8,8 @@
 //! followed (up to 20, with `fetch`'s rules for the method, the body and the
 //! credentials) or the redirect itself is the response, `cache` the cache
 //! mode as `fetch` names it (`default`, `no-store`, `reload`, `no-cache`,
-//! `force-cache`, `only-if-cached`; `undefined` is `default`). Later:
+//! `force-cache`, `only-if-cached`, which never reaches the network;
+//! `undefined` is `default`). Later:
 //! `done(error)` or `done(null, status, statusText, url, redirected,
 //! headers, body)`, with the whole body in an `ArrayBuffer`, decompressed.
 //! A response revalidated with a 304 arrives as the stored one, with the
@@ -23,8 +24,8 @@
 //! at the next chunk of its body. A blocking socket cannot be interrupted
 //! from outside, so a thread waiting in one is held until data comes or a
 //! limit passes: connecting 30 s, the response's headers 120 s, any one read
-//! 60 s without data, the whole body 5 minutes. A server that sends a byte
-//! a minute can so hold a thread for 5 minutes, no longer.
+//! or write 60 s, the whole body 5 minutes (each way). A server that sends,
+//! or reads, a byte a minute can so hold a thread for 5 minutes, no longer.
 //!
 //! TLS is rustls with Mozilla's root certificates compiled in: no system
 //! library, the same on every system, but a certificate authority that only
@@ -54,12 +55,13 @@ const REDIRECTS: [u16; 5] = [301, 302, 303, 307, 308];
 const BODY_FIELDS: [&str; 4] = ["content-encoding", "content-language", "content-location", "content-type"];
 
 /// How long the client waits, in milliseconds: connecting, the response's
-/// headers, the whole body, and any one read.
+/// headers, the whole body (the request's or the response's), and any one
+/// read or write.
 const LIMITS_MS: [u64; 4] = [30_000, 120_000, 300_000, 60_000];
 
 /// The limits, or those `SOLID_DESKTOP_HTTP_TIMEOUTS_MS` gives
-/// (`connect,response,body[,read]`) when `SOLID_DESKTOP_TEST` is set, so
-/// that a test of them takes seconds.
+/// (`connect,response,body[,read]`, `read` also limiting a write) when
+/// `SOLID_DESKTOP_TEST` is set, so that a test of them takes seconds.
 fn limits() -> [Duration; 4] {
     let mut limits = LIMITS_MS;
     if std::env::var_os("SOLID_DESKTOP_TEST").is_some() {
@@ -97,6 +99,10 @@ fn agent() -> &'static ureq::Agent {
             .timeout_recv_response(Some(response))
             .timeout_recv_body(Some(body))
             .timeout_per_read(Some(read))
+            // An upload the server stops reading blocks a write as a stalled
+            // body blocks a read.
+            .timeout_send_body(Some(body))
+            .timeout_per_write(Some(read))
             .user_agent(concat!("solid-desktop/", env!("CARGO_PKG_VERSION")))
             .build()
             .into()
@@ -230,6 +236,11 @@ fn exchange(
         }
     }
     let Some(cache) = cache.filter(|_| method == "GET") else {
+        // Only a GET is answered from the cache, and only when there is one:
+        // anything else asked for only-if-cached is a network error, unsent.
+        if mode == Mode::OnlyIfCached {
+            return Err(format!("{url} is not in the cache (only-if-cached)"));
+        }
         let response = network(method, url, &sent, body, abandoned)?;
         // A request that may change what the URL names leaves what was
         // stored for it out of date (RFC 9111, 4.4).

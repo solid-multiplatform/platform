@@ -603,6 +603,18 @@ impl Disk {
         Some(entry)
     }
 
+    /// Marks the file of `url` used now, as a hit in memory uses it: else
+    /// the responses used most, which memory answers, would look the oldest
+    /// on disk and go first. Skipped while a write holds the index, so that
+    /// an answer from memory never waits for the disk.
+    fn touch(&self, url: &str) {
+        if let Ok(mut index) = self.index.try_lock() {
+            if let Some(file) = index.files.get_mut(&file_name(url)) {
+                file.1 = now_nanos();
+            }
+        }
+    }
+
     /// Reads the directory into the index: the sizes of the files, and their
     /// modification times as when they were last used, unless read since.
     /// Temporary files a crash left are deleted.
@@ -727,7 +739,11 @@ impl Cache {
     /// memory or else from disk (which then keeps it in memory too).
     pub fn lookup(&self, url: &str, request: &[(String, String)]) -> Option<Entry> {
         let matches = |entry: &Entry| variant(&entry.headers, request).as_deref() == Some(entry.variant.as_str());
-        if let Some(entry) = self.memory.lock().unwrap().get(url) {
+        let hit = self.memory.lock().unwrap().get(url);
+        if let Some(entry) = hit {
+            if let Some(disk) = &self.disk {
+                disk.touch(url);
+            }
             return matches(&entry).then_some(entry);
         }
         let entry = self.disk.as_ref()?.read(url).filter(matches)?;
@@ -1165,6 +1181,47 @@ mod tests {
         again.clear().unwrap();
         assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 0);
         assert_eq!(again.published.0.load(Ordering::Relaxed), 0);
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn a_hit_in_memory_keeps_the_file_on_disk() {
+        let directory = std::env::temp_dir().join(format!("solid-http-cache-touch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        let entry = |i: usize| {
+            Entry::new(
+                &format!("http://a/{i}"),
+                String::new(),
+                200,
+                &headers(&[("cache-control", "max-age=600")]),
+                Arc::new(vec![7; 1000]),
+                1,
+                2,
+            )
+        };
+        let size = {
+            let one = entry(0);
+            (one.encode_head().len() + one.body.len()) as u64
+        };
+        // Nine files (a response may take an eighth at most).
+        let cache = Cache::new(Some(directory.clone()), 1 << 20, size * 9);
+        let disk = cache.disk.clone().unwrap();
+        let settle = || {
+            while disk.writing.load(Ordering::Relaxed) > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+        for i in 0..9 {
+            cache.store(entry(i));
+            settle();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        // From memory, the most recently used: the disk must know it.
+        assert!(cache.lookup("http://a/0", &[]).is_some());
+        cache.store(entry(9));
+        settle();
+        let kept = (0..10).filter(|i| disk.read(&format!("http://a/{i}")).is_some()).collect::<Vec<_>>();
+        assert_eq!(kept, [0, 2, 3, 4, 5, 6, 7, 8, 9]);
         std::fs::remove_dir_all(&directory).unwrap();
     }
 

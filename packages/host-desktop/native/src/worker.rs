@@ -8,6 +8,7 @@
 
 use crate::napi::*;
 use sdl3_sys::everything::*;
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
@@ -59,17 +60,24 @@ impl Pool {
         }
         drop(queue);
         if start {
+            // A thread starts with the priority of the thread that started
+            // it: one a pool thread starts (a cache lookup on a file thread
+            // hands its request to a request thread) is low already.
+            let lowered = LOWERED.with(Cell::get);
             std::thread::Builder::new()
                 .name(self.name.into())
-                .spawn(move || self.work())
+                .spawn(move || self.work(lowered))
                 .expect("cannot start a worker thread");
         } else {
             self.has_job.notify_one();
         }
     }
 
-    fn work(&self) {
-        lower_priority();
+    fn work(&self, lowered: bool) {
+        if !lowered {
+            lower_priority();
+        }
+        LOWERED.with(|flag| flag.set(true));
         loop {
             let job = {
                 let mut queue = self.queue.lock().unwrap();
@@ -87,6 +95,11 @@ impl Pool {
             }
         }
     }
+}
+
+thread_local! {
+    /// Whether this thread runs at a pool's lower priority.
+    static LOWERED: Cell<bool> = const { Cell::new(false) };
 }
 
 static COMPUTING: Pool = Pool::new("solid-worker");
@@ -110,8 +123,9 @@ pub unsafe fn wake_through_sdl() {
 
 /// Pool threads yield to the JavaScript thread, which makes the frames, and
 /// to the rest of the system's foreground work. On Linux their nice value is
-/// ten more than that of the thread that started them (the JavaScript
-/// thread), as Android's and Chromium's background threads have: SDL's
+/// ten more than the JavaScript thread's (once, also for a thread another
+/// pool's thread starts), as Android's and Chromium's background threads
+/// have: SDL's
 /// "low" there is nice 19, which on a busy machine leaves a decode a sliver
 /// of a core.
 fn lower_priority() {
@@ -229,5 +243,34 @@ mod tests {
         // Ten below the thread that started them, this one.
         let own = unsafe { libc::getpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t) };
         assert!(nice.iter().all(|&nice| nice > 0 && nice == (own + 10).min(19)), "{nice:?}, this thread {own}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_pool_thread_another_pool_starts_is_lowered_once() {
+        // Pools of the test's own, so that their first threads start here.
+        static FIRST: Pool = Pool::new("solid-test-a");
+        static SECOND: Pool = Pool::new("solid-test-b");
+        let nice = || unsafe { libc::getpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t) };
+        let (sender, received) = std::sync::mpsc::channel();
+        FIRST.submit(
+            Box::new(move || {
+                sender.send(nice()).unwrap();
+                // As a cache lookup on a file thread hands a request to a
+                // request thread.
+                SECOND.submit(
+                    Box::new(move || {
+                        sender.send(nice()).unwrap();
+                        None
+                    }),
+                    1,
+                );
+                None
+            }),
+            1,
+        );
+        let nice: Vec<i32> = received.iter().take(2).collect();
+        let own = unsafe { libc::getpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t) };
+        assert_eq!(nice, [(own + 10).min(19); 2], "this thread {own}");
     }
 }

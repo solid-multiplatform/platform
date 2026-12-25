@@ -7,8 +7,8 @@
 //   bodies never come hold every request thread; a seventh, aborted while
 //   it waits for one, an eighth that completes once they time out, and a
 //   stored response that does not wait for them at all.
-// - `read` (no window, 2000,2000,3000,1000): the limit on one read and the
-//   limit on the whole body.
+// - `read` (no window, 2000,2000,3000,1000): the limit on one read, the
+//   limit on the whole body, and an upload the server stops reading.
 // - `cache` (a window; the host's HTTP cache): posters through the renderer
 //   and the asset loader, then `fetch`'s cache modes, revalidation, Vary,
 //   redirects, credentials and invalidation; then the settled scene with a
@@ -64,6 +64,15 @@ async function stall(): Promise<void> {
   // Without `configure` nothing is cached: the driver counts two.
   await text('/max-age/unconfigured');
   await text('/max-age/unconfigured');
+  // No cache, so nothing is cached: a network error, and nothing sent.
+  const unconfigured = await outcome(
+    text('/max-age/unconfigured', { cache: 'only-if-cached' }),
+  );
+  check(
+    'only-if-cached without a cache rejects',
+    unconfigured.startsWith('!TypeError'),
+    unconfigured,
+  );
   __solid.http.cache.configure('solid.test.stall');
   const warm = await text('/max-age/warm');
 
@@ -129,7 +138,23 @@ async function read(): Promise<void> {
   const [stalled, stalledMs] = await timed('/stall/read');
   const [short, shortMs] = await timed('/trickle/short');
   const [long, longMs] = await timed('/trickle/long');
-  report.read = { stalled, stalledMs, short, shortMs, long, longMs };
+  // An upload the server never reads: the client's writes block once the
+  // socket's buffers are full.
+  const start = performance.now();
+  const upload = await outcome(
+    fetch(url('/sink'), { method: 'POST', body: new Uint8Array(64 << 20) }),
+  );
+  const uploadMs = Math.round(performance.now() - start);
+  report.read = {
+    stalled,
+    stalledMs,
+    short,
+    shortMs,
+    long,
+    longMs,
+    upload,
+    uploadMs,
+  };
   check(
     'one read waits 1 s at most',
     /timeout: per read/.test(stalled) && stalledMs < 2500,
@@ -139,6 +164,11 @@ async function read(): Promise<void> {
   check(
     'the whole body has 3 s',
     /timeout: receive body/.test(long) && longMs < 5000,
+    report.read,
+  );
+  check(
+    'an upload the server stops reading fails at a limit',
+    /^!TypeError: .*timeout/.test(upload) && uploadMs < 5000,
     report.read,
   );
 }
@@ -279,6 +309,20 @@ async function cache(): Promise<void> {
   await text('/max-age/inv');
   await fetch(url('/max-age/inv'), { method: 'POST', body: 'x' });
   await text('/max-age/inv');
+  // Only a GET is answered from the cache: anything else only-if-cached is
+  // a network error, and nothing is sent.
+  const posted = await outcome(
+    fetch(url('/max-age/inv'), {
+      method: 'POST',
+      body: 'x',
+      cache: 'only-if-cached',
+    }),
+  );
+  check(
+    'a POST only-if-cached rejects',
+    posted.startsWith('!TypeError'),
+    posted,
+  );
 
   // The app's own condition passes through.
   await text('/etag/own');

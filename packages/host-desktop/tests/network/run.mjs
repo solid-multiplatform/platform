@@ -84,6 +84,12 @@ function serve(request, response) {
     response.on('close', () => clearInterval(timer));
     return;
   }
+  if (at === '/sink') {
+    // Reads nothing and never answers: the upload stalls.
+    request.pause();
+    held.add(response);
+    return;
+  }
   if (at === '/ok' || at === '/seen')
     return send(200, { 'cache-control': 'no-store' }, 'ok');
   if (at.startsWith('/poster/'))
@@ -254,9 +260,10 @@ try {
     headless: true,
     env: { SOLID_DESKTOP_HTTP_TIMEOUTS_MS: '2000,2000,3000,1000' },
   });
-  const { stalledMs, shortMs, longMs } = read.report.read;
+  const { stalledMs, shortMs, longMs, uploadMs } = read.report.read;
+  assert.equal(count('POST /sink'), 1);
   console.log(
-    `network: a silent body failed after ${stalledMs} ms (1 s per read), a 1.5 s trickle arrived in ${shortMs} ms, a 6 s one failed after ${longMs} ms (3 s per body)`,
+    `network: a silent body failed after ${stalledMs} ms (1 s per read), a 1.5 s trickle arrived in ${shortMs} ms, a 6 s one failed after ${longMs} ms (3 s per body), an upload the server stopped reading failed after ${uploadMs} ms (${read.report.read.upload})`,
   );
 
   // 3. The cache, then the warm cache at rest.
