@@ -96,12 +96,17 @@ export function markLeaving(node: ElementNode, leaving: boolean): void {
   else if (!node._inFocusPath) requestAutofocus(node);
 }
 
-/** The `autofocus` requests under `node`, in the order a render makes them. */
-function requestAutofocus(node: ElementNode): void {
+/**
+ * The `autofocus` requests under `node`, in the order a render makes them.
+ * Returns whether there is one.
+ */
+export function requestAutofocus(node: ElementNode): boolean {
+  let found = !!node._autofocus;
   for (const child of node.children) {
-    if (isElementNode(child)) requestAutofocus(child);
+    if (isElementNode(child) && requestAutofocus(child)) found = true;
   }
   if (node._autofocus) requestFocus(node, true);
+  return found;
 }
 
 /**

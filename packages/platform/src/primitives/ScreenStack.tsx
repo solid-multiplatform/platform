@@ -18,6 +18,7 @@ import {
 import { activeElement } from '../core/activeElement.js';
 import { focusPath } from '../core/focusManager.js';
 import type { ForwardFocusHandler } from '../core/focusKeyTypes.js';
+import { leftScene } from '../core/leftScene.js';
 import { onSettled } from '../core/motion/pose.js';
 import {
   screenMotion,
@@ -25,7 +26,12 @@ import {
   type ScreenMotions,
 } from '../core/motion/screen.js';
 import type { ScreenMotion, ScreenPose } from '../core/motion/tokens.js';
-import { isElementNode } from '../core/utils.js';
+import {
+  focusRequested,
+  markLeaving,
+  requestAutofocus,
+} from '../core/postMutation.js';
+import { hasFocus, isElementNode } from '../core/utils.js';
 import { useTheme } from '../sdk/theme.jsx';
 import { windowSize } from '../sdk/viewport.js';
 import type {
@@ -112,6 +118,11 @@ export function ScreenStack<T>(props: ScreenStackProps<T>): JSX.Element {
       height={windowSize().height}
       color={backdrop() ? useTheme().colors.background : 0}
       forwardFocus={() => (current.node.setFocus(), true)}
+      // A pointer host leaves focus here when what had it, or asked for it,
+      // has left with its screen.
+      onFocus={(focused) => {
+        if (focused === root) current.node.setFocus();
+      }}
     />
   ) as unknown as ElementNode;
   root.insertChild(current.node);
@@ -129,35 +140,38 @@ export function ScreenStack<T>(props: ScreenStackProps<T>): JSX.Element {
     // A root of its own: the stack ends a screen, not the change that
     // mounted it. It keeps the stack's owner for its contexts.
     return createRoot((dispose) => {
-      const [isLeaving, setLeaving] = createSignal(false);
+      const [leaves, setLeaves] = createSignal(false);
       const [dim, setDim] = createSignal(from?.dim);
       let black: ElementNode | undefined;
-      // The element focus was on when it last left the screen.
+      // While focus is elsewhere, the element it was on in this screen.
       let focused: ElementNode | undefined;
+      // Focus goes back there, else where the screen asks for it.
       const focusScreen: ForwardFocusHandler = function () {
-        const last = focused;
-        focused = undefined;
-        const target =
-          last !== undefined && !last.destroyed ? last : this.children[0];
-        if (!isElementNode(target)) return false;
-        target.setFocus();
+        if (focused !== undefined && !leftScene(focused)) {
+          focused.setFocus();
+          return true;
+        }
+        let asked = false;
+        for (const child of this.children) {
+          if (isElementNode(child) && requestAutofocus(child)) asked = true;
+        }
+        if (asked) return true;
+        const first = this.children[0];
+        if (!isElementNode(first)) return false;
+        first.setFocus();
         return true;
       };
       const node = (
         <view
           width={windowSize().width}
           height={windowSize().height}
-          skipFocus={isLeaving()}
-          ariaHidden={isLeaving()}
+          ariaHidden={leaves()}
           forwardFocus={focusScreen}
-          onFocusChanged={(hasFocus, _next, previous) => {
-            if (!hasFocus) focused = previous;
-            // A dialog that closes after it navigated gives focus back to
-            // the screen it was opened from.
-            else if (isLeaving()) current.node.setFocus();
+          onFocusChanged={(entered, _next, previous) => {
+            focused = entered ? undefined : previous;
           }}
         >
-          <ScreenLeaving.Provider value={isLeaving}>
+          <ScreenLeaving.Provider value={leaves}>
             {untrack(() => props.children(entry))}
           </ScreenLeaving.Provider>
           <Show when={dim() !== undefined}>
@@ -179,7 +193,11 @@ export function ScreenStack<T>(props: ScreenStackProps<T>): JSX.Element {
         node,
         runs,
         drawn: false,
-        setLeaving,
+        setLeaving(leaving) {
+          if (node._leaving === leaving) return;
+          setLeaves(leaving);
+          markLeaving(node, leaving);
+        },
         dim,
         setDim,
         dispose,
@@ -219,6 +237,7 @@ export function ScreenStack<T>(props: ScreenStackProps<T>): JSX.Element {
       older = undefined;
     }
 
+    let mounted = false;
     let to: ScreenPose | undefined = motion?.outgoing.to;
     let uncovered = motion?.backdrop === true;
     if (from?.id === entry.id) {
@@ -240,6 +259,7 @@ export function ScreenStack<T>(props: ScreenStackProps<T>): JSX.Element {
         unmount(from);
         from = undefined;
       }
+      mounted = true;
       current = mount(entry, motion && from && motion.incoming.from);
       root.insertChild(
         current.node,
@@ -252,7 +272,13 @@ export function ScreenStack<T>(props: ScreenStackProps<T>): JSX.Element {
       from.setLeaving(true);
       if (to?.dim !== undefined && from.dim() === undefined) from.setDim(0);
     }
-    if (focus.includes(root)) current.node.setFocus();
+    // A new screen may have asked for focus itself, as it mounted.
+    if (
+      focus.includes(root) &&
+      !hasFocus(current.node) &&
+      !(mounted && focusRequested())
+    )
+      current.node.setFocus();
     setBackdrop(uncovered && from !== undefined);
 
     // Once layout and focus are done: another change in this task replaces

@@ -40,8 +40,9 @@ import {
 import { setupI18n } from '../src/sdk/i18n.js';
 import { sceneSemantics } from '../src/sdk/semantics.js';
 import { useTheme } from '../src/sdk/theme.js';
-import { updateViewport, viewport } from '../src/sdk/viewport.js';
+import { viewport } from '../src/sdk/viewport.js';
 import { flush, mountTestApp } from './contract-focus-helpers.js';
+import { setSystemReducedMotion } from './fake-preferences.js';
 
 const W = 1920;
 
@@ -196,7 +197,7 @@ v.afterEach(() => {
   setCapabilities('web');
   setupI18n({ locale: 'en' });
   Config.animationsEnabled = true;
-  updateViewport({ ...viewport(), reducedMotion: false });
+  setSystemReducedMotion(false);
 });
 
 v.describe('the platform motion of a push and a pop', () => {
@@ -389,8 +390,8 @@ v.describe('focus and input move at once', () => {
       await afterLayout();
       v.expect(s.screens()).toEqual(['/a', '/b']);
       v.expect(activeElement()?.id).toBe('/b');
-      v.expect(s.layer('/a').skipFocus).toBe(true);
-      v.expect(s.layer('/b').skipFocus).toBe(false);
+      v.expect(s.layer('/a')._leaving).toBe(true);
+      v.expect(s.layer('/b')._leaving).toBe(false);
       v.expect(sceneSemantics(s.stack).map((n) => n.label)).toEqual(['/b']);
       s.app.pointer.click(50, 50);
       v.expect(clicked.mock.calls).toEqual([['/b']]);
@@ -423,6 +424,11 @@ v.describe('focus and input move at once', () => {
     s.history.push('/b');
     await flush();
     v.expect(activeElement()?.id).toBe('/b');
+    s.history.back();
+    await flush();
+    v.expect(activeElement()?.id).toBe('two');
+    // There and back before anything was drawn: focus never left.
+    s.history.push('/b');
     s.history.back();
     await flush();
     v.expect(activeElement()?.id).toBe('two');
@@ -502,6 +508,48 @@ v.describe('focus and input move at once', () => {
       setOpen(false);
       await flush();
       v.expect(activeElement()?.id).toBe('/b');
+    },
+  );
+
+  v.it.each(
+    (['roku', 'web'] as const).flatMap((target) =>
+      (['a button', 'a dialog', 'a menu'] as const).map(
+        (opener) => [target, opener] as const,
+      ),
+    ),
+  )(
+    '%s: a push from %s gives focus to what the new screen asks for',
+    async (target, opener) => {
+      setCapabilities(target);
+      const [open, setOpen] = createSignal(false);
+      const s = await mountStack({
+        passive: true,
+        screen: (entry) =>
+          entry.path === '/a' ? (
+            <Modal visible={open()} label="Menu">
+              <view id="item" width={300} height={100} />
+            </Modal>
+          ) : (
+            <>
+              <view id="first" width={300} height={100} />
+              <Row>
+                <view id="other" width={300} height={100} />
+                <view id="asks" width={300} height={100} autofocus />
+              </Row>
+            </>
+          ),
+      });
+      if (opener !== 'a button') setOpen(true);
+      await flush();
+      v.expect(activeElement()?.id).toBe(opener === 'a button' ? '/a' : 'item');
+      s.history.push('/b');
+      if (opener === 'a menu') setOpen(false);
+      await flush();
+      await flush();
+      v.expect(activeElement()?.id).toBe('asks');
+      await settled(s);
+      await flush();
+      v.expect(activeElement()?.id).toBe('asks');
     },
   );
 
@@ -652,7 +700,7 @@ v.describe('changes during a change', () => {
     v.expect(s.screens()).toEqual(['/c']);
     await afterLayout();
     v.expect(animate).not.toHaveBeenCalled();
-    v.expect(s.layer('/c').skipFocus).toBe(false);
+    v.expect(s.layer('/c')._leaving).toBe(false);
     v.expect(s.built['/c']).toBe(1);
   });
 
@@ -784,7 +832,7 @@ v.describe('changes during a change', () => {
         const { path } = history.current();
         v.expect(s.host.read().path, at).toBe(path);
         v.expect(activeElement()?.id, at).toBe(path);
-        v.expect(s.layer(path).skipFocus, at).toBe(false);
+        v.expect(s.layer(path)._leaving, at).toBe(false);
         await frames(random(5));
       }
       await settled(s);
@@ -844,7 +892,7 @@ v.describe('changes without motion', () => {
 
   v.it('Reduced Motion crossfades on ios, and lands on android', async () => {
     setCapabilities('ios');
-    updateViewport({ ...viewport(), reducedMotion: true });
+    setSystemReducedMotion(true);
     const s = await mountStack();
     animate.mockClear();
     s.history.push('/b');

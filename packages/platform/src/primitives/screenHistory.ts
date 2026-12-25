@@ -25,6 +25,7 @@ import type { HistorySource } from '../core/history.js';
 import { isElementNode } from '../core/utils.js';
 import { focusPath, followFocus } from '../core/focusManager.js';
 import type { ElementNode } from '../core/elementNode.js';
+import { leftScene } from '../core/leftScene.js';
 import { withoutTransitions } from '../core/transitionScope.js';
 import { isDev } from '../core/config.js';
 import type { BackDispatcher } from '../sdk/shortcuts.js';
@@ -260,16 +261,9 @@ function findContainer(key: string): ElementNode | undefined {
   // out can be the newer one (Back before a push had finished).
   let live: ElementNode | undefined;
   for (const node of set) {
-    if (!node.destroyed && !takesNoFocus(node)) live = node;
+    if (!node.destroyed && !leftScene(node)) live = node;
   }
   return live;
-}
-
-/** `node` is in a subtree out of focus: `ScreenStack`'s leaving screen. */
-function takesNoFocus(node: ElementNode): boolean {
-  let at: ElementNode | undefined = node;
-  while (at !== undefined && !at.skipFocus) at = at.parent;
-  return at !== undefined;
 }
 
 function findItemNode(
