@@ -22,6 +22,7 @@ import {
 import { decodeImage, imageKind, sample } from './image.mjs';
 import { BG, FADE, MOVE, SCREEN, rgb } from './motion-cases.mjs';
 import { U02_SHOTS, probeU02 } from './motion-u02-probes.mjs';
+import { U03_SHOTS, bakeCosts, probeU03 } from './motion-u03-probes.mjs';
 
 const project = fileURLToPath(new URL('../../examples/roku/', import.meta.url));
 const out = path.join(project, 'dist-motion');
@@ -120,13 +121,18 @@ const reading = readConsole(
     mark(line);
     return line.includes('MOTION DONE');
   },
-  // The roku-u02 cases add about 30 s to the sequence.
-  180_000,
+  // The roku-u02 cases add about 30 s to the sequence, the roku-u03 ones about 20 s.
+  240_000,
 );
 try {
   await new Promise((resolve) => setTimeout(resolve, 1500));
   fresh = true;
   await sideload(device, zip);
+  // The roku-u03 cases come first.
+  for (const [marker, key] of U03_SHOTS) {
+    await waitFor(marker);
+    shots[key] = await screenshot(device);
+  }
   await waitFor('START');
   // Each marker follows a state the app holds long enough to capture.
   for (const [marker, key] of [
@@ -266,6 +272,12 @@ else
 for (const { pass: ok, line } of probeU02(image, notes))
   if (ok) pass(line);
   else fail(line);
+
+// roku-u03: curves with no SceneGraph name play on the device where JS reads them.
+for (const { pass: ok, line } of probeU03(image, notes))
+  if (ok) pass(line);
+  else fail(line);
+for (const line of bakeCosts(notes)) report.push('COST ' + line);
 
 for (const note of notes) report.push('NOTE ' + note);
 for (const line of report) console.log(line);

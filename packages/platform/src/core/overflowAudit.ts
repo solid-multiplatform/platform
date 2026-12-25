@@ -176,9 +176,9 @@ function hiddenSubtree(node: ElementNode): boolean {
 
 /**
  * The backend's value differs from the node's target: an enter, exit or
- * layout transition is under way. The node's getters return the backend
- * value until layout keeps targets (layout-u01); from then on this compares
- * the two.
+ * layout transition is under way. The node's getters return layout targets
+ * (layout-u01) and the backend node holds the drawn value; this compares the
+ * two.
  */
 function inFlight(node: ElementNode): boolean {
   const drawn = node.lng as Partial<SceneNode>;

@@ -691,7 +691,13 @@ async function keyboardField({
   return `field band ${laid.top}-${laid.bottom} px moved to ${moved.top}-${moved.bottom} px, the field ${moved.gap} px above the keyboard at ${moved.keyboard} px; down on a tap outside and on dismissKeyboard()`;
 }
 
-/** An activity configuration change either remounts the scene or relays it out. */
+/**
+ * The configuration changes the host's activity handles itself (its
+ * manifest's `configChanges`): the app's locale, the font scale and the
+ * display density update the mounted scene in place. The scene is not
+ * mounted again, the process is the same, the scene follows the new locale,
+ * and a larger font scale draws larger scene text.
+ */
 export async function recreationCheck({
   emulator,
   app,
@@ -702,35 +708,35 @@ export async function recreationCheck({
   restoring,
 }) {
   const { shell } = emulator;
-  const drawn = () => {
+  /** The scene text's pixels in the safe area; 0 until the scene is drawn. */
+  const textPixels = () => {
     const shot = capture(emulator);
-    if (!sameColour(shot.at(shot.width >> 1, shot.height >> 1), SAFE))
-      return false;
+    if (!sameColour(shot.at(shot.width >> 1, shot.height >> 1), SAFE)) return 0;
     const safe = find(shot, SAFE, {
       left: 0,
       top: 0,
       right: shot.width,
       bottom: shot.height,
     });
-    return find(shot, TEXT, safe).count >= 50;
+    return find(shot, TEXT, safe).count;
   };
+  const drawn = () => textPixels() >= 50;
   await until('the scene is drawn', drawn, 30000);
   if (shared) return 'scene drawn (shared device: settings left alone)';
 
   const state = () => app.step('activityState', {}, 5000);
   const pid = shell(`pidof ${app.id}`).trim();
-  const check = async (name, update, applied, recreate) => {
+  const check = async (name, update, applied) => {
     const before = await state();
     update();
     await until(
       name,
       async () => {
         const after = await state();
-        const mounts = before.mount + (recreate ? 1 : 0);
-        expect(applied(after), 'the activity has the previous configuration');
+        expect(applied(after), 'the scene has the previous configuration');
         expect(
-          after.mount === mounts,
-          `scene mount ${after.mount}, expected ${mounts}`,
+          after.mount === before.mount,
+          `scene mount ${after.mount}, expected ${before.mount}: the activity was recreated`,
         );
         expect(drawn(), 'the scene or its text has not been drawn');
         expect(
@@ -749,15 +755,15 @@ export async function recreationCheck({
     restoring('app locale', () => shell(locale));
     const wanted = (await state()).locale === 'fr-FR' ? 'ja-JP' : 'fr-FR';
     await check(
-      'app locale recreates the activity',
+      'app locale updates the scene in place',
       () => shell(`${locale} --locales ${wanted}`),
-      (next) => next.locale === wanted,
-      true,
+      (next) => next.locale === wanted && next.sceneLocale === wanted,
     );
   }
 
   const savedScale = shell('settings get system font_scale').trim();
-  const scale = Number(savedScale) === 1.2 ? 1 : 1.2;
+  const from = Number(savedScale) > 0 ? Number(savedScale) : 1;
+  const scale = near(from, 1.3, 0.001) ? 1 : 1.3;
   restoring('font scale', () =>
     shell(
       savedScale === 'null'
@@ -765,11 +771,20 @@ export async function recreationCheck({
         : `settings put system font_scale ${savedScale}`,
     ),
   );
+  const text = textPixels();
+  let scaled = 0;
   await check(
-    'font scale recreates the activity',
+    'font scale updates the scene text in place',
     () => shell(`settings put system font_scale ${scale}`),
-    (next) => near(next.fontScale, scale, 0.001),
-    true,
+    (next) => {
+      if (
+        !near(next.fontScale, scale, 0.001) ||
+        !near(next.textScale, scale, 0.001)
+      )
+        return false;
+      scaled = textPixels();
+      return scale > from ? scaled > text : scaled < text;
+    },
   );
 
   const savedDensity = /Override density: (\d+)/.exec(shell('wm density'))?.[1];
@@ -781,7 +796,6 @@ export async function recreationCheck({
     'display density relays out the scene',
     () => shell(`wm density ${density}`),
     (next) => next.density === density,
-    false,
   );
-  return `${sdk >= 33 ? 'app locale and ' : ''}font scale recreated the activity with a drawn scene; display density updated the scene in place`;
+  return `${sdk >= 33 ? 'app locale, ' : ''}font scale ${from} -> ${scale} (scene text ${text} -> ${scaled} px) and display density updated the scene in place`;
 }

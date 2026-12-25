@@ -1,7 +1,8 @@
 // x, y and alpha of a SolidMotionGroup node run on the render thread (the
 // SDK fake's model of the component): the JS clock does not run for them, the
-// controller keeps the contract's semantics, and a prop or setting the device
-// cannot run stays on the JavaScript clock.
+// controller keeps the contract's semantics, every timing runs there as a
+// baked curve (motion/curve.ts), and a prop the device does not run stays on
+// the JavaScript clock.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { registerHooks } from 'node:module';
@@ -16,7 +17,7 @@ registerHooks({
   },
 });
 const { createElement, device } = await import(sdk);
-const { SceneGraphRenderer, compositorEasing, nearestNativeEasing } = await import('../dist/roku/index.js');
+const { SceneGraphRenderer } = await import('../dist/roku/index.js');
 
 const realTimeout = globalThis.setTimeout;
 const sleep = (ms) => new Promise((resolve) => realTimeout(resolve, ms));
@@ -91,9 +92,10 @@ test('a native property runs without a JS frame timer', async (t) => {
   assert.ok(timers.armed[0] > 1200 && timers.armed[0] <= 1250, 'a timer of ' + timers.armed[0] + ' ms');
   assert.equal(renderer.animator.running, false, 'the animator thinks a JS animation is running');
   assert.equal(renderer.stats().jsFrames, 0);
+  // A linear run is two keys, played linearly over its time.
   assert.deepEqual(
-    sent().map(({ action, to, from, duration, easing }) => ({ action, to, from, duration, easing })),
-    [{ action: 'start', to: 90, from: 10, duration: 1, easing: 'linear' }],
+    sent().map(({ action, to, from, key, a, v, ms, loop }) => ({ action, to, from, key, a, v, ms, loop })),
+    [{ action: 'start', to: 90, from: 10, key: [0, 1], a: [1, 0], v: 0, ms: 1000, loop: false }],
   );
   // Reads are the presentation, estimated from the curve between the start and the target.
   assert.ok(node.x > 10 && node.x < 90, 'x read ' + node.x + ' 30 ms into a 1 s run');
@@ -276,8 +278,8 @@ test('start() on a native run that is over plays it again from where it began', 
   renderer.flush();
   await microtasks();
   // The render thread is told where to begin; without `from` it would begin at 90, where the node rests.
-  assert.deepEqual(sent().map(({ action, to, duration, from }) => ({ action, to, duration, from })), [
-    { action: 'start', to: 90, duration: 1, from: 10 },
+  assert.deepEqual(sent().map(({ action, to, ms, from }) => ({ action, to, ms, from })), [
+    { action: 'start', to: 90, ms: 1000, from: 10 },
   ]);
   assert.equal(device(node.dom).translation[0], 10);
   device.advance(1000);
@@ -341,16 +343,49 @@ test('a prop the render thread does not run stays on the JS clock', async (t) =>
   assert.equal(renderer.animator.running, false);
 });
 
-test('an x run on a named easing that takes over a running x run stays on the render thread', async (t) => {
+test('every x run goes to the render thread: a spring, a loop, a function easing, a delay, a repeat', async (t) => {
+  device.manual();
+  const renderer = scene(t);
+  const node = renderer.createNode({ x: 0, y: 0, w: 20, h: 20, parent: renderer.root });
+  renderer.flush();
+  const sent = requests(node, 'xRequest');
+  const settings = [
+    { spring: { duration: 500 } },
+    { duration: 300, loop: true, stopMethod: 'reverse' },
+    { duration: 300, easing: (p) => p * p },
+    { duration: 300, delay: 100, repeat: 3, repeatDelay: 50 },
+    { duration: 300, easing: 'ease-out-back' },
+  ];
+  for (const [i, setting] of settings.entries()) {
+    const run = node.animateProp('x', 100 + i, setting);
+    assert.equal(run.nativeClock, true, JSON.stringify(setting) + ' stayed on the JS clock');
+    assert.equal(renderer.animator.running, false);
+    renderer.flush();
+    await microtasks();
+    const request = sent().at(-1);
+    assert.equal(request.action, 'start');
+    assert.equal(request.to, 100 + i);
+    assert.ok(request.key.length >= 2 && request.key.length <= 240);
+    assert.equal(request.key.length, request.a.length);
+    assert.equal(request.loop, setting.loop === true);
+    run.stop();
+  }
+  assert.equal(renderer.stats().jsFrames, 0);
+  assert.equal(renderer.stats().jsRuns, 0);
+  assert.equal(renderer.stats().nativeRuns, settings.length);
+});
+
+test('an x run that takes over a running x run stays on the render thread and goes on at its speed', async (t) => {
   const renderer = scene(t);
   const node = renderer.createNode({ x: 0, y: 0, w: 20, h: 20, parent: renderer.root });
   renderer.flush();
   const sent = requests(node, 'xRequest');
 
-  // A spring runs on the JavaScript clock. The eased run that takes x from it
-  // goes to the render thread (without the spring's speed), and the spring stops.
+  // A spring on the render thread; the eased run that takes x from it goes
+  // there too, and carries the spring's speed (common/carry.ts).
   const spring = node.animateProp('x', 500, { spring: { duration: 500 } });
-  assert.equal(spring.nativeClock, false, 'a spring was handed to the render thread');
+  assert.equal(spring.nativeClock, true, 'a spring stayed on the JS clock');
+  renderer.flush();
   await sleep(40);
   assert.equal(spring.state, 'running');
   assert.ok(spring.velocity > 0, `the spring is not moving: ${spring.velocity}`);
@@ -358,103 +393,64 @@ test('an x run on a named easing that takes over a running x run stays on the re
   assert.equal(eased.nativeClock, true, 'the run that took x from a spring fell back to the JS clock');
   assert.equal(spring.state, 'stopped');
   assert.equal(eased.state, 'running');
-  assert.equal(renderer.animator.running, false, 'the stopped spring still runs on the JS clock');
-  // Where the spring left x: the run's start, read before the flush sends it.
-  const taken = node.x;
   renderer.flush();
   await microtasks();
-  assert.deepEqual(sent().map((request) => [request.action, request.from]), [['start', taken]]);
+  const [first, second] = sent();
+  assert.deepEqual([first.action, second.action], ['start', 'start']);
+  // The spring's curve has a speed basis; the run that took over starts where the device has x.
+  assert.equal(first.b.length, first.key.length);
+  assert.equal('from' in second, false, 'the run that took x over sent from ' + second.from);
+  assert.ok(second.v > 0, 'the run that took x over dropped its speed: ' + second.v);
 
-  // A run on another named easing takes x from the native run: it stays on
-  // the render thread too, and starts where the device has x.
+  // A run on another easing takes x from the native run: on the render thread too.
   const next = node.animateProp('x', 50, { duration: 300, easing: 'ease-in-out' });
   assert.equal(next.nativeClock, true, 'the run that took x from a native run fell back to the JS clock');
   assert.equal(eased.state, 'stopped');
-  assert.equal(next.state, 'running');
   renderer.flush();
   await microtasks();
-  const requests_ = sent();
-  assert.deepEqual(requests_.map((request) => request.action), ['start', 'start']);
-  assert.equal('from' in requests_[1], false, 'the run that took x over sent from ' + requests_[1].from);
+  const third = sent()[2];
+  assert.equal(third.action, 'start');
+  assert.equal('from' in third, false);
   assert.equal(renderer.animator.running, false);
+  assert.equal(renderer.stats().jsFrames, 0);
 });
 
-test('a loop stays on the JS clock', async (t) => {
+test('a loop runs on the render thread, one lap baked and repeated until it is stopped', async (t) => {
+  device.manual();
   const renderer = scene(t);
   const node = renderer.createNode({ x: 0, y: 0, w: 20, h: 20, parent: renderer.root });
   renderer.flush();
+  const sent = requests(node, 'xRequest');
 
   const controller = node.animateProp('x', 10, { duration: 5, loop: true });
-  assert.equal(renderer.animator.running, true);
+  assert.equal(renderer.animator.running, false);
   renderer.flush();
-  assert.deepEqual(motionRequests(node), [], 'a looping animation was handed to the render thread');
+  await microtasks();
+  assert.deepEqual(sent().map(({ action, loop, ms }) => ({ action, loop, ms })), [{ action: 'start', loop: true, ms: 5 }]);
+  device.advance(1000);
+  await microtasks();
+  assert.equal(controller.state, 'running');
   controller.stop();
   assert.equal(controller.state, 'stopped');
 });
 
-// The easing name goes to `Animation.easeFunction` as it is. These are the
-// names the device has; one it does not know is not reported as an error.
-const ROKU_EASE_FUNCTIONS = new Set([
-  'linear',
-  'inQuad', 'inCubic', 'inQuartic', 'inQuintic', 'inExpo',
-  'outQuad', 'outCubic', 'outQuartic', 'outQuintic', 'outExpo',
-  'inOutQuad', 'inOutCubic', 'inOutQuartic', 'inOutQuintic', 'inOutExpo',
-]);
-
-test('a bezier near a SceneGraph curve takes that curve, and the framework defaults map as documented', () => {
-  const easing = (value) => compositorEasing({ duration: 200, easing: value });
-  // Row and Column's default transitions: packages/platform handleNavigation.ts.
-  assert.equal(easing('cubic-bezier(0.2, 0, 0, 1)'), 'outCubic');
-  assert.equal(easing('cubic-bezier(0.2, 1, 0.8, 1)'), 'outCubic');
-  assert.equal(easing('cubic-bezier(0.3, 0, 0.2, 1)'), 'outQuad');
-  // Nearest is outQuad at 9.9% RMS, past the tolerance: the JavaScript clock keeps it exact.
-  assert.equal(easing('cubic-bezier(0.4, 0, 0.2, 1)'), undefined);
-  // The CSS keywords' own beziers.
-  assert.equal(easing('cubic-bezier(0.42, 0, 0.58, 1)'), 'inOutQuad');
-  assert.equal(easing('cubic-bezier(0, 0, 1, 1)'), 'linear');
-  // An overshoot is no named curve, though outQuintic is within the tolerance on average.
-  assert.equal(easing('cubic-bezier(0.34, 1.56, 0.64, 1)'), undefined);
-  assert.equal(easing('cubic-bezier(nonsense)'), undefined);
-  assert.equal(easing('steps(4)'), undefined);
-});
-
-test('a contract easing name takes the SceneGraph curve nearest its CSS curve', () => {
-  const easing = (value) => compositorEasing({ duration: 200, easing: value });
-  assert.equal(easing('linear'), 'linear');
-  // CSS `ease` starts fast: the device's inOutQuad, its name here before, is 21% RMS away.
-  assert.equal(easing('ease'), 'outQuad');
-  assert.equal(easing('ease-in'), 'inQuad');
-  assert.equal(easing('ease-out'), 'outQuad');
-  assert.equal(easing('ease-in-out'), 'inOutQuad');
-  assert.equal(easing('ease-out-cubic'), 'outCubic');
-  assert.equal(easing('ease-in-out-circ'), 'inOutQuintic');
-  // An overshoot and a step are no SceneGraph curve: the JavaScript clock runs them.
-  assert.equal(easing('ease-out-back'), undefined);
-  assert.equal(easing('step-end'), undefined);
-  assert.equal(easing('no-such-easing'), undefined);
-});
-
-test('every easing sent to the device is one of its own names', () => {
-  const grid = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
-  let matched = 0;
-  for (const x1 of grid)
-    for (const y1 of grid)
-      for (const x2 of grid)
-        for (const y2 of grid) {
-          const name = nearestNativeEasing(`cubic-bezier(${x1}, ${y1}, ${x2}, ${y2})`);
-          if (name === undefined) continue;
-          matched++;
-          assert.ok(ROKU_EASE_FUNCTIONS.has(name), `${name} is not a SceneGraph easeFunction`);
-        }
-  assert.ok(matched > 0);
-  for (const keyword of ['linear', 'ease', 'ease-in', 'ease-out', 'ease-in-out', 'cubicOut']) {
-    const name = compositorEasing({ duration: 200, easing: keyword });
-    assert.ok(ROKU_EASE_FUNCTIONS.has(name), `${keyword} maps to ${name}`);
-  }
-});
-
-test('a setting the device cannot run keeps the JavaScript clock whatever the easing', () => {
-  for (const extra of [{ delay: 10 }, { loop: true }, { repeat: 2 }, { stopMethod: 'reverse' }]) {
-    assert.equal(compositorEasing({ duration: 200, easing: 'cubic-bezier(0.2, 0, 0, 1)', ...extra }), undefined);
-  }
+test('remove: a native fade to 0 takes its node at the end, as the JS clock does', async (t) => {
+  device.manual();
+  const renderer = scene(t);
+  const node = renderer.createNode({ x: 0, y: 0, w: 20, h: 20, parent: renderer.root });
+  const kept = renderer.createNode({ x: 0, y: 0, w: 20, h: 20, parent: renderer.root });
+  renderer.flush();
+  await microtasks();
+  const fade = node.animate({ alpha: 0 }, { duration: 100, remove: true }).start();
+  const move = kept.animate({ x: 50 }, { duration: 100, remove: true }).start();
+  assert.deepEqual([fade.nativeClock, move.nativeClock], [true, true]);
+  renderer.flush();
+  await microtasks();
+  assert.equal(node.destroyed, false);
+  device.advance(100);
+  await microtasks();
+  assert.equal(fade.state, 'stopped');
+  assert.equal(node.destroyed, true, 'the faded node was kept');
+  assert.equal(kept.destroyed, false, 'a node that only moved was taken');
+  assert.equal(kept.x, 50);
 });

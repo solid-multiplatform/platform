@@ -342,6 +342,14 @@ export type SceneNodeEvent =
 
 export type SceneListener = (target: any, data: any) => void;
 
+/**
+ * A backend node. Reading a prop while an animation or a transition of it
+ * runs gives a backend-defined value: WebGL and Canvas give the interpolated
+ * value of the last frame, the Roku compositor keeps the start value until
+ * the run stops. Core must not depend on it: layout, navigation and
+ * primitives read the ElementNode getters, which give the value the prop is
+ * heading to. The box on screen now is {@link SceneNode.getWorldBounds}.
+ */
 export interface SceneNode extends SceneNodeProps {
   /** The shader in effect; reading always gives a shader instance. */
   shader: SceneShader | null;
@@ -579,7 +587,7 @@ export interface SceneFailedPayload {
 /**
  * What a backend does of the image contract. Each flag is true only once
  * the backend implements it (and a test holds it to it). Today WebGL sets
- * `placeholderSrc`, `fallbackSrc` and `intrinsicSize`; Canvas sets
+ * `placeholderSrc`, `fallbackSrc`, `trim` and `intrinsicSize`; Canvas sets
  * `fallbackSrc` and `intrinsicSize` (it decodes at source size); the DOM
  * test backend stores `placeholderSrc` and `fallbackSrc` and sets no flag;
  * Roku has no `capabilities.images` yet, which reads as every flag false.

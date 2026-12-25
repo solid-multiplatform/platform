@@ -17,10 +17,10 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | Status      | Cells |
 | ----------- | ----- |
 | tested      | 228   |
-| device      | 33    |
-| preview     | 575   |
+| device      | 34    |
+| preview     | 576   |
 | in progress | 12    |
-| no          | 517   |
+| no          | 515   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
@@ -29,9 +29,9 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `webos`           | 6      | 0      | 63      | 0           | 36  |
 | `vizio`           | 5      | 0      | 62      | 0           | 38  |
 | `ps4`             | 6      | 0      | 62      | 0           | 37  |
-| `roku`            | 7      | 18     | 22      | 0           | 58  |
-| `android`         | 44     | 9      | 31      | 0           | 21  |
-| `android-tv`      | 27     | 6      | 33      | 0           | 39  |
+| `roku`            | 7      | 19     | 21      | 0           | 58  |
+| `android`         | 44     | 9      | 32      | 0           | 20  |
+| `android-tv`      | 27     | 6      | 34      | 0           | 38  |
 | `ios`             | 31     | 0      | 42      | 0           | 32  |
 | `apple-tv`        | 19     | 0      | 33      | 0           | 53  |
 | `desktop-linux`   | 36     | 0      | 22      | 4           | 43  |
@@ -81,7 +81,7 @@ Notes:
 | Animation (`animateProp`, transitions)                                                                                                          | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Spring animations (`spring` in the animation settings)                                                                                          | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving)            | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | tested        | preview         | no            |
-| System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`)                                                          | no      | no      | no      | no      | no      | no      | no      | no         | preview | preview  | no            | no              | no            |
+| System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`)                                                          | no      | no      | no      | no      | no      | no      | preview | preview    | preview | preview  | no            | no              | no            |
 
 Notes:
 
@@ -144,7 +144,8 @@ Notes:
 - Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving), web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv: One policy in core (`core/motion/policy.ts`): props that move land, alpha and colours fade with the `reducedFade` token (0 on Android phones), runs with role `scroll` or `gesture` run, `Marquee` shows ellipsized text. Covered by `packages/platform/tests/contract-reduced-motion.test.tsx` and `contract-motion-policy.test.tsx` in jsdom; no test turns the preference on on a target.
 - Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving), desktop-windows: Read from `SPI_GETCLIENTAREAANIMATION` at start, on focus and on a theme change. Built in CI; no job opens a window on Windows.
 - Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving), desktop-macos: The runtime does not read the macOS setting yet; `reducedMotion` stays false.
-- System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`), web, tizen, webos, vizio, ps4, roku, android, android-tv, desktop-linux, desktop-windows, desktop-macos: No host reads the system's text size or contrast setting; an app can call `setTextScale` and `setHighContrast` itself.
+- System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`), web, tizen, webos, vizio, ps4, roku, desktop-linux, desktop-windows, desktop-macos: No host reads the system's text size or contrast setting; an app can call `setTextScale` and `setHighContrast` itself.
+- System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`), android, android-tv: The system font size (`Configuration.fontScale`), applied at launch and on every change without recreating the activity (`hosts/nativescript/providers/android/text-scale.ts`). The probe's `activityRecreation` check (`packages/platform/tests/native-device/android-viewport.mjs`) sees the scene text grow at font scale 1.3 on phone and TV emulators, but no CI job has run it yet. Contrast is not read.
 - System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`), ios: Dynamic Type (UIKit's own scale for body text) and Increase Contrast, applied at launch and on every change (`hosts/nativescript/providers/apple/accessibility.ts`). The services probe's `textScale` and `highContrast` checks (`packages/platform/tests/cli/apple-smoke.sh`) have not run in CI yet. Bold Text is read but has no SDK signal.
 - System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`), apple-tv: The same provider as iOS. On tvOS the services probe only reports whether the text size and contrast settings are followed (a simulator may not honour them), and fails unless the default text size gives a scale of 1. It has not run in CI yet. Bold Text is read but has no SDK signal.
 
@@ -175,7 +176,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlaye
 | `settings` (`src/sdk/services.ts`)                 | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `secureStorage` (`src/sdk/services.ts`)            | no      | no      | no      | no      | no      | device  | tested  | tested     | preview | preview  | tested        | no              | no            |
 | `lifecycle` (`src/sdk/services.ts`)                | preview | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
-| `connectivity` (`src/sdk/services.ts`)             | tested  | preview | preview | preview | preview | preview | tested  | tested     | tested  | tested   | tested        | no              | no            |
+| `connectivity` (`src/sdk/services.ts`)             | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | no              | no            |
 | `links` (`src/sdk/services.ts`)                    | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | preview  | tested        | preview         | preview       |
 | `notifications` (`src/sdk/services.ts`)            | preview | preview | preview | preview | preview | no      | tested  | no         | tested  | no       | tested        | no              | no            |
 | `push` (`src/sdk/services.ts`)                     | preview | preview | preview | preview | preview | no      | no      | no         | preview | no       | no            | no              | no            |
@@ -225,9 +226,14 @@ Notes:
 
 - `secureStorage` (`src/sdk/services.ts`), ios, apple-tv: The simulator probe only warns when the Keychain refuses the unsigned build (OSStatus -34018), so its check cannot fail.
 - `lifecycle` (`src/sdk/services.ts`), web: Not driven by a test: a headless browser's page cannot be hidden from outside (`tests/webgl/services-web.test.tsx` says why).
-- `lifecycle` (`src/sdk/services.ts`), roku: Only for a channel that opts in to Instant Resume (`instantResume` in the Roku preset, which writes `sdk_instant_resume=1`).
+- `lifecycle` (`src/sdk/services.ts`), roku: Suspend and resume need a channel that opts in to Instant Resume (`instantResume` in the Roku preset, which writes `sdk_instant_resume=1`); without it the app is always active and no event comes (seen on a TV: docs/evidence/2026-12-24-roku-signals.md).
 - `lifecycle` (`src/sdk/services.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
-- `connectivity` (`src/sdk/services.ts`), roku: `online()` is constant true until something subscribes, so the device run proved nothing (services-u04).
+- `connectivity` (`src/sdk/services.ts`), web: `quality()` reads the Network Information API (Chromium): `saveData`, `constrained` for an effective type of 2G or slower, and the link type on Android and ChromeOS; a browser has no metered flag (tests/contract-signals.test.ts).
+- `connectivity` (`src/sdk/services.ts`), roku: `online()` and the link type are asked of the device once, on the Task thread, when the service is first used, so a TV that started offline says so before anything subscribes (tests/host-roku/services.test.ts). A TV started offline and the firmware's internet-status event have not been seen in this run.
+- `connectivity` (`src/sdk/services.ts`), android: `quality()` reports metered, Data Saver and the transport, and subscribers hear of their changes. The probe checks the type against the system's default network and turns Data Saver on and off; on an API 36 phone emulator it read `{metered: true, saveData: false, type: 'cellular'}` and Data Saver on and off reached `saveData` and the subscriber.
+- `connectivity` (`src/sdk/services.ts`), android-tv: `quality()` reports metered, Data Saver and the transport, and subscribers hear of their changes. On the API 36 TV emulator the probe read `{metered: false, saveData: false, type: 'ethernet'}` and saw Data Saver on and off reach `saveData` and the subscriber.
+- `connectivity` (`src/sdk/services.ts`), ios, apple-tv: `quality()` is the last path the monitor saw while subscribed (expensive, Low Data Mode, the interface), undefined without a subscriber; tested with a stand-in for Network.framework only.
+- `connectivity` (`src/sdk/services.ts`), desktop-linux: No `quality()` yet.
 - `links` (`src/sdk/services.ts`), tizen, webos: Only the vendor's launch events are links: Tizen's app-control request and `appcontrol`, webOS's `launchParams`, `webOSLaunch` and `webOSRelaunch` (`tests/host/tv-launch-links.test.ts`, simulated events). Back and Forward in the page history are the router's, not links. No TV run.
 - `links` (`src/sdk/services.ts`), vizio, ps4: The web provider: the page URL and its location changes. Vizio's launch parameters are not read.
 - `links` (`src/sdk/services.ts`), ios: The in-app open arrives. `simctl openurl` delivery was not delivered in the simulator and stays unverified.
@@ -257,8 +263,13 @@ Notes:
 - `deviceInfo` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `battery` (`src/sdk/device.ts`), android-tv: Offered on a TV only with `preview: true` (`ANDROID_TV_PREVIEW_SERVICES` in `providers/android/manifest.ts`); the TV emulator could not check it.
 - `battery` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
-- `memory` (`src/sdk/device.ts`), ios, apple-tv: `subscribe` reports UIKit's memory warning as `critical`. The services probe's `memoryWarning` check has not run in CI yet, and nothing in the SDK frees memory on it yet.
-- `memory` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
+- `memory` (`src/sdk/device.ts`), web: No `subscribe`: a browser sends no memory pressure event, so `onMemoryPressure` does nothing.
+- `memory` (`src/sdk/device.ts`), roku: `subscribe` passes the firmware's `LOW` level on as `moderate` and `CRITICAL` as `critical` (tests/host-roku/services.test.ts); no pressure event seen on a device yet.
+- `memory` (`src/sdk/device.ts`), android: `subscribe` holds a `ComponentCallbacks2` while subscribed (UI*HIDDEN and BACKGROUND are `moderate`; the RUNNING* levels, sent below API 34 only, COMPLETE and onLowMemory as in tests/contract-signals.test.ts) and `appLimitMb` is the memory class. The probe checks both: on an API 36 phone emulator leaving the app and then `am send-trim-memory HIDDEN` each gave `moderate`, and `appLimitMb` was 192.
+- `memory` (`src/sdk/device.ts`), android-tv: `subscribe` holds a `ComponentCallbacks2` while subscribed and `appLimitMb` is the memory class. The probe checks both: on the API 36 TV emulator leaving the app and then `am send-trim-memory HIDDEN` each gave `moderate`, and `appLimitMb` was 192 (the heap growth limit).
+- `memory` (`src/sdk/device.ts`), ios, apple-tv: `subscribe` reports UIKit's memory warning as `critical`, and `appLimitMb` is `os_proc_available_memory()`. The services probe's `memoryWarning` check has not run in CI yet.
+- `memory` (`src/sdk/device.ts`), desktop-linux: No `subscribe`: the runtime reports no memory pressure yet.
+- `memory` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite. No `subscribe`: the runtime reports no memory pressure yet.
 - `display` (`src/sdk/display.ts`), android, android-tv: Android provider: `getMode().getRefreshRate()`, every mode's rate, and a `DisplayManager.DisplayListener` for changes; the host asks the window for the panel's highest mode at start-up, again after a mode switch, and again when the SurfaceView (re)creates its Surface, and pins the exact mode through `preferredDisplayModeId` at the current resolution. Unit tests: packages/platform/tests/display-service.test.ts and packages/renderer/tests/frame-loop.test.mjs (unit job). Measured on a phone emulator with the guest vsync at 120 Hz: 8.33 ms p50 frame deltas; at 60 Hz: 16.67 ms; an idle scene drew 0 frames. A multi-mode panel switch was not reproduced: the emulator exposes one mode. On a Pixel 7 Pro the start-up-only request left the app at 60 fps while the panel touch-boosted to 120 Hz; the surface and mode requests above are the fix, and the FPS meter now reports the display rate and the frame's own cost so the next device run distinguishes a rate request from a slow frame.
 - `keepAwake` (`src/sdk/device.ts`), web: Installed only where the Screen Wake Lock API exists. `tests/web-keep-awake.test.ts` checks against a fake API that the lock is asked for again after the browser releases it on hide; headless Chromium refuses a real lock.
 - `keepAwake` (`src/sdk/device.ts`), tizen, webos, vizio, ps4: Installed only where the Screen Wake Lock API exists or, on Tizen, Samsung's `webapis.appcommon` (the app loads `$WEBAPIS/webapis/webapis.js`), which turns the TV's screen saver off; elsewhere `unavailable` (`tests/host/web-tv-services.test.ts`). Not run on a TV.
@@ -279,7 +290,7 @@ Notes:
 - `colorScheme` (`src/sdk/theme.tsx`), apple-tv: The service answers. A simulator appearance change was not reported, so live updates stay unverified on tvOS.
 - `colorScheme` (`src/sdk/theme.tsx`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `keyEvents` (`src/sdk/shortcuts.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
-- `launch` (`src/sdk/launch.ts`), roku: The certification beacons: `AppLaunchComplete` once the scene has written the app's first render, or with `rokuHost({ launch: 'manual' })` on the app's `launchReady()` (or on the video's first `playing` state with `after: 'playback'`), and `AppDialogInitiate`/`AppDialogComplete` for `launchDialog()`. The firmware times the beacon to the scene's next render pass, so a screen that does not change as playback starts leaves it pending. Also tested on fakes: `tests/host-roku/launch.test.ts`, `tests/host/roku-launch-anchor.test.tsx` and `tests/host/roku-launch-scene.test.tsx` (the real SceneGraph backend: a looping spinner does not hold the default beacon).
+- `launch` (`src/sdk/launch.ts`), roku: The certification beacons: `AppLaunchComplete` once the scene has written the app's first render, or with `rokuHost({ launch: 'manual' })` on the app's `launchReady()` (or on the video's first `playing` state with `after: 'playback'`), and `AppDialogInitiate`/`AppDialogComplete` for `launchDialog()`. The firmware times the beacon to the scene's next render pass, so a screen that does not change as playback starts leaves it pending. `after: 'playback'` on the current video bridge (`components/SolidVideo.brs`, which ends an open with `ready`) is tested on fakes only. Also tested on fakes: `tests/host-roku/launch.test.ts`, `tests/host/roku-launch-anchor.test.tsx` (the anchor with what `SolidVideo.brs` writes) and `tests/host/roku-launch-scene.test.tsx` (the real SceneGraph backend: a looping spinner does not hold the default beacon).
 - `launch` (`src/sdk/launch.ts`), android, android-tv: Not provided yet: `Activity.reportFullyDrawn()` would back `ready()`.
 - `audio` (`src/sdk/audio.ts`), web: No automated test: it plays sound.
 - `mediaSession` (`src/sdk/media.ts`), web: No automated test: it changes the system media controls.
@@ -651,6 +662,7 @@ Notes:
 - `settings` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; write, read back and survive a relaunch; HOST RESULT passed=48 failed=0)
 - `secureStorage` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; cipher text in the registry, plaintext absent, survives a relaunch; HOST RESULT passed=48 failed=0)
 - `lifecycle` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; active on start and a suspend/resume pair; HOST RESULT passed=48 failed=0)
+- `connectivity` (`src/sdk/services.ts`), roku: docs/evidence/2026-12-24-roku-signals.md (TCL 50S435, Roku OS 16.1.4; without a subscriber, `online()` and `connectionQuality()` came from the device 439 ms after first use: online, `type: 'wifi'`)
 - `links` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; launch and running deep links reach the service; HOST RESULT passed=48 failed=0)
 - `request` (`src/sdk/services.ts`), roku: docs/evidence/2026-12-24-roku-request.md (TCL 50S435, Roku OS 16.1.4; a page returns 200 with its headers read in any case, a 404 resolves, a missing host rejects with TypeError, timeoutMs 2000 rejects with TimeoutError at 1989 ms, an abort rejects with AbortError at once, a redirect is followed)
 - `deviceInfo` (`src/sdk/device.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; platform, model, OS and app version from the device; HOST RESULT passed=48 failed=0)
@@ -660,7 +672,7 @@ Notes:
 - `systemGestures` (`src/sdk/systemGestures.ts`), android: docs/evidence/2026-12-24-android-insets-phone.md (Android 10 and later, phone only: the `systemGestures` row of `verify --form phone` gives the port a rect at the left edge and finds it, times the display density, in the window manager's `mSystemGestureExclusion`, then gives it back. When `excludeSystemGestures(node)` sends a node's rect is unit-tested only, in `tests/contract-system-gestures.test.tsx`; Android honours at most 200 dp per side edge)
 - `locale` (`src/sdk/i18n.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a BCP 47 tag from the device; HOST RESULT passed=48 failed=0)
 - `keyEvents` (`src/sdk/shortcuts.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; the keyEvents service raises ArrowRight on keyup; HOST RESULT passed=48 failed=0)
-- `launch` (`src/sdk/launch.ts`), roku: docs/evidence/2026-12-24-roku-launch-beacons.md (TCL 50S435, Roku OS 16.1.4; manual mode timed after the app's content, Duration 3709 ms; AppDialogInitiate and AppDialogComplete before AppLaunchComplete, which carried DialogTime 933 ms; a deep link signalled on the first playing state, not on buffering; the default mode, Duration 2544 ms)
+- `launch` (`src/sdk/launch.ts`), roku: docs/evidence/2026-12-24-roku-launch-beacons.md (TCL 50S435, Roku OS 16.1.4; manual mode timed after the app's content, Duration 3709 ms; AppDialogInitiate and AppDialogComplete before AppLaunchComplete, which carried DialogTime 933 ms; a deep link signalled on the first playing state, not on buffering, on the video bridge before components/SolidVideo.brs; the default mode, Duration 2544 ms; a boot error, at once)
 - `mediaCapabilities` (`src/sdk/drm.ts`), roku: docs/evidence/2026-12-24-roku-host-capabilities.md (TCL 50S435, Roku OS 16.1.4; PlayReady, Widevine, HEVC, VP9, AC-3, E-AC-3 and HDR as roDeviceInfo reports them, no FairPlay, answered in 25 ms)
 - Background audio through the player (`setBackgroundAudio`), android: docs/evidence/2026-12-03-android-video-background-phone.md (API 36 phone emulator; position advances after Home, Media3 provides the foreground service and now-playing metadata, and Home pauses playback when background audio is off)
 - Playback adapter (`packages/video`), roku: docs/evidence/2026-12-24-roku-video.md (TCL 50S435, Roku OS 16.1.4; VIDEO RESULT passed=19 failed=0 -- createRokuPlayer on the host's bridge: a paused open is muted and hidden until ready and never reports playing, play and pause through the media session, the end and a restart from 0, a 404 as not-found with status and errorInfo, five loads in a second ending on the last, caption and audio track selection on HLS, dispose with no timer left and nothing drawn while paused)

@@ -105,6 +105,26 @@ export const SolidMotionGroup = {
       anim.observeFieldScoped('state', stateCallback(key));
     }
 
+    // keyValue[i] = to + (from - to) * a[i] + v * b[i]; opacity stays in 0..1.
+    function keyValues(key, request, origin) {
+      const values = [];
+      const a = request.a;
+      const b = request.b;
+      let v = request.v;
+      if (isInvalid(v)) v = 0;
+      const d = origin - request.to;
+      for (let i = 0; i <= a.length - 1; i++) {
+        let value = request.to + d * a[i];
+        if (!isInvalid(b)) value = value + v * b[i];
+        if (key === 'alpha') {
+          if (value < 0) value = 0;
+          if (value > 1) value = 1;
+        }
+        values.push(value);
+      }
+      return values;
+    }
+
     function requestMotion(key, request) {
       if (isInvalid(request)) return;
       let channel = m.channels[key];
@@ -121,11 +141,15 @@ export const SolidMotionGroup = {
         if (!isInvalid(request.from)) value = request.from;
         armAnimation(key, channel);
         writeValue(key, value);
-        channel.interp.keyValue = [value, request.to];
-        channel.anim.duration = request.duration;
-        channel.anim.easeFunction = request.easing;
-        if (request.duration <= 0 || Math.abs(value - request.to) < 0.0001) {
+        channel.interp.key = request.key;
+        channel.interp.keyValue = keyValues(key, request, value);
+        channel.anim.duration = request.ms / 1000;
+        channel.anim.easeFunction = 'linear';
+        channel.anim.repeat = request.loop;
+        channel.anim.delay = 0;
+        if (request.ms <= 0) {
           immediate = true;
+          channel.interp.key = [0, 1];
           channel.interp.keyValue = [request.to, request.to];
           writeValue(key, request.to);
         } else {
@@ -138,12 +162,14 @@ export const SolidMotionGroup = {
       } else if (action === 'snap') {
         value = request.to;
         if (!isInvalid(channel.anim)) {
+          channel.interp.key = [0, 1];
           channel.interp.keyValue = [value, value];
           channel.anim.control = 'stop';
         }
         writeValue(key, value);
       } else if (action === 'stop') {
         if (!isInvalid(channel.anim)) {
+          channel.interp.key = [0, 1];
           channel.interp.keyValue = [value, value];
           channel.anim.control = 'stop';
           writeValue(key, value);
@@ -193,6 +219,7 @@ export const SolidMotionGroup = {
       stateCallback,
       releaseAnimation,
       armAnimation,
+      keyValues,
       requestMotion,
       onXRequest,
       onYRequest,

@@ -710,4 +710,46 @@ v.describe('VirtualGrid', () => {
       v.expect(focusedId()).toBe('g14');
     },
   );
+
+  v.it(
+    'a window shift while the grid still scrolls does not land it on its target (animations on)',
+    async () => {
+      lng.Config.animationsEnabled = true;
+      try {
+        let grid!: lng.ElementNode;
+        dispose = await mount(() => (
+          <view width={1920} height={1080}>
+            <VirtualGrid
+              ref={grid}
+              autofocus
+              y={40}
+              width={700}
+              columns={3}
+              rows={2}
+              buffer={1}
+              each={range(20)}
+            >
+              {(item) => <Cell item={item()} />}
+            </VirtualGrid>
+          </view>
+        ));
+        // The row change to g3 starts the grid's run from 40 to -60.
+        await press('ArrowRight', 'ArrowRight', 'ArrowRight');
+        await v.vi.waitFor(() => v.expect(grid.lng.y).toBeLessThan(30));
+        v.expect(grid.y).toBe(-60);
+        v.expect(grid.lng.y).toBeGreaterThan(-60);
+        // Mid-run, Down shifts the window one row. The shift moves the grid
+        // from where it is drawn, not from its target (the getter's value),
+        // and no frame runs before the measure.
+        keys.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        v.expect(mounted(grid)).toBe('3-14');
+        v.expect(grid.lng.y).toBeGreaterThan(-60);
+        await v.vi.waitFor(() => v.expect(grid.lng.y).toBe(-60));
+        v.expect(grid.y).toBe(-60);
+      } finally {
+        lng.Config.animationsEnabled = false;
+      }
+    },
+  );
 });

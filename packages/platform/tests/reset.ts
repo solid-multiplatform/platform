@@ -9,7 +9,9 @@ import * as v from 'vitest';
 import { Config, isElementNode, rootNode } from '@solid-multiplatform/platform';
 import { setActiveElement } from '../src/core/activeElement.ts';
 import { setFocusPath } from '../src/core/focusManager.ts';
+import { endLayout } from '../src/core/layout.ts';
 import { resetOverflowAudit } from '../src/core/overflowAudit.ts';
+import { resetPostMutation } from '../src/core/postMutation.ts';
 import { webServices } from '../src/hosts/web-services/index.ts';
 import { setCapabilities } from '../src/sdk/capabilities.ts';
 import { resetMotion } from '../src/core/motion/tokens.ts';
@@ -34,6 +36,10 @@ v.afterAll(() => {
   // onBack would still answer the next file's back dispatcher.
   setFocusPath([]);
   setActiveElement(undefined);
+  // A test that threw inside a layout or a schedule leaves the layout
+  // queue, the in-layout flag or the scheduled flag set for the next file.
+  endLayout();
+  resetPostMutation();
   v.vi.useRealTimers();
   v.vi.restoreAllMocks();
   setCapabilities('web');

@@ -14,7 +14,7 @@ export interface SceneTransitionOptions extends Timing {
 type Pose = { alpha: number; y?: number; scale?: number };
 
 // With x(t) = t, the bezier describes 1 - (1 - t)^3. The string form lets
-// the Roku backend match it to the native outCubic.
+// a backend run it on its compositor (Roku bakes it into keyframes).
 const easeOutCubic = 'cubic-bezier(0.3333333333, 1, 0.6666666667, 1)';
 
 export function captureTransitionPoses(

@@ -1,13 +1,15 @@
 // `Headers`, `Request`, `Response` and `fetch` (Fetch Standard) over a
-// transport the host provides.
+// transport the host provides. The cache mode (`cache`) goes to the
+// transport, whose HTTP cache acts on it (the desktop runtime's:
+// native/src/http_cache.rs).
 //
 // What a browser's fetch has and this one has not, because the host has no
-// origin, no cookie jar and no HTTP cache: CORS and the request modes,
-// credentials modes, cache modes, referrers, and the forbidden header names
-// (an app may set `Cookie` or `User-Agent` here). Those options are accepted
-// and select nothing. Bodies are whole byte arrays: streams (`body`,
-// `ReadableStream` and `FormData` bodies, `formData()`) throw by name, and
-// so does `integrity`, a check that must not be skipped silently.
+// origin and no cookie jar: CORS and the request modes, credentials modes,
+// referrers, and the forbidden header names (an app may set `Cookie` or
+// `User-Agent` here). Those options are accepted and select nothing. Bodies
+// are whole byte arrays: streams (`body`, `ReadableStream` and `FormData`
+// bodies, `formData()`) throw by name, and so does `integrity`, a check that
+// must not be skipped silently.
 import { blobBytes } from '../globals.js';
 import {
   AbortController,
@@ -20,12 +22,31 @@ import {
 
 // --- The transport ------------------------------------------------------------
 
+/** How a request uses the HTTP cache, as the Fetch Standard names it. */
+export type CacheMode =
+  | 'default'
+  | 'no-store'
+  | 'reload'
+  | 'no-cache'
+  | 'force-cache'
+  | 'only-if-cached';
+
+const CACHE_MODES: readonly string[] = [
+  'default',
+  'no-store',
+  'reload',
+  'no-cache',
+  'force-cache',
+  'only-if-cached',
+];
+
 export interface HttpRequest {
   method: string; // upper-case
   url: string; // absolute http(s) URL, serialised by URL
   headers: [string, string][];
   body?: Uint8Array;
   redirect: 'follow' | 'error' | 'manual';
+  cache: CacheMode;
 }
 
 export interface HttpResponse {
@@ -361,11 +382,11 @@ export interface RequestInit {
   body?: BodyInit | null;
   signal?: Signal | null;
   redirect?: Redirect;
+  cache?: CacheMode;
   integrity?: string;
   // Accepted, and select nothing: see the top of the file.
   mode?: string;
   credentials?: string;
-  cache?: string;
   referrer?: string;
   referrerPolicy?: string;
   keepalive?: boolean;
@@ -383,6 +404,7 @@ export class Request extends Body {
   readonly #url: string;
   readonly #method: string;
   readonly #redirect: Redirect;
+  readonly #cache: CacheMode;
   #signal: Signal | null;
 
   constructor(input: string | URL | Request, init: RequestInit = {}) {
@@ -417,6 +439,10 @@ export class Request extends Body {
       throw new TypeError(
         `Request: "${String(redirect)}" is not a redirect mode`,
       );
+
+    const cache = init.cache ?? (from === null ? 'default' : from.#cache);
+    if (!CACHE_MODES.includes(cache))
+      throw new TypeError(`Request: "${String(cache)}" is not a cache mode`);
 
     const signal =
       init.signal !== undefined
@@ -455,6 +481,7 @@ export class Request extends Body {
     this.#url = url;
     this.#method = method;
     this.#redirect = redirect;
+    this.#cache = cache;
     this.#signal = signal;
   }
 
@@ -470,6 +497,10 @@ export class Request extends Body {
     return this.#redirect;
   }
 
+  get cache(): CacheMode {
+    return this.#cache;
+  }
+
   /** The signal given; without one, a signal that never aborts. */
   get signal(): Signal {
     return (this.#signal ??= new AbortController().signal);
@@ -480,6 +511,7 @@ export class Request extends Body {
       method: this.#method,
       headers: this.headers,
       redirect: this.#redirect,
+      cache: this.#cache,
       signal: this.#signal,
       // Copied by the constructor.
       body: peek(this),
@@ -691,6 +723,7 @@ export function createFetch(transport: HttpTransport): typeof fetch {
         url: url.href,
         headers,
         redirect: request.redirect,
+        cache: request.cache,
       };
       const body = take(request);
       if (body !== null) sent.body = body;
