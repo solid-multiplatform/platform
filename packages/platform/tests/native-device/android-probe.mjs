@@ -39,7 +39,8 @@
 // feature-matrix verifies on android: battery, geolocation, sensors, haptics, orientation
 // feature-matrix verifies on android: systemBars, notifications, fullscreen, maps
 // feature-matrix verifies on android: contacts, calendar
-// feature-matrix verifies on android, android-tv: request
+// feature-matrix verifies on android, android-tv: request, softKeyboard
+// feature-matrix verifies on android: systemGestures
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   cpSync,
@@ -117,6 +118,24 @@ export function device(serial) {
     }
   };
   return { serial, adb, raw, shell, tryShell };
+}
+
+/** The resumed activity: a match of its package and its name, or []. */
+export const resumedActivity = ({ tryShell }) =>
+  /(?:topResumedActivity|mResumedActivity|ResumedActivity)[=:]\s*ActivityRecord\{\S+ \S+ ([^\s/}]+)\/([^\s}]+)/.exec(
+    tryShell('dumpsys activity activities'),
+  ) ?? [];
+
+/** The window with input focus: `package/activity`, a title, or 'none'. */
+export const focusedWindow = ({ tryShell }) =>
+  /mCurrentFocus=(?:Window\{\S+ \S+ ([^}]+)\}|null)/.exec(
+    tryShell('dumpsys window displays'),
+  )?.[1] ?? 'none';
+
+/** What is in front, for the message of a check that failed. */
+export function inFront(emulator) {
+  const [, pkg, activity] = resumedActivity(emulator);
+  return `resumed ${pkg ? `${pkg}/${activity}` : 'nothing'}, focus ${focusedWindow(emulator)}`;
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -268,7 +287,10 @@ function build(directory, forms, sync) {
     );
     run('corepack', ['pnpm', 'install'], { cwd: directory, env });
   }
-  cpSync(path.join(here, 'mobile-scene/app.tsx'), path.join(directory, 'src/mobile-scene.tsx'));
+  cpSync(
+    path.join(here, 'mobile-scene/app.tsx'),
+    path.join(directory, 'src/mobile-scene.tsx'),
+  );
   cpSync(path.join(sources, 'app.tsx'), path.join(directory, 'src/app.tsx'));
   const configFile = path.join(directory, 'solid-platform.config.json');
   const config = JSON.parse(readFileSync(configFile, 'utf8'));
@@ -356,6 +378,10 @@ async function verify(args) {
       shared: args.includes('--shared'),
       only: option('only')?.split(','),
     });
+  } catch (error) {
+    // Outside any row: the probe did not start, or stopped answering.
+    error.message += ` [${inFront(emulator)}]`;
+    throw error;
   } finally {
     emulator.adb('uninstall', id);
   }

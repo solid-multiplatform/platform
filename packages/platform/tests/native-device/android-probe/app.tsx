@@ -837,6 +837,17 @@ export function mount(
         }
         resolver.applyBatch(Contract.AUTHORITY, batch);
       }
+      // Seeding leaves thousands of dead wrappers of Java objects behind.
+      // Left to the collector, they stopped the main thread in the middle of
+      // the read the check measures: a worst frame gap of 100 to 150 ms in 6
+      // of 7 runs on a loaded API 36 phone emulator, at most 50 ms in 12 of
+      // 12 after this collection. It is the test's own garbage, so it goes
+      // here, not into the provider's frame gaps. NativeScript exposes gc()
+      // by default (`--expose_gc`).
+      const collect = (globalThis as { gc?: () => void }).gc;
+      if (typeof collect !== 'function')
+        throw new Error('gc() is not exposed: the seeding garbage stays');
+      collect();
       return total;
     },
     calendar: async (args) => {

@@ -18,9 +18,9 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | ----------- | ----- |
 | tested      | 228   |
 | device      | 33    |
-| preview     | 578   |
+| preview     | 579   |
 | in progress | 12    |
-| no          | 514   |
+| no          | 513   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
@@ -29,7 +29,7 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `webos`           | 6      | 0      | 63      | 0           | 36  |
 | `vizio`           | 5      | 0      | 61      | 0           | 39  |
 | `ps4`             | 6      | 0      | 61      | 0           | 38  |
-| `roku`            | 7      | 18     | 25      | 0           | 55  |
+| `roku`            | 7      | 18     | 26      | 0           | 54  |
 | `android`         | 44     | 9      | 32      | 0           | 20  |
 | `android-tv`      | 27     | 6      | 34      | 0           | 38  |
 | `ios`             | 31     | 0      | 42      | 0           | 32  |
@@ -75,7 +75,7 @@ Notes:
 | Markdown and agent chat (`Markdown`, `ChatMessage`, `@solid-multiplatform/platform/markdown`)                                                   | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Screen history with keyed focus restore (`createScreenHistory`)                                                                                 | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | tested        | preview         | preview       |
 | Desktop window chrome (`<TitleBar>`, `desktop.titleBar`)                                                                                        | no      | no      | no      | no      | no      | no      | no      | no         | no      | no       | preview       | preview         | preview       |
-| Accessibility semantics (`src/sdk/semantics.ts`)                                                                                                | tested  | no      | no      | no      | no      | no      | device  | no         | tested  | no       | tested        | no              | no            |
+| Accessibility semantics (`src/sdk/semantics.ts`)                                                                                                | tested  | no      | no      | no      | no      | preview | device  | no         | tested  | no       | tested        | no              | no            |
 | Framework icons (`IconImage`, `CloseIcon`, `ChevronIcon`)                                                                                       | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Shapes, borders, gradients and shadows                                                                                                          | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Animation (`animateProp`, transitions)                                                                                                          | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
@@ -132,6 +132,7 @@ Notes:
 - Desktop window chrome (`<TitleBar>`, `desktop.titleBar`), desktop-linux: `packages/host-desktop/tests/chrome/run.mjs` drives it in a borderless window under Openbox in Xvfb (drags, every edge and corner resizes, controls keep their presses, close, insets, the native fallbacks, and an idle run with no timers or frames once settled). CI runs it only as a `continue-on-error` step of `desktop-runtime.yml: linux`, and the host suite skips it there, so a failure does not block a merge.
 - Desktop window chrome (`<TitleBar>`, `desktop.titleBar`), desktop-windows: The hit test maps to `HTCAPTION`/`HT*`, so the OS owns move, resize, snap and the title-bar double-click. Built in CI; no CI job opens a window there, and DWM snap/multi-monitor DPI/RDP are unverified.
 - Desktop window chrome (`<TitleBar>`, `desktop.titleBar`), desktop-macos: SDL on Cocoa ignores the `RESIZE_*` hit-test results and a borderless window has no traffic lights: a borderless custom mode runs but is untested, and real macOS chrome waits for an AppKit phase (see handoff/title-bar-design.md).
+- Accessibility semantics (`src/sdk/semantics.ts`), roku: Audio Guide speaks the focused control (name, role, states, value), the dialog it is in and live regions through the firmware's AudioGuide (`hosts/roku/semantics.ts`); `tests/host-roku/semantics.test.ts` and `tests/host/roku-semantics-anchor.test.tsx` (test.yml: unit) run it on a faked firmware. The host asks TextToSpeech once as the app starts: Audio Guide turned on later takes effect at the next launch. No list position ('3 of 20'), and the words are English. Not heard on a TV.
 - Accessibility semantics (`src/sdk/semantics.ts`), desktop-windows, desktop-macos: No accessibility adapter is implemented for these systems: the runtime builds and runs its headless tests, but `__solid.a11y` is absent.
 - Framework icons (`IconImage`, `CloseIcon`, `ChevronIcon`), tizen: `tests/cli/projects-smoke.sh` (test.yml: projects) asserts the icons in the Tizen build, which is driven in desktop Chromium; the drawing is the web backend tested on `web`. No TV hardware.
 - Framework icons (`IconImage`, `CloseIcon`, `ChevronIcon`), webos, vizio, ps4, android, android-tv, ios, apple-tv, desktop-windows, desktop-macos: Every build stages the framework set beside the fonts, and `tests/cli/unit/icons.test.mjs` (test.yml: unit) asserts the staged files for each target in Node; no test draws an icon on this target, and no icon has been seen on a physical device.
@@ -608,13 +609,13 @@ Notes:
 - `biometrics` (`src/sdk/biometrics.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe gets the expected not-enrolled refusal in a simulator)
 - Encrypted playback through the player (`Source.drm`), web: packages/platform/tests/webgl/video-drm.test.tsx (test.yml: browser; Chromium requests a Clear Key license, plays the encrypted clip, releases the media keys on stop and reports a refused license)
 - Playback adapter (`packages/video`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium and Firefox the browser engine plays a generated VP9 clip and passes the player conformance suite, the idle-timer case included)
-- Playback adapter (`packages/video`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; runs player conformance on Media3 in a generated app, including the idle timer check)
+- Playback adapter (`packages/video`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-video; API 35 phone emulator; runs player conformance on Media3 in a generated app, including the idle timer check)
 - Playback adapter (`packages/video`), ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; AVPlayer opens a clip, plays until time advances, pauses and seeks in a simulator, not on a physical device)
 - HLS streaming through the player (master playlists, alternate audio, subtitles, live), web: packages/platform/tests/webgl/video-stream.test.tsx (test.yml: browser; in Chromium and Firefox hls.js plays the repository's HLS fixtures from a local server: the player conformance suite over two audio renditions, subtitles and the idle-timer case, a master whose playlists sit in sibling directories behind a redirect, an extensionless URL by its type, request headers, audio-only HLS and file, a paused live stream that requests and schedules nothing, a live window that moves with seeks held in it, the live edge and a resume after a pause longer than the window, typed 404, 403 and 503 failures with their status, a segment outage that playback survives or that `retry` recovers from with its audio track, and a load that opens playing)
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; the surface is under the canvas at the node, the scene is cut over it on WebGL and Canvas 2D, and in Chromium and Firefox the page shows the clip through the cut while the position advances, and only the part a clipping parent leaves, none while that parent is at alpha 0)
-- `<Video>` scene component (`@solid-multiplatform/video/scene`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; screenshots check that a playing clip fills the cutout at the `<Video>` node's size and position, and that a clipping parent over a transparent scene cuts it off)
+- `<Video>` scene component (`@solid-multiplatform/video/scene`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-video; API 35 phone emulator; screenshots check that a playing clip fills the cutout at the `<Video>` node's size and position, and that a clipping parent over a transparent scene cuts it off)
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium a real click enters picture-in-picture on the engine's element, the browser's own exit reaches the snapshot, and a call outside a gesture is refused as `not-allowed`)
-- Picture-in-picture through the player (`enterPip`, `snapshot.pip`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; checks `enterPip`, `exitPip`, and auto-entry on Home using the pinned task and screenshots)
+- Picture-in-picture through the player (`enterPip`, `snapshot.pip`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-video; API 35 phone emulator; checks `enterPip`, `exitPip`, and auto-entry on Home using the pinned task and screenshots)
 - `solid-platform init`, web, tizen, webos, vizio, ps4, roku, desktop-linux: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; `init --targets web,desktop,roku,tizen,webos,vizio,ps4` from the packed package on Linux)
 - `solid-platform init`, android, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; `init --targets android-tv` and `init --targets android`, one per matrix entry)
 - `solid-platform init`, ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple)
