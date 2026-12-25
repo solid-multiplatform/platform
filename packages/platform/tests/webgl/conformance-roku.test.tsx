@@ -20,6 +20,17 @@ for (const c of sceneConformance({
       'roku-renderer-14',
     'a delay longer than a timer can hold schedules nothing':
       'roku-renderer-14',
+    // renderState ignores clip windows, reads Init for a zero-size node,
+    // and the viewport events are not emitted.
+    'a clip window bounds the renderState of the children':
+      'layout-overflow-v01',
+    'clip margins widen the clip window': 'layout-overflow-v01',
+    'nested clip windows intersect': 'layout-overflow-v01',
+    'nothing is in the viewport through an empty clip window':
+      'layout-overflow-v01',
+    'a node of zero size out of the window has its parent state':
+      'layout-overflow-v01',
+    'inViewport and outOfViewport fire once per change': 'layout-overflow-v01',
   },
 }))
   if (c.gap === undefined) test('SceneGraph backend: ' + c.name, c.run);
