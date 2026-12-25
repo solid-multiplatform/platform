@@ -548,6 +548,10 @@
             "desktop-windows,desktop-macos": {
               "status": "unavailable",
               "note": "No accessibility adapter is implemented for these systems: the runtime builds and runs its headless tests, but `__solid.a11y` is absent."
+            },
+            "roku": {
+              "status": "preview",
+              "note": "Audio Guide speaks the focused control (name, role, states, value), the dialog it is in and live regions through the firmware's AudioGuide (`hosts/roku/semantics.ts`); `tests/host-roku/semantics.test.ts` and `tests/host/roku-semantics-anchor.test.tsx` (test.yml: unit) run it on a faked firmware. The host asks TextToSpeech once as the app starts: Audio Guide turned on later takes effect at the next launch. No list position ('3 of 20'), and the words are English. Not heard on a TV."
             }
           }
         },
@@ -1685,7 +1689,7 @@
             },
             "roku": {
               "status": "unavailable",
-              "note": "No provider yet (`roAudioGuide` through a Task is planned): the announcer stays silent."
+              "note": "No provider: the announcer stays silent. Audio Guide speaks the scene's semantics instead (the `accessibility` row)."
             },
             "android": {
               "status": "device",
@@ -2307,7 +2311,7 @@
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; runs player conformance on Media3 in a generated app, including the idle timer check)",
+              "evidence": "packages/platform/tests/native-device/android-video.mjs (android.yml: android-video; API 35 phone emulator; runs player conformance on Media3 in a generated app, including the idle timer check)",
               "note": "Rate, volume, audio and text tracks, video quality selection, picture-in-picture, and opt-in background audio."
             },
             "ios,apple-tv": {
@@ -2364,7 +2368,7 @@
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; screenshots check that a playing clip fills the cutout at the `<Video>` node's size and position, and that a clipping parent over a transparent scene cuts it off)"
+              "evidence": "packages/platform/tests/native-device/android-video.mjs (android.yml: android-video; API 35 phone emulator; screenshots check that a playing clip fills the cutout at the `<Video>` node's size and position, and that a clipping parent over a transparent scene cuts it off)"
             },
             "android-tv": {
               "status": "device",
@@ -2410,7 +2414,7 @@
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; checks `enterPip`, `exitPip`, and auto-entry on Home using the pinned task and screenshots)",
+              "evidence": "packages/platform/tests/native-device/android-video.mjs (android.yml: android-video; API 35 phone emulator; checks `enterPip`, `exitPip`, and auto-entry on Home using the pinned task and screenshots)",
               "note": "Needs `\"video\": { \"pictureInPicture\": true }` in the app's config, which the build writes into the manifest. Entering by itself needs Android 12."
             }
           }

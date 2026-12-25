@@ -1,12 +1,20 @@
 /**
- * Content-provider queries that stay off the UI thread.
+ * Content-provider queries that do not hold a frame.
  *
  * `AsyncQueryHandler` runs the query on the platform's own worker thread and
  * hands the cursor back on the main looper, its first window already filled.
- * The rows are then read on the main thread a few milliseconds at a time,
- * yielding to the looper between slices, so a large result never holds a
- * frame. The worker thread is the platform's: it starts with the first query
- * and waits, asleep, afterwards.
+ * The rows are then read on the main thread, a few milliseconds at a time,
+ * yielding to the looper between slices; closing the cursor is a call to the
+ * provider's process, also on the main thread. The worker thread is the
+ * platform's: it starts with the first query and waits, asleep, afterwards.
+ *
+ * Measured on a loaded API 36 phone emulator, 2,000 contacts in pages of 200
+ * (a contacts and a details query each): the longest slice 14.4 ms, the first
+ * row at most 3.2 ms after the cursor arrived, a query's arguments built in
+ * 3.8 ms, a close 9.3 ms. No longer gap between frames came from this code:
+ * the ones of 100 ms and more were the JavaScript garbage collector, which
+ * runs on the main thread, collecting what the app had allocated before the
+ * read (the contacts check in tests/native-device/android-verify.mjs).
  */
 import { mainHandler, strings, type AndroidApp } from './runtime.js';
 

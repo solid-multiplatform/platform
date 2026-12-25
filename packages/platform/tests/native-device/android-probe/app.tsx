@@ -16,6 +16,7 @@ import {
   displayRefreshRate,
   loadFonts,
 } from '@solid-multiplatform/platform';
+import { dismissKeyboard } from '@solid-multiplatform/platform/keyboard';
 import {
   createAudioPlayer,
   type AudioPlayer,
@@ -80,7 +81,11 @@ import {
   bindColorScheme,
   useColorScheme,
 } from '@solid-multiplatform/platform/theme';
-import { keyboard, viewport } from '@solid-multiplatform/platform/viewport';
+import {
+  keyboard,
+  viewport,
+  windowSize,
+} from '@solid-multiplatform/platform/viewport';
 import { getDefaultPlatform } from '@solid-multiplatform/renderer/platform';
 
 declare const android: any;
@@ -323,6 +328,28 @@ export function mount(
       keyboard.hideSoftInputFromWindow(field.getWindowToken(), 0);
       field.getParent()?.removeView(field);
       return true;
+    },
+    dismissKeyboard: () => {
+      dismissKeyboard();
+      return true;
+    },
+    // A rect in scene units left to the app's own swipes (none without
+    // `x`); returns the scene's pixels per unit.
+    systemGestures: async (args) => {
+      const port = await loadService('systemGestures');
+      port.exclude(
+        args.x === undefined
+          ? []
+          : [
+              {
+                x: Number(args.x),
+                y: Number(args.y),
+                width: Number(args.width),
+                height: Number(args.height),
+              },
+            ],
+      );
+      return windowSize().scale;
     },
     keepAwake: async (args) => {
       await device.keepAwake(args.on === '1');
@@ -727,6 +754,17 @@ export function mount(
         }
         resolver.applyBatch(Contract.AUTHORITY, batch);
       }
+      // Seeding leaves thousands of dead wrappers of Java objects behind.
+      // Left to the collector, they stopped the main thread in the middle of
+      // the read the check measures: a worst frame gap of 100 to 150 ms in 6
+      // of 7 runs on a loaded API 36 phone emulator, at most 50 ms in 12 of
+      // 12 after this collection. It is the test's own garbage, so it goes
+      // here, not into the provider's frame gaps. NativeScript exposes gc()
+      // by default (`--expose_gc`).
+      const collect = (globalThis as { gc?: () => void }).gc;
+      if (typeof collect !== 'function')
+        throw new Error('gc() is not exposed: the seeding garbage stays');
+      collect();
       return total;
     },
     calendar: async (args) => {
