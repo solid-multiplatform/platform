@@ -17,8 +17,8 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | Status      | Cells |
 | ----------- | ----- |
 | tested      | 228   |
-| device      | 28    |
-| preview     | 569   |
+| device      | 29    |
+| preview     | 568   |
 | in progress | 12    |
 | no          | 502   |
 
@@ -29,7 +29,7 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `webos`           | 6      | 0      | 61      | 0           | 36  |
 | `vizio`           | 5      | 0      | 61      | 0           | 37  |
 | `ps4`             | 6      | 0      | 61      | 0           | 36  |
-| `roku`            | 7      | 17     | 21      | 0           | 58  |
+| `roku`            | 7      | 18     | 20      | 0           | 58  |
 | `android`         | 44     | 6      | 32      | 0           | 21  |
 | `android-tv`      | 27     | 5      | 34      | 0           | 37  |
 | `ios`             | 31     | 0      | 41      | 0           | 31  |
@@ -191,7 +191,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlaye
 | `locale` (`src/sdk/i18n.ts`)                       | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `colorScheme` (`src/sdk/theme.tsx`)                | tested  | preview | preview | preview | preview | no      | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `keyEvents` (`src/sdk/shortcuts.ts`)               | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
-| `launch` (`src/sdk/launch.ts`)                     | no      | no      | no      | no      | no      | preview | no      | no         | no      | no       | no            | no              | no            |
+| `launch` (`src/sdk/launch.ts`)                     | no      | no      | no      | no      | no      | device  | no      | no         | no      | no       | no            | no              | no            |
 | `audio` (`src/sdk/audio.ts`)                       | preview | preview | preview | preview | preview | no      | tested  | tested     | no      | no       | no            | no              | no            |
 | `mediaSession` (`src/sdk/media.ts`)                | preview | preview | preview | preview | preview | preview | tested  | tested     | tested  | tested   | no            | no              | no            |
 | `fullscreen` (`src/sdk/media.ts`)                  | preview | preview | preview | preview | preview | no      | tested  | no         | no      | no       | no            | no              | no            |
@@ -270,7 +270,7 @@ Notes:
 - `colorScheme` (`src/sdk/theme.tsx`), apple-tv: The service answers. A simulator appearance change was not reported, so live updates stay unverified on tvOS.
 - `colorScheme` (`src/sdk/theme.tsx`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `keyEvents` (`src/sdk/shortcuts.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
-- `launch` (`src/sdk/launch.ts`), roku: The certification beacons: `AppLaunchComplete` on the scene's first frame, or with `rokuHost({ launch: 'manual' })` on the app's `launchReady()` (or on the video's first `playing` state with `after: 'playback'`), and `AppDialogInitiate`/`AppDialogComplete` for `launchDialog()`. Tested on fakes only (`tests/host-roku/launch.test.ts`, `tests/host/roku-launch-anchor.test.tsx`, `tests/host/roku-launch-scene.test.tsx`); no device run has read the beacons yet.
+- `launch` (`src/sdk/launch.ts`), roku: The certification beacons: `AppLaunchComplete` once the scene has written the app's first render, or with `rokuHost({ launch: 'manual' })` on the app's `launchReady()` (or on the video's first `playing` state with `after: 'playback'`), and `AppDialogInitiate`/`AppDialogComplete` for `launchDialog()`. The firmware times the beacon to the scene's next render pass, so a screen that does not change as playback starts leaves it pending. Also tested on fakes: `tests/host-roku/launch.test.ts`, `tests/host/roku-launch-anchor.test.tsx` and `tests/host/roku-launch-scene.test.tsx` (the real SceneGraph backend: a looping spinner does not hold the default beacon).
 - `launch` (`src/sdk/launch.ts`), android, android-tv: Not provided yet: `Activity.reportFullyDrawn()` would back `ready()`.
 - `audio` (`src/sdk/audio.ts`), web: No automated test: it plays sound.
 - `mediaSession` (`src/sdk/media.ts`), web: No automated test: it changes the system media controls.
@@ -645,6 +645,7 @@ Notes:
 - `memory` (`src/sdk/device.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; lowMemory and levels; HOST RESULT passed=48 failed=0)
 - `locale` (`src/sdk/i18n.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a BCP 47 tag from the device; HOST RESULT passed=48 failed=0)
 - `keyEvents` (`src/sdk/shortcuts.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; the keyEvents service raises ArrowRight on keyup; HOST RESULT passed=48 failed=0)
+- `launch` (`src/sdk/launch.ts`), roku: docs/evidence/2026-12-24-roku-launch-beacons.md (TCL 50S435, Roku OS 16.1.4; manual mode timed after the app's content, Duration 3709 ms; AppDialogInitiate and AppDialogComplete before AppLaunchComplete, which carried DialogTime 933 ms; a deep link signalled on the first playing state, not on buffering; the default mode, Duration 2544 ms)
 - `mediaCapabilities` (`src/sdk/drm.ts`), roku: docs/evidence/2026-12-24-roku-host-capabilities.md (TCL 50S435, Roku OS 16.1.4; PlayReady, Widevine, HEVC, VP9, AC-3, E-AC-3 and HDR as roDeviceInfo reports them, no FairPlay, answered in 25 ms)
 - Background audio through the player (`setBackgroundAudio`), android: docs/evidence/2026-12-03-android-video-background-phone.md (API 36 phone emulator; position advances after Home, Media3 provides the foreground service and now-playing metadata, and Home pauses playback when background audio is off)
 - Playback adapter (`packages/video`), roku: docs/evidence/2026-11-19-roku-video.md (TCL 50S435, Roku OS 16.0.4; VIDEO RESULT passed=16 failed=0 -- opens paused at 3 s, plays, pauses/resumes, Fwd seeks, reaches the end, maps a 404 to prepare-failed with the firmware code and message, teardown pending=0; runner packages/platform/tests/roku-device/run-video.mjs, public HTTPS source)

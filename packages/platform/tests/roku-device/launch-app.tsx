@@ -7,7 +7,8 @@
 //     launchDialog('start') and, 1.5 s later, launchDialog('end'); then the
 //     same load and launchReady();
 //   - contentId=playback&url=<stream URL>: a deep link straight into playback,
-//     opened at once, with launchReady({ after: 'playback' }).
+//     opened at once, with launchReady({ after: 'playback' }); the text
+//     changes as playback starts (not with `static=1`).
 // The app prints `LAUNCH <what> ms=<since the bundle ran>`; the firmware
 // prints `[beacon.signal] |<beacon> ---> Duration(...)` for each beacon.
 import { createSignal, onMount, type JSXElement } from 'solid-js';
@@ -58,7 +59,14 @@ function App(context: HostContext<RokuSurface>): JSXElement {
         height: 1080,
         metadata: { title: 'Launch test' },
       });
-      player.subscribe((snapshot) => log('STATE ' + snapshot.state));
+      // The firmware times AppLaunchComplete to the scene's next render
+      // pass: as an app hides its loading screen, this one changes its text
+      // when playback starts (`static` in the link leaves it unchanged).
+      const still = param(link, 'static') !== undefined;
+      player.subscribe((snapshot) => {
+        log('STATE ' + snapshot.state);
+        if (snapshot.state === 'playing' && !still) setLine('playing');
+      });
       launchReady({ after: 'playback' });
       show('opening playback');
       // The stream format follows the URL (an .m3u8 is HLS, else MP4).
