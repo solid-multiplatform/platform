@@ -23,6 +23,8 @@ import {
   useLocale,
   usePlugin,
   usePlugins,
+  useDesignSize,
+  useMediaBase,
   useTheme,
   useViewport,
 } from '@solid-multiplatform/platform/app';
@@ -33,7 +35,8 @@ import { HostScope } from '../src/app/context.js';
 import { createScenePointer } from '../src/sdk/input.js';
 import { installServices } from '../src/sdk/registry.js';
 import { sceneSemantics } from '../src/sdk/semantics.js';
-import { updateViewport, zeroInsets } from '../src/sdk/viewport.js';
+import { setCapabilities } from '../src/sdk/capabilities.js';
+import { insets, updateViewport, zeroInsets } from '../src/sdk/viewport.js';
 import { KeyTarget } from './contract-focus-helpers.js';
 import { renderer } from './setup.js';
 
@@ -85,6 +88,7 @@ async function press(key: string) {
 v.afterEach(() => {
   dispose?.();
   dispose = undefined;
+  setCapabilities('web');
   resize(1920, 1080);
 });
 
@@ -131,42 +135,58 @@ v.describe('Screen', () => {
     v.expect(last!.y).toBe(724 - 30);
   });
 
-  v.test('keeps its content above the software keyboard', async () => {
+  v.test('keeps its layout and pans the focused field above the software keyboard', async () => {
     resize(400, 800);
-    await mount(() => (
-      <Screen ref={column} padding={8} gap={4}>
-        <view width={50} height={30} />
-        <Spacer />
-        <view width={50} height={30} />
-      </Screen>
-    ));
+    let last!: lng.ElementNode;
+    await mount(
+      () => (
+        <Screen ref={column} padding={8} gap={4}>
+          <view width={50} height={30} onEnter={() => {}} />
+          <Spacer />
+          <view ref={last} width={50} height={30} onEnter={() => {}} />
+        </Screen>
+      ),
+      {},
+      {},
+      'android',
+    );
     v.expect(column.height).toBe(800 - 16);
-    // The keyboard inset arrives with a viewport update (the memo, not a frame).
-    updateViewport(
-      {
-        width: 400,
-        height: 800,
-        scale: 1,
-        safeArea: zeroInsets,
-        keyboardInset: 300,
-        reducedMotion: false,
-      },
-      null,
+    last.setFocus();
+    await settle();
+    const layer = column.parent!;
+    const animate = v.vi.spyOn(lng.ElementNode.prototype, 'animate');
+    // The keyboard arrives with a viewport update, and its animation.
+    const keyboard = (height: number, bottom = 0) =>
+      updateViewport(
+        {
+          width: 400,
+          height: 800,
+          scale: 1,
+          safeArea: { top: 0, right: 0, bottom, left: 0 },
+          keyboard: { height, animation: { duration: 50, easing: 'linear' } },
+          reducedMotion: false,
+        },
+        null,
+      );
+    keyboard(300);
+    // The column keeps its box: the keyboard is not part of the layout.
+    v.expect([column.y, column.height]).toEqual([8, 800 - 16]);
+    // One animation of the layer above it moves the field (792 at its
+    // bottom) to 16 above the keyboard's top (500).
+    const moves = animate.mock.contexts.flatMap((self, i) =>
+      self === layer ? [animate.mock.calls[i]![0]] : [],
     );
-    v.expect([column.y, column.height]).toEqual([8, 800 - 8 - (300 + 8)]);
-    // The safe area still wins when it is larger than the keyboard.
-    updateViewport(
-      {
-        width: 400,
-        height: 800,
-        scale: 1,
-        safeArea: { top: 0, right: 0, bottom: 420, left: 0 },
-        keyboardInset: 300,
-        reducedMotion: false,
-      },
-      null,
-    );
+    v.expect(moves).toEqual([{ y: -(792 + 16 - 500) }]);
+    await animate.mock.results.at(-1)!.value.waitUntilStopped();
+    v.expect(layer.y).toBe(-308);
+    keyboard(0);
+    await animate.mock.results.at(-1)!.value.waitUntilStopped();
+    v.expect(layer.y).toBe(0);
+    // A safe area larger than the keyboard keeps the field clear already.
+    keyboard(300, 420);
     v.expect(column.height).toBe(800 - 8 - (420 + 8));
+    v.expect(layer.y).toBe(0);
+    animate.mockRestore();
   });
 
   v.test('scales a design size: extend fills, contain letterboxes', async () => {
@@ -226,13 +246,64 @@ v.describe('Screen', () => {
   });
 
   v.test('takes the design size from the project settings', async () => {
+    setCapabilities('android-tv');
     resize(960, 540);
     await mount(() => <Screen ref={column} />, {}, {
       designSize: { width: 1920, height: 1080 },
     });
     v.expect(column.scale).toBe(0.5);
-    // The default padding, in design units.
-    v.expect(column.width).toBe(1920 - 2 * 32);
+    // A TV pads by nothing but the 5% overscan floor: 48 by 27 of the
+    // 960 by 540 window, 96 by 54 in design units.
+    v.expect([column.width, column.height]).toEqual([
+      1920 - 2 * 96,
+      1080 - 2 * 54,
+    ]);
+  });
+
+  v.test('takes the overscan floor from the project settings', async () => {
+    setCapabilities('roku');
+    let child!: lng.ElementNode;
+    await mount(
+      () => (
+        <Screen>
+          <view ref={child} width={10} height={10} />
+        </Screen>
+      ),
+      {},
+      { overscan: 0 },
+    );
+    v.expect([child.lng.absX, child.lng.absY]).toEqual([0, 0]);
+    dispose!();
+    dispose = undefined;
+    // The setting is the app's: unmounting it puts the default back.
+    v.expect(insets('overscan')).toEqual({
+      top: 54,
+      right: 96,
+      bottom: 54,
+      left: 96,
+    });
+    await mount(
+      () => (
+        <Screen>
+          <view ref={child} width={10} height={10} />
+        </Screen>
+      ),
+      {},
+      { overscan: 0.1 },
+    );
+    v.expect([child.lng.absX, child.lng.absY]).toEqual([192, 108]);
+  });
+
+  v.test('pads a phone screen by the platform margin at the sides only', async () => {
+    setCapabilities('android');
+    resize(400, 800, { top: 24, right: 0, bottom: 48, left: 0 });
+    await mount(() => <Screen ref={column} />, {}, {}, 'android');
+    v.expect([column.x, column.y, column.width, column.height]).toEqual([
+      16,
+      24,
+      400 - 32,
+      800 - 24 - 48,
+    ]);
   });
 });
 
@@ -399,6 +470,26 @@ v.describe('hooks', () => {
       'string',
       'light',
     ]);
+  });
+
+  v.test('useMediaBase and useDesignSize read the settings the entry was given', async () => {
+    let seen: unknown[] = [];
+    await mount(
+      () => {
+        seen = [useMediaBase(), useDesignSize()];
+        return <Screen />;
+      },
+      {},
+      { media: 'pkg:/media', designSize: { width: 1920, height: 1080 } },
+    );
+    v.expect(seen).toEqual(['pkg:/media', { width: 1920, height: 1080 }]);
+    dispose!();
+    // Without them: the media where a browser build serves it, no design space.
+    await mount(() => {
+      seen = [useMediaBase(), useDesignSize()];
+      return <Screen />;
+    });
+    v.expect(seen).toEqual(['./media', undefined]);
   });
 
   v.test('service hooks follow the service while mounted and are undefined without it', async () => {

@@ -32,7 +32,7 @@
             },
             "tizen,webos,vizio": {
               "status": "preview",
-              "note": "Same backend as web. The generated Tizen build is only smoke-run in desktop Chromium; no TV hardware."
+              "note": "Same backend as web; the default backend of a TV build. The generated builds are smoke-run in desktop Chromium, and the WebGL build at the webOS 3 floor (`webos.minVersion: \"3\"`) in Chromium 38 under Xvfb; no TV hardware."
             },
             "ps4": {
               "status": "tested",
@@ -85,11 +85,11 @@
             },
             "tizen,webos,vizio": {
               "status": "preview",
-              "note": "`build <target> --legacy`. The Tizen legacy build is only smoke-run in desktop Chromium."
+              "note": "`build <target> --backend canvas`, or `--legacy` for Chromium 38. The generated builds are smoke-run in desktop Chromium, and the Tizen and webOS legacy builds in Chromium 38 under Xvfb with their font loaded; no TV hardware."
             },
             "ps4": {
               "status": "preview",
-              "note": "`build ps4 --legacy` produces the Canvas 2D variant. No test drives a generated PS4 legacy build; the backend itself is tested on web."
+              "note": "`build ps4 --backend canvas` or `--legacy` produces the Canvas 2D variant. No test drives a generated PS4 Canvas build; the backend itself is tested on web."
             }
           }
         },
@@ -249,7 +249,11 @@
             },
             "tizen": {
               "status": "preview",
-              "note": "`tests/cli/browser-smoke.mjs --tv` (test.yml: projects) presses Enter on the focused row of the generated Tizen build, but in desktop Chromium. No test runs on a Tizen TV or with its remote."
+              "note": "`tests/cli/browser-smoke.mjs --tv` (test.yml: projects) presses Enter on the focused row of the generated Tizen build, and `tests/webgl/tv-host.test.tsx` (test.yml: browser) sends remote keys with a keyCode and no `key` (Back 10009, arrows, media, colour, digits) through `tvHost(webHost, { target: 'tizen' })` and registers keys on a simulated `tizen.tvinputdevice`, but in desktop browsers. No test runs on a Tizen TV or with its remote."
+            },
+            "webos": {
+              "status": "preview",
+              "note": "`tests/webgl/tv-host.test.tsx` (test.yml: browser) sends remote keys with a keyCode and no `key`, as webOS 3 does, Back 461 among them, through `tvHost(webHost, { target: 'webos' })` in desktop browsers. No test runs on an LG TV."
             },
             "ps4": {
               "status": "tested",
@@ -266,7 +270,11 @@
             },
             "ios": {
               "status": "preview",
-              "note": "Keys are injected from JavaScript (`host.keys.tap`); no hardware key path yet (input track)."
+              "note": "A hardware keyboard (an iPad's, any Bluetooth one) reaches the scene through the scene controller, the first responder (`hosts/ios/keys.ts`): arrows, Enter, Tab and Shift+Tab, Page Up/Down, Home, End, letters and digits with their modifiers; Escape is Back through the dispatcher; a press no listener consumed goes on to the system. `tests/ios-keys.test.tsx` checks it against UIKit stand-ins. `packages/platform/tests/native-device/apple-probe/KeyboardTests.swift` (test.yml: apple (ios), Check iPad hardware keyboard) drives it with `typeKey` on an iPad simulator but has not run in CI yet."
+            },
+            "apple-tv": {
+              "status": "preview",
+              "note": "The Siri Remote's buttons are keys on the host's key bridge, and a held arrow repeats; the touch surface moves focus one arrow per step of finger travel and coasts after a flick, decelerating as a `UIScrollView` does (`src/hosts/nativescript/remote.ts`). `tests/apple-remote.test.tsx` checks both against tvOS stand-ins; `TVRemoteTests.swift` (test.yml: apple (apple-tv), Check tvOS remote) presses the buttons in a simulator but has not run in CI yet. XCUIRemote has no touch surface: the glide's step distance and deceleration are untuned and not verified on a Siri Remote."
             },
             "desktop-linux": {
               "status": "tested",
@@ -310,7 +318,11 @@
               "status": "preview",
               "note": "`tests/cli/browser-smoke.mjs --tv` (test.yml: projects) maps clicks through four viewport sizes on the generated Tizen build, but in desktop Chromium. No test runs on a Tizen TV."
             },
-            "webos,vizio": {
+            "webos": {
+              "status": "preview",
+              "note": "LG's Magic Remote: the pointer focuses what it is over, and when its cursor hides (`cursorStateChange`) the 5-way keys move focus from there. `tests/webgl/tv-host.test.tsx` (test.yml: browser) drives it with mouse and cursor events in desktop browsers; no LG TV run."
+            },
+            "vizio": {
               "status": "preview"
             },
             "ps4": {
@@ -350,12 +362,12 @@
               "note": "The safe area, its kinds (status bar, home indicator, sensor housing) and the keyboard with UIKit's duration and curve (`hosts/nativescript/ios-insets.mjs`; `tests/native/ios-viewport.test.mjs` with UIKit faked). No test reads them on a simulator."
             },
             "tizen,webos,vizio,ps4": {
-              "status": "unavailable",
-              "note": "`bindTVViewport` (`hosts/web-tv/viewport.mjs`) publishes a zero safe area: a TV browser reports no overscan margin."
+              "status": "preview",
+              "note": "A TV browser reports no overscan margin (`hosts/web-tv/viewport.mjs` publishes a zero safe area), so `insets('overscan')` and the safe area are the SDK's floor: 5% of the screen per edge (96 by 54 at 1920 by 1080), set by `app.overscan` or `setOverscan`. Unit test with jsdom: `tests/contract-insets.test.tsx`. Not checked on a TV."
             },
             "roku": {
-              "status": "unavailable",
-              "note": "The Roku host publishes no viewport; the insets keep their zero defaults."
+              "status": "preview",
+              "note": "The Roku host publishes no viewport; `insets('overscan')` and the safe area are the SDK's floor for the `roku` target: 5% of the screen per edge (96 by 54 at 1920 by 1080), set by `app.overscan` or `setOverscan`. Unit test with jsdom: `tests/contract-insets.test.tsx`. Not checked on a device."
             },
             "android-tv": {
               "status": "tested",
@@ -376,7 +388,7 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/touch-scroll.test.tsx (test.yml: browser; pointer events drag a Row, it flings, snaps and stops; the suite runs in the Chromium, Firefox and WebKit browser projects)"
+              "evidence": "packages/platform/tests/webgl/touch-scroll.test.tsx (test.yml: browser; touch pointer events drag a Row, it flings, snaps and stops, and a mouse drag leaves it while the wheel scrolls it; the suite runs in the Chromium, Firefox and WebKit browser projects)"
             },
             "ps4": {
               "status": "preview",
@@ -388,7 +400,7 @@
             },
             "desktop-linux,desktop-windows,desktop-macos": {
               "status": "preview",
-              "note": "Mouse and touch drag work through `webHost`; desktop wheel and keyboard scrolling keep their native semantics."
+              "note": "Touch drags work through `webHost`; a mouse does not drag content, and the wheel scrolls it along its axis and passes on at its edge."
             },
             "tizen,webos,vizio,roku,android-tv,apple-tv": {
               "status": "unavailable",
@@ -409,11 +421,15 @@
             },
             "desktop-linux": {
               "status": "preview",
-              "note": "The desktop host feeds the same sink; secondary clicks arrive as button 2 and the wheel in layout pixels. The runtime exposes no cursor-shape API, so `setCursor` is not implemented, and no desktop-runtime test drives a context menu."
+              "note": "The desktop host feeds the same sink; secondary clicks arrive as button 2 and the wheel in layout pixels. The cursor follows `cursorStyle` through the runtime's system cursors (`packages/host-desktop/tests/window/run.mjs`, desktop-runtime.yml: linux: text, pointer and default as the pointer crosses a text node, a button and empty space; SDL called only on a change and never in a settled scene), and hover is checked by `packages/host-desktop/tests/host/run.mjs`. No desktop-runtime test drives a context menu or a tooltip."
             },
-            "tizen,webos,vizio,roku,android-tv,apple-tv": {
+            "tizen,vizio,roku,android-tv,apple-tv": {
               "status": "unavailable",
               "note": "No hover or secondary click on these hosts (a TV pointer remote clicks, it does not hover); the added handlers are opt-in and change none of their focus behaviour."
+            },
+            "webos": {
+              "status": "preview",
+              "note": "LG's Magic Remote hovers: what the pointer is over takes the hover state and focus, as LG's pointer mode does; when the cursor hides the hover goes and the focus stays for the 5-way keys (`tests/webgl/tv-host.test.tsx`, test.yml: browser, in desktop browsers; no LG TV run). No secondary click."
             }
           }
         },
@@ -451,7 +467,7 @@
             },
             "tizen,webos,vizio": {
               "status": "preview",
-              "note": "The browser-TV host delivers its Back key through the same dispatcher and uses the platform exit where it exists; no TV hardware run."
+              "note": "The browser-TV host delivers its Back key through the same dispatcher and leaves the app through the platform exit on Tizen and webOS. Vizio reports exit unavailable: its exit call is in SmartCast's partner-only companion library and is unconfirmed (docs/targets/browser-tv.md). No TV hardware run."
             },
             "ps4": {
               "status": "preview",
@@ -473,9 +489,14 @@
               "status": "preview",
               "note": "The Siri Remote's Menu goes through the dispatcher once per press; at the root the system returns to the Home screen. `packages/platform/tests/native-device/apple-probe/TVRemoteTests.swift` (test.yml: apple (apple-tv), Check tvOS remote) drives it with XCUIRemote in a simulator but has not run in CI yet, and no test asserts keyed restore."
             },
-            "desktop-linux,desktop-windows,desktop-macos": {
-              "status": "unavailable",
-              "note": "The desktop host does not yet supply a dispatcher or exit action; an app's screen history still traverses its history but root Back has no exit."
+            "desktop-linux": {
+              "status": "tested",
+              "evidence": "packages/host-desktop/tests/window/run.mjs (desktop-runtime.yml: linux; the host supplies a memory history and the Back dispatcher; a keyed card opens a detail screen, `restore` reorders the cards, and the mouse's back button and Alt+Left go Back and focus the same card; Escape and a plain Left do not go Back)",
+              "note": "At the root Back does nothing: closing the window ends a desktop app."
+            },
+            "desktop-windows,desktop-macos": {
+              "status": "preview",
+              "note": "The same host code: the mouse's back button, Alt+Left on Windows and Cmd+[ on macOS, and a keyboard's BrowserBack key. Built in CI; no job opens a window there."
             }
           }
         },
@@ -591,7 +612,7 @@
             "roku": {
               "status": "device",
               "evidence": "docs/evidence/2026-11-18-roku-motion.md (TCL 50S435, Roku OS 16.0.4; x/y/alpha run on the SceneGraph render thread; PASS paused, move land, interrupt land, paused alpha, restored, chain, no timers while animating or after settling, native run ended after 5036 ms)",
-              "note": "x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and an easing with no SceneGraph curve near it fall back to the JavaScript clock. Frame pacing during animation has not been measured. Since that run the JavaScript clock's `repeat`, `repeatDelay` (the prop rests at the end value), the `delay` before each lap of a loop, `stopMethod`, `restore`, `start()` on a finished animation (it plays again; on the render thread the request now says where from) and easing names were changed to match the other backends, and `ease` maps to `outQuad` on the render thread; those are tested on a fake of the Roku SDK and have not run on a device."
+              "note": "x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and an easing with no SceneGraph curve near it fall back to the JavaScript clock. Frame pacing is measured on the render thread from a Perfetto trace by `packages/platform/tests/performance/run-pacing.mjs` (docs/performance.md, \"Measure on Roku\": one pass per case on 2026-11-19, 6 to 28 frames in 60 s over 17.67 ms). Since that run the JavaScript clock's `repeat`, `repeatDelay` (the prop rests at the end value), the `delay` before each lap of a loop, `stopMethod`, `restore`, `start()` on a finished animation (it plays again; on the render thread the request now says where from) and easing names were changed to match the other backends, and `ease` maps to `outQuad` on the render thread; those are tested on a fake of the Roku SDK and have not run on a device."
             }
           }
         },
@@ -614,12 +635,25 @@
         },
         {
           "id": "reduced-motion",
-          "feature": "Reduced motion (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`)",
+          "feature": "Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving)",
           "default": {
             "status": "preview",
-            "note": "Decided in core, in one place, and covered by `packages/platform/tests/contract-reduced-motion.test.tsx` in jsdom; no test turns the preference on on a target."
+            "note": "One policy in core (`core/motion/policy.ts`): props that move land, alpha and colours fade with the `reducedFade` token (0 on Android phones), runs with role `scroll` or `gesture` run, `Marquee` shows ellipsized text. Covered by `packages/platform/tests/contract-reduced-motion.test.tsx` and `contract-motion-policy.test.tsx` in jsdom; no test turns the preference on on a target."
           },
-          "cells": {}
+          "cells": {
+            "desktop-linux": {
+              "status": "tested",
+              "evidence": "packages/host-desktop/tests/window/run.mjs (desktop-runtime.yml: linux; a stand-in desktop portal on a test bus turns the preference on through GNOME's `enable-animations`, KDE's `AnimationDurationFactor`, `org.freedesktop.appearance reduced-motion` and a version 1 portal; `viewport().reducedMotion` has it in the app's first frame, follows a portal that answers late, and follows again when the window gains focus, an animation started while it is on lands at once, it is false without a portal or a bus, and the scene stays idle)"
+            },
+            "desktop-windows": {
+              "status": "preview",
+              "note": "Read from `SPI_GETCLIENTAREAANIMATION` at start, on focus and on a theme change. Built in CI; no job opens a window on Windows."
+            },
+            "desktop-macos": {
+              "status": "unavailable",
+              "note": "The runtime does not read the macOS setting yet; `reducedMotion` stays false."
+            }
+          }
         },
         {
           "id": "text-scale",
@@ -893,8 +927,13 @@
               "status": "tested",
               "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; `initial()` is the page URL; a hash navigation and its Back give one link each)"
             },
-            "tizen,webos,vizio,ps4": {
-              "status": "preview"
+            "tizen,webos": {
+              "status": "preview",
+              "note": "Only the vendor's launch events are links: Tizen's app-control request and `appcontrol`, webOS's `launchParams`, `webOSLaunch` and `webOSRelaunch` (`tests/host/tv-launch-links.test.ts`, simulated events). Back and Forward in the page history are the router's, not links. No TV run."
+            },
+            "vizio,ps4": {
+              "status": "preview",
+              "note": "The web provider: the page URL and its location changes. Vizio's launch parameters are not read."
             },
             "roku": {
               "status": "device",
@@ -1018,19 +1057,30 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; a routed GET gives its status, headers and body; a 404 resolves)"
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; a routed GET gives its status, headers and body; a 404 resolves; a response held 3 s rejects with TimeoutError at timeoutMs 300 and with AbortError at once on abort)",
+              "note": "The deadline, abort, redirect and header rules are also tested on every host's provider with its platform faked: packages/platform/tests/request-conformance.test.ts."
             },
             "tizen,webos,vizio,ps4,desktop-windows,desktop-macos": {
               "status": "preview"
             },
+            "android": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: TimeoutError at its deadline, AbortError at once, UTF-8 text and JSON and a binary body read back unchanged, a relative redirect followed and given as is with `redirect: 'manual'`, a response kept 600 s reaches the server once for two requests, and a poster once for two renderer loads across a restart)",
+              "note": "HttpURLConnection on NativeScript's pool with the shared HTTP cache (`HttpResponseCache`, 64 MiB). First run on 2026-12-24, on an API 36 phone emulator: TimeoutError after 2008 ms for timeoutMs 2000, AbortError at once after the abort. Also tested with the Java classes faked: packages/platform/tests/request-conformance.test.ts."
+            },
+            "android-tv": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks request on an API 36 TV emulator: TimeoutError at its deadline, AbortError at once, UTF-8 text and JSON and a binary body read back unchanged, a relative redirect followed and given as is with `redirect: 'manual'`, a response kept 600 s reaches the server once for two requests, and a poster once for two renderer loads across a restart)",
+              "note": "HttpURLConnection on NativeScript's pool with the shared HTTP cache (`HttpResponseCache`, 64 MiB). First run on 2026-12-24: TimeoutError after 2004 ms for timeoutMs 2000, AbortError 1 ms after the abort. Run again in review with the body and redirect cases: TimeoutError after 2003 ms, AbortError 0 ms after the abort, 70 000 bytes and non-ASCII text unchanged (before the review's fix the text came back as Latin-1). Also tested with the Java classes faked: packages/platform/tests/request-conformance.test.ts."
+            },
             "roku": {
               "status": "device",
-              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a public HTTPS page returns 200 and a missing host fails; HOST RESULT passed=48 failed=0)",
-              "note": "Since that run, an abort or a `timeoutMs` deadline rejects at once and the firmware's later answer is dropped (the firmware's fetch takes no signal), headers may be a `Headers` object or pairs, and the input may be a `URL` object (sent as its address) or the firmware's own `Request` (sent as is when the call adds nothing to it). An abort while the firmware's fetch was on its way rejected with `AbortError` on the TV (docs/evidence/2026-12-24-roku-host-capabilities.md); the deadline, the input and header forms are unit-tested only."
+              "evidence": "docs/evidence/2026-12-24-roku-request.md (TCL 50S435, Roku OS 16.1.4; a page returns 200 with its headers read in any case, a 404 resolves, a missing host rejects with TypeError, timeoutMs 2000 rejects with TimeoutError at 1989 ms, an abort rejects with AbortError at once, a redirect is followed)",
+              "note": "The firmware's request cannot be cancelled: after a deadline or an abort its answer is dropped. It has no redirect option, so `redirect: 'manual'` and `'error'` reject with TypeError. The input may be a `URL` object or the firmware's own `Request`, sent as is when the call adds nothing to it. An abort also rejected with AbortError in the host suite on the TV (docs/evidence/2026-12-24-roku-host-capabilities.md). Also tested on a faked firmware: packages/platform/tests/request-conformance.test.ts and packages/platform/tests/host-roku/services.test.ts."
             },
             "desktop-linux": {
               "status": "tested",
-              "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a fetch over the host's request service)"
+              "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a fetch over the host's request service, including its deadline and abort)"
             }
           }
         },
@@ -1395,11 +1445,49 @@
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the glyph colour and the visibility of each bar set and restored, the glyphs kept across a system theme change and the bars restored when one style replaces another, read from `dumpsys window`. The same run on an API 36 emulator is recorded in docs/evidence/2026-12-03-android-system-bars-phone.md. `color` applies below Android 15 only and is not run)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the glyph colour and the visibility of each bar set and restored, the glyphs kept across a system theme change and the bars restored when one style replaces another, read from `dumpsys window`. The same run on an API 36 emulator is recorded in docs/evidence/2026-12-03-android-system-bars-phone.md. `color` applies below Android 15 only and is not run; `navigationBar.scrim` and the restore-and-apply batch are unit-tested only, in `tests/android-services.test.ts`)"
             },
             "ios": {
               "status": "tested",
               "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); generated phone app changed and restored status bar visibility, status bar glyph style and home indicator auto-hide preference on the simulator)"
+            }
+          }
+        },
+        {
+          "id": "service-softKeyboard",
+          "feature": "`softKeyboard` (`src/sdk/keyboard.ts`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "web,tizen,webos,vizio,ps4": {
+              "status": "preview",
+              "note": "`dismissKeyboard()` and a tap on a Screen's empty space blur the focused `input` or `textarea` (the scene's editor), which closes the browser's keyboard. Unit test with jsdom: `tests/contract-keyboard-avoidance.test.tsx`. Not run on a phone browser or a TV."
+            },
+            "android,android-tv": {
+              "status": "preview",
+              "note": "`WindowInsetsControllerCompat.hide(ime())` on the foreground activity's window and `clearFocus()` on its focused view, so the native field's blur fires. Fake-AndroidX unit test: `tests/android-services.test.ts`. Not run on a device."
+            },
+            "ios": {
+              "status": "preview",
+              "note": "`endEditing(true)` on the scene view's window. Fake-UIKit unit test: `tests/native/ios-viewport.test.mjs`. Not run on a simulator."
+            }
+          }
+        },
+        {
+          "id": "service-systemGestures",
+          "feature": "`systemGestures` (`src/sdk/systemGestures.ts`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "android": {
+              "status": "preview",
+              "note": "Android 10 and later, phone only: `excludeSystemGestures(node)` sends the node's drawn rect, times the display density, to `View.setSystemGestureExclusionRects` on the decor view when the scene settles and the rect changed. Android honours at most 200 dp per side edge. Fake-AndroidX unit tests: `tests/android-services.test.ts` (the pixels) and `tests/contract-system-gestures.test.tsx` (when the rects are sent). Not run on a device."
+            },
+            "ios": {
+              "status": "unavailable",
+              "note": "An iOS app cannot take the home swipe from the system; deferring it (`preferredScreenEdgesDeferringSystemGestures`) is not exclusion."
             }
           }
         },
@@ -1532,12 +1620,12 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); `verify --form tv` on an API 36 TV emulator: the same keyEvents checks as the phone's)"
             },
             "ios": {
-              "status": "unavailable",
-              "note": "iOS has no key input until a hardware-keyboard binding exists, so the host installs no `keyEvents` (the services probe requires it absent)."
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the services probe requires the key target to be the host key bridge a hardware keyboard feeds, then a MediaPlayPause tapped on the bridge reaches `bindMediaKeys`, and an ArrowUp and a Command-K reach `createShortcuts` in a simulator)"
             },
             "apple-tv": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the services probe requires the key target to be the host key bridge, then a MediaPlayPause tapped on the bridge reaches `bindMediaKeys` and an ArrowUp reaches `createShortcuts` in a simulator)"
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the services probe requires the key target to be the host key bridge, then a MediaPlayPause tapped on the bridge reaches `bindMediaKeys`, and an ArrowUp and a Command-K reach `createShortcuts` in a simulator)"
             },
             "desktop-linux": {
               "status": "tested",
@@ -1546,6 +1634,24 @@
             "desktop-windows,desktop-macos": {
               "status": "preview",
               "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
+            }
+          }
+        },
+        {
+          "id": "service-launch",
+          "feature": "`launch` (`src/sdk/launch.ts`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "roku": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-roku-launch-beacons.md (TCL 50S435, Roku OS 16.1.4; manual mode timed after the app's content, Duration 3709 ms; AppDialogInitiate and AppDialogComplete before AppLaunchComplete, which carried DialogTime 933 ms; a deep link signalled on the first playing state, not on buffering; the default mode, Duration 2544 ms)",
+              "note": "The certification beacons: `AppLaunchComplete` once the scene has written the app's first render, or with `rokuHost({ launch: 'manual' })` on the app's `launchReady()` (or on the video's first `playing` state with `after: 'playback'`), and `AppDialogInitiate`/`AppDialogComplete` for `launchDialog()`. The firmware times the beacon to the scene's next render pass, so a screen that does not change as playback starts leaves it pending. Also tested on fakes: `tests/host-roku/launch.test.ts`, `tests/host/roku-launch-anchor.test.tsx` and `tests/host/roku-launch-scene.test.tsx` (the real SceneGraph backend: a looping spinner does not hold the default beacon)."
+            },
+            "android,android-tv": {
+              "status": "unavailable",
+              "note": "Not provided yet: `Activity.reportFullyDrawn()` would back `ready()`."
             }
           }
         },
@@ -2030,6 +2136,10 @@
             "status": "unavailable"
           },
           "cells": {
+            "roku": {
+              "status": "preview",
+              "note": "`drm.widevine` or `drm.playready` becomes the content's `drmParams` with the licence URL, and the licence headers join the source's `httpHeaders` (`tests/roku-video.test.mjs`). No licence exchange has run on the TV."
+            },
             "web": {
               "status": "tested",
               "evidence": "packages/platform/tests/webgl/video-drm.test.tsx (test.yml: browser; Chromium requests a Clear Key license, plays the encrypted clip, releases the media keys on stop and reports a refused license)"
@@ -2096,8 +2206,8 @@
             },
             "roku": {
               "status": "device",
-              "evidence": "docs/evidence/2026-11-19-roku-video.md (TCL 50S435, Roku OS 16.0.4; VIDEO RESULT passed=16 failed=0 -- opens paused at 3 s, plays, pauses/resumes, Fwd seeks, reaches the end, maps a 404 to prepare-failed with the firmware code and message, teardown pending=0; runner packages/platform/tests/roku-device/run-video.mjs, public HTTPS source)",
-              "note": "The adapter owns a SceneGraph Video node beneath the app surface; the player is never stacked above the UI. DRM was not exercised (no licence server); per-player volume is not available (mute only)."
+              "evidence": "docs/evidence/2026-12-24-roku-video.md (TCL 50S435, Roku OS 16.1.4; VIDEO RESULT passed=19 failed=0 -- createRokuPlayer on the host's bridge: a paused open is muted and hidden until ready and never reports playing, play and pause through the media session, the end and a restart from 0, a 404 as not-found with status and errorInfo, five loads in a second ending on the last, caption and audio track selection on HLS, dispose with no timer left and nothing drawn while paused)",
+              "note": "`createRokuPlayer` (`packages/video/roku.mjs`) drives the host's SceneGraph Video layer beneath the app surface, through numbered command batches (`hosts/roku/components/SolidVideo.brs`); `tests/roku-video-contract.test.mjs` runs the conformance suite on a model of that bridge. No rate or volume (mute only). A source starts at the key frame at or before `startAt`."
             },
             "desktop-linux,desktop-windows,desktop-macos": {
               "status": "in-progress",
@@ -2116,6 +2226,10 @@
               "status": "tested",
               "evidence": "packages/platform/tests/webgl/video-stream.test.tsx (test.yml: browser; in Chromium and Firefox hls.js plays the repository's HLS fixtures from a local server: the player conformance suite over two audio renditions, subtitles and the idle-timer case, a master whose playlists sit in sibling directories behind a redirect, an extensionless URL by its type, request headers, audio-only HLS and file, a paused live stream that requests and schedules nothing, a live window that moves with seeks held in it, the live edge and a resume after a pause longer than the window, typed 404, 403 and 503 failures with their status, a segment outage that playback survives or that `retry` recovers from with its audio track, and a load that opens playing)",
               "note": "Through hls.js. Safari, iOS, Tizen and webOS use their own HLS, which no test runs here."
+            },
+            "roku": {
+              "status": "preview",
+              "note": "The Video node plays it. On the TV, masters with alternate audio and WebVTT subtitles played and switched tracks (docs/evidence/2026-12-24-roku-video.md); a live stream is reported live with no window, and none has run on the TV."
             },
             "desktop-linux,desktop-windows,desktop-macos": {
               "status": "unavailable",
@@ -2387,7 +2501,9 @@
           },
           "cells": {
             "roku": {
-              "status": "preview"
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/unit/roku-package.test.mjs (test.yml: unit; `certify roku` on an empty metrics file exits 1 and lists the four metrics as missing, and a file within every budget exits 0; with tests/contract-certification.test.ts for each budget, a string, NaN, null and a negative number)",
+              "note": "Collecting the metrics from a device is not automated. The launch and key-response budgets are Roku figures; the scene-switch and package budgets are internal targets (`src/sdk/certification.ts`)."
             }
           }
         },
@@ -2488,7 +2604,21 @@
           "cells": {
             "roku": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; opens the zip and asserts its components)"
+              "evidence": "packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; opens the zip and asserts its components)",
+              "note": "The manifest takes `version`, `icons` and `splash` from the app config (`tests/cli/unit/roku-branding.test.mjs`); `build roku` warns when the ZIP is over the 4 MiB package budget, an internal target. A channel branded that way installed and reported its version on a TV (docs/evidence/2026-12-24-roku-branded-channel.md)."
+            }
+          }
+        },
+        {
+          "id": "package-roku-signed",
+          "feature": "Roku signed package (`.pkg`, `solid-platform package roku`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "roku": {
+              "status": "preview",
+              "note": "Sideloads the build, signs it on the configured Roku and downloads the .pkg; refuses a ZIP over the package budget. Tested against a faked device (`tests/cli/unit/roku-package.test.mjs`) and a local server standing in for the developer web server (`roku-sign.test.mjs`); no package has been signed on a Roku, which needs one keyed with the owner's key."
             }
           }
         },

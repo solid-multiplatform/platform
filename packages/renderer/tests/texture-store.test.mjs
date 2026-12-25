@@ -8,6 +8,8 @@ import { test } from 'node:test';
 import { NodeStore } from '../dist/webgl/src/core/nodes/NodeStore.js';
 import { NULL } from '../dist/webgl/src/core/nodes/NodeFlags.js';
 import {
+  I_ALT_NEXT,
+  I_ALT_TEXTURE,
   I_SOURCE_TEXTURE,
   I_STRIDE,
   I_TEXTURE,
@@ -108,7 +110,11 @@ test('a load is failed for good, and told, once its retries have run out (R5)', 
   assert.deepEqual(told, [rec], 'told once, when final');
   assert.equal(store.state[rec], TX_FAILED);
   assert.equal(store.failedForGood(rec), true);
-  assert.equal(store.errors[rec], last, 'the last error is kept, with its reason');
+  assert.equal(
+    store.errors[rec],
+    last,
+    'the last error is kept, with its reason',
+  );
   assert.equal(timers.length, 0, 'no retry timer left');
   // Wanted again, a final failure stays final: no load, no second report.
   store.unwant(rec);
@@ -218,4 +224,135 @@ test('src and texture: the last write wins, both ways (R1)', () => {
   core.update();
   assert.equal(source(), NULL, 'src = null after the texture clears it');
   assert.equal(node.texture, null);
+});
+
+test('a placeholder shared by two nodes loads first, once, and stays for the node still waiting (R3, R6)', () => {
+  const core = new RendererCore({ appWidth: 100, appHeight: 100 });
+  const tile = (x, src) =>
+    core.createNode({
+      x,
+      w: 50,
+      h: 50,
+      parent: core.root,
+      src,
+      placeholderSrc: 'blur.png',
+      fallbackSrc: 'broken.png',
+    });
+  const a = tile(0, 'a.png');
+  const b = tile(50, 'b.png');
+  core.update();
+  const store = core.textures;
+  const s = core.nodes;
+  const slot = (node, field) => s.i32[node.id * I_STRIDE + field];
+  const blur = slot(a, I_ALT_TEXTURE);
+  assert.notEqual(blur, NULL, 'the placeholder resolved to a record');
+  assert.equal(slot(b, I_ALT_TEXTURE), blur, 'one record for both nodes');
+  assert.equal(store.refCount[blur], 2);
+  assert.equal(store.wantCount[blur], 2);
+  assert.equal(store.nextQueued(), blur, 'the placeholder loads first');
+  store.decoded(blur, null, 8, 8, false);
+  assert.equal(store.nextDecoded(), blur);
+  store.uploaded(blur, 256);
+  assert.equal(slot(a, I_TEXTURE), blur, 'a draws the placeholder');
+  assert.equal(slot(b, I_TEXTURE), blur, 'b draws the placeholder');
+  // Each node references and wants it twice: as its alt and as drawn.
+  assert.equal(store.refCount[blur], 4);
+  assert.equal(store.wantCount[blur], 4);
+
+  // a's image arrives: a lets the placeholder go, b keeps it.
+  const aRec = slot(a, I_SOURCE_TEXTURE);
+  assert.equal(store.nextQueued(), aRec);
+  store.decoded(aRec, null, 10, 10, false);
+  assert.equal(store.nextDecoded(), aRec);
+  store.uploaded(aRec, 400);
+  assert.equal(slot(a, I_TEXTURE), aRec, 'a draws its image');
+  assert.equal(slot(a, I_ALT_TEXTURE), NULL, 'a holds no alt');
+  assert.equal(store.refCount[blur], 2, 'b still references the placeholder');
+  assert.equal(store.wantCount[blur], 2, 'b still wants it');
+  assert.equal(store.state[blur], TX_UPLOADED);
+  assert.equal(slot(b, I_TEXTURE), blur);
+
+  // b's image fails for good: its fallback takes the alt, queued; the
+  // placeholder is nobody's now, and b keeps owning its source (R5).
+  const bRec = slot(b, I_SOURCE_TEXTURE);
+  assert.equal(store.nextQueued(), bRec);
+  store.failed(bRec, imageError('http', 'HTTP 404', 404));
+  assert.equal(store.failedForGood(bRec), true);
+  const broken = slot(b, I_ALT_TEXTURE);
+  assert.notEqual(broken, NULL, 'the fallback resolved to a record');
+  assert.notEqual(broken, blur);
+  assert.equal(store.refCount[blur], 0, 'nobody references the placeholder');
+  assert.equal(store.wantCount[blur], 0);
+  assert.equal(store.state[broken], TX_QUEUED, 'the fallback is wanted');
+  assert.equal(slot(b, I_SOURCE_TEXTURE), bRec);
+  assert.equal(slot(b, I_TEXTURE), bRec, 'b on its placeholder colour');
+  assert.equal(store.nextQueued(), broken);
+  store.decoded(broken, null, 4, 4, false);
+  assert.equal(store.nextDecoded(), broken);
+  store.uploaded(broken, 64);
+  assert.equal(slot(b, I_TEXTURE), broken, 'b draws its fallback');
+});
+
+test('a node destroyed, cleared or given another placeholder lets go of its alt; a src naming its placeholder owns it once', () => {
+  const core = new RendererCore({ appWidth: 100, appHeight: 100 });
+  const tile = (x, src) =>
+    core.createNode({
+      x,
+      w: 50,
+      h: 50,
+      parent: core.root,
+      src,
+      placeholderSrc: 'blur.png',
+    });
+  const a = tile(0, 'a.png');
+  const b = tile(50, 'b.png');
+  const c = tile(0, 'c.png');
+  core.update();
+  const store = core.textures;
+  const s = core.nodes;
+  const slot = (node, field) => s.i32[node.id * I_STRIDE + field];
+  const blur = slot(a, I_ALT_TEXTURE);
+  assert.equal(store.refCount[blur], 3);
+  assert.equal(store.wantCount[blur], 3);
+  const altOwners = () => {
+    const out = [];
+    for (let id = store.altHead[blur]; id !== NULL; ) {
+      out.push(id);
+      id = s.i32[id * I_STRIDE + I_ALT_NEXT];
+    }
+    return out.sort();
+  };
+  assert.deepEqual(altOwners(), [a.id, b.id, c.id].sort());
+
+  // Destroyed: out of the alt owner list, its reference and want gone.
+  a.destroy();
+  core.update();
+  assert.deepEqual(altOwners(), [b.id, c.id].sort());
+  assert.equal(store.refCount[blur], 2);
+  assert.equal(store.wantCount[blur], 2);
+
+  // src cleared (R1): the alt goes with the source.
+  b.src = null;
+  assert.equal(slot(b, I_ALT_TEXTURE), NULL);
+  assert.deepEqual(altOwners(), [c.id]);
+  assert.equal(store.refCount[blur], 1);
+
+  // Another placeholder: the old one is let go.
+  c.placeholderSrc = 'other.png';
+  core.update();
+  const other = slot(c, I_ALT_TEXTURE);
+  assert.notEqual(other, blur);
+  assert.equal(store.refCount[blur], 0, 'nobody holds the old placeholder');
+  assert.equal(store.wantCount[blur], 0);
+  assert.deepEqual(altOwners(), []);
+
+  // src set to the placeholder's own URL: one record, held as the source
+  // only (and drawn), never as the alt too.
+  c.src = 'other.png';
+  core.update();
+  assert.equal(slot(c, I_SOURCE_TEXTURE), other);
+  assert.equal(slot(c, I_ALT_TEXTURE), NULL, 'not its own alt');
+  assert.equal(slot(c, I_TEXTURE), other);
+  assert.equal(store.refCount[other], 2, 'as source and as drawn');
+  assert.equal(store.wantCount[other], 2);
 });

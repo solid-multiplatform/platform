@@ -6,6 +6,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { available, validateName } from './files.mjs';
+import { engines } from './vite-config.mjs';
+import { tizenOptionalKeys } from '../hosts/web-tv/keys.mjs';
 
 export const configFiles = [
   'solid-platform.config.mjs',
@@ -30,8 +32,15 @@ const known = new Set([
   'tizen',
   'webos',
 ]);
-const appKeys = ['fonts', 'designSize', 'theme'];
-const tizenKeys = ['packageId', 'access', 'privileges'];
+const appKeys = ['fonts', 'designSize', 'theme', 'overscan'];
+const tizenKeys = [
+  'packageId',
+  'access',
+  'privileges',
+  'minVersion',
+  'remoteKeys',
+];
+const webosKeys = ['vendor', 'minVersion'];
 // A Tizen access origin: scheme://host[:port], where `*.` before the host
 // adds its subdomains. The host is a DNS name, an IPv4 address or a single
 // label such as localhost.
@@ -198,16 +207,51 @@ export function validateConfig(raw, source = 'config', allowed = available) {
       fail('video.' + key, 'expected true or false');
   }
 
-  // The desktop window's chrome is chosen at startup: the runtime builds the
-  // window before the app runs, so it cannot be an option of `desktopHost`.
+  // The desktop window's chrome and size are chosen at startup: the runtime
+  // builds the window before the app runs, so they cannot be options of
+  // `desktopHost`.
   const titleBars = ['native', 'custom', 'hidden'];
   const desktop = config.desktop ?? {};
-  if (!isObject(desktop)) fail('desktop', 'expected { titleBar }');
+  if (!isObject(desktop)) fail('desktop', 'expected { titleBar, window }');
   for (const key of Object.keys(desktop))
-    if (key !== 'titleBar')
-      fail('desktop.' + key, 'unknown key (known: titleBar)');
+    if (key !== 'titleBar' && key !== 'window')
+      fail('desktop.' + key, 'unknown key (known: titleBar, window)');
   if (desktop.titleBar !== undefined && !titleBars.includes(desktop.titleBar))
     fail('desktop.titleBar', 'expected one of ' + titleBars.join(', '));
+  // In layout units, as the app lays itself out: the display's scale makes
+  // them pixels. The runtime's limit is 65535 either way.
+  const windowKeys = ['width', 'height', 'minWidth', 'minHeight'];
+  const window = desktop.window;
+  if (window !== undefined) {
+    if (!isObject(window))
+      fail('desktop.window', 'expected { ' + windowKeys.join(', ') + ' }');
+    for (const [key, value] of Object.entries(window)) {
+      if (!windowKeys.includes(key))
+        fail(
+          'desktop.window.' + key,
+          'unknown key (known: ' + windowKeys.join(', ') + ')',
+        );
+      const least = key.startsWith('min') ? 0 : 1;
+      if (
+        typeof value !== 'number' ||
+        !Number.isFinite(value) ||
+        value < least ||
+        value > 65535
+      )
+        fail(
+          'desktop.window.' + key,
+          `expected a number from ${least} to 65535`,
+        );
+    }
+    if (
+      (window.minWidth ?? 0) > (window.width ?? 1280) ||
+      (window.minHeight ?? 0) > (window.height ?? 720)
+    )
+      fail(
+        'desktop.window',
+        'the minimum is larger than the size (1280 x 720 when not given)',
+      );
+  }
 
   if (config.signing !== undefined && !isObject(config.signing))
     fail('signing', 'expected an object keyed by target');
@@ -257,6 +301,16 @@ export function validateConfig(raw, source = 'config', allowed = available) {
         'expected "*" or an origin such as https://api.example.com, https://*.example.com or http://192.0.2.1:8080',
       );
   });
+  /** @type {(key: 'tizen' | 'webos', value: unknown) => void} */
+  const minVersion = (key, value) => {
+    const versions = engines[key].map(([version]) => version);
+    if (value !== undefined && !versions.includes(/** @type {string} */ (value)))
+      fail(
+        key + '.minVersion',
+        `expected one of ${versions.map((v) => JSON.stringify(v)).join(', ')}`,
+      );
+  };
+  minVersion('tizen', tizen.minVersion);
   const privileges = strings('tizen.privileges', tizen.privileges);
   privileges.forEach((value, i) => {
     if (!/^https?:\/\/[a-z0-9.-]+\/privilege\/[\w.-]+$/i.test(value))
@@ -265,11 +319,25 @@ export function validateConfig(raw, source = 'config', allowed = available) {
         'expected a privilege URI such as http://developer.samsung.com/privilege/productinfo',
       );
   });
+  const remoteKeys = strings('tizen.remoteKeys', tizen.remoteKeys);
+  remoteKeys.forEach((value, i) => {
+    if (!tizenOptionalKeys.includes(value))
+      fail(
+        `tizen.remoteKeys[${i}]`,
+        `expected one of ${tizenOptionalKeys.map((k) => JSON.stringify(k)).join(', ')} (the media keys are always registered)`,
+      );
+  });
   const webos = config.webos ?? {};
-  if (!isObject(webos)) fail('webos', 'expected { vendor }');
+  if (!isObject(webos))
+    fail('webos', 'expected { ' + webosKeys.join(', ') + ' }');
   for (const key of Object.keys(webos))
-    if (key !== 'vendor') fail('webos.' + key, 'unknown key (known: vendor)');
+    if (!webosKeys.includes(key))
+      fail(
+        'webos.' + key,
+        'unknown key (known: ' + webosKeys.join(', ') + ')',
+      );
   text('webos.vendor', webos.vendor);
+  minVersion('webos', webos.minVersion);
 
   const app = config.app ?? {};
   if (!isObject(app)) fail('app', 'expected { fonts, designSize, theme }');
@@ -316,15 +384,42 @@ export function validateConfig(raw, source = 'config', allowed = available) {
   }
   if (app.theme !== undefined && !themes.includes(app.theme))
     fail('app.theme', 'expected one of ' + themes.join(', '));
+  if (app.overscan !== undefined) {
+    const value = app.overscan;
+    const edges = ['bottom', 'left', 'right', 'top'];
+    const amount = (/** @type {unknown} */ n) =>
+      typeof n === 'number' && Number.isFinite(n) && n >= 0;
+    if (
+      value !== 'auto' &&
+      !(amount(value) && value < 0.5) &&
+      !(
+        isObject(value) &&
+        Object.keys(value).sort().join() === edges.join() &&
+        edges.every((edge) => amount(value[edge]))
+      )
+    )
+      fail(
+        'app.overscan',
+        "expected 'auto', a fraction from 0 to 0.5, or { top, right, bottom, left }",
+      );
+  }
 
   return {
-    app: { fonts: app.fonts, designSize: app.designSize, theme: app.theme },
+    app: {
+      fonts: app.fonts,
+      designSize: app.designSize,
+      theme: app.theme,
+      overscan: app.overscan,
+    },
     id: config.id,
     name: config.name,
     displayName: config.displayName,
     version: config.version,
     targets: [...config.targets],
-    desktop: { titleBar: desktop.titleBar },
+    desktop: {
+      titleBar: desktop.titleBar,
+      ...(window === undefined ? {} : { window: { ...window } }),
+    },
     icons: config.icons,
     splash: config.splash,
     deepLinks: { schemes, hosts },
@@ -338,8 +433,12 @@ export function validateConfig(raw, source = 'config', allowed = available) {
       packageId: tizen.packageId,
       access: tizen.access === undefined ? undefined : access,
       privileges,
+      minVersion: tizen.minVersion,
+      remoteKeys: /** @type {import('./config.d.ts').TizenRemoteKey[]} */ ([
+        ...new Set(remoteKeys),
+      ]),
     },
-    webos: { vendor: webos.vendor },
+    webos: { vendor: webos.vendor, minVersion: webos.minVersion },
     source,
   };
 }

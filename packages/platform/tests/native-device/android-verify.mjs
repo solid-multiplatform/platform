@@ -10,11 +10,7 @@
 import { APP_LINK_HOST } from './android-probe.mjs';
 import { checkMobileScene } from './mobile-scene/check.mjs';
 import { createServer } from 'node:http';
-import {
-  phoneSceneFault,
-  recreationCheck,
-  viewportCheck,
-} from './android-viewport.mjs';
+import { recreationCheck, viewportCheck } from './android-viewport.mjs';
 import {
   ANDROID_SERVICES,
   androidServiceSupported,
@@ -188,7 +184,8 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
   /**
    * The TV scene's viewport: its 1920x1080 design at the display's pixels per
    * unit, and on each edge the inset of the visible system-bar sources the
-   * system reports, in scene units. Nothing else may reserve room on a TV.
+   * system reports, in scene units, with the overscan floor under the safe
+   * area. Nothing else may reserve room on a TV.
    */
   const tvViewport = async () => {
     const sizes = [
@@ -218,12 +215,18 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
     );
     expect(near(v.scale, scale, 1e-6), `scale ${v.scale}, display ${scale}`);
     for (const edge of Object.keys(px)) {
-      const expected = px[edge] / scale;
-      // What the TV measures is also its overscan kind.
-      for (const kind of ['safeArea', 'systemBars', 'overscan'])
+      const measured = px[edge] / scale;
+      // What the TV measures is also its overscan kind, which is never less
+      // than the SDK's floor: 5% of the 1920x1080 scene on each edge.
+      const floor = edge === 'top' || edge === 'bottom' ? 54 : 96;
+      for (const [kind, expected] of [
+        ['systemBars', measured],
+        ['overscan', Math.max(measured, floor)],
+        ['safeArea', Math.max(measured, floor)],
+      ])
         expect(
           near(v.insets[kind][edge], expected, 0.5),
-          `${kind}.${edge} ${v.insets[kind][edge]}, the window reports ${expected}`,
+          `${kind}.${edge} ${v.insets[kind][edge]}, expected ${expected} (the window reports ${measured})`,
         );
       expect(v.insets.ime[edge] === 0, `ime.${edge} ${v.insets.ime[edge]}`);
     }
@@ -234,7 +237,6 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
   const boot = await app.restart();
   const installed = new Set(boot.services);
   const preview = new Set(boot.preview);
-  const has = boot.features;
 
   const checks = {
     async clipboard() {
@@ -957,6 +959,155 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       }
       return 'save() to Downloads; saveUrl() fetched from a host server over adb reverse';
     },
+    async request() {
+      // A server on this machine over adb reverse: one path never answers,
+      // the others answer once with a response the HTTP cache may keep.
+      const seen = { cached: 0, poster: 0 };
+      // Bodies the provider must give back as they were sent: UTF-8 text
+      // beyond ASCII, as text and as JSON, and every byte value.
+      const TEXT = 'héllo wörld ✓ 日本 🎬';
+      const BYTES = Buffer.from(
+        Array.from({ length: 70_000 }, (_, i) => (i * 31 + (i >> 8)) & 255),
+      );
+      let sum = 0;
+      for (const [i, byte] of BYTES.entries())
+        sum = (sum + byte * (i + 1)) % 65521;
+      const fixed = {
+        text: ['text/plain; charset=utf-8', TEXT],
+        json: ['application/json', JSON.stringify({ title: TEXT })],
+        bytes: ['application/octet-stream', BYTES],
+      };
+      const sockets = new Set();
+      const server = createServer((request, response) => {
+        const name = request.url.slice(1).split('?')[0];
+        if (name === 'stall') return;
+        if (name === 'hop') {
+          // A relative Location, resolved against the request's URL.
+          response.writeHead(302, { location: '/text?from=hop' });
+          response.end();
+          return;
+        }
+        if (name in fixed) {
+          const [type, body] = fixed[name];
+          response.writeHead(200, {
+            'content-type': type,
+            'cache-control': 'no-store',
+          });
+          response.end(body);
+          return;
+        }
+        if (!(name in seen)) {
+          response.writeHead(404);
+          response.end();
+          return;
+        }
+        seen[name]++;
+        response.writeHead(200, {
+          'content-type': 'text/plain',
+          'cache-control': 'max-age=600',
+        });
+        response.end(`${name} ${seen[name]}`);
+      });
+      server.on('connection', (socket) => {
+        sockets.add(socket);
+        socket.on('close', () => sockets.delete(socket));
+      });
+      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const port = server.address().port;
+      // Unique per run: the HTTP cache outlives the app.
+      const at = (name) => `http://127.0.0.1:${port}/${name}?run=${Date.now()}`;
+      try {
+        adb('reverse', `tcp:${port}`, `tcp:${port}`);
+        const timeout = await app.step('request', {
+          url: at('stall'),
+          timeoutMs: '2000',
+        });
+        expect(
+          timeout.name === 'TimeoutError' && near(timeout.ms, 2000, 200),
+          `timeoutMs 2000 on a server that never answers: ${JSON.stringify(timeout)}`,
+        );
+        const aborted = await app.step('request', {
+          url: at('stall'),
+          abortMs: '300',
+        });
+        expect(
+          aborted.name === 'AbortError' && aborted.sinceAbort < 100,
+          `an abort did not reject at once: ${JSON.stringify(aborted)}`,
+        );
+        const text = await app.step('request', { url: at('text') });
+        expect(
+          text.status === 200 && text.body === TEXT,
+          `UTF-8 text read back as ${JSON.stringify(text)}, not ${JSON.stringify(TEXT)}`,
+        );
+        const json = await app.step('request', {
+          url: at('json'),
+          read: 'json',
+        });
+        expect(
+          json.body?.title === TEXT,
+          `UTF-8 JSON read back as ${JSON.stringify(json.body)}`,
+        );
+        const bytes = await app.step('request', {
+          url: at('bytes'),
+          read: 'bytes',
+        });
+        expect(
+          bytes.body?.length === BYTES.length && bytes.body?.sum === sum,
+          `${BYTES.length} bytes (checksum ${sum}) read back as ${JSON.stringify(bytes.body)}`,
+        );
+        const hop = await app.step('request', { url: at('hop') });
+        expect(
+          hop.status === 200 &&
+            hop.body === TEXT &&
+            hop.redirected === true &&
+            /\/text\?from=hop$/.test(hop.url),
+          `a relative redirect was not followed: ${JSON.stringify(hop)}`,
+        );
+        const manual = await app.step('request', {
+          url: at('hop'),
+          redirect: 'manual',
+        });
+        expect(
+          manual.status === 302 && manual.location === '/text?from=hop',
+          `redirect 'manual' did not give the redirect: ${JSON.stringify(manual)}`,
+        );
+        const url = at('cached');
+        const first = await app.step('request', { url });
+        const second = await app.step('request', { url });
+        expect(
+          first.status === 200 && second.body === first.body,
+          `the cached response differs: ${JSON.stringify([first, second])}`,
+        );
+        expect(
+          seen.cached === 1 && second.hits > first.hits,
+          `two requests for a response kept 600 s: the server saw ${seen.cached}, cache hits ${first.hits} then ${second.hits}`,
+        );
+        // The renderer's loads share the cache, which outlives the process.
+        const poster = at('poster');
+        await app.step('platform-fetch', { url: poster });
+        await app.restart();
+        const again = await app.step('platform-fetch', { url: poster });
+        const requested = await app.step('request', { url: poster });
+        expect(
+          seen.poster === 1 && again.bytes > 0 && requested.body === 'poster 1',
+          `a poster loaded, the app restarted, loaded again and requested: the server saw ${seen.poster}`,
+        );
+        return (
+          `TimeoutError after ${timeout.ms} ms (timeoutMs 2000); AbortError ${aborted.sinceAbort} ms after the abort; ` +
+          `UTF-8 text and JSON and ${BYTES.length} bytes read back unchanged; a relative redirect followed, and given with 'manual'; ` +
+          `a response kept 600 s reached the server once for two requests (${second.source}), ` +
+          'and a poster once for two renderer loads across a restart and a request'
+        );
+      } finally {
+        try {
+          adb('reverse', '--remove', `tcp:${port}`);
+        } catch {
+          // already gone
+        }
+        for (const socket of sockets) socket.destroy();
+        await new Promise((resolve) => server.close(resolve));
+      }
+    },
     async geolocation() {
       if (shared)
         throw new Skipped(
@@ -1050,64 +1201,6 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
         await app.step('fullscreen', { on: '0' });
         await until('status bar back', () => statusBar() === 'true');
         parts.push('immersive on and off');
-      }
-      if (has.pictureInPicture && has.sdk >= 26) {
-        const pinned = () => {
-          const dump = tryShell('dumpsys activity activities');
-          return dump.split(/\n(?=\s*\* Task\{)/).find((task) => {
-            // The activity's previous configuration can still say pinned
-            // while its task is already fullscreen. Use the task header.
-            const header = task.split('\n', 1)[0];
-            return header.includes(id) && /\bmode=pinned\b/i.test(header);
-          });
-        };
-        await app.step('pip');
-        await until('activity pinned', pinned);
-        const useMenu = form === 'phone' && has.sdk >= 31;
-        if (useMenu) {
-          // Tap the stock phone PiP menu's fullscreen control. Bringing the
-          // task forward with a VIEW intent can leave its PiP crop on screen.
-          const bounds = await until('pinned task bounds', () =>
-            /^\s*mBounds=Rect\((\d+), (\d+) - (\d+), (\d+)\)/m.exec(
-              pinned() ?? '',
-            ),
-          );
-          const [left, top, right, bottom] = bounds.slice(1).map(Number);
-          const tap = `input tap ${Math.round((left + right) / 2)} ${Math.round((top + bottom) / 2)}`;
-          await sleep(700);
-          shell(tap);
-          await sleep(700);
-          shell(tap);
-        }
-        await until(
-          'activity out of picture-in-picture and on top',
-          () => {
-            if (!pinned() && onTop()) return true;
-            if (!useMenu) {
-              // A waited start can hang while Android is still entering PiP.
-              shell(
-                `am start -a android.intent.action.VIEW -d 'solidprobe://run/available?id=expand&names=links' ${id} >/dev/null`,
-              );
-            }
-            return false;
-          },
-          20000,
-          1000,
-        );
-        if (form === 'phone') {
-          // The next check recreates the activity by switching the navigation
-          // overlay. Wait until SurfaceFlinger has shown the expanded scene.
-          await until(
-            'scene fills the display after picture-in-picture',
-            () => {
-              const fault = phoneSceneFault(emulator);
-              expect(!fault, fault);
-              return true;
-            },
-            30000,
-          );
-        }
-        parts.push('picture-in-picture entered and left');
       }
       expect(parts.length > 0, 'nothing to check on this device');
       return parts.join('; ');

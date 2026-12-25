@@ -23,7 +23,10 @@ import { resetCursor, setCursor } from '../sdk/cursor.js';
 import { tvLaunchLinks } from './tv-launch-links.js';
 import { createBrowserHistory } from './web-history.js';
 import { bindBackKey, createBackDispatcher } from '../sdk/shortcuts.js';
-import { browserEditorHost } from './web-services/editor.js';
+import {
+  browserEditorHost,
+  type ScenePageTransform,
+} from './web-services/editor.js';
 import { bindPointerEvents, type PointerSource } from '../sdk/input.js';
 import { installServices } from '../sdk/registry.js';
 import { browserSemantics } from './web-services/semantics.js';
@@ -60,6 +63,12 @@ export interface WebHostOptions {
 export interface WebViewport {
   /** Called once the renderer exists. */
   attach?(): void;
+  /**
+   * Where the scene is drawn in the surface, for what the host places over
+   * it (a text editor). Left out, a scene unit is a CSS pixel of the
+   * surface. A browser TV's stage is scaled to the window and centred.
+   */
+  sceneToPage?(): ScenePageTransform;
   dispose(): void;
 }
 
@@ -67,6 +76,12 @@ export interface WebViewport {
  * Leaving a browser TV. A plain page and the PS4 browser have no exit the
  * framework can perform, so they report it unavailable instead of pretending
  * `window.close` worked.
+ *
+ * Vizio reports it unavailable too. Its exit is a call into the SmartCast
+ * companion library, whose reference only registered partners can read;
+ * third-party porting guides name `window.VIZIO.exitApplication()`, which is
+ * not confirmed, and the generated page loads no vendor script that would
+ * define it.
  */
 function browserExit(
   target: Extract<PlatformTarget, 'web' | 'tizen' | 'webos' | 'vizio' | 'ps4'>,
@@ -203,7 +218,9 @@ export function createWebHost(
           keys: document,
           pointer,
           semantics,
-          text: browserEditorHost(surface),
+          text: browserEditorHost(surface, {
+            sceneToPage: viewport.sceneToPage?.bind(viewport),
+          }),
           history: createBrowserHistory(),
           back,
           exit,

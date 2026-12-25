@@ -6,31 +6,16 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { CliError } from './context.mjs';
 import { spawnable } from './files.mjs';
+import { buildProfile, engines } from './vite-config.mjs';
 
 /** @typedef {import('./types.d.ts').TargetContext} TargetContext */
 /** @typedef {import('./config.d.ts').SolidPlatformConfig} Config */
 
 /**
- * The oldest Chromium each browser-TV build parses on: the modern build's
- * esbuild target (`chrome85`) and the `--legacy` build's plugin-legacy target
- * (`Chrome >= 38`), both set in templates/web/tv-vite.config.mjs.
- */
-export const buildFloors = { modern: 85, legacy: 38 };
-
-/**
  * The Chromium major of Samsung's TV web engine in each Tizen version, oldest
  * first. A package requires the oldest Tizen whose engine parses its bundle.
- * Tizen 2.3 and 2.4 (2015 and 2016 TVs) run WebKit and are not supported.
- * @type {ReadonlyArray<readonly [tizen: string, chromium: number]>}
  */
-export const tizenEngines = [
-  ['3.0', 47],
-  ['4.0', 56],
-  ['5.0', 63],
-  ['5.5', 69],
-  ['6.0', 76],
-  ['6.5', 85],
-];
+export const tizenEngines = engines.tizen;
 
 /** @param {number} chromium the build's floor */
 export function tizenRequiredVersion(chromium) {
@@ -159,16 +144,18 @@ export function tizenProfile(ctx) {
  * Writes the manifest into a finished build of `target` and packs it:
  * `ares-package` makes the webOS `.ipk`; `tizen package` makes the signed
  * `.wgt` when there is a signing profile, else the app directory stays
- * unsigned.
+ * unsigned. `options` are the build's: they say where it is and its floor.
  * @param {TargetContext} ctx
  * @param {'tizen' | 'webos'} target
- * @param {{ legacy?: boolean }} [options]
+ * @param {import('./types.d.ts').BuildOptions} [options]
  */
-export function packageTV(ctx, target, { legacy = false } = {}) {
+export function packageTV(ctx, target, options = {}) {
   const dir = path.join(ctx.root, 'targets', target);
-  const out = legacy ? 'dist-legacy' : 'dist';
+  const build = buildProfile(target, ctx.config, options);
+  const out = build.outDir;
+  // A Tizen or webOS build always has a Chromium floor.
+  const floor = /** @type {number} */ (build.floor);
   const dist = path.join(dir, out);
-  const floor = legacy ? buildFloors.legacy : buildFloors.modern;
   /** @type {(bin: string, args: string[]) => void} */
   const run = (bin, args) => {
     const [file, argv] = spawnable(bin, args);

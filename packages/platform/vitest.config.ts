@@ -53,6 +53,8 @@ const shared = [
   'tests/cli/**',
   'examples/**',
   'bench/**',
+  // node:test files: scripts/lab/gates.sh runs them with node --test.
+  'tests/verify/**/*.test.mjs',
   // .claude/** holds nested git worktrees with their own copies of tests.
   '.claude/**',
 ];
@@ -142,6 +144,12 @@ export default defineConfig(() => ({
       {
         find: '@roku-sdk/solid',
         replacement: new URL('./tests/stubs/roku-solid.mjs', import.meta.url)
+          .pathname,
+      },
+      // The SDK packages the Roku anchor (hosts/roku/anchor.tsx) imports.
+      {
+        find: /^@roku-sdk\/(rsg-ts|components)$/,
+        replacement: new URL('./tests/stubs/roku-sdk.mjs', import.meta.url)
           .pathname,
       },
       // The Roku host's services (tests/host, tests/host-roku) read the

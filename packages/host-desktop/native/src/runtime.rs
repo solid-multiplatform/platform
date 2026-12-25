@@ -338,6 +338,7 @@ pub unsafe fn run(env: napi_env) -> i32 {
             #[cfg(all(feature = "accessibility", target_os = "linux"))]
             crate::a11y::observe(&event);
             crate::chrome::observe(&event);
+            crate::window::observe(&event);
             observe(&event, window);
             input::collect(&event);
             pending = SDL_PollEvent(&mut event);

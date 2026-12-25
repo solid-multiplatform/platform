@@ -1,6 +1,8 @@
 # Verification playbook
 
-How to prove a screen keeps its content in view, and what the fast lab gates
+How to prove a screen keeps its content in view, that a settled screen
+schedules nothing, that a framework animation runs natively on Roku, how to
+read and burn down a list of expected failures, and what the fast lab gates
 check. Paths are from the repository root.
 
 ## Assert no overflow
@@ -11,12 +13,12 @@ that crops decoration is doing its job and is not reported. One walk over the
 `ElementNode` tree applies scale and rotation about the pivot, clip margins,
 scroll axes and the safe area. Its rules:
 
-| Rule            | Reported when                                                                                                                                                                                                                       |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cut-off`       | text or a pointer target leaves its clip (the viewport, narrowed by each `clipping` ancestor). Content past a scroll axis is exempt on that axis only, unless the scroller clips its own box (it moves that clip with its content). |
-| `spill`         | content not cut off leaves the nearest panel: a non-clipping ancestor that paints an opaque color, a gradient or a border.                                                                                                          |
-| `unsafe`        | text or a pointer target that is on screen leaves the safe area. Tests only; the development audit skips it.                                                                                                                        |
-| `text-overflow` | a contained text's measured lines run past its `maxWidth`, or past `maxHeight` with `contain="both"`.                                                                                                                               |
+| Rule            | Reported when                                                                                                                                                                                                                                                    |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cut-off`       | text or a pointer target leaves its clip (the viewport, narrowed by each `clipping` ancestor). Content past a scroll axis is exempt on that axis only, unless the scroller clips its own box (it moves that clip with its content).                              |
+| `spill`         | content not cut off leaves the nearest panel: a non-clipping ancestor that paints an opaque color, a gradient or a border.                                                                                                                                       |
+| `unsafe`        | text or a pointer target that is on screen leaves the safe area. A target that crosses the safe area edge to edge (a modal barrier, a drawer or sheet panel, a list row) is judged by the text and targets it holds. Tests only; the development audit skips it. |
+| `text-overflow` | a contained text's measured lines run past its `maxWidth`, or past `maxHeight` with `contain="both"`.                                                                                                                                                            |
 
 Findings print as one line each, with a path through the named ancestors
 (`id`, then `data.testId`, then `componentName`):
@@ -93,6 +95,309 @@ subtree is skipped) and name it in the change that adds it.
   renders. Name test nodes with `id`, or set those on the rendered node.
 - The unit project is `isolate: false`: remove what a test left on `rootNode`.
 
+## Prove a screen is idle
+
+A settled scene schedules nothing: no frame, timer, interval, microtask,
+message or idle callback, and no timer left armed (CLAUDE.md rule 5). The
+scheduling probe, `packages/platform/tests/verify/scheduling.ts`, proves it on
+every backend. It patches `requestAnimationFrame`, `setTimeout`,
+`setInterval`, `queueMicrotask`, `MessagePort.prototype.postMessage` and
+`requestIdleCallback` (and their cancel functions) on `globalThis`, calling
+through to whatever was there before, so it chains to earlier patches such as
+`packages/platform/tests/webgl/conformance-harness.ts`.
+
+```ts
+import {
+  expectSceneIdle,
+  installSchedulingProbe,
+  settleScene,
+} from './verify/scheduling.ts';
+
+const probe = installSchedulingProbe(); // before mounting
+// mount the screen, act (press a key, open the overlay)
+await settleScene(); // waits out the transitions it started
+await expectSceneIdle({ label: 'settings.open' }); // throws the sites
+probe.uninstall(); // in afterEach
+```
+
+`expectSceneIdle` watches 3 windows of 150 ms, settling between them, and
+passes when one window saw nothing (the renderer conformance's `quiet` case,
+held for framework scenes): a late one-off wake passes on the next try, a loop
+fails every try. A failure names each site, the repository-relative file of
+the first stack frame past the probe and vitest (`node_modules/<package>` for a
+library a source file did not call):
+
+```
+marquee is not idle: in each of 3 windows of 150 ms it scheduled
+  packages/renderer/roku/frame-clock.ts: 1 timeout (17 ms) armed before the window, 9 timeout (17 ms)
+```
+
+`checkSceneIdle` returns the tries instead of throwing; `scheduleKeys` turns a
+try's sites into burn-down keys `<entry>@<backend>:idle:<site-file>`.
+
+The framework corpus, `packages/platform/tests/verify/corpus/framework.tsx`, is
+24 scenes with an owning track each: every overlay opened through its own
+props, Row, Column, Grid, VirtualRow and VirtualGrid rails of image cards,
+controls, a text field, Marquee, long text, focus moved by a key, a screen
+pushed with `ScreenTransition`, a `Presence` toggled, and a touch Row after a
+fling. It is held idle on four backends:
+
+| File (in `packages/platform/tests/`)      | Backend                                                     | Entries | Test time (wall with vitest and Chromium) |
+| ----------------------------------------- | ----------------------------------------------------------- | ------- | ----------------------------------------- |
+| `verify/scene-idle-dom.test.tsx`          | the DOM test backend in jsdom (the form a unit test copies) | 3       | about 1 s                                 |
+| `webgl/verify/scene-idle-webgl.test.tsx`  | WebGL in Chromium                                           | 24      | about 10 s (13 to 15 s)                   |
+| `webgl/verify/scene-idle-canvas.test.tsx` | Canvas 2D in Chromium                                       | 24      | about 10 s (13 to 15 s)                   |
+| `webgl/verify/scene-idle-roku.test.tsx`   | `rokuLikeProduction()` on the in-browser SceneGraph fake    | 24      | about 10 s (12 to 15 s)                   |
+
+```sh
+cd packages/platform
+npx vitest run tests/verify/scheduling.test.ts tests/verify/scene-idle-dom.test.tsx
+npx vitest run --config=vitest.webgl.config.ts --project=chromium tests/webgl/verify/
+```
+
+Their failures are listed in `packages/platform/tests/verify/burndown/idle.json`
+("Read and burn down a list" below).
+
+To add a scene, see "Add a corpus entry" below: the three browser files then
+run it on every backend, and the overflow matrix at every viewport class.
+
+Pitfalls:
+
+- Install the probe before mounting: a timer armed before it is not seen.
+  Uninstall it and dispose the mount in `afterEach`; the unit project is
+  `isolate: false`.
+- Call `settleScene()` before the check, and again after acting. It returns
+  once nothing is scheduled for 20 ms and no frame or timer is armed that is
+  due before its `maxMs` (default 2 s); an interval or a later timer is left
+  for the check to report.
+- A self-sustaining promise chain cannot be counted, but it starves the event
+  loop: the window's own sleep never returns and the test times out. Read a
+  timeout in an idle test as a microtask loop.
+- jsdom's `requestAnimationFrame` arms its own interval; the probe records the
+  frame request and drops jsdom's interval.
+- Timers, frames and idle callbacks are tracked by handle in separate maps: a
+  browser numbers each from 1, so a timeout and a frame often share a number.
+  An interval is armed once; each run of it while recording is reported as an
+  `interval tick` from where it was armed.
+- Never list a failure the test causes: a toast with a countdown is waiting to
+  dismiss, not looping, so the corpus shows it with `duration={0}`.
+
+## Prove an animation is native on Roku
+
+A framework animation on Roku runs on SceneGraph's render thread, not on the
+JavaScript clock. `rokuLikeProduction()` in
+`packages/platform/tests/verify/backends.ts` builds the renderer as a Roku app
+does (`new SceneGraphRenderer({}, createElement('group'),
+createRokuMotionHost())`, as `packages/platform/hosts/roku/anchor.tsx` does),
+over the in-browser fake of the Roku SDK. It is the one place to change when
+the Roku host changes.
+
+`expectNoJsClock(during, { maxCallbacks: 4, maxPerSite: 2 })` records what
+JavaScript schedules while `during` runs an animation: at most 4 callbacks for
+the whole run (the flushes that send the requests and a deadline timer) and no
+site more than twice. A JS-stepped animation re-arms its timer every frame (or
+ticks an interval: each tick counts, even for an interval armed before the
+run) and fails, naming the site. `measureJsClock` returns the offenders instead of
+throwing.
+
+`packages/platform/tests/webgl/verify/native-motion-roku.test.tsx` makes each
+move, waits 50 ms for the trigger's own flushes, then measures for 350 ms. It
+also takes the time from the move to the renderer's next `idle` (the renderer
+holds `idle` while a run is in flight, native or not): a gated move must keep
+the scene busy for at least 100 ms, so a move that animated nothing cannot
+pass. Keys are `<scenario>.<move>@roku:js-clock:<site>`.
+
+- Gated, against `burndown/native-motion.json`: Row and Column focus scrolls
+  both ways, a screen push and pop, `Presence` fades and slides in and out.
+- Reported in a printed table, not gated: Modal open and close, Toast,
+  SharedElementFlight, a VirtualRow shift, a focus scale and a default spring.
+  The roku and motion tracks gate them once they are native. Vitest's default
+  reporter hides a passing file's log; print the table (every scenario's
+  callbacks, ms until idle and verdict) with
+  `npx vitest run --config=vitest.webgl.config.ts --project=chromium tests/webgl/verify/native-motion-roku.test.tsx --reporter=verbose`.
+- The control: a test-only scenario that writes `x` from a
+  `requestAnimationFrame` loop must fail `expectNoJsClock`.
+
+The fake models SceneGraph's `Animation` nodes and reports each native run's
+`stopped` at the end of its duration, so the time until `idle` is the run's
+own (about 190 ms for a Row step, 300 ms for a Column step), and the run's end
+costs a flush or two inside the measured window. The test builds on scheduling, not on
+the host's hooks, so it stays when the roku track replaces the host and the
+frame clock. Passing it on the fake makes an animation preview, not shipped
+(CLAUDE.md rule 6): record it on a device with the `device-lab` skill.
+
+## Read and burn down a list
+
+A burn-down list holds the failures a gate expects today, each with an owning
+track and a finding id or a note:
+`packages/platform/tests/verify/burndown/<kind>.json`, for the kinds
+`overflow`, `traces`, `idle`, `native-motion` and `fidelity`.
+
+```text
+{
+  "version": 1,
+  "kind": "idle",
+  "entries": [
+    {"key":"marquee@roku:idle:packages/renderer/roku/frame-clock.ts","owner":"motion","finding":"primitives-14"}
+  ]
+}
+```
+
+Keys are `<entry>@<scope>:<rule>:<path>` and never hold measured numbers. The
+check is strict both ways, within the scopes a run covered (a filtered run
+judges only its own keys):
+
+- a produced key that is not listed fails as **unexpected**: a new
+  regression. Fix it; or, after reading it, accept it under the track that
+  will fix it.
+- a listed key the run did not produce fails as **fixed**: prune it and commit
+  the shorter list.
+
+Each failure prints the command to run. Every `expectBurnDown` call records its
+run under `burndown/.runs/` (ignored by git), and the CLI reads those records,
+so run the tests first:
+
+```sh
+node packages/platform/tests/verify/burndown.mjs check     # shape, owners, finding ids, order
+node packages/platform/tests/verify/burndown.mjs owners    # entries per track
+node packages/platform/tests/verify/burndown.mjs prune idle --write
+node packages/platform/tests/verify/burndown.mjs accept idle --owner motion --finding primitives-14 --scope 'marquee@' --write
+```
+
+Without `--write`, `prune` and `accept` print what they would change. `accept`
+exits 2 without an owner that is a track, or without `--finding <id>` or
+`--note <text>`. A finding id matches `^[a-z-]+-v?\d+$` (`primitives-14`,
+`roku-renderer-v01`).
+
+Rules:
+
+- Inspect each failure before listing it, and never list one the test causes.
+- The owner is the track that will fix it; name each accepted key in the unit
+  report.
+- Prune the keys another track fixed; never add them back.
+- Lists are one entry per line, sorted by key, so two tracks pruning different
+  entries merge cleanly. `check` refuses any other format; `prune --write`
+  rewrites a list in it.
+
+## Add a corpus entry
+
+The framework corpus, `packages/platform/tests/verify/corpus/framework.tsx`, is
+the one list of framework screens that scene idle, the overflow matrix and the
+fidelity checks walk. The primitives track adds an entry for every primitive
+it adds, in the commit that adds it. An entry (`CorpusEntry` in
+`corpus/index.ts`) has:
+
+- `id`: `<primitive>.<state>` (`menu.open`, `row.images`), the entry part of
+  every key;
+- `owner`: the track a finding in it points at first;
+- `mount(variant)`: the screen, inside `Stage` (the safe area, with its own
+  focus manager). In the `long` variant every label and title is
+  `longWord(tag)` (40 characters with nowhere to break), every message is
+  `longMessage(tag)` (600 characters) and a menu has 50 items;
+- `act()`, when the state to check needs one: open the overlay through its own
+  props, press keys through the entry's `CorpusKeys` (never `document`), fling
+  with a scene pointer;
+- `text: true` when it draws text: the overflow matrix then also runs its
+  `long` variant and text scale 2. An entry without text has no long content.
+
+Write the entry as an app writes the screen, so that what overflows is the
+framework's: content inside `Stage`, sizes taken from `area()` (the safe area)
+and never larger than the room, text in the theme's type sizes
+(`useTheme().typography`, so the OS text scale reaches it), a form or a list
+that can be taller than the screen inside a scroller, only data-URI images
+(`IMAGES`). A literal size larger than the screen is the entry's bug, not a
+finding. Leave the framework's own geometry alone: a Grid that is not clipped
+is a real case (scrollers have no viewport of their own yet).
+
+Then run both runners and read what they report:
+
+```sh
+cd packages/platform
+npx vitest run tests/verify/overflow-matrix tests/verify/scene-idle-dom.test.tsx
+npx vitest run --config=vitest.webgl.config.ts --project=chromium tests/webgl/verify/
+```
+
+A new entry's findings fail as unexpected, each printed with its numbers. Fix
+what is the entry's; accept the rest under the track whose design fixes the
+cause, with its finding id (or a note and a follow-up in the report), and name
+the keys in the unit report.
+
+## The overflow matrix workflow
+
+Every corpus entry is audited at rest at the owner's viewport classes, with
+adversarial content, against `packages/platform/tests/verify/burndown/overflow.json`:
+
+| File (in `packages/platform/tests/`)                         | Runs on                      | Profiles                                     | Scopes                                                             | Test time   |
+| ------------------------------------------------------------ | ---------------------------- | -------------------------------------------- | ------------------------------------------------------------------ | ----------- |
+| `verify/overflow-matrix-phone.test.tsx`                      | jsdom                        | `phone-se`, `phone`; `phone` at text scale 2 | `<entry>@phone`, `@phone-long`, `@phone-x2`, `@phone-long-x2`, ... | about 21 s  |
+| `verify/overflow-matrix-phone-landscape.test.tsx`            | jsdom                        | `phone-landscape`, also at text scale 2      | `<entry>@phone-landscape[-long][-x2]`                              | about 8 s   |
+| `verify/overflow-matrix-tablet-desktop.test.tsx`             | jsdom                        | `tablet`, `desktop-odd`                      | `<entry>@tablet[-long]`, `@desktop-odd[-long]`                     | about 8 s   |
+| `verify/overflow-matrix-tv.test.tsx`                         | jsdom                        | `tv-720`, `tv-1080`, `tv-4k`                 | `<entry>@tv-720[-long]`, ...                                       | about 7 s   |
+| `webgl/verify/overflow-text-matrix-phone.test.tsx`           | WebGL in Chromium, MSDF text | `phone`, `long` variant                      | `<entry>@webgl-phone`                                              | about 5 s   |
+| `webgl/verify/overflow-text-matrix-phone-landscape.test.tsx` | WebGL in Chromium            | `phone-landscape`, `long` variant            | `<entry>@webgl-phone-landscape`                                    | about 3.5 s |
+| `webgl/verify/overflow-text-matrix-tv-1080.test.tsx`         | WebGL in Chromium            | `tv-1080`, `long` variant                    | `<entry>@webgl-tv-1080`                                            | about 2.5 s |
+
+One file per profile family, so vitest runs them in parallel. Most of the
+phone file's time is `row.touch-fling`: a real fling settles in about 2.6 s,
+six times. Each test is one entry: every pass applies the profile with
+animations off (`animations: false`, the motion policy's `'off'`: every ui and
+scroll run lands on its target at once, so the audit sees the rest state and
+its keys never depend on timing; Reduced Motion would not do this, scroll runs
+keep running under it), mounts, settles, acts, settles, audits with
+`auditScreen({ profile })`, unmounts and puts the profile, text scale and
+animations back. The keys of all the entry's passes are checked against
+the list, strict both ways, within the scopes that ran
+(`tests/verify/overflow-matrix.ts`). jsdom gives text a size only where layout
+gives it a box; text past its box or its panel is seen in Chromium.
+
+A key names the entry, the scope, the rule and the named ancestors. Primitives
+do not name their nodes today, so `controls@phone-se:cut-off:target` covers
+every target cut off in that scope; the failure prints each finding with its
+label and numbers.
+
+To burn down a key (the owning track's loop):
+
+1. Reproduce it: run the file of its scope, or audit the one screen:
+
+   ```ts
+   import { formatOverflowFinding } from '@solid-multiplatform/platform';
+   import { corpusEntry } from './verify/corpus/framework.tsx';
+   import { runOverflowMatrix } from './verify/overflow.ts';
+   import { profile } from './verify/profiles.ts';
+
+   const phoneSe = profile('phone-se');
+   const reports = await runOverflowMatrix(corpusEntry('controls'), [phoneSe], {
+     variant: 'long',
+     animations: false,
+   });
+   console.log(reports.get('phone-se')!.findings.map(formatOverflowFinding));
+   ```
+
+   Run it with `--reporter=verbose`: the default reporter does not print a
+   passing test's console in a non-interactive shell.
+
+2. Fix the cause in the framework: never in the corpus entry, never with
+   `data.overflowAuditIgnore` to make it pass.
+3. Run both runners: the keys you fixed now fail as fixed.
+4. `node packages/platform/tests/verify/burndown.mjs prune overflow --write`,
+   and commit the shorter list with the fix.
+
+`accept` is only for keys a landing deliberately introduces (a new corpus
+entry, a new rule), each named in that unit's report. A key that appears after
+an unrelated change is a regression: fix it.
+
+Pitfalls:
+
+- The unit project is `isolate: false`. `runOverflowMatrix` disposes each
+  mount, removes what it left at the root and restores the profile; a test
+  that mounts on its own must do the same.
+- The WebGL tests' renderer is a 1080p canvas that cannot resize: the WebGL
+  files pass `fixedScene: true`, and the content is laid out at the profile's
+  size in the canvas's top-left corner.
+- A text the renderer has not laid out (a row scrolled far out of its clip)
+  has no geometry: a report counts it in `textUnmeasured` and judges it only
+  by its box.
+
 ## What gates.sh runs
 
 ```sh
@@ -106,9 +411,11 @@ bash scripts/lab/gates.sh
 warns, a step over 120 s is stopped and fails. Add a step with
 `step <name> <command>`.
 
-| Step         | Proves                                                                                    | Time on the lab host |
-| ------------ | ----------------------------------------------------------------------------------------- | -------------------- |
-| `prod-strip` | the development overflow audit is not in a production app bundle built by Vite (rolldown) | about 0.4 s          |
+| Step             | Proves                                                                                                                        | Time on the lab host |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `prod-strip`     | the development overflow audit is not in a production app bundle built by Vite (rolldown)                                     | about 0.4 s          |
+| `burndown-check` | every burn-down list is valid: owners are tracks, findings are ids, keys are sorted, one entry per line                       | under 0.1 s          |
+| `burndown-test`  | `node --test packages/platform/tests/verify/burndown.test.mjs`: the lists are strict both ways and the CLI keeps their format | about 0.1 s          |
 
 `prod-strip` (`scripts/lab/checks/prod-strip.mjs`) builds
 `packages/platform/tests/verify/fixtures/prod-app`, an app that overflows on

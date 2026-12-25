@@ -24,16 +24,23 @@ export {
 } from 'solid-js';
 export * from './sdk/theme.jsx';
 export * from './sdk/capabilities.js';
-export * from './sdk/keyboard.js';
+export {
+  dismissKeyboard,
+  useKeyboard,
+  type SoftKeyboard,
+  type SoftKeyboardPort,
+} from './sdk/keyboard.js';
 export {
   insets,
   keyboard,
   keyboardAnimation,
+  setOverscan,
   windowSize,
   type InsetGroup,
   type InsetKind,
   type Insets,
   type KeyboardAnimation,
+  type OverscanSetting,
   type WindowSize,
 } from './sdk/viewport.js';
 export {
@@ -44,6 +51,10 @@ export {
   type InsetEnvironment,
   type InsetScopeProps,
 } from './sdk/insets.js';
+export {
+  excludeSystemGestures,
+  type SystemGesturesPort,
+} from './sdk/systemGestures.js';
 export * from './sdk/form.js';
 export * from './sdk/cursor.js';
 export * from './sdk/data.js';
@@ -72,6 +83,7 @@ export * from './sdk/audio.js';
 export * from './sdk/drm.js';
 export * from './sdk/richText.js';
 export * from './sdk/svg.js';
+export * from './sdk/images.js';
 export * from './sdk/gestures.js';
 export * from './sdk/contacts.js';
 export * from './sdk/calendar.js';
@@ -83,3 +95,4 @@ export * from './sdk/download.js';
 export * from './sdk/menus.js';
 export * from './sdk/window-state.js';
 export * from './sdk/certification.js';
+export * from './sdk/launch.js';

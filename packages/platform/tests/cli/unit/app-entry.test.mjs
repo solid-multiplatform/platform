@@ -2,6 +2,8 @@
 // older `mount` app, and the settings each target's entry starts it with.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
+import { readFileSync, readdirSync, rmSync } from 'node:fs';
 import {
   NATIVE_FORMS,
   appModule,
@@ -11,7 +13,7 @@ import {
   rokuComponentEntry,
   videoEngine,
 } from '../../../cli/app-entry.mjs';
-import { scratch } from './helpers.mjs';
+import { scratch, stubbedApp } from './helpers.mjs';
 
 const config = (app) =>
   JSON.stringify({ name: 'demo', targets: ['web', 'roku', 'android-tv'], app });
@@ -46,12 +48,105 @@ test('fonts default to the atlases in assets/fonts, addressed where the target s
     settings:
       `{ fonts: [{ type: 'msdf', fontFamily: "Lato", atlasUrl: './fonts' + "/Lato-Regular.msdf.png", ` +
       `atlasDataUrl: './fonts' + "/Lato-Regular.msdf.json" }], theme: "dark" }`,
+    fonts: 1,
   });
-  // Canvas 2D has no font root: no atlas is loaded.
+  // Without a font root no atlas is loaded.
   assert.equal(
     appSettings(root, 'tizen', undefined).settings,
     '{ fonts: [], theme: "dark" }',
   );
+});
+
+test('a Canvas 2D build loads the font files in assets/fonts, not the atlases', (t) => {
+  const root = scratch(t, {
+    'solid-platform.config.json': config(undefined),
+    ...atlas,
+    'assets/fonts/Lato-Regular.msdf.png': '',
+    'assets/fonts/Lato-Regular.ttf': '',
+    'assets/fonts/Lato-OFL.txt': '',
+  });
+  assert.deepEqual(appSettings(root, 'tizen', "'./fonts'", undefined, 'canvas'), {
+    imports: '',
+    settings: `{ fonts: [{ fontFamily: "Lato", fontUrl: './fonts' + "/Lato-Regular.ttf" }] }`,
+    fonts: 1,
+  });
+  // The same app on WebGL loads the atlas.
+  assert.match(
+    appSettings(root, 'tizen', "'./fonts'", undefined, 'webgl').settings,
+    /^\{ fonts: \[\{ type: 'msdf', fontFamily: "Lato"/,
+  );
+  // `app.fonts` names the file; one that is not in assets/fonts is skipped.
+  const configured = scratch(t, {
+    'solid-platform.config.json': config({
+      fonts: [
+        { family: 'Brand', atlas: 'Brand.msdf', file: 'Brand.woff2' },
+        { family: 'Gone', file: 'Missing.ttf' },
+      ],
+    }),
+    'assets/fonts/Brand.woff2': '',
+  });
+  assert.equal(
+    appSettings(configured, 'webos', "'./fonts'", undefined, 'canvas').settings,
+    `{ fonts: [{ fontFamily: "Brand", fontUrl: './fonts' + "/Brand.woff2" }] }`,
+  );
+  // No font file: nothing to load, and the count says so.
+  const none = scratch(t, {
+    'solid-platform.config.json': config(undefined),
+    ...atlas,
+  });
+  assert.deepEqual(appSettings(none, 'vizio', "'./fonts'", undefined, 'canvas'), {
+    imports: '',
+    settings: '{ fonts: [] }',
+    fonts: 0,
+  });
+});
+
+test('a Canvas 2D build of an app without a font file warns once', { skip: process.platform === 'win32' && 'needs a POSIX shell' }, (t) => {
+  const app = stubbedApp(t, {
+    'assets/fonts/Lato-Regular.msdf.json': '{}',
+    'assets/fonts/Lato-Regular.ttf': '',
+  });
+  const main = () =>
+    readFileSync(path.join(app.root, 'targets/webos/work/main.ts'), 'utf8');
+  const withFont = app.run('build', 'webos', '--backend', 'canvas');
+  assert.equal(withFont.status, 0, withFont.stderr);
+  assert.equal(withFont.stderr, '');
+  assert.match(main(), /fontUrl: '\.\/fonts' \+ "\/Lato-Regular\.ttf"/);
+  assert.match(main(), /import \{ canvasHost \} from '@solid-multiplatform\/platform\/browser-tv\/canvas';/);
+  rmSync(path.join(app.root, 'assets/fonts/Lato-Regular.ttf'));
+  const without = app.run('build', 'webos', '--legacy');
+  assert.equal(without.status, 0, without.stderr);
+  assert.deepEqual(without.stderr.trim().split('\n'), [
+    "webos (Canvas 2D): no font file (.ttf, .otf, .woff, .woff2) in assets/fonts, so text is drawn in the TV's sans-serif. Add the app's font there (`init` copies Lato-Regular.ttf).",
+  ]);
+  assert.match(main(), /fonts: \[\]/);
+  // WebGL draws from the atlas: no warning.
+  const webgl = app.run('build', 'webos');
+  assert.equal(webgl.status, 0, webgl.stderr);
+  assert.equal(webgl.stderr, '');
+});
+
+test('only a Canvas 2D build ships the font files; every build ships the atlases', { skip: process.platform === 'win32' && 'needs a POSIX shell' }, (t) => {
+  const app = stubbedApp(t, {
+    'assets/fonts/Lato-Regular.msdf.json': '{}',
+    'assets/fonts/Lato-Regular.ttf': '',
+    'assets/fonts/Lato-OFL.txt': '',
+  });
+  const staged = (target) =>
+    readdirSync(path.join(app.root, 'targets', target, 'public/fonts')).sort();
+  assert.equal(app.run('build', 'web').status, 0);
+  assert.deepEqual(staged('web'), ['Lato-OFL.txt', 'Lato-Regular.msdf.json']);
+  assert.equal(app.run('build', 'webos', '--backend', 'canvas').status, 0);
+  assert.deepEqual(staged('webos'), [
+    'Lato-OFL.txt',
+    'Lato-Regular.msdf.json',
+    'Lato-Regular.ttf',
+  ]);
+  // The next WebGL build of the same target leaves out the Canvas build's
+  // font file, and a font removed from assets/fonts is gone too.
+  rmSync(path.join(app.root, 'assets/fonts/Lato-OFL.txt'));
+  assert.equal(app.run('build', 'webos').status, 0);
+  assert.deepEqual(staged('webos'), ['Lato-Regular.msdf.json']);
 });
 
 test('the design size reaches TV targets only', (t) => {
@@ -79,6 +174,26 @@ test('the design size reaches TV targets only', (t) => {
     );
 });
 
+test('the overscan setting reaches TV targets only', (t) => {
+  for (const overscan of [0, 0.03, 'auto', { top: 27, right: 48, bottom: 27, left: 48 }]) {
+    const root = scratch(t, {
+      'solid-platform.config.json': config({ overscan }),
+    });
+    const setting = `overscan: ${JSON.stringify(overscan)}`;
+    for (const target of ['tizen', 'roku', 'android-tv', 'apple-tv'])
+      assert.ok(
+        appSettings(root, target, "'r'").settings.includes(setting),
+        target,
+      );
+    for (const target of ['web', 'android', 'ios', 'desktop'])
+      assert.equal(
+        appSettings(root, target, "'r'").settings,
+        '{ fonts: [] }',
+        target,
+      );
+  }
+});
+
 test('Roku imports font files; `app.fonts` replaces the convention', (t) => {
   const root = scratch(t, {
     'solid-platform.config.json': config({
@@ -94,6 +209,7 @@ test('Roku imports font files; `app.fonts` replaces the convention', (t) => {
   assert.deepEqual(appSettings(root, 'roku', "'pkg:/fonts'"), {
     imports: 'import font0 from "../fonts/Brand.ttf";',
     settings: '{ fonts: [{ fontFamily: "Brand", fontUrl: font0 }] }',
+    fonts: 1,
   });
   assert.match(
     appSettings(root, 'android-tv', "'file:///app/fonts'").settings,
@@ -108,6 +224,7 @@ test('Roku imports font files; `app.fonts` replaces the convention', (t) => {
   assert.deepEqual(appSettings(plain, 'roku', "'pkg:/fonts'"), {
     imports: 'import font0 from "../fonts/Lato-Regular.ttf";',
     settings: '{ fonts: [{ fontFamily: "Lato", fontUrl: font0 }] }',
+    fonts: 1,
   });
 });
 

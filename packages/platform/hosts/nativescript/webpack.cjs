@@ -25,23 +25,25 @@ function requireWebpack() {
 }
 
 /**
- * Carries the icons the build staged in `work/icons` (the framework's and
- * the app's own) into the app bundle as `icons`, beside the fonts the app's
- * own webpack.config.js copies. It is added here, not in that file, so an
- * app scaffolded before the icons existed gets them without editing it.
+ * Carries the asset folders the build staged in `work` into the app bundle:
+ * `work/icons` (the framework's icons and the app's own) as `icons` and
+ * `work/media` (the app's assets/media) as `media`, beside the fonts the
+ * app's own webpack.config.js copies. It is added here, not in that file, so
+ * an app scaffolded before they existed gets them without editing it.
  * `noErrorOnMissing`: a build that staged none still builds.
  *
  * @param {import('webpack-chain')} config
  * @param {string} [project] The target directory the build runs in.
  */
-function copyIcons(config, project = process.cwd()) {
+function copyAppAssets(config, project = process.cwd()) {
   if (!config.plugins.has('CopyWebpackPlugin')) return;
   config.plugin('CopyWebpackPlugin').tap((args) => {
-    args[0].patterns.push({
-      from: require('node:path').join(project, 'work/icons'),
-      to: 'icons',
-      noErrorOnMissing: true,
-    });
+    for (const folder of ['icons', 'media'])
+      args[0].patterns.push({
+        from: require('node:path').join(project, 'work', folder),
+        to: folder,
+        noErrorOnMissing: true,
+      });
     return args;
   });
 }
@@ -76,7 +78,7 @@ function chainSolidTV(config, options) {
       : '@solid-multiplatform/platform';
   const { DefinePlugin, IgnorePlugin } = requireWebpack();
 
-  copyIcons(config);
+  copyAppAssets(config);
 
   // vite's import.meta.env, which @solid-multiplatform/platform and apps built with vite
   // read, is webpack's own since 5.1xx: a map it merges member definitions
@@ -170,4 +172,4 @@ function chainSolidTV(config, options) {
   ]);
 }
 
-module.exports = { chainSolidTV, copyIcons };
+module.exports = { chainSolidTV, copyAppAssets };

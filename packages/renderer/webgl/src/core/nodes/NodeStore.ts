@@ -31,6 +31,9 @@ import {
   F_X,
   F_Y,
   F_Z_INDEX,
+  I_ALT_NEXT,
+  I_ALT_PREV,
+  I_ALT_TEXTURE,
   I_CLIP,
   I_COLOR_BL,
   I_COLOR_BR,
@@ -276,6 +279,9 @@ export class NodeStore {
     i32[o + I_SOURCE_TEXTURE] = NULL;
     i32[o + I_OWNER_NEXT] = NULL;
     i32[o + I_OWNER_PREV] = NULL;
+    i32[o + I_ALT_TEXTURE] = NULL;
+    i32[o + I_ALT_NEXT] = NULL;
+    i32[o + I_ALT_PREV] = NULL;
     i32[o + I_DIRECTION] = DIR_INHERIT;
     f32[o + I_UV_X1] = 0;
     f32[o + I_UV_Y1] = 0;
@@ -403,7 +409,9 @@ export class NodeStore {
    * DIRTY_CHILD is advisory: the walk stops at the first ancestor that
    * already has it, and the scene pass keeps it on culled nodes while
    * clearing it on visible ones, so an ancestor of a dirty node may lack
-   * it. Never use it to skip visiting or updating a subtree.
+   * it. Never use it to skip visiting or updating a subtree. (The scene
+   * pass culls a node that closes no window only without it, so a write
+   * below such a node always reaches it: ScenePass.visit, `sealed`.)
    */
   markDirty(id: number, bits: number): void {
     if (id === NULL) {

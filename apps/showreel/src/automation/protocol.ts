@@ -6,7 +6,7 @@
  *   APP_EVENT  {"v":1,"run":"r1","seq":3,"type":"ready", ...}
  *   APP_RESULT {"v":1,"run":"r1","seq":9,"step":"cmd:7","ok":true,"data":{...}}
  *   APP_SHOT   {"v":1,"run":"r1","seq":10,"name":"smoke-home"}
- *   APP_DONE   {"v":1,"run":"r1","seq":40,"tour":"smoke","ok":false,"failed":[...]}
+ *   APP_DONE   {"v":1,"run":"r1","seq":40,"tour":"smoke","ok":false,"failed":[...],"pending":[...]}
  *   APP_PART   {"id":"r1.9","i":1,"n":3} <chunk>
  *
  * Lines are ASCII: every non-ASCII character of the JSON is escaped as
@@ -27,12 +27,30 @@ export function asciiJson(value: unknown): string {
   );
 }
 
+/**
+ * The console line every message goes out as. Production builds strip
+ * `console.*` calls: NativeScript's webpack (Android, Android TV, iOS, tvOS)
+ * with Terser's `drop_console`, and `rk build` on Roku with esbuild's
+ * `drop: ['console']`; both match a call on the global `console` itself.
+ * The protocol is an output a launch asks for (`automation`, `tour`,
+ * `probe`), not debug logging, so it reaches the console through
+ * `globalThis` and stays in every build (tests/unit/protocol.test.ts runs
+ * it through Terser to hold that).
+ */
+export const consoleLine = (line: string): void => globalThis.console.log(line);
+
 export interface Protocol {
   readonly run: string | undefined;
   event(type: string, fields?: Record<string, unknown>): void;
   result(step: string, ok: boolean, data?: unknown, reason?: string): void;
   shot(name: string): void;
-  done(tour: string, ok: boolean, failed: readonly string[]): void;
+  /** The end of a tour: the steps that failed, and those of pending routes. */
+  done(
+    tour: string,
+    ok: boolean,
+    failed: readonly string[],
+    pending?: readonly string[],
+  ): void;
 }
 
 export function createProtocol(
@@ -42,7 +60,7 @@ export function createProtocol(
     write?: (line: string) => void;
   } = {},
 ): Protocol {
-  const write = options.write ?? ((line: string) => console.log(line));
+  const write = options.write ?? consoleLine;
   const run = options.run;
   let seq = 0;
   const send = (kind: LineKind, fields: Record<string, unknown>) => {
@@ -74,7 +92,8 @@ export function createProtocol(
         ...(data !== undefined && { data }),
       }),
     shot: (name) => send('APP_SHOT', { name }),
-    done: (tour, ok, failed) => send('APP_DONE', { tour, ok, failed }),
+    done: (tour, ok, failed, pending = []) =>
+      send('APP_DONE', { tour, ok, failed, pending }),
   };
 }
 

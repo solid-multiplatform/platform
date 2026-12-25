@@ -31,7 +31,8 @@ import {
 } from './utils.js';
 import { isDev, SHADERS_ENABLED } from './env.js';
 import { Config } from './config.js';
-import { wantsReducedMotion } from './motionPreference.js';
+import { planProp, planRun } from './motion/policy.js';
+import { motion } from './motion/tokens.js';
 import type {
   RendererMain,
   INode,
@@ -68,7 +69,6 @@ import {
   type AccessibilityProps,
 } from './accessibility.js';
 import { runDevOverflowAudit } from './overflowAudit.js';
-import { transitionsSuspended } from './transitionScope.js';
 
 export { withoutTransitions } from './transitionScope.js';
 
@@ -109,11 +109,12 @@ const stoppedAnimation: SceneAnimationController = {
   waitUntilStopped: () => Promise.resolve(),
 };
 /**
- * What `animate()` returns while the user's reduced-motion preference is on:
- * `start()` puts the props on their targets at once and the run counts as
- * stopped, so `chain().start()` and any `waitUntilStopped()` caller go on.
- * An animation that ends where it began (a loop, `stopMethod: 'reverse'`)
- * moves nothing.
+ * What `animate()` returns when the motion policy lands its props (the app
+ * turned animations off, Reduced Motion for props that move, inside
+ * withoutTransitions): `start()` puts the props on their targets at once and
+ * the run counts as stopped, so `chain().start()` and any
+ * `waitUntilStopped()` caller go on. An animation that ends where it began
+ * (a loop, `stopMethod: 'reverse'`) moves nothing.
  */
 function landedAnimation(
   node: SceneNode,
@@ -160,6 +161,47 @@ function landedAnimation(
       return controller;
     },
     waitUntilStopped: () => Promise.resolve(),
+  };
+  return controller;
+}
+/**
+ * What `animate()` returns when Reduced Motion splits a run: the props that
+ * move land at `start()` and the fading ones run. The controller is the
+ * run's, with the landed props written and restored alongside it.
+ */
+function splitAnimation(
+  landed: SceneAnimationController,
+  run: SceneAnimationController,
+): SceneAnimationController {
+  const controller: SceneAnimationController = {
+    get state() {
+      return run.state;
+    },
+    get progress() {
+      return run.progress;
+    },
+    get velocity() {
+      return run.velocity;
+    },
+    start() {
+      landed.start();
+      run.start();
+      return controller;
+    },
+    stop() {
+      run.stop();
+      return controller;
+    },
+    pause() {
+      run.pause();
+      return controller;
+    },
+    restore() {
+      run.restore();
+      landed.restore();
+      return controller;
+    },
+    waitUntilStopped: () => run.waitUntilStopped(),
   };
   return controller;
 }
@@ -564,6 +606,7 @@ const LightningRendererNonAnimatingProps = [
   'componentLocation',
   'data',
   'destroyed',
+  'fallbackSrc',
   'forceLoad',
   'fontStretch',
   'fontStyle',
@@ -577,6 +620,7 @@ const LightningRendererNonAnimatingProps = [
   'offsetY',
   'overflowSuffix',
   'placeholderColor',
+  'placeholderSrc',
   'preventCleanup',
   'srcHeight',
   'srcWidth',
@@ -640,6 +684,12 @@ export interface ElementNode
   _a11y?: AccessibilityProps;
   /** What `hidden` was last set to; alpha alone does not say (a fade). */
   _hidden?: boolean;
+  /**
+   * True while the colour is the one this node chose itself (transparent
+   * without a `src`, white with one), not one the app wrote: only then does
+   * a `src` change switch it.
+   */
+  _autoColor?: boolean;
   _autofocus?: any;
   _containsFlexGrow?: boolean | null;
   /** Main-axis size flex grow/shrink last wrote to this child, and its own size before that. */
@@ -1092,7 +1142,9 @@ export interface ElementNode
   /**
    * Called while a press that started on the element moves: `start` once it
    * has left the tap slop, then `move`, then `end` or `cancel`. A drag is not
-   * a click. `dragToScroll` adapts it to a scroll axis.
+   * a click. `createScrollEngine`'s `drag` follows it. Returning `false`
+   * from `start` declines the drag: it is offered to the next element out
+   * on the same axis, and with none the press stays a press.
    */
   onPointerDrag?: (
     this: ElementNode,
@@ -1100,17 +1152,55 @@ export interface ElementNode
     point: ScenePoint,
     origin: ScenePoint,
     node: ElementNode,
-  ) => void;
+  ) => boolean | void;
+  /**
+   * The axis of the drags `onPointerDrag` takes: a press goes to the nearest
+   * element whose axis is the one it moved along when it left the slop (the
+   * larger of its two displacements; a tie is horizontal), or `'both'`.
+   * Defaults to `'both'`.
+   */
+  dragAxis?: 'x' | 'y' | 'both';
+  /**
+   * Milliseconds a touch or pen press on anything inside this element waits
+   * before it shows the pressed state, as content inside a scroll view does:
+   * the press may start a scroll. The largest delay on the way out applies.
+   */
+  pointerPressDelay?: number;
   /**
    * Called for a wheel or trackpad scroll over the element or anything inside
    * it, innermost handler first. Returning `false` passes the scroll on to
-   * the next handler out. `wheelToScroll` adapts it to a scroll axis.
+   * the next handler out. The element that takes the first event of a wheel
+   * gesture keeps the rest of it, until 1500 ms pass without a wheel event
+   * it did not return `false` from, or the pointer leaves it.
    */
   onPointerScroll?: (
     this: ElementNode,
     event: { deltaX: number; deltaY: number },
     node: ElementNode,
   ) => boolean | void;
+  /**
+   * Called for every press on the element or anything inside it, before
+   * anything else sees the press, outermost element first; `node` is the
+   * element pressed. Return `true` to catch the press: it shows no pressed
+   * state, holds nothing and activates nothing, and a drag from it still
+   * goes to whatever takes drags there. A scroller catches a press that
+   * lands on its moving content.
+   */
+  onPointerDownCapture?: (
+    this: ElementNode,
+    point: ScenePoint,
+    node: ElementNode,
+  ) => boolean | void;
+  /**
+   * A caught press ended (lifted, cancelled, or its drag ended): called on
+   * the same elements as `onPointerDownCapture`, outermost first. A scroller
+   * lets go of content it stopped and did not drag.
+   */
+  onPointerUpCapture?: (
+    this: ElementNode,
+    point: ScenePoint,
+    node: ElementNode,
+  ) => void;
 
   /**
    * The individual padding on each side of an element, acting as an override to the `padding` array property.
@@ -1130,10 +1220,20 @@ export interface ElementNode
   stateOrder?: DollarString[];
 }
 
-/** A position in scene coordinates. */
+/** A position in scene coordinates, and when a pointer was there. */
 export interface ScenePoint {
   x: number;
   y: number;
+  /**
+   * When the pointer was here, in ms: the host's event time if the press's
+   * down carried one, else when the scene received the event (`synthetic`).
+   * One press never mixes the two.
+   */
+  time?: number;
+  /** `time` is when the scene received the event, not the host's event time. */
+  synthetic?: boolean;
+  /** What the pointer is; `undefined` when the host does not say. */
+  pointerType?: 'mouse' | 'touch' | 'pen';
 }
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
@@ -1170,6 +1270,7 @@ export class ElementNode {
     this._aspectRatio = undefined;
     this._a11y = undefined;
     this._hidden = undefined;
+    this._autoColor = undefined;
     this._autofocus = undefined;
     this._calcWidth = undefined;
     this._calcHeight = undefined;
@@ -1501,31 +1602,25 @@ export class ElementNode {
   }
 
   _sendToLightningAnimatable(name: string, value: number) {
-    if (
-      this.rendered &&
-      this.transition &&
-      immediateNode !== this &&
-      !transitionsSuspended() &&
-      Config.animationsEnabled &&
-      (this.transition === true ||
-        this.transition[name] ||
-        this.transition[getPropertyAlias(name)])
-    ) {
-      const animationSettings =
-        this.transition === true || this.transition[name] === true
-          ? undefined
-          : this.transition[name] ||
-            (this.transition[getPropertyAlias(name)] as
-              | undefined
-              | AnimationSettings);
-
-      const result = (this.lng as SceneNode).animateProp(
-        name,
-        value,
-        animationSettings || this.animationSettings || {},
-      );
-      this._fireAnimationEvents(name, value, result);
-      return result;
+    const transition = this.transition;
+    if (this.rendered && transition && immediateNode !== this) {
+      const setting =
+        transition === true
+          ? true
+          : transition[name] || transition[getPropertyAlias(name)];
+      // `true` animates with the node's settings, else the standard token.
+      const settings = setting
+        ? planProp(name, setting === true ? this.animationSettings : setting)
+        : null;
+      if (settings !== null) {
+        const result = (this.lng as SceneNode).animateProp(
+          name,
+          value,
+          settings,
+        );
+        this._fireAnimationEvents(name, value, result);
+        return result;
+      }
     }
 
     (this.lng as Record<string, unknown>)[name] = value;
@@ -1560,12 +1655,15 @@ export class ElementNode {
       if (isDev) console.log('NOT RENDERED! CANNOT ANIMATE');
       return stoppedAnimation;
     }
-    const settings = animationSettings || this.animationSettings || {};
-    // The one place the reduced-motion preference reaches a direct
-    // animation; the `transition` prop is gated by Config.animationsEnabled.
-    if (wantsReducedMotion())
-      return landedAnimation(this.lng as SceneNode, props, settings);
-    return (this.lng as SceneNode).animate(props, settings);
+    const settings = animationSettings || this.animationSettings;
+    // The motion policy decides what runs and what lands.
+    const node = this.lng as SceneNode;
+    const plan = planRun(props, settings);
+    const { land, run } = plan;
+    if (run === null) return landedAnimation(node, props, settings);
+    const controller = node.animate(run, plan.settings);
+    if (land === null) return controller;
+    return splitAnimation(landedAnimation(node, land, settings), controller);
   }
 
   chain(props: Partial<AnimateProps>, animationSettings?: AnimationSettings) {
@@ -1739,21 +1837,25 @@ export class ElementNode {
     return this.children.length > 0;
   }
 
-  set src(src) {
-    if (typeof src === 'string') {
-      this.lng.src = src;
-      if (!this.color && this.rendered) {
-        this.color = 0xffffffff;
-      }
-    } else {
-      this.color = 0x00000000;
+  /**
+   * The image URL. Anything but a non-empty string clears the image (and a
+   * texture with it) in the backend (scene contract R1). A node whose
+   * colour the app never set draws its image untinted and nothing without
+   * one; a colour the app set stays as it is.
+   */
+  set src(v) {
+    const src = typeof v === 'string' && v !== '' ? v : null;
+    this.lng.src = src;
+    if (this._autoColor === true) {
+      this.color = src === null ? 0x00000000 : 0xffffffff;
+      this._autoColor = true;
     }
   }
 
   get src(): string | null | undefined {
     // Renderer 1.8 widened `src` to `string | Blob | ImageData`. The solid
-    // `src` prop only ever assigns strings (see the setter above), so the
-    // non-string arms are unreachable through this path.
+    // `src` prop only ever assigns strings or null (see the setter above),
+    // so the other arms are unreachable through this path.
     return this.lng.src as string | null | undefined;
   }
 
@@ -1792,8 +1894,12 @@ export class ElementNode {
     return this._states;
   }
 
-  get animationSettings(): AnimationSettings | undefined {
-    return this._animationSettings || Config.animationSettings;
+  /**
+   * The settings `transition: true` and `animate()` without settings use:
+   * the node's own, else the platform's standard motion token.
+   */
+  get animationSettings(): AnimationSettings {
+    return this._animationSettings || motion().standard;
   }
 
   set animationSettings(animationSettings: AnimationSettings | undefined) {
@@ -2220,10 +2326,13 @@ export class ElementNode {
           node._calcHeight = true;
         }
 
-        if (!props.color && !props.src) {
-          // Default color to transparent - If you later set a src, you'll need
-          // to set color '#ffffffff'
-          props.color = 0x00000000;
+        if (!props.color) {
+          // No colour of the app's: transparent without a src, the
+          // backend's white with one, and switched by the src setter.
+          node._autoColor = true;
+          if (!props.src) {
+            props.color = 0x00000000;
+          }
         }
       }
 
@@ -2310,10 +2419,11 @@ LightningRendererNumberProps.forEach((key) => {
       return this.lng[key];
     },
     set(this: ElementNode, v: number | string) {
+      const color = key.startsWith('color');
       const value =
-        typeof v === 'string' && key.startsWith('color') && v.startsWith('#')
-          ? hexColor(v)
-          : v;
+        typeof v === 'string' && color && v.startsWith('#') ? hexColor(v) : v;
+      // The app's colour from now on (the src setter puts its flag back).
+      if (color) this._autoColor = false;
       this._sendToLightningAnimatable(key, value as number);
     },
   });

@@ -19,6 +19,7 @@
 //                        --out <dir> [--icon <file>] [--assets <path>]...
 //                        [--scheme <scheme>] [--title <text>] [--no-bytecode]
 //                        [--title-bar native|custom|hidden]
+//                        [--window-size WxH] [--min-window-size WxH]
 //                        [--runtime <solid-desktop>]
 import path from 'node:path';
 import {
@@ -37,6 +38,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { bundle } from './bundle.mjs';
 import { findRuntime, platformName, runtimeDiagnostics } from './runtime.mjs';
+import { checkWindow, windowFromFlags } from './window.mjs';
 
 /**
  * @typedef {object} PackageOptions
@@ -60,6 +62,10 @@ import { findRuntime, platformName, runtimeDiagnostics } from './runtime.mjs';
  * @property {'native' | 'custom' | 'hidden'} [titleBar] The window's chrome,
  *   written to `resources/app.json` for the runtime to read before SDL
  *   starts. A `--title-bar` flag at run time still wins.
+ * @property {import('./window.mjs').DesktopWindow} [window] The window's
+ *   size as it opens and its minimum, in layout units: written to
+ *   `resources/app.json` beside the title bar, where flags at run time
+ *   still win.
  * @property {string} [runtime] The runtime to package; found as
  *   `runtime.mjs` describes when absent.
  *
@@ -136,6 +142,7 @@ export async function packageDesktop(options) {
     assets = [],
     scheme,
     titleBar = 'native',
+    window,
     bytecode = true,
     minify = true,
   } = options;
@@ -186,6 +193,7 @@ export async function packageDesktop(options) {
       'packageDesktop: titleBar must be native, custom or hidden',
     );
   }
+  checkWindow(window, 'packageDesktop');
   const iconType = icon === undefined ? '' : path.extname(icon).toLowerCase();
   if (
     icon !== undefined &&
@@ -221,10 +229,15 @@ export async function packageDesktop(options) {
   mkdirSync(resources, { recursive: true });
 
   // Read by the runtime before SDL starts, which is why it is a file and not
-  // an option of the app. A run-time `--title-bar` flag still wins.
+  // an option of the app. Run-time flags (`--title-bar`, `--window-size`,
+  // `--min-window-size`) still win.
   writeFileSync(
     path.join(resources, 'app.json'),
-    JSON.stringify({ titleBar }, null, 2) + '\n',
+    JSON.stringify(
+      window === undefined ? { titleBar } : { titleBar, window },
+      null,
+      2,
+    ) + '\n',
   );
   const script = path.join(resources, 'app.js');
   await bundle({ entry, outfile: script, bytecode, minify, runtime });
@@ -396,6 +409,7 @@ if (invokedDirectly()) {
     outDir: value('--out'),
     title: value('--title'),
     titleBar: value('--title-bar'),
+    window: windowFromFlags(value('--window-size'), value('--min-window-size')),
     icon: resolved(value('--icon')),
     scheme: value('--scheme'),
     runtime: resolved(value('--runtime')),
@@ -406,6 +420,7 @@ if (invokedDirectly()) {
     console.error(
       'usage: package.mjs <entry> --app-id <id> --name <name> --version <v> --out <dir>\n' +
         '       [--icon <file>] [--assets <path>]... [--scheme <scheme>] [--title <text>]\n' +
+        '       [--title-bar <mode>] [--window-size WxH] [--min-window-size WxH]\n' +
         '       [--no-bytecode] [--runtime <solid-desktop>]',
     );
     process.exit(2);

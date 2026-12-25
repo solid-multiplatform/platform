@@ -2,16 +2,19 @@ import { Application } from '@nativescript/core';
 import { Canvas } from '@nativescript/canvas';
 import { createPhoneRoot, phoneSystemBars } from './system-bars.mjs';
 import { installServices } from '@solid-multiplatform/platform/services';
+import { bindBackKey } from '@solid-multiplatform/platform/shortcuts';
 import { appleServices } from '../nativescript/providers/apple/manifest.ts';
 import { bindAppleTextPreferences } from '../nativescript/providers/apple/accessibility.ts';
 import { liveDelegateHook } from '../apple/delegate.mjs';
 import { captureAppleLinks } from '../apple/links.mjs';
 import { captureAppleOrientation } from '../apple/orientation.mjs';
 import { bindMobileViewport } from '../nativescript/viewport.mjs';
+import { iosSoftKeyboard } from '../nativescript/ios-insets.mjs';
 import { bindSceneTouch } from '../nativescript/touch.mjs';
 import { runNativeApp } from '../nativescript/boot.mjs';
 import { bindIOSEdgeBack } from './back.mjs';
 import { bindAppleCanvas } from '../apple/platform.ts';
+import { bindIOSKeys } from './keys.ts';
 
 /** Forward a UIKit tap in scene coordinates, taking the view's measured size into account. */
 export function runIOS(loadApp, options = {}) {
@@ -20,7 +23,7 @@ export function runIOS(loadApp, options = {}) {
   return runNativeApp(
     'ios',
     loadApp,
-    (canvas, _bridge, _platform, root, _history, back) => {
+    (canvas, bridge, _platform, root, _history, back) => {
       let viewport;
       // The renderer's platform: frames from a display link that sleeps
       // while the scene is idle, private canvases for SVG.
@@ -39,8 +42,12 @@ export function runIOS(loadApp, options = {}) {
             orientation,
             'application:supportedInterfaceOrientationsForWindow:',
           ),
+          // A hardware keyboard's keys arrive on the bridge: shortcuts and
+          // media keys listen there.
+          keyTarget: bridge,
         }),
         systemBars: phoneSystemBars(root, () => viewport?.refresh()),
+        softKeyboard: () => iosSoftKeyboard(root.ios),
         videoSurface: () =>
           import('../nativescript/video-surface.mjs').then((m) =>
             m.nativeVideoSurface(root, canvas),
@@ -57,9 +64,17 @@ export function runIOS(loadApp, options = {}) {
       viewport = bindMobileViewport(root, 'ios');
       const touch = bindSceneTouch(canvas, 'ios');
       const stopBack = bindIOSEdgeBack(root.ios, back);
+      // A hardware keyboard: the scene controller hands its presses to the
+      // bridge. Escape is Back, through the dispatcher and never as a key
+      // (bound before the app's focus manager listens). Tab moves focus
+      // through the scene pointer `startApp` connects to `input`.
+      const stopBackKey = bindBackKey(bridge, back);
+      const stopKeys = bindIOSKeys(root.viewController, bridge);
       return {
         input: touch.input,
         dispose() {
+          stopKeys();
+          stopBackKey();
           stopBack();
           touch.dispose();
           viewport.dispose();

@@ -25,7 +25,10 @@ import {
   pendingResults,
   startForResult,
 } from '../hosts/nativescript/providers/android/results.js';
+import { fullscreen } from '../hosts/nativescript/providers/android/fullscreen.js';
+import { softKeyboard } from '../hosts/nativescript/providers/android/soft-keyboard.js';
 import { systemBars } from '../hosts/nativescript/providers/android/system-bars.js';
+import { systemGestures } from '../hosts/nativescript/providers/android/system-gestures.js';
 import { KeyBridge } from '../src/hosts/nativescript/KeyBridge.js';
 import { applySystemBarStyle } from '../src/sdk/device.js';
 import { createShortcuts } from '../src/sdk/shortcuts.js';
@@ -42,6 +45,7 @@ const PERMISSION = 'android.permission.';
 const everything: AndroidFeatures = {
   sdk: 36,
   permissions: [
+    'INTERNET',
     'ACCESS_NETWORK_STATE',
     'VIBRATE',
     'POST_NOTIFICATIONS',
@@ -166,7 +170,7 @@ describe('androidManifestRequirements', () => {
   });
 
   test('services without an Android provider are reported', () => {
-    const absent = ['push', 'microphone', 'thumbnails', 'request'] as const;
+    const absent = ['push', 'microphone', 'thumbnails'] as const;
     expect(androidManifestRequirements(absent, 'phone').unavailable).toEqual(
       absent,
     );
@@ -315,6 +319,7 @@ describe('androidServices', () => {
       'notifications',
       'orientation',
       'systemBars',
+      'systemGestures',
     ]);
     expect(absent.sort()).toEqual(
       androidManifestRequirements(ANDROID_SERVICES, 'tv').unavailable.sort(),
@@ -348,6 +353,7 @@ describe('androidServices', () => {
       'orientation',
       'secureStorage',
       'settings',
+      'softKeyboard',
       'systemBars',
     ]);
     const tv = androidServices({
@@ -365,6 +371,7 @@ describe('androidServices', () => {
       features: { ...everything, permissions: [] },
     });
     for (const name of [
+      'request',
       'connectivity',
       'geolocation',
       'contacts',
@@ -418,7 +425,12 @@ describe('androidServices', () => {
       }),
     );
     // The port objects exist at once; they touch the device when called.
-    for (const name of ['memory', 'locale', 'systemBars'] as const)
+    for (const name of [
+      'memory',
+      'locale',
+      'systemBars',
+      'softKeyboard',
+    ] as const)
       expect(peekService(name), name).toBeTypeOf('object');
     expect(peekService('keyEvents')?.target()).toBe(keyTarget);
     // An asynchronous provider is not there yet: it is loading.
@@ -748,6 +760,9 @@ describe('system bars', () => {
       behavior: 0,
       statusColor: 0,
       navigationColor: 0,
+      contrast: true,
+      /** Every show and hide the controller was asked for, in order. */
+      calls: [] as string[],
     };
     const controller = {
       isAppearanceLightStatusBars: () => state.lightStatus,
@@ -757,15 +772,27 @@ describe('system bars', () => {
       setAppearanceLightNavigationBars: (light: boolean) =>
         (state.lightNavigation = light),
       setSystemBarsBehavior: (behavior: number) => (state.behavior = behavior),
-      hide: (type: number) => state.hidden.add(type),
-      show: (type: number) => state.hidden.delete(type),
+      hide: (type: number) => {
+        state.calls.push(`hide ${type}`);
+        state.hidden.add(type);
+      },
+      show: (type: number) => {
+        state.calls.push(`show ${type}`);
+        state.hidden.delete(type);
+      },
     };
+    // Window.setNavigationBarContrastEnforced arrived with Android 10.
+    const since29 = <T>(fn: T): T | undefined => (sdk >= 29 ? fn : undefined);
     const window = {
       getDecorView: () => ({}),
       getStatusBarColor: () => state.statusColor,
       setStatusBarColor: (color: number) => (state.statusColor = color),
       getNavigationBarColor: () => state.navigationColor,
       setNavigationBarColor: (color: number) => (state.navigationColor = color),
+      isNavigationBarContrastEnforced: since29(() => state.contrast),
+      setNavigationBarContrastEnforced: since29(
+        (on: boolean) => (state.contrast = on),
+      ),
     };
     vi.stubGlobal('android', { os: { Build: { VERSION: { SDK_INT: sdk } } } });
     vi.stubGlobal('androidx', {
@@ -867,6 +894,195 @@ describe('system bars', () => {
     const after = device(35);
     after.port.apply({ statusBar: { color: 0x112233ff } });
     expect(after.state.statusColor).toBe(0);
+  });
+
+  test('scrim: false turns the navigation bar scrim off from Android 10, and is restored', () => {
+    const scrim = 0xe6ffffff | 0;
+    const phone = device(34);
+    phone.state.navigationColor = scrim;
+    const restore = phone.port.apply({ navigationBar: { scrim: false } });
+    expect(phone.state.contrast).toBe(false);
+    // Below Android 15 the window may paint the scrim as the bar's colour.
+    expect(phone.state.navigationColor).toBe(0);
+    restore();
+    expect([phone.state.contrast, phone.state.navigationColor]).toEqual([
+      true,
+      scrim,
+    ]);
+    // A colour asked for is the bar's, scrim or not.
+    phone.port.apply({ navigationBar: { scrim: false, color: 0x101820ff } });
+    expect(phone.state.navigationColor).toBe(0xff101820 | 0);
+    // The status bar has no scrim to remove.
+    const status = device(36);
+    status.port.apply({ statusBar: { scrim: false } });
+    expect(status.state.contrast).toBe(true);
+    // From Android 15 the colour is not the app's; the contrast still is.
+    const edge = device(35);
+    edge.state.navigationColor = scrim;
+    const undo = edge.port.apply({ navigationBar: { scrim: false } });
+    expect([edge.state.contrast, edge.state.navigationColor]).toEqual([
+      false,
+      scrim,
+    ]);
+    undo();
+    expect(edge.state.contrast).toBe(true);
+    // Before Android 10 there is no contrast to enforce: the colour only.
+    const old = device(28);
+    old.state.navigationColor = scrim;
+    old.port.apply({ navigationBar: { scrim: false } });
+    expect(old.state.navigationColor).toBe(0);
+  });
+
+  test('a bar both styles hide is not shown while one replaces the other', () => {
+    const { state, port } = device(36);
+    installServices({ systemBars: port });
+    const player = applySystemBarStyle({ statusBar: { hidden: true } });
+    state.settle();
+    const swap = applySystemBarStyle({
+      statusBar: { hidden: true },
+      navigationBar: { hidden: true },
+    });
+    state.settle();
+    expect(state.calls).toEqual([`hide ${STATUS}`, `hide ${NAVIGATION}`]);
+    swap();
+    state.settle();
+    expect(state.calls.slice(2)).toEqual([`show ${NAVIGATION}`]);
+    player();
+    expect(state.calls.slice(3)).toEqual([`show ${STATUS}`]);
+    expect(state.hidden.size).toBe(0);
+  });
+
+  describe('fullscreen', () => {
+    test('is a bar style: leaving it keeps a bar another style hides', async () => {
+      const { state, port } = device(36);
+      installServices({ systemBars: port });
+      const screen = fullscreen();
+      const player = applySystemBarStyle({ statusBar: { hidden: true } });
+      state.settle();
+      await screen.enter();
+      state.settle();
+      expect(Array.from(state.hidden).sort()).toEqual([STATUS, NAVIGATION]);
+      // Entering twice is one style, so one exit leaves it.
+      await screen.enter();
+      const entered = state.calls.length;
+      await screen.exit();
+      state.settle();
+      // The navigation bar comes back; the status bar is never shown.
+      expect(state.calls.slice(entered)).toEqual([`show ${NAVIGATION}`]);
+      expect(Array.from(state.hidden)).toEqual([STATUS]);
+      // Leaving again withdraws nothing more.
+      await screen.exit();
+      expect(Array.from(state.hidden)).toEqual([STATUS]);
+      player();
+      expect(state.hidden.size).toBe(0);
+      expect(
+        state.calls.filter((call) => call === `show ${STATUS}`),
+      ).toHaveLength(1);
+    });
+
+    test('without a bars service it does nothing', async () => {
+      resetServices();
+      const screen = fullscreen();
+      await screen.enter();
+      await screen.exit();
+      expect(serviceAvailable('systemBars')).toBe('unavailable');
+    });
+  });
+});
+
+describe('system gestures', () => {
+  function device(sdk: number, density: number) {
+    const excluded: number[][][] = [];
+    vi.stubGlobal('android', {
+      os: { Build: { VERSION: { SDK_INT: sdk } } },
+      graphics: {
+        Rect: class {
+          constructor(
+            readonly left: number,
+            readonly top: number,
+            readonly right: number,
+            readonly bottom: number,
+          ) {}
+        },
+      },
+    });
+    vi.stubGlobal('java', {
+      util: {
+        ArrayList: class<T> extends Array<T> {
+          add(value: T) {
+            this.push(value);
+            return true;
+          }
+        },
+      },
+    });
+    const decor = {
+      getResources: () => ({ getDisplayMetrics: () => ({ density }) }),
+      setSystemGestureExclusionRects: (
+        rects: { left: number; top: number; right: number; bottom: number }[],
+      ) =>
+        excluded.push(
+          rects.map(({ left, top, right, bottom }) => [
+            left,
+            top,
+            right,
+            bottom,
+          ]),
+        ),
+    };
+    const { app } = fakeApp({
+      getWindow: () => ({ getDecorView: () => decor }),
+    });
+    return { excluded, port: systemGestures(app) };
+  }
+
+  test("scene rects become the decor view's pixels", () => {
+    const { excluded, port } = device(36, 2.75);
+    port.exclude([{ x: 0, y: 400, width: 300, height: 200 }]);
+    expect(excluded).toEqual([[[0, 1100, 825, 1650]]]);
+    port.exclude([]);
+    expect(excluded.at(-1)).toEqual([]);
+  });
+
+  test('does nothing before Android 10', () => {
+    const { excluded, port } = device(28, 2);
+    port.exclude([{ x: 0, y: 0, width: 10, height: 10 }]);
+    expect(excluded).toEqual([]);
+  });
+});
+
+describe('soft keyboard', () => {
+  test('hides the input method and clears the focused view, so its blur fires', () => {
+    const IME = 8;
+    const calls: string[] = [];
+    const decor = {};
+    const window = { getDecorView: () => decor };
+    vi.stubGlobal('androidx', {
+      core: {
+        view: {
+          WindowCompat: {
+            getInsetsController: (w: object, view: object) => {
+              expect([w, view]).toEqual([window, decor]);
+              return { hide: (type: number) => calls.push(`hide ${type}`) };
+            },
+          },
+          WindowInsetsCompat: { Type: { ime: () => IME } },
+        },
+      },
+    });
+    const focused = { clearFocus: () => calls.push('clearFocus') };
+    let current: object | null = focused;
+    const { app } = fakeApp({
+      getWindow: () => window,
+      getCurrentFocus: () => current,
+    });
+    const port = softKeyboard(app);
+    port.dismiss();
+    expect(calls).toEqual([`hide ${IME}`, 'clearFocus']);
+    // Nothing focused: the input method is still asked to hide.
+    current = null;
+    port.dismiss();
+    expect(calls).toEqual([`hide ${IME}`, 'clearFocus', `hide ${IME}`]);
   });
 });
 

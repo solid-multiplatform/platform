@@ -50,7 +50,15 @@ export interface SceneNodeProps<Self = SceneNode> {
   pivotY: number;
   /** Paint order among siblings; ties paint in child order. */
   zIndex: number;
-  /** Clip children to this node's box, or to `[x, y, w, h]` inside it. */
+  /**
+   * `true` clips the node's descendants to its box. An array is clip margins
+   * `[top, right, bottom, left]` that grow the clip window past the box (a
+   * focus ring's bleed); on a backend that mirrors `rtl`, left and right
+   * swap under it. A clip window is the box (with its margins) intersected
+   * with every ancestor's. A clipping node whose world transform rotates or
+   * skews cannot clip: its parent's window applies to its descendants, and
+   * a development build warns once.
+   */
   clipping: boolean | [number, number, number, number];
   /**
    * Take the source's size (R7, R9): a node with autosize gets the image's
@@ -88,7 +96,7 @@ export interface SceneNodeProps<Self = SceneNode> {
    */
   placeholderSrc?: string | null;
   /**
-   * Drawn after `src` failed for good, from the frame after `failed` (R6).
+   * Drawn after `src` failed for good, in the placeholder's place (R6).
    * Emits no event. `capabilities.images.fallbackSrc` says whether the
    * backend draws it.
    */
@@ -319,14 +327,16 @@ export interface SceneAnimationController {
  * ({@link SceneFailedPayload}) report the node's image or text; `freed`
  * (`{ type: 'texture' }`) says a cleanup released the node's image, which
  * loads again when the node is next wanted, without a second `loaded`
- * (R4); the viewport events follow `renderState`.
+ * (R4). `inViewport` fires when the node's `renderState` becomes
+ * `InViewport` (from `Init` too) and `outOfViewport` when it stops being
+ * `InViewport`, once per change, with `{ previous, current }` render
+ * states. Every backend emits them, always: they cost nothing for a node
+ * that has no listener.
  */
 export type SceneNodeEvent =
   | 'loaded'
   | 'failed'
   | 'freed'
-  | 'inBounds'
-  | 'outOfBounds'
   | 'inViewport'
   | 'outOfViewport';
 
@@ -340,6 +350,25 @@ export interface SceneNode extends SceneNodeProps {
   readonly absY: number;
   /** The axis-aligned box in the last composed frame, including ancestor transforms. */
   getWorldBounds?(): { x: number; y: number; width: number; height: number };
+  /**
+   * Where the node is, a {@link RenderState} value. Its window is the
+   * viewport intersected with the clip window of every clipping ancestor
+   * (`clipping`; the node's own clip bounds its descendants, not itself).
+   * `InViewport` when the node's world box meets the window, edges
+   * included, and the window has an area (one that left the viewport,
+   * nested clips that do not meet and a clipping node of zero size show
+   * nothing); else `InBounds` when it meets the window grown by the
+   * backend's bounds margin; else, for a node of zero width or height, its
+   * parent's state; else `OutOfBounds`. Geometry alone decides it: alpha
+   * does not. A node outside the window does not take its descendants with
+   * it unless its own window shows nothing: they paint where they are, and
+   * each is classified by its own box (a clipping node's margins can reach
+   * the viewport while its box is out). It is current from the frame that
+   * applied the write (at once on a backend without frames); `Init` before
+   * that. Under a clipping ancestor whose window shows nothing, the WebGL
+   * and Canvas backends do not classify again: a node attached there keeps
+   * the state it had (`Init` when new) until that window can show it.
+   */
   readonly renderState: number;
   /**
    * Inserts `child` before `before` in paint order, or appends it when
@@ -443,8 +472,10 @@ export interface SceneTexture {
 //     given up (after its retries). It may be followed by `loaded` for the
 //     same src if the backend recovers later; the fallback then gives way to
 //     the image.
-// R6  `fallbackSrc` is drawn from the frame after `failed`; until then the
-//     placeholder stays.
+// R6  `fallbackSrc` is drawn from the frame after `failed` once it is
+//     ready (at once when it is in memory); until `failed` the placeholder
+//     stays, and from `failed` until the fallback is ready the node draws
+//     `placeholderColor`. Without `fallbackSrc` the placeholder stays.
 // R7  Fit: no `resizeMode` stretches; `cover` fills the box and crops
 //     around `clipX`/`clipY`; `contain` fits inside the box, centred.
 //     Autosize takes the source size. The placeholder is fitted by its own
@@ -538,16 +569,20 @@ export interface SceneLoadedPayload {
 export interface SceneFailedPayload {
   type: 'texture' | 'text';
   /**
-   * An image's failure is a {@link SceneImageError} on every backend that
-   * can tell why (`capabilities.images` present); the DOM test backend's
-   * `<img>` cannot, and gives a plain Error.
+   * An image's failure is a {@link SceneImageError} on the backends that
+   * can tell why (WebGL); Canvas, Roku and the DOM test backend's `<img>`
+   * cannot yet, and give a plain Error.
    */
   error: SceneImageError | Error;
 }
 
 /**
  * What a backend does of the image contract. Each flag is true only once
- * the backend implements it (and a test holds it to it).
+ * the backend implements it (and a test holds it to it). Today WebGL sets
+ * `placeholderSrc`, `fallbackSrc` and `intrinsicSize`; Canvas sets
+ * `fallbackSrc` and `intrinsicSize` (it decodes at source size); the DOM
+ * test backend stores `placeholderSrc` and `fallbackSrc` and sets no flag;
+ * Roku has no `capabilities.images` yet, which reads as every flag false.
  */
 export interface SceneImageCapabilities {
   /** `placeholderSrc` is drawn while `src` loads. */

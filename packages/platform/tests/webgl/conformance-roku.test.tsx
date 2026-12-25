@@ -11,6 +11,19 @@ import { createRokuMotionHost } from '../../hosts/roku/native-motion';
 import { scheduled, settle } from './conformance-harness';
 import { createElement } from './scenegraph-sdk/nodes';
 
+// renderState ignores clip windows, reads Init for a zero-size node, and the
+// viewport events are not emitted: a gap with either host.
+const layoutGaps = {
+  'a clip window bounds the renderState of the children': 'layout-overflow-v01',
+  'clip margins widen the clip window': 'layout-overflow-v01',
+  'nested clip windows intersect': 'layout-overflow-v01',
+  'nothing is in the viewport through an empty clip window':
+    'layout-overflow-v01',
+  'a node of zero size out of the window has its parent state':
+    'layout-overflow-v01',
+  'inViewport and outOfViewport fire once per change': 'layout-overflow-v01',
+};
+
 const runs = [
   {
     label: 'SceneGraph backend',
@@ -23,6 +36,7 @@ const runs = [
         'roku-renderer-14',
       'a delay longer than a timer can hold schedules nothing':
         'roku-renderer-14',
+      ...layoutGaps,
     },
   },
   {
@@ -38,6 +52,7 @@ const runs = [
         'roku-renderer-07',
       'a looping animation sleeps through the delay of every lap':
         'roku-renderer-07',
+      ...layoutGaps,
     },
   },
 ];

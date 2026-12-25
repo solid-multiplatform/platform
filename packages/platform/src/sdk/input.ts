@@ -26,15 +26,39 @@
  * The children of a flex container that is still waiting for a text to be
  * measured have no place yet and are not hit.
  *
+ * A press first calls every `onPointerDownCapture` from the outermost
+ * ancestor of the pressed node in; one returning true catches the press (a
+ * scroller whose content was moving): it shows no pressed state, holds
+ * nothing and activates nothing, a drag from it still routes, and when it
+ * ends the same nodes' `onPointerUpCapture` run. The same walk reads the
+ * largest `pointerPressDelay` around the node: a touch or pen press inside a
+ * scroller shows as pressed only once that delay has passed, and a tap that
+ * lifts sooner shows it briefly.
+ *
+ * Who takes a drag: this router alone decides. When a press leaves the slop,
+ * the axis it moved along picks the nearest node with `onPointerDrag` whose
+ * `dragAxis` is that axis or `'both'`, for the whole drag; a node may decline
+ * the `start` and the next one out is asked. A tap on a node that can only
+ * be dragged activates nothing.
+ *
+ * A wheel goes to the innermost `onPointerScroll` that takes it, and the rest
+ * of that wheel gesture stays with it. A wheel nothing takes steps focus only
+ * on a remote's pointer (the webOS Magic Remote); elsewhere it is the host's.
+ *
+ * Each press keeps one clock: the host's event times (`Point.time`) when its
+ * down carried one, else the times the scene received its events, marked
+ * `synthetic` on the `ScenePoint`.
+ *
  * Nothing here runs unless the host calls in: no listeners, no frame work and
- * no polling. The one timer is the hold timeout, set while a press is down on
- * a node with `onPointerHold`. A pointer move allocates nothing.
+ * no polling. Timers exist only while a press is down (its press delay, then
+ * the hold timeout of a node with `onPointerHold`) and for the short pressed
+ * flash after a quick tap. A pointer move allocates nothing.
  */
 import { getOwner, runWithOwner } from 'solid-js';
 import { activeElement } from '../core/activeElement.js';
 
 import { Config } from '../core/config.js';
-import type { ElementNode } from '../core/elementNode.js';
+import type { ElementNode, ScenePoint } from '../core/elementNode.js';
 import {
   currentFocusTrap,
   focusPath,
@@ -44,6 +68,7 @@ import {
 } from '../core/focusManager.js';
 import type { DollarString } from '../core/intrinsicTypes.js';
 import { isElementNode, isElementText, isFunction } from '../core/utils.js';
+import { supports } from './capabilities.js';
 import { cursorForElement, type CursorStyle } from './cursor.js';
 import { browserKeyTarget } from '../hosts/web-services/pointer.js';
 
@@ -79,10 +104,14 @@ export interface Point {
   y: number;
   /**
    * When the platform sampled this point, in milliseconds on the
-   * `performance.now()` clock; absent when the host has no event time. A
-   * host passes it on `down`, `move` and `up` of a press.
+   * `performance.now()` clock (a DOM event's `timeStamp`; Android's event
+   * time moved onto that clock); absent when the host has no event time. A
+   * host passes it on `down`, `move` and `up` of a press; a press whose down
+   * carries none runs on the scene's receipt times.
    */
   time?: number;
+  /** What the pointer is; `undefined` when the host does not say. */
+  pointerType?: 'mouse' | 'touch' | 'pen';
 }
 
 /**
@@ -140,7 +169,7 @@ export interface ScenePointerOptions {
   holdMs?: number;
   /**
    * How far a press may move, in scene units, before it drags what can be
-   * dragged. Defaults to 8.
+   * dragged. Defaults to 8 (AOSP `ViewConfiguration.TOUCH_SLOP`, 8 dp).
    */
   slop?: number;
   /** State of the hovered node. Defaults to `$hover`. */
@@ -187,8 +216,17 @@ interface Press {
    */
   waiting: boolean;
   held: boolean;
-  origin: Point;
-  point: Point;
+  /**
+   * An `onPointerDownCapture` around the node caught the press (it stopped
+   * moving content): no pressed state, no hold, no click.
+   */
+  caught: boolean;
+  /** The axis the press moved along when it left the slop; kept for the drag. */
+  axis: 'x' | 'y' | undefined;
+  /** The pressed state is waiting for the press delay of a scroller around it. */
+  delayed: boolean;
+  origin: ScenePoint;
+  point: ScenePoint;
   timer: ReturnType<typeof setTimeout> | undefined;
 }
 
@@ -209,6 +247,20 @@ const ARROW_DOWN = keyEvent('ArrowDown', 40);
 
 /** Milliseconds between two focus steps made by a wheel nothing scrolled with. */
 const WHEEL_STEP_MS = 250;
+/**
+ * How long a tap that lifted before its press delay shows the pressed state:
+ * AOSP `ViewConfiguration.PRESSED_STATE_DURATION` (64 ms). The Apple value is
+ * trace-pending.
+ */
+const PRESSED_FLASH_MS = 64;
+/**
+ * A wheel gesture stays with the node that took its first event until this
+ * long passes without a wheel event that node could use: Firefox's
+ * `mousewheel.transaction.timeout` (1500 ms), whose clock only an event the
+ * target can scroll moves. Browsers and macOS latch a wheel gesture to one
+ * scroller the same way.
+ */
+const WHEEL_TRANSACTION_MS = 1500;
 
 /** The node that shows a state for `node`: the outermost that forwards its states to it. */
 function stateOwner(node: ElementNode): ElementNode {
@@ -244,11 +296,22 @@ export function isPointerTarget(
   hoverState: DollarString = '$hover',
   pressedState: DollarString = '$pressed',
 ): boolean {
+  return !!node.onPointerDrag || takesTap(node, hoverState, pressedState);
+}
+
+/**
+ * A pointer target for anything but a drag: a tap on a node that can only be
+ * dragged (a rail's empty space) has nothing to activate.
+ */
+function takesTap(
+  node: ElementNode,
+  hoverState: DollarString,
+  pressedState: DollarString,
+): boolean {
   return !!(
     node.onEnter ||
     node.onMouseClick ||
     node.onPointerHold ||
-    node.onPointerDrag ||
     node.onPointerContext ||
     node.onPointerEnter ||
     node.onPointerLeave ||
@@ -292,6 +355,14 @@ export function createScenePointer(
   const dragging = new Set<number>();
   let escapeBound = false;
   let lastWheelStep = -WHEEL_STEP_MS;
+  /** The largest `pointerPressDelay` the press walk met. */
+  let pressDelay = 0;
+  /** The node showing a quick tap's pressed state, and when that ends. */
+  let flashed: ElementNode | undefined;
+  let flashTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The node holding the current wheel gesture, and the time of the last event it used. */
+  let wheelLatch: ElementNode | undefined;
+  let lastWheel = -Infinity;
   attached.add(root);
 
   // ---- Hit test. The point is kept here so that the walk takes no
@@ -488,6 +559,15 @@ export function createScenePointer(
     press.shown.states.remove(pressedState);
   }
 
+  /** A quick tap's pressed state ends: at its time, or when a press begins. */
+  function endFlash() {
+    if (flashed === undefined) return;
+    clearTimeout(flashTimer);
+    flashTimer = undefined;
+    flashed.states.remove(pressedState);
+    flashed = undefined;
+  }
+
   // Escape cancels a drag while one is in progress. The listener exists only
   // between a drag's start and its end: an idle scene has none.
   const onEscape = (event: KeyEventLike & { stopPropagation?(): void }) => {
@@ -518,10 +598,53 @@ export function createScenePointer(
       dragged.onPointerDrag!('cancel', press.point, press.origin, dragged);
       unbindEscape();
     }
+    if (press.caught) captureUp(press.node, press.point, press.node);
+  }
+
+  /**
+   * Calls every `onPointerDownCapture` from the outermost ancestor of
+   * `target` in to `target`: true when any caught the press. All of them run
+   * (an outer and an inner flinging list both stop). The same walk leaves
+   * the largest `pointerPressDelay` on the way in `pressDelay`. The recursion
+   * is the walk's only cost: no allocation.
+   */
+  function captureDown(
+    at: ElementNode | undefined,
+    point: ScenePoint,
+    target: ElementNode,
+  ): boolean {
+    if (at === undefined) return false;
+    const outer = captureDown(at.parent, point, target);
+    const delay = at.pointerPressDelay;
+    if (delay !== undefined && delay > pressDelay) pressDelay = delay;
+    const hook = at.onPointerDownCapture;
+    return (isFunction(hook) && hook.call(at, point, target) === true) || outer;
+  }
+
+  /** The caught press ended: every `onPointerUpCapture` on the same chain. */
+  function captureUp(
+    at: ElementNode | undefined,
+    point: ScenePoint,
+    target: ElementNode,
+  ) {
+    if (at === undefined) return;
+    captureUp(at.parent, point, target);
+    const hook = at.onPointerUpCapture;
+    if (isFunction(hook)) hook.call(at, point, target);
+  }
+
+  /** The press's clock: host times if its down had one, else receipt times. */
+  function stamp(point: ScenePoint) {
+    point.time = point.synthetic ? performance.now() : (argTime ?? point.time);
   }
 
   function begin(id: number, node: ElementNode, x: number, y: number) {
     cancel(id);
+    endFlash();
+    // One clock per press, chosen at its down: a host's event times and the
+    // scene's receipt times never mix within a press.
+    const synthetic = argTime === undefined;
+    const time = synthetic ? performance.now() : argTime;
     const press: Press = {
       node,
       shown: stateOwner(node),
@@ -529,14 +652,49 @@ export function createScenePointer(
       fixed: false,
       waiting: false,
       held: false,
-      origin: { x, y },
-      point: { x, y },
+      caught: false,
+      axis: undefined,
+      delayed: false,
+      origin: { x, y, time, synthetic, pointerType: argPointerType },
+      point: { x, y, time, synthetic, pointerType: argPointerType },
       timer: undefined,
     };
     presses.set(id, press);
-    press.shown.states.add(pressedState);
-    if (isFunction(node.onPointerHold)) {
+    pressDelay = 0;
+    // Touching moving content stops it where it is drawn, and that press is
+    // not a tap (UIScrollView; RecyclerView in SCROLL_STATE_SETTLING). A
+    // drag from it still routes.
+    if (captureDown(node, press.point, node)) {
+      press.caught = true;
+      return;
+    }
+    // A touch inside a scroller may be the start of a scroll: its pressed
+    // look waits (UIScrollView delaysContentTouches; Android's
+    // ViewGroup.shouldDelayChildPressedState with TAP_TIMEOUT). A mouse
+    // does not drag content, so it shows at once. One timer slot: the delay,
+    // then the rest of the hold time.
+    const delay = argPointerType === 'mouse' ? 0 : pressDelay;
+    if (delay > 0) {
+      press.delayed = true;
       press.timer = setTimeout(() => {
+        press.timer = undefined;
+        if (presses.get(id) !== press) return;
+        press.delayed = false;
+        press.shown.states.add(pressedState);
+        hold(id, press, holdMs - delay);
+      }, delay);
+      return;
+    }
+    press.shown.states.add(pressedState);
+    hold(id, press, holdMs);
+  }
+
+  /** Holds `press` in `ms` when its node has `onPointerHold`. */
+  function hold(id: number, press: Press, ms: number) {
+    const node = press.node;
+    if (!isFunction(node.onPointerHold)) return;
+    press.timer = setTimeout(
+      () => {
         press.timer = undefined;
         if (presses.get(id) !== press) return;
         if (node.ariaDisabled === true) {
@@ -547,16 +705,26 @@ export function createScenePointer(
         if (insideDragged(node)) return;
         press.held = true;
         runWithOwner(owner, () => node.onPointerHold!(node));
-      }, holdMs);
-    }
+      },
+      Math.max(0, ms),
+    );
   }
 
-  /** The nearest node from `node` out that can be dragged. */
-  function draggable(node: ElementNode | undefined): ElementNode | undefined {
-    while (node !== undefined && !isFunction(node.onPointerDrag)) {
-      node = node.parent;
+  /**
+   * The nearest node from `node` out that takes a drag along `axis`: its
+   * `dragAxis` is that axis, `'both'` or unset.
+   */
+  function draggable(
+    node: ElementNode | undefined,
+    axis: 'x' | 'y',
+  ): ElementNode | undefined {
+    for (; node !== undefined; node = node.parent) {
+      if (!isFunction(node.onPointerDrag)) continue;
+      const taken = node.dragAxis;
+      if (taken === undefined || taken === 'both' || taken === axis)
+        return node;
     }
-    return node;
+    return undefined;
   }
 
   /** A finger is dragging `node`. */
@@ -582,6 +750,8 @@ export function createScenePointer(
   let argId = 0;
   let argX = 0;
   let argY = 0;
+  let argTime: number | undefined;
+  let argPointerType: Point['pointerType'];
   let argHover = true;
   let argDeltaX = 0;
   let argDeltaY = 0;
@@ -605,6 +775,7 @@ export function createScenePointer(
     }
     press.point.x = argX;
     press.point.y = argY;
+    stamp(press.point);
     if (press.node.ariaDisabled === true) {
       cancel(argId);
       return;
@@ -614,20 +785,25 @@ export function createScenePointer(
       const dx = argX - press.origin.x;
       const dy = argY - press.origin.y;
       if (dx * dx + dy * dy > slop * slop) {
-        dragged = draggable(press.node);
-        if (dragged === undefined) {
-          press.fixed = true;
-        } else if (isDragged(dragged)) {
-          // One finger owns a node's drag. A second one starting its own
-          // drag on the same node would restart the gesture from where it
-          // landed, and the two would throw the content between them. Other
-          // nodes are not held up: each is dragged by its own finger.
-          dragged = undefined;
-          if (!press.waiting) {
-            press.waiting = true;
-            release(press);
+        // The axis the press moved along picks who drags, once for the whole
+        // drag: the nearest target on that axis (AOSP
+        // RecyclerView.onInterceptTouchEvent starts a scroll on the axis
+        // whose displacement passed the slop). A tie is horizontal.
+        const axis =
+          press.axis ?? (press.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y');
+        let target = draggable(press.node, axis);
+        while (target !== undefined) {
+          if (isDragged(target)) {
+            // One finger owns a node's drag. A second one starting its own
+            // drag on the same node would restart the gesture from where it
+            // landed, and the two would throw the content between them.
+            // Other nodes are not held up: each is dragged by its own finger.
+            if (!press.waiting) {
+              press.waiting = true;
+              release(press);
+            }
+            break;
           }
-        } else {
           if (press.waiting) {
             // The owner lifted and this finger takes the node over. Its
             // gesture starts here, not where it landed: a handler that
@@ -635,14 +811,28 @@ export function createScenePointer(
             // travelled while it was ignored.
             press.origin.x = argX;
             press.origin.y = argY;
+            press.origin.time = press.point.time;
           }
-          // The press is a drag now: no hold, no pressed look, no click.
-          release(press);
-          press.dragged = dragged;
-          dragging.add(argId);
-          bindEscape();
-          dragged.onPointerDrag!('start', press.point, press.origin, dragged);
+          // A target may decline (a scroller does not drag with a mouse):
+          // the next one out on the axis is asked.
+          if (
+            target.onPointerDrag!(
+              'start',
+              press.point,
+              press.origin,
+              target,
+            ) !== false
+          ) {
+            // The press is a drag now: no hold, no pressed look, no click.
+            release(press);
+            press.dragged = dragged = target;
+            dragging.add(argId);
+            bindEscape();
+            break;
+          }
+          target = draggable(target.parent, axis);
         }
+        if (target === undefined) press.fixed = true;
       }
     }
     if (dragged !== undefined) {
@@ -657,6 +847,7 @@ export function createScenePointer(
     release(press);
     press.point.x = argX;
     press.point.y = argY;
+    stamp(press.point);
     const node = press.node;
     const dragged = press.dragged;
     if (dragged !== undefined) {
@@ -664,40 +855,78 @@ export function createScenePointer(
       dragged.onPointerDrag!('end', press.point, press.origin, dragged);
       unbindEscape();
     } else if (
+      !press.caught &&
       !press.held &&
       !press.waiting &&
       // What a finger is dragging moves under this one: a tap on it, or on
       // anything inside it, is not a tap. A tap anywhere else still is.
       !insideDragged(node) &&
       node.ariaDisabled !== true &&
+      takesTap(node, hoverState, pressedState) &&
       hit(argX, argY) === node
     ) {
+      // Lifted before its press delay: the pressed look shows briefly, as
+      // the tap's feedback.
+      if (press.delayed) {
+        endFlash();
+        flashed = press.shown;
+        flashed.states.add(pressedState);
+        flashTimer = setTimeout(endFlash, PRESSED_FLASH_MS);
+      }
       if (isFunction(node.onMouseClick)) {
         node.onMouseClick(press.point, node);
       } else {
         activateNode(node);
       }
     }
+    if (press.caught) captureUp(node, press.point, node);
   };
 
   const onWheel = () => {
     wheelEvent.deltaX = argDeltaX;
     wheelEvent.deltaY = argDeltaY;
-    let node = hit(argX, argY, true);
-    while (node !== undefined) {
-      const scroll = node.onPointerScroll;
-      if (isFunction(scroll) && scroll.call(node, wheelEvent, node) !== false) {
+    const now = argTime ?? performance.now();
+    // A wheel gesture stays with the node that took its first event, even
+    // at its edge, so trackpad momentum does not jump to the scroller around
+    // it, until WHEEL_TRANSACTION_MS pass without an event it could use or
+    // the pointer leaves it. Only an event the node used extends the
+    // gesture, so a wheel that keeps turning at its edge passes on once that
+    // time is up (Firefox's WheelTransaction::UpdateTransaction does not
+    // touch its clock when the target cannot scroll). A time compare, not a
+    // timer.
+    const latched =
+      now - lastWheel > WHEEL_TRANSACTION_MS ? undefined : wheelLatch;
+    wheelLatch = undefined;
+    const under = hit(argX, argY, true);
+    let node = under;
+    if (latched !== undefined) {
+      while (node !== undefined && node !== latched) node = node.parent;
+      const scroll = latched.onPointerScroll;
+      if (node !== undefined && isFunction(scroll)) {
+        if (scroll.call(latched, wheelEvent, latched) !== false)
+          lastWheel = now;
+        wheelLatch = latched;
         result = true;
         return;
       }
-      node = node.parent;
+      node = under;
     }
-    // Nothing scrolls here: step focus up or down, as the arrow keys would.
-    if (argDeltaY === 0) {
+    for (; node !== undefined; node = node.parent) {
+      const scroll = node.onPointerScroll;
+      if (isFunction(scroll) && scroll.call(node, wheelEvent, node) !== false) {
+        wheelLatch = node;
+        lastWheel = now;
+        result = true;
+        return;
+      }
+    }
+    // Nothing scrolls here. A remote's pointer (the webOS Magic Remote) steps
+    // focus with its wheel, as the arrow keys would. Anywhere else the wheel
+    // is the host's: at a page's end it moves no focus.
+    if (argDeltaY === 0 || !supports('remote')) {
       result = false;
       return;
     }
-    const now = performance.now();
     if (now - lastWheelStep < WHEEL_STEP_MS) {
       result = true;
       return;
@@ -726,6 +955,7 @@ export function createScenePointer(
 
   const onCancelAll = () => {
     for (const id of [...presses.keys()]) cancel(id);
+    endFlash();
     setHover(undefined);
     setCursor(undefined);
   };
@@ -742,6 +972,8 @@ export function createScenePointer(
       argId = id;
       argX = point.x;
       argY = point.y;
+      argTime = point.time;
+      argPointerType = point.pointerType;
       runWithOwner(owner, onDown);
       return result;
     },
@@ -749,6 +981,7 @@ export function createScenePointer(
       argId = id;
       argX = point.x;
       argY = point.y;
+      argTime = point.time;
       argHover = canHover;
       runWithOwner(owner, onMove);
     },
@@ -756,6 +989,7 @@ export function createScenePointer(
       argId = id;
       argX = point.x;
       argY = point.y;
+      argTime = point.time;
       runWithOwner(owner, onUp);
     },
     cancel(id) {
@@ -771,6 +1005,7 @@ export function createScenePointer(
     wheel(point, x, y) {
       argX = point.x;
       argY = point.y;
+      argTime = point.time;
       argDeltaX = x;
       argDeltaY = y;
       runWithOwner(owner, onWheel);
@@ -824,6 +1059,7 @@ export function createScenePointer(
     },
     dispose() {
       onCancelAll();
+      wheelLatch = undefined;
       attached.delete(root);
     },
   };

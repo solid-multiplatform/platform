@@ -21,6 +21,7 @@ import {
   spread,
 } from '@solid-multiplatform/platform';
 import { loadService } from '@solid-multiplatform/platform/services';
+import { bindMediaSession } from './media-session.mjs';
 
 // Not the node's: `color` and `shader` are the cut's, and are dropped.
 const OWN = [
@@ -34,66 +35,6 @@ const OWN = [
   'color',
   'shader',
 ];
-
-const STEP = 10;
-
-/**
- * The player in the system's media controls (lock screen, notification,
- * headset and remote keys), through the host's `mediaSession` service.
- * Returns the function that takes it out again.
- */
-function bindMediaSession(player, session, metadata, report) {
-  const by = (delta) => player.seek(player.snapshot.position + delta);
-  const actions = {
-    play: () => player.play(),
-    pause: () => player.pause(),
-    stop: () => player.stop(),
-    seekto: (details) => player.seek(details.seekTime),
-    seekbackward: () => by(-STEP),
-    seekforward: () => by(STEP),
-  };
-  for (const action of Object.keys(actions))
-    session.setActionHandler(action, (details) => {
-      actions[action](details).catch(report);
-    });
-  session.setMetadata(metadata);
-  let last = {};
-  const publish = (s) => {
-    const state =
-      s.state === 'playing' || s.state === 'buffering'
-        ? 'playing'
-        : s.state === 'paused' || s.state === 'ended'
-          ? 'paused'
-          : 'none';
-    if (state !== last.state) session.setPlaybackState(state);
-    // The system moves a playing position forward by itself. It is told
-    // when playback starts or stops, changes speed or length, or jumps:
-    // not on every tick.
-    if (
-      s.duration !== null &&
-      (state !== last.state ||
-        s.rate !== last.rate ||
-        s.duration !== last.duration ||
-        (state === 'playing'
-          ? Math.abs(s.position - last.position) > 2.5
-          : s.position !== last.position))
-    )
-      session.setPositionState?.({
-        duration: s.duration,
-        position: Math.min(s.position, s.duration),
-        playbackRate: s.rate,
-      });
-    last = { state, rate: s.rate, duration: s.duration, position: s.position };
-  };
-  publish(player.snapshot);
-  const unsubscribe = player.subscribe(publish);
-  return () => {
-    unsubscribe();
-    for (const action of Object.keys(actions))
-      session.setActionHandler(action, undefined);
-    session.setPlaybackState('none');
-  };
-}
 
 export function Video(props) {
   const [own, node] = splitProps(props, OWN);

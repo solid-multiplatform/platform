@@ -2,20 +2,15 @@
  * Touch scrolling for `Row` and `Column`.
  *
  * The physics live in one engine (`src/sdk/scroll.ts`). This module binds an
- * engine to a scene node, refreshes its bounds after layout, and routes a
- * pointer drag through nested scrollers: the innermost scroller on the
- * gesture's dominant axis claims it after a small slop, and the axis stays
- * locked for the rest of that drag. A horizontal rail inside a vertical page
+ * engine to a scene node and refreshes its bounds after layout. Which
+ * scroller a drag moves is the scene pointer's choice alone: the node
+ * declares its axis (`dragAxis`), and a press that leaves the slop along it
+ * reaches this binding's `drag`. A horizontal rail inside a vertical page
  * therefore needs no per-screen code.
  */
 import { supports, useCapabilities } from '../../sdk/capabilities.js';
-import {
-  AXIS_LOCK_SLOP,
-  createScrollEngine,
-  lockDragAxis,
-  type ScrollEngine,
-} from '../../sdk/scroll.js';
-import type { ElementNode } from '../../core/elementNode.js';
+import { createScrollEngine, type ScrollEngine } from '../../sdk/scroll.js';
+import type { ElementNode, ScenePoint } from '../../core/elementNode.js';
 import { focusBleed, type FocusBleed } from '../../sdk/reveal.js';
 
 export interface TouchScrollOptions {
@@ -31,35 +26,42 @@ export interface TouchScrollOptions {
 export interface TouchScrollBinding {
   readonly axis: 'x' | 'y';
   readonly engine: ScrollEngine;
-  /** A pointer drag from the scene's gesture recogniser. */
+  /**
+   * A pointer drag from the scene pointer, with event times. A mouse does
+   * not drag content: `start` declines it (returns false).
+   */
   drag(
     phase: 'start' | 'move' | 'end' | 'cancel',
-    point: { x: number; y: number },
-    origin: { x: number; y: number },
-  ): void;
+    point: ScenePoint,
+  ): boolean | void;
   /** Re-read the content and viewport sizes after a layout pass. */
   layout(): void;
   /** Bring a child on the focus path into view, only as far as needed. */
   reveal(child: ElementNode | undefined, duration?: number): void;
   /** Stop any fling or settle. */
   stop(): void;
-  /** Move the content by a wheel delta (scene units, already normalised). */
-  wheel(delta: number): void;
-  /** Move the content by a wheel delta (scene units, already normalised). */
-  wheel(delta: number): void;
-  /** Adopt a position written by something else, before a drag claims it. */
+  /**
+   * A press landed inside the scroller (`onPointerDownCapture`): moving
+   * content stops where it is drawn and is held. True when the press caught
+   * it, so it is not a tap.
+   */
+  catch(): boolean;
+  /** The press that caught the content ended (`onPointerUpCapture`). */
+  release(): void;
+  /**
+   * Move the content by a wheel delta (scene units, already normalised).
+   * False when it cannot: a zero delta, or the content is at its edge in the
+   * delta's direction, so the wheel goes on to the scroller around it.
+   */
+  wheel(delta: number): boolean;
+  /**
+   * Adopt a position written by something else, before a drag claims it.
+   * Does nothing while the engine is moving or holding the content: it knows
+   * where the content is, in bounds or not.
+   */
   sync(): void;
   dispose(): void;
 }
-
-interface Point {
-  x: number;
-  y: number;
-}
-
-const bindings = new WeakMap<ElementNode, TouchScrollBinding>();
-/** The scrollers a finger is driving now. */
-const driven = new WeakSet<TouchScrollBinding>();
 
 /** Targets where focus movement, not direct manipulation, is the model. */
 const TELEVISION_TARGETS = new Set([
@@ -134,15 +136,21 @@ export function bindTouchScroll(
     },
     // The renderer moves the node during a fling, glide or bounce. Direct
     // manipulation and changes to the logical offset use onOffset.
+    // `role` tells Reduced Motion apart: a gesture's continuation keeps
+    // moving, a programmatic scroll follows the motion policy.
     driver: {
-      animate: (offset, duration, easing) =>
-        node.animate({ [axis]: base - offset }, { duration, easing }).start(),
+      animate: (offset, duration, easing, role) =>
+        node
+          .animate({ [axis]: base - offset }, { duration, easing, role })
+          .start(),
       read: () => base - (node[axis] || 0),
     },
   });
 
   function sync() {
-    if (ready) engine.sync(base - (node[axis] || 0));
+    // A clamping sync during a flight or a catch would jump the content to
+    // the edge (scroll-physics-08).
+    if (ready && engine.settled()) engine.sync(base - (node[axis] || 0));
   }
 
   function layout() {
@@ -183,113 +191,43 @@ export function bindTouchScroll(
     );
   }
 
-  // ---- Nested routing. The scene's pointer hands the drag to the nearest
-  // node with `onPointerDrag`; this router walks out to the scrollers around
-  // it and lets the gesture's dominant axis choose one. The lock lasts for
-  // the drag, so a vertical page cannot steal a horizontal rail mid-gesture.
-  let active: TouchScrollBinding | undefined;
-  let origin: Point | undefined;
-  let decided = false;
-
-  function valueOf(target: TouchScrollBinding, point: Point): number {
-    return target.axis === 'x' ? point.x : point.y;
-  }
-
-  function chainFrom(start: ElementNode): TouchScrollBinding[] {
-    const chain: TouchScrollBinding[] = [];
-    let current: ElementNode | undefined = start;
-    while (current !== undefined) {
-      const binding = bindings.get(current);
-      if (binding !== undefined) chain.push(binding);
-      current = current.parent;
-    }
-    return chain;
-  }
-
-  function decide(point: Point) {
-    if (decided || origin === undefined) return;
-    const dx = point.x - origin.x;
-    const dy = point.y - origin.y;
-    if (dx * dx + dy * dy < AXIS_LOCK_SLOP * AXIS_LOCK_SLOP) return;
-    const chain = chainFrom(node);
-    const index = lockDragAxis(
-      chain.map((binding) => binding.axis),
-      dx,
-      dy,
-      AXIS_LOCK_SLOP,
-    );
-    const target = index < 0 ? undefined : chain[index];
-    // One finger drives a scroller. The scene's pointer gives a node's drag
-    // to one finger, but two nodes can route to the same scroller (two rails
-    // in one page, both dragged along the page): a second `start` would
-    // restart the engine from that finger and throw the content between the
-    // two. This drag waits, and takes the scroller where it is once the
-    // other finger has lifted.
-    if (target !== undefined && driven.has(target)) return;
-    decided = true;
-    if (target === undefined) return;
-    active = target;
-    driven.add(active);
-    // Take the current position from the view: focus scrolling may have
-    // moved it since the engine last wrote it.
-    active.sync();
-    active.engine.dragAxis('start', valueOf(active, point));
-  }
-
-  function drag(
-    phase: 'start' | 'move' | 'end' | 'cancel',
-    point: Point,
-    at: Point,
-  ) {
+  function drag(phase: 'start' | 'move' | 'end' | 'cancel', point: ScenePoint) {
     if (phase === 'start') {
-      release();
-      decided = false;
-      origin = { x: at.x, y: at.y };
-      decide(point);
-      return;
+      // Desktop content views do not drag-scroll with a mouse: the wheel and
+      // the keys scroll them. Declined, the press stays a press.
+      if (point.pointerType === 'mouse') return false;
+      // Take the current position from the view: focus scrolling may have
+      // moved it since the engine last wrote it.
+      sync();
     }
-    if (phase === 'move') {
-      if (!decided) decide(point);
-      if (active !== undefined)
-        active.engine.dragAxis('move', valueOf(active, point));
-      return;
-    }
-    if (active !== undefined)
-      active.engine.dragAxis(phase, valueOf(active, point));
-    release();
-    decided = false;
-    origin = undefined;
+    engine.drag(phase, point);
   }
 
-  /** Give up the scroller this router drives, so another finger can. */
-  function release() {
-    if (active !== undefined) driven.delete(active);
-    active = undefined;
-  }
-
-  const binding: TouchScrollBinding = {
+  return {
     axis,
     engine,
     drag,
     layout,
     reveal,
     stop: () => engine.stop(),
+    catch: () => engine.catch(),
+    release: () => engine.release(),
     wheel(delta) {
-      if (delta === 0) return;
-      // A wheel is direct manipulation, like a finger: the content moves at
-      // once, and the platform's own momentum is the event stream that
-      // follows. No animation of our own.
+      if (delta === 0) return false;
+      // A wheel is direct manipulation, like a finger: it takes over a
+      // flight, the content moves at once, and the platform's own momentum
+      // is the event stream that follows. No animation of our own.
       engine.stop();
-      engine.to(engine.offset() + delta, 0);
+      const from = engine.offset();
+      const max = engine.max();
+      if (from >= 0 && from <= max && (delta < 0 ? from <= 0 : from >= max))
+        return false;
+      engine.to(from + delta, 0);
+      return true;
     },
     sync,
     dispose() {
-      if (bindings.get(node) === binding) bindings.delete(node);
       engine.stop();
-      release();
-      driven.delete(binding);
     },
   };
-  bindings.set(node, binding);
-  return binding;
 }

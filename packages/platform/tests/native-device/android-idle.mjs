@@ -100,14 +100,24 @@ export function idleVerdict({
 
 /**
  * The scene's SurfaceView layers of `pkg` in `dumpsys SurfaceFlinger
- * --list`: the buffer layers ("(BLAST)") where the system names them.
+ * --list`: the buffer layers ("(BLAST)") where the system names them. API 36
+ * lists `RequestedLayerState{<hex handle> <name>#<id> parentId=...}`; the
+ * name with its handle and id is what `--latency` takes.
  */
 export function sceneSurfaceLayers(list, pkg) {
   const layers = list
     .split('\n')
-    .map((line) => line.trim())
+    .map((line) =>
+      line
+        .trim()
+        .replace(/^RequestedLayerState\{/, '')
+        .replace(/ parentId=.*$/, '')
+        .replace(/\}$/, ''),
+    )
     .filter(
-      (line) => line.startsWith('SurfaceView') && line.includes(pkg + '/'),
+      (name) =>
+        name.replace(/^[0-9a-f]{4,8} (?=\S)/, '').startsWith('SurfaceView') &&
+        name.includes(pkg + '/'),
     );
   const buffers = layers.filter((line) => line.includes('(BLAST)'));
   return buffers.length ? buffers : layers;

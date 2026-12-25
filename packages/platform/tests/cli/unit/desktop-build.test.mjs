@@ -47,7 +47,7 @@ const calls = (root) =>
 
 test('dev desktop runs the script it just built', (t) => {
   const root = app(t);
-  build(root, 'desktop', true);
+  build(root, 'desktop', { dev: true });
   const [built, ran] = calls(root);
   assert.equal(built[0], 'build');
   assert.ok(!built.includes('--bytecode'));

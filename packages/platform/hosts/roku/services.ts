@@ -9,6 +9,8 @@ import {
   getRegistry,
 } from '@roku-sdk/rsg-ts/runtime';
 import type { DeviceInfo } from '@solid-multiplatform/platform/device';
+import type { LaunchPort } from '@solid-multiplatform/platform/launch';
+import { boundedFetch } from '@solid-multiplatform/platform/network';
 import type {
   ProviderMap,
   Store,
@@ -60,8 +62,9 @@ interface LaunchConfig {
 interface Input {
   setInputHandler(handler: ((params: Params) => void) | null): void;
 }
+type Beacon = 'AppLaunchComplete' | 'AppDialogInitiate' | 'AppDialogComplete';
 interface SignalBeacon {
-  signal(name: 'AppLaunchComplete'): void;
+  signal(name: Beacon): void;
 }
 interface DeviceEvents {
   setInternetStatusHandler(handler: ((online: boolean) => void) | null): void;
@@ -84,15 +87,131 @@ interface FirmwareRequestInit {
   headers?: Record<string, string>;
   body?: string;
 }
-/** What the `request` service takes: the firmware's fields, a signal and a deadline. */
-interface RokuRequestInit {
-  method?: string;
-  /** A plain record, header pairs, or a `Headers` object. */
-  headers?: unknown;
-  body?: string;
-  signal?: AbortSignal | null;
-  /** Rejects with a `TimeoutError` after this many milliseconds; not finite, never. */
-  timeoutMs?: number;
+/** The firmware's Response (rsg-sdk fetch-spec-deviations.md RS1-RS6). */
+interface FirmwareResponse {
+  status: number;
+  ok: boolean;
+  headers: { keys(): string[]; get(name: string): string | null | undefined };
+  text(): Promise<string>;
+}
+
+/**
+ * Headers as the plain record the firmware's `Request` takes (it throws on
+ * pairs and its own `Headers` cannot be iterated: `fetch-spec-deviations.md`
+ * H2, H8), names in lower case. Repeated names are joined as `Headers` joins
+ * them.
+ */
+function headerRecord(headers: unknown): Record<string, string> {
+  const record: Record<string, string> = {};
+  const add = (name: string, value: unknown): void => {
+    const key = name.toLowerCase();
+    record[key] = Object.prototype.hasOwnProperty.call(record, key)
+      ? record[key] + ', ' + String(value)
+      : String(value);
+  };
+  if (Array.isArray(headers)) {
+    for (const [name, value] of headers as [string, unknown][])
+      add(name, value);
+    return record;
+  }
+  const list = headers as {
+    keys?(): Iterable<string>;
+    get?(name: string): string | null | undefined;
+  };
+  if (typeof list.keys === 'function' && typeof list.get === 'function') {
+    // The firmware's `keys()` is an array, the standard's an iterator.
+    for (const name of Array.from(list.keys())) {
+      const value = list.get(name);
+      if (value != null) add(name, value);
+    }
+    return record;
+  }
+  for (const name of Object.keys(headers as object))
+    add(name, (headers as Record<string, unknown>)[name]);
+  return record;
+}
+
+/**
+ * The firmware's fetch as the `request` service's transport. The firmware
+ * takes no signal (A1-A3), so `boundedFetch` drops an aborted request's late
+ * result; it has no redirect option (RQ2), so only `follow` is accepted; it
+ * sends a string body only. Its headers match names by case (H3) and its
+ * Response lacks most of the standard's members (RS4), so the response
+ * given is a small one of the standard's shape, its body read as text
+ * before it is given, within the deadline.
+ */
+async function firmwareFetch(
+  input: RequestInfo | URL,
+  init: RequestInit,
+): Promise<Response> {
+  // A firmware Request carries its address; a URL object is one.
+  const made =
+    typeof input === 'object' &&
+    typeof (input as { url?: unknown }).url === 'string';
+  const url = made ? (input as { url: string }).url : String(input);
+  if ((init.redirect ?? 'follow') !== 'follow')
+    throw new TypeError(
+      `The Roku firmware follows redirects; redirect "${init.redirect}" is not available`,
+    );
+  if (init.body != null && typeof init.body !== 'string')
+    throw new TypeError('The Roku firmware sends a string body only');
+  const scope = globalThis as unknown as {
+    fetch(request: unknown): Promise<FirmwareResponse>;
+    Request(url: string, init: FirmwareRequestInit): unknown;
+  };
+  // Only what the firmware's Request reads, and only what was given.
+  const sent: FirmwareRequestInit = {};
+  if (init.method) sent.method = init.method.toUpperCase();
+  if (init.headers) sent.headers = headerRecord(init.headers);
+  if (init.body != null) sent.body = init.body;
+  // A URL, or a firmware Request the call adds nothing to, is sent as is.
+  const raw = await (Object.keys(sent).length
+    ? scope.fetch(scope.Request(url, sent))
+    : scope.fetch(made ? input : url));
+  const body = await raw.text();
+  const headers = new Map<string, string>();
+  for (const name of raw.headers.keys()) {
+    const value = raw.headers.get(name);
+    if (value != null) headers.set(name.toLowerCase(), value);
+  }
+  const view = {
+    get: (name: string) => headers.get(name.toLowerCase()) ?? null,
+    has: (name: string) => headers.has(name.toLowerCase()),
+    forEach(each: (value: string, name: string, parent: unknown) => void) {
+      headers.forEach((value, name) => each(value, name, view));
+    },
+    keys: () => headers.keys(),
+    values: () => headers.values(),
+    entries: () => headers.entries(),
+    [Symbol.iterator]: () => headers.entries(),
+  };
+  let used = false;
+  const read = <T>(as: (text: string) => T): Promise<T> => {
+    if (used)
+      return Promise.reject(new TypeError('The body has already been read'));
+    used = true;
+    try {
+      return Promise.resolve(as(body));
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  };
+  return {
+    status: raw.status,
+    ok: raw.ok,
+    statusText: '',
+    url,
+    redirected: false,
+    type: 'basic',
+    headers: view,
+    get bodyUsed() {
+      return used;
+    },
+    text: () => read((text) => text),
+    json: () => read((text) => JSON.parse(text) as unknown),
+    arrayBuffer: () =>
+      read((text) => new TextEncoder().encode(text).buffer as ArrayBuffer),
+  } as unknown as Response;
 }
 interface RokuRuntime {
   getRuntimeSingletonSync<T>(name: string): T;
@@ -105,15 +224,126 @@ interface RokuRuntime {
 const roku = (): RokuRuntime =>
   (globalThis as unknown as { roku: RokuRuntime }).roku;
 
-/** Tells the firmware the app's first screen is on: a certification beacon. */
-export function signalLaunchComplete(): void {
+/** Sends one of the firmware's certification beacons. */
+function signal(name: Beacon): void {
   try {
-    roku()
-      .getRuntimeSingletonSync<SignalBeacon>('SignalBeacon')
-      .signal('AppLaunchComplete');
+    roku().getRuntimeSingletonSync<SignalBeacon>('SignalBeacon').signal(name);
   } catch (error) {
-    reportError('ROKU_BEACON AppLaunchComplete not sent', error);
+    reportError('ROKU_BEACON ' + name + ' not sent', error);
   }
+}
+
+/**
+ * When the launch is complete: when the scene has written its first frame
+ * (`first-frame`), or when the app calls `launchReady()` (`manual`).
+ */
+export type RokuLaunchMode = 'first-frame' | 'manual';
+
+/**
+ * The video layer's events as the anchor receives them, one write of its
+ * input field at a time (an array of events, or one); returns the
+ * unsubscribe.
+ */
+export type RokuVideoEvents = (
+  listener: (event: unknown) => void,
+) => () => void;
+
+/** The launch beacons of one app run. */
+export interface RokuLaunch {
+  /** The `launch` service's port. */
+  readonly port: LaunchPort;
+  /** The scene wrote its first frame: the launch is complete in `first-frame` mode. */
+  firstFrame(): void;
+  /**
+   * Completes the launch now, in either mode: the app could not start, and
+   * its error screen is the first screen.
+   */
+  complete(): void;
+}
+
+/**
+ * `AppLaunchComplete` once, and the dialog beacons before it. In `manual`
+ * mode it follows the video layer's state until the launch is complete, so
+ * that `ready({ after: 'playback' })` can wait for playback; nothing else
+ * listens or waits, and nothing does after the launch.
+ */
+export function createRokuLaunch(
+  mode: RokuLaunchMode = 'first-frame',
+  videoEvents?: RokuVideoEvents,
+): RokuLaunch {
+  let done = false;
+  let dialogOpen = false;
+  let playing = false;
+  let afterPlayback = false;
+  let unsubscribe: (() => void) | undefined;
+  const misuse = (message: string) => reportError('ROKU_LAUNCH', message);
+  // Any other value would leave no way to complete the launch.
+  if (mode !== 'first-frame' && mode !== 'manual') {
+    misuse(
+      `launch: ${String(mode)} is not 'first-frame' or 'manual'; the first frame completes the launch`,
+    );
+    mode = 'first-frame';
+  }
+  const complete = () => {
+    if (done) return;
+    done = true;
+    unsubscribe?.();
+    unsubscribe = undefined;
+    if (dialogOpen) {
+      // The firmware times a dialog from its start to its end: close it
+      // rather than leave the launch measured to a dialog that never ended.
+      misuse('the launch completed while a dialog was open; it is ended here');
+      dialogOpen = false;
+      signal('AppDialogComplete');
+    }
+    signal('AppLaunchComplete');
+  };
+  if (mode === 'manual' && videoEvents)
+    // components/SolidVideo.brs writes a JSON array of events per handler.
+    unsubscribe = videoEvents((events) => {
+      for (const event of Array.isArray(events) ? events : [events]) {
+        const { type, state } = (event ?? {}) as {
+          type?: unknown;
+          state?: unknown;
+        };
+        if (type !== 'state') continue;
+        playing = state === 'playing';
+        if (playing && afterPlayback) return complete();
+      }
+    });
+  return {
+    port: {
+      ready(options) {
+        // In first-frame mode the scene's first frame completes the launch.
+        if (mode !== 'manual' || done) return;
+        if (options?.after === 'playback' && !playing) afterPlayback = true;
+        else complete();
+      },
+      dialog(phase) {
+        if (phase !== 'start' && phase !== 'end')
+          return misuse(`dialog(${String(phase)}): the phase is start or end`);
+        if (done)
+          return misuse(
+            `dialog('${phase}') after the launch completed: dialog beacons mark a dialog before home` +
+              (mode === 'manual'
+                ? ''
+                : "; the first frame completed it (rokuHost({ launch: 'manual' }) lets the app complete it)"),
+          );
+        if ((phase === 'start') === dialogOpen)
+          return misuse(
+            phase === 'start'
+              ? "dialog('start') while a dialog is open"
+              : "dialog('end') with no dialog open",
+          );
+        dialogOpen = phase === 'start';
+        signal(dialogOpen ? 'AppDialogInitiate' : 'AppDialogComplete');
+      },
+    },
+    firstFrame() {
+      if (mode === 'first-frame') complete();
+    },
+    complete,
+  };
 }
 
 /** What `deviceInfo()` returns on Roku: the port's fields and the video mode. */
@@ -184,96 +414,6 @@ function unseal(hex: string): string {
   let utf8 = '';
   for (let i = 0; i < bytes.length; i++) utf8 += String.fromCharCode(bytes[i]!);
   return decodeURIComponent(escape(utf8));
-}
-
-/**
- * Headers as the plain record the firmware's `Request` takes (it throws on
- * pairs and its own `Headers` cannot be iterated: `fetch-spec-deviations.md`
- * H2, H8). Pairs that repeat a name are joined as `Headers` joins them.
- */
-function headerRecord(headers: unknown): Record<string, string> {
-  const record: Record<string, string> = {};
-  if (Array.isArray(headers)) {
-    for (const [name, value] of headers as [string, unknown][])
-      record[name] = Object.prototype.hasOwnProperty.call(record, name)
-        ? record[name] + ', ' + String(value)
-        : String(value);
-    return record;
-  }
-  const list = headers as {
-    keys?(): Iterable<string>;
-    get?(name: string): string | null | undefined;
-  };
-  if (typeof list.keys === 'function' && typeof list.get === 'function') {
-    // The firmware's `keys()` is an array, the standard's an iterator.
-    for (const name of Array.from(list.keys())) {
-      const value = list.get(name);
-      if (value != null) record[name] = value;
-    }
-    return record;
-  }
-  for (const name of Object.keys(headers as object))
-    record[name] = String((headers as Record<string, unknown>)[name]);
-  return record;
-}
-
-/**
- * The firmware's `fetch`, which takes no signal (RQ2): an abort or the
- * deadline rejects at once and the firmware's later answer is dropped (the
- * transfer itself runs to its end). Nothing is left listening once the
- * request settles.
- */
-function rokuFetch(
-  input: string | URL | { url: string },
-  given?: RokuRequestInit | null,
-): Promise<unknown> {
-  const init = given ?? {};
-  const { signal, timeoutMs } = init;
-  if (signal?.aborted) return Promise.reject(signal.reason);
-  return new Promise((resolve, reject) => {
-    // A firmware Request carries its address; a URL object is one.
-    const made =
-      typeof input === 'object' &&
-      typeof (input as { url?: unknown }).url === 'string';
-    const url = made ? (input as { url: string }).url : String(input);
-    const scope = globalThis as unknown as {
-      fetch(request: unknown): Promise<unknown>;
-      Request(url: string, init: FirmwareRequestInit): unknown;
-    };
-    // Only what the firmware's Request reads, and only what was given.
-    const request: FirmwareRequestInit = {};
-    if (init.method) request.method = init.method;
-    if (init.headers) request.headers = headerRecord(init.headers);
-    if (init.body !== undefined) request.body = init.body;
-    const answer = Object.keys(request).length
-      ? scope.fetch(scope.Request(url, request))
-      : scope.fetch(made ? input : url);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const settle = () => {
-      signal?.removeEventListener('abort', abort);
-      if (timer !== undefined) clearTimeout(timer);
-    };
-    const abort = () => {
-      settle();
-      reject(signal!.reason);
-    };
-    signal?.addEventListener('abort', abort);
-    if (Number.isFinite(timeoutMs))
-      timer = setTimeout(() => {
-        settle();
-        reject(new DOMException('The operation timed out', 'TimeoutError'));
-      }, timeoutMs);
-    answer.then(
-      (response) => {
-        settle();
-        resolve(response);
-      },
-      (error: unknown) => {
-        settle();
-        reject(error);
-      },
-    );
-  });
 }
 
 /**
@@ -393,6 +533,7 @@ export function rokuServices(
   namespace: string,
   keys: RokuKeySource,
   media: RokuMediaQuery = createRokuMediaQuery(),
+  launch: RokuLaunch = createRokuLaunch(),
 ): ProviderMap {
   const linkListeners = new Set<(link: string) => void>();
   const emitLink = (params: Params | undefined) => {
@@ -497,8 +638,7 @@ export function rokuServices(
         },
       };
     },
-    // The firmware's fetch takes one argument, a URL or a Request.
-    request: () => ({ fetch: rokuFetch as unknown as typeof fetch }),
+    request: () => ({ fetch: boundedFetch(firmwareFetch) }),
     keyEvents: () => ({
       target: () => keys as unknown as EventTarget,
     }),
@@ -507,6 +647,8 @@ export function rokuServices(
     mediaCapabilities: () => ({
       get: () => media.answers().then(rokuMediaCapabilities),
     }),
+    // The certification beacons: the launch's end and dialogs before it.
+    launch: launch.port,
   };
   // `mediaSession` is a port `src/sdk/media.ts` also declares. It is added
   // here rather than in the literal because this host build must not pull that

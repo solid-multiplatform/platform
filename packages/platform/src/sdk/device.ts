@@ -76,6 +76,13 @@ export interface SystemBarAppearance {
   color?: number;
   /** Hide the bar. The system shows it again for a moment on a swipe. */
   hidden?: boolean;
+  /**
+   * The navigation bar only: `false` removes the translucent scrim Android
+   * 10 and later draw behind three-button navigation to keep its buttons
+   * legible, so the scene shows through the bar as it does under the gesture
+   * handle. Ignored for the status bar and where there is no scrim.
+   */
+  scrim?: boolean;
 }
 
 export interface SystemBarStyle {
@@ -88,6 +95,12 @@ export interface SystemBarStyle {
 export interface SystemBarsPort {
   /** Apply the style; the returned function restores the previous one. */
   apply(style: SystemBarStyle): () => void;
+  /**
+   * Runs `change` (a restore, then usually an apply) as one update, so a bar
+   * the change shows and hides again is left as it is. A host whose bars
+   * animate on every show or hide (Android) provides it. Optional.
+   */
+  batch?(change: () => void): void;
 }
 
 /**
@@ -346,6 +359,7 @@ function mergeBars(styles: readonly SystemBarStyle[]): SystemBarStyle {
       if (from.content !== undefined) to.content = from.content;
       if (from.color !== undefined) to.color = from.color;
       if (from.hidden !== undefined) to.hidden = from.hidden;
+      if (from.scrim !== undefined) to.scrim = from.scrim;
     }
   return merged;
 }
@@ -370,12 +384,15 @@ export function applySystemBarStyle(style: SystemBarStyle): () => void {
   if (requests === undefined)
     barRequests.set(port, (requests = { styles: [] }));
   const { styles } = requests;
-  const sync = () => {
+  const update = () => {
     const restore = requests.restore;
     requests.restore = undefined;
     restore?.();
     if (styles.length > 0) requests.restore = port.apply(mergeBars(styles));
   };
+  // Restoring and applying again in one update: a bar both styles hide (a
+  // player's status bar as fullscreen ends) is never shown in between.
+  const sync = () => (port.batch ? port.batch(update) : update());
   // A copy: this call's own entry, whatever object the caller passed.
   const entry = { ...style };
   styles.push(entry);

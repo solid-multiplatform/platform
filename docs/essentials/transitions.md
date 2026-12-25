@@ -28,8 +28,8 @@ createEffect(
 />;
 ```
 
-- `true` uses the element's `animationSettings`, or the backend's defaults when
-  it has none.
+- `true` uses the element's `animationSettings`, or the platform's `standard`
+  motion token when it has none (see [Motion tokens](#motion-tokens)).
 - An object is the settings for that prop.
 - `transition={true}` animates every animatable prop.
 
@@ -49,30 +49,29 @@ const button = {
 
 ## Animation settings
 
-```ts
-import { Config } from '@solid-multiplatform/platform';
+Set `animationSettings` on one element to change its defaults:
 
-Config.animationSettings = {
-  duration: 250,
-  delay: 0,
-  easing: 'ease-in-out',
-};
+```tsx
+<view animationSettings={{ duration: 300, easing: 'ease-out' }} transition />
 ```
 
-Set `animationSettings` on one element to change its defaults.
+Without it, `transition: true` and `animate()` without settings use the
+platform's `standard` token. To change that for the whole app, see
+[Motion tokens](#motion-tokens).
 
 The settings mean the same on every target. Times are in ms.
 
-| Setting       | Meaning                                                                                                     |
-| ------------- | ----------------------------------------------------------------------------------------------------------- |
-| `duration`    | The length of one play.                                                                                     |
-| `delay`       | The wait before the first play, before every lap of a `loop`, and before the way back of `stopMethod`.      |
-| `easing`      | A name, a `cubic-bezier(x1, y1, x2, y2)` string, or a function from progress to eased progress.             |
-| `loop`        | Play again and again until `stop()`.                                                                        |
-| `repeat`      | How many times to play. `0` and `1` play once.                                                              |
-| `repeatDelay` | The wait between two plays of a `repeat`, at the value the play ended on. A `loop` does not use it.         |
-| `stopMethod`  | `'reverse'`: having reached the target, play back to the start and stop there. With `loop`, back and forth. |
-| `spring`      | Move as a spring does; see [Springs](#springs).                                                             |
+| Setting       | Meaning                                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------------------------ |
+| `duration`    | The length of one play.                                                                                      |
+| `delay`       | The wait before the first play, before every lap of a `loop`, and before the way back of `stopMethod`.       |
+| `easing`      | A name, a `cubic-bezier(x1, y1, x2, y2)` string, or a function from progress to eased progress.              |
+| `loop`        | Play again and again until `stop()`.                                                                         |
+| `repeat`      | How many times to play. `0` and `1` play once.                                                               |
+| `repeatDelay` | The wait between two plays of a `repeat`, at the value the play ended on. A `loop` does not use it.          |
+| `stopMethod`  | `'reverse'`: having reached the target, play back to the start and stop there. With `loop`, back and forth.  |
+| `spring`      | Move as a spring does; see [Springs](#springs).                                                              |
+| `role`        | What the run is for: `'ui'` (the default), `'scroll'` or `'gesture'`. See [Reduced motion](#reduced-motion). |
 
 The easing names are `linear`, `step-start`, `step-end`, and the CSS curves
 `ease`, `ease-in`, `ease-out`, `ease-in-out` and `ease-in-`, `ease-out-`,
@@ -111,7 +110,9 @@ A spring takes one of three forms. Times are in ms.
 | `{ stiffness, damping, mass }`  | The physics. A field left out takes the default spring's: stiffness `157.91`, damping `25.13`, mass `1`. |
 
 `spring: {}` is the default spring, SwiftUI's `.smooth`: `{ duration: 500,
-bounce: 0 }`. It does not go past its target. `{ duration: 500, bounce: 0.2 }`
+bounce: 0 }`. `SPRINGS` from `@solid-multiplatform/platform/motion` has
+SwiftUI's presets in this form: `SPRINGS.smooth`, `SPRINGS.snappy`
+(`bounce: 0.15`) and `SPRINGS.bouncy` (`bounce: 0.3`). It does not go past its target. `{ duration: 500, bounce: 0.2 }`
 goes about 1.5% past it, `{ duration: 500, bounce: 0.3 }` about 5%.
 
 A spring ends when the prop is within half a unit of its target (a
@@ -190,10 +191,59 @@ tile
 
 A `chain` call without settings reuses the settings of the one before it.
 
+## Motion tokens
+
+Every timing the framework uses comes from one table per platform family,
+`motion()` from `@solid-multiplatform/platform/motion`. Rows and columns
+scroll with `motion().scroll`, `transition: true` uses `motion().standard`,
+`KeepAlive` fades with `motion().fade`, and a `Marquee` scrolls
+`motion().marquee.cycles` times. Use the tokens in your own components too:
+
+```tsx
+import { motion } from '@solid-multiplatform/platform/motion';
+
+<view transition={{ alpha: motion().fade, scale: motion().standard }} />;
+```
+
+The family comes from the host: `apple` on iOS, `material` on Android
+phones, `tv` on Roku, Android TV, tvOS and the browser TVs (every TV timing is
+an eased curve Roku runs on its render thread), `desktop` on the web and the
+desktop runtime.
+
+| Token         | apple                      | material                            | tv                         | desktop                             |
+| ------------- | -------------------------- | ----------------------------------- | -------------------------- | ----------------------------------- |
+| `fade`        | 250 ms `ease`              | 200 ms `cubic-bezier(0.2, 0, 0, 1)` | 150 ms `ease-out-cubic`    | 150 ms `ease-out`                   |
+| `standard`    | spring `SPRINGS.smooth`    | 300 ms `cubic-bezier(0.2, 0, 0, 1)` | 200 ms `ease-out-cubic`    | 200 ms `cubic-bezier(0.2, 0, 0, 1)` |
+| `emphasized`  | spring `SPRINGS.snappy`    | 500 ms `cubic-bezier(0.2, 0, 0, 1)` | 300 ms `ease-in-out-cubic` | 300 ms `cubic-bezier(0.2, 0, 0, 1)` |
+| `scroll`      | 250 ms `ease-out-cubic`    | 250 ms `ease-out-cubic`             | 250 ms `ease-out-cubic`    | 200 ms `ease-out-cubic`             |
+| `release`     | spring `{ duration: 350 }` | spring `{ duration: 350 }`          | 350 ms `ease-out-cubic`    | spring `{ duration: 350 }`          |
+| `reducedFade` | 200 ms `ease-out`          | 0 (lands)                           | 150 ms `ease-out-cubic`    | 150 ms `ease-out`                   |
+| `marquee`     | 3 cycles, 1500 ms hold     | the same                            | the same                   | the same                            |
+
+`setMotion` changes them for the app. Call it before render:
+
+```ts
+import { setMotion } from '@solid-multiplatform/platform/motion';
+
+setMotion('tv'); // choose a family
+setMotion({ standard: { duration: 180, easing: 'ease-out' } }); // replace a token
+setMotion({ marquee: { cycles: 1 } }); // change part of the marquee token
+```
+
+A token you give replaces the family's token of that name; `scroll` and
+`release` keep their role. Calls add up.
+
+A held arrow scrolls a list in linear legs, one per auto-repeat, each a half
+longer than the time since the last repeat (at most the scroll token's
+duration), so a repeat that comes a little late finds the list still moving.
+A press that takes a moving list over goes on at the speed it had.
+
 ## Turning transitions off
 
-`Config.animationsEnabled = false` turns every transition off. Values change at
-once. It does not stop direct `animate` calls.
+`Config.animationsEnabled = false` turns every animation off: a `transition`
+writes its value at once and `animate()` puts its props on their targets at
+`start()`. Only runs that continue a gesture (`role: 'gesture'`, such as a
+fling) still run.
 
 To skip transitions while a page first renders:
 
@@ -214,10 +264,11 @@ its transition. An animation already running on that property continues.
 tile.setImmediate('alpha', 0.5);
 ```
 
-`withoutTransitions(fn)` does the same for every write `fn` makes, on any
-node, as UIKit's `performWithoutAnimation`. Screen-history restore uses it to
-put a returning screen's lists in place before their first frame. It covers
-only what `fn` does synchronously, and not direct `animate` calls.
+`withoutTransitions(fn)` does the same for every write and every `animate()`
+`fn` makes, on any node, whatever its role, as UIKit's
+`performWithoutAnimation`. Screen-history restore uses it to put a returning
+screen's lists in place before their first frame. It covers only what `fn`
+does synchronously.
 
 ```ts
 import { withoutTransitions } from '@solid-multiplatform/platform';
@@ -249,19 +300,39 @@ render thread: the renderer bakes its curve into SceneGraph keyframes.
 
 ## Reduced motion
 
-When the user has asked their device for less motion, nothing animates:
+When the user has asked their device for less motion, movement is replaced
+by fades, as Apple's Human Interface Guidelines ask, and motion that follows
+the user's own input keeps going:
 
-- A `transition` writes its value at once. `Config.animationsEnabled` reads as
-  `false` while the preference is on.
-- `animate()`, and so `chain()`, puts the props on their targets at `start()`.
-  The controller is already stopped, so `waitUntilStopped()` resolves and a
-  chain goes on.
-- An animation that ends where it began does not move: a `loop`, or
-  `stopMethod: 'reverse'`. `Marquee` does not scroll.
-- `FadeInOut` shows and hides without a fade.
+- Props that move (`x`, `y`, `width`, `height`, `scale`, `rotation`, `mount`,
+  `pivot`, `zIndex`, shader props) land at once. `alpha` and colours fade
+  with the `reducedFade` token. On Android phones that is 0, as the system's
+  "Remove animations" setting does: fades land too.
+- `animate()`, and so `chain()`, puts the moving props on their targets at
+  `start()` and fades the rest; with nothing to fade the controller is already
+  stopped, so `waitUntilStopped()` resolves and a chain goes on.
+- An animation that repeats does not play: a `loop` or `stopMethod: 'reverse'`
+  moves nothing, a `repeat` lands. `Marquee` does not scroll and shows its
+  text ellipsized.
+- Scrolling keeps animating: focus scrolling in rows, columns and grids, and
+  every run with `role: 'scroll'` (iOS and Android keep animated scrolling
+  under their settings too: a jump loses the user's place).
+- Runs with `role: 'gesture'` (a fling's momentum, a rubber band's return, a
+  sheet settling after a drag) run as they would.
 
 You do not check the preference yourself. `viewport().reducedMotion` tells you
-what it is, for a design that should change, not only stop.
+what it is, for a design that should change, not only stop. Give a run the
+role it has:
+
+```ts
+// The scroll position follows a button press: it should not jump.
+list.animate({ y: -target }, motion().scroll);
+// A fling continues the finger's motion.
+content.animate(
+  { y: end },
+  { duration: 900, easing: 'ease-out', role: 'gesture' },
+);
+```
 
 ## `onAnimation`
 
