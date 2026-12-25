@@ -535,6 +535,30 @@ v.describe('Tab: one key on the focus path', () => {
     v.expect(focusedId()).toBe('c');
   });
 
+  v.it('focus inside an item of a FocusGroup counts as on it', async () => {
+    const refs: Record<string, lng.ElementNode> = {};
+    app = await mountTestApp(() => (
+      <FocusGroup
+        width={800}
+        height={600}
+        items={() => [refs.first, refs.composite, refs.last]}
+      >
+        <view ref={(node) => (refs.last = node)} id="last" onEnter={() => {}} />
+        <view ref={(node) => (refs.composite = node)}>
+          <view id="part" autofocus />
+        </view>
+        <view
+          ref={(node) => (refs.first = node)}
+          id="first"
+          onEnter={() => {}}
+        />
+      </FocusGroup>
+    ));
+    v.expect(focusedId()).toBe('part');
+    await press('Tab');
+    v.expect(focusedId()).toBe('last');
+  });
+
   v.it(
     'outside a FocusGroup Tab follows the tree order and Shift+Tab goes back',
     async () => {
@@ -711,6 +735,45 @@ v.describe('keyboard semantics on a keyboard host', () => {
     await flush();
     v.expect(pressed).toHaveBeenCalledTimes(1);
   });
+
+  v.it(
+    "a click on a Button's label focuses the button: Tab and Space go on from it",
+    async () => {
+      const pressed = v.vi.fn();
+      const refs: Record<string, lng.ElementNode> = {};
+      app = await mountTestApp(() => (
+        <FocusGroup
+          width={800}
+          height={600}
+          items={() => [refs.a, refs.c, refs.b]}
+        >
+          {['a', 'b', 'c'].map((id, i) => (
+            <Button
+              id={id}
+              ref={(node: lng.ElementNode) => (refs[id] = node)}
+              y={i * 100}
+              width={200}
+              height={60}
+              onPress={() => pressed(id)}
+            >
+              {id}
+            </Button>
+          ))}
+        </FocusGroup>
+      ));
+      const label = refs.a!.children[0] as lng.ElementNode;
+      label.width = 20;
+      label.height = 20;
+      app.pointer.clickOn(label);
+      await flush();
+      v.expect(focused()).toBe(refs.a);
+      v.expect(pressed.mock.calls).toEqual([['a']]);
+      await press(' ');
+      v.expect(pressed.mock.calls).toEqual([['a'], ['a']]);
+      await press('Tab');
+      v.expect(focused()).toBe(refs.c);
+    },
+  );
 
   v.it(
     'Space toggles a Checkbox; a handled Space presses nothing',

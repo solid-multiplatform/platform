@@ -268,9 +268,12 @@ function stateOwner(node: ElementNode): ElementNode {
 /**
  * Activates `node` the way a remote's OK key does: focuses it, then presses
  * Enter on the focus path (`onEnter`). Nothing is pressed when focus could
- * not go there, as with a node outside a modal's focus trap.
+ * not go there, as with a node outside a modal's focus trap. A part that only
+ * draws its control's states (a button's label) leaves focus to the control.
  */
 export function activateNode(node: ElementNode): void {
+  while (!node.onEnter && !node.onFocus && node.parent?.forwardStates)
+    node = node.parent;
   node.setFocus();
   // setFocus applies in the post-mutation microtask queued before this one.
   queueMicrotask(() => {

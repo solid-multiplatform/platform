@@ -69,7 +69,7 @@ export interface FocusTraversalOptions {
 export interface FocusTraversal {
   /** Focusable elements currently in the group, in Tab order. */
   items(): ElementNode[];
-  /** Index of the active element, or -1 when focus is outside the group. */
+  /** Index of the item focus is on or in, or -1 when it is outside the group. */
   activeIndex(): number;
   /**
    * The item `delta` positions from `from` (the active element by default),
@@ -107,15 +107,22 @@ export function createFocusTraversal(
 ): FocusTraversal {
   const items = () =>
     source().filter((item): item is ElementNode => !!item && !leftScene(item));
-  const activeIndex = () => {
-    const active = activeElement();
-    return active ? items().indexOf(active) : -1;
+  // Focus inside an item counts as being on it.
+  const indexOnPath = (available: ElementNode[]) => {
+    const path = focusPath();
+    for (let i = 0; i < path.length; i++) {
+      const index = available.indexOf(path[i]!);
+      if (index !== -1) return index;
+    }
+    return -1;
   };
+  const activeIndex = () => indexOnPath(items());
 
-  const target = (delta: number, from = activeElement()) => {
+  const target = (delta: number, from?: ElementNode) => {
     const available = items();
     if (!available.length || !delta) return undefined;
-    const current = from ? available.indexOf(from) : -1;
+    const current =
+      from === undefined ? indexOnPath(available) : available.indexOf(from);
     let next: number;
     if (current < 0) {
       next = delta > 0 ? 0 : available.length - 1;
