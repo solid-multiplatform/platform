@@ -268,8 +268,8 @@ export class GlContext {
   }
 
   /**
-   * Allocate `w` x `h` RGBA texels in `texture`, with no pixels: WebGL
-   * zero-fills them, so an atlas page starts transparent.
+   * Allocate `w` x `h` texels of `format` in `texture`, with no pixels:
+   * WebGL zero-fills them, so an atlas page starts transparent.
    */
   texStorage(
     texture: WebGLTexture,
