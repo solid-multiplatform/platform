@@ -33,7 +33,7 @@ import { createKeySource, type RokuKeyRepeat } from './keys';
 import { createNativeTextEntry } from './native-text-entry';
 import { reportError } from './report';
 import { createRokuMotionHost } from './native-motion';
-import { rokuSemantics, type RokuSemantics } from './semantics';
+import { rokuSemantics } from './semantics';
 import {
   createRokuLaunch,
   createRokuMediaQuery,
@@ -167,7 +167,12 @@ export function createAnchor(
       };
       let stop: Disposer | undefined;
       let removeServices: (() => void) | undefined;
-      let semantics: RokuSemantics | undefined;
+      // Audio Guide speaks the focused control when the user has it on as
+      // the app starts; off, there is no sink and the scene keeps no
+      // semantics. Asked here, before the key handler below is made: with a
+      // sink, the firmware's own reading of that focused node (every label
+      // in the app) is muted.
+      const semantics = rokuSemantics();
       // Whether the app's first screen is up (the error screen counts), so a
       // later failure is reported, not drawn over the app.
       let launched = false;
@@ -237,10 +242,6 @@ export function createAnchor(
           loadService('lifecycle').catch((error: unknown) =>
             reportError('ROKU_LIFECYCLE unavailable', error),
           );
-        // Audio Guide speaks the focused control when the user has it on as
-        // the app starts; off, there is no sink and the scene keeps no
-        // semantics.
-        semantics = rokuSemantics();
         let scene: SceneGraphRenderer | undefined;
         try {
           // The SDK renders this component in its own `ErrorBoundary`, which
@@ -314,6 +315,9 @@ export function createAnchor(
         <KeyHandler
           handleAllKeys
           gainFocus
+          // The host's sink says what is focused in the app; the firmware's
+          // default reading of this node would read all of it again.
+          muteAudioGuide={semantics !== undefined}
           // Focus moved elsewhere in SceneGraph: a key that is down now
           // releases there. (A dialog on `scene.dialog` leaves this node in
           // the focus chain; the keyboard dialog releases keys as it opens.)

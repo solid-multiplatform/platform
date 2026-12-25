@@ -9,7 +9,8 @@
  * core keeps no semantics and nothing is registered with the firmware.
  * Turning it on while the app runs takes effect at the next launch. Turning
  * it off silences the sink (TextToSpeech's `Enabled` event); on again, it
- * speaks again.
+ * speaks again. While there is a sink, the anchor sets `muteAudioGuide` on
+ * its focused node, so the firmware does not also read the app's labels.
  */
 import type {
   Semantics,
@@ -135,8 +136,15 @@ export function rokuSemantics(): RokuSemantics | undefined {
   tts.setEventHandler((event) => {
     if (event?.subtype === ENABLED) on = tts.isEnabled();
   });
+  // Called from core's semantics flush: a firmware failure is reported here
+  // rather than thrown into it, where it would stop the flush half-way.
   const say = (text: string, flush: boolean) => {
-    if (on && text !== '') guide.say(text, flush, false);
+    if (!on || text === '') return;
+    try {
+      guide.say(text, flush, false);
+    } catch (error) {
+      reportError('ROKU_A11Y AudioGuide.say failed', error);
+    }
   };
   /** The item the scene's focus is on. */
   let focused: SemanticsHandle | undefined;

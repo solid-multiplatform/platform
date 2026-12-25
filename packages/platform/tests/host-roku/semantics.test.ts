@@ -350,6 +350,47 @@ v.describe('what is spoken', () => {
     },
   );
 
+  v.test(
+    'a held arrow: each move says the new control and flushes the last, nothing queues',
+    () => {
+      const sink = rokuSemantics()!;
+      const items = Array.from({ length: 50 }, (_, i) =>
+        sink.register(item({ label: `Episode ${i + 1}` })),
+      );
+      for (const handle of items) handle.focus!();
+      v.expect(said).toHaveLength(50);
+      v.expect(said.every(([, flush]) => flush)).toBe(true);
+      v.expect(said.at(-1)).toEqual(['Episode 50, button', true, false]);
+    },
+  );
+
+  v.test('an AudioGuide.say that throws is reported, not thrown', () => {
+    let refuse = true;
+    vi.stubGlobal('roku', {
+      TextToSpeechHostFunc: () => ({
+        isEnabled: () => true,
+        setEventHandler() {},
+      }),
+      AudioGuideHostFunc: () => ({
+        say(text: string, flush: boolean, dontRepeat: boolean) {
+          if (refuse) throw new Error('not on this thread');
+          said.push([text, flush, dontRepeat]);
+          return said.length;
+        },
+      }),
+    });
+    const sink = rokuSemantics()!;
+    const play = sink.register(item({ label: 'Play' }));
+    v.expect(() => play.focus!()).not.toThrow();
+    v.expect(reported).toHaveLength(1);
+    v.expect(reported[0]).toMatch(
+      /^ROKU_A11Y AudioGuide\.say failed .*not on this thread/,
+    );
+    refuse = false;
+    play.focus!();
+    v.expect(said).toEqual([['Play, button', true, false]]);
+  });
+
   v.test('nothing is said after the sink is disposed', () => {
     const sink = rokuSemantics()!;
     const play = sink.register(item({ label: 'Play' }));
