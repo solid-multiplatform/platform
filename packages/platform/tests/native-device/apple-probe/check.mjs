@@ -48,6 +48,14 @@ const refused = (process.env.SOLID_SIMCTL_UNSUPPORTED ?? '')
   .filter(Boolean);
 const failures = [];
 const warn = (message) => console.log('::warning::' + target + ': ' + message);
+/**
+ * Whether the simulator's model (`SIMULATOR_DEVICE_NAME`) has the Dynamic
+ * Island: iPhone 14 Pro and Pro Max, every iPhone 15, 16 (not 16e) and later.
+ */
+const dynamicIsland = (name) =>
+  /^iPhone (14 Pro( Max)?|(1[5-9]|[2-9]\d)( Plus| Pro| Pro Max)?|Air)$/.test(
+    name ?? '',
+  );
 const installed = (name) => results.installed?.includes(name) === true;
 const passed = (name) =>
   typeof results[name] === 'string' && !results[name].startsWith('fail');
@@ -171,6 +179,107 @@ if (tv) {
     );
   else if (!['top', 'right', 'bottom', 'left'].every((edge) => area[edge] > 0))
     failures.push('no overscan safe area on tvOS: ' + JSON.stringify(area));
+}
+
+// An iPhone draws under its status bar and home indicator: the host reports
+// both, in points, as the scene reads them (services-probe.ts `insets`).
+if (!tv) {
+  const kinds = results.insets;
+  const safe = kinds?.safeArea;
+  const name = results.device?.name;
+  if (!kinds || !safe)
+    failures.push('no insets recorded on the phone: ' + results.insetsCheck);
+  else {
+    if (!(kinds.statusBars?.top > 0))
+      failures.push(
+        'statusBars.top is ' +
+          kinds.statusBars?.top +
+          ' with the status bar shown: ' +
+          JSON.stringify(kinds.statusBars),
+      );
+    const island = dynamicIsland(name);
+    if (island) {
+      // The status bar and the island above the content (59 to 62 points),
+      // the home indicator below it (34).
+      if (!(safe.top >= 47 && safe.bottom === 34))
+        failures.push(
+          'safe area on ' +
+            name +
+            ' (Dynamic Island) is ' +
+            JSON.stringify(safe) +
+            ': expected top >= 47 and bottom 34',
+        );
+      // Landscape puts the sensor housing on a side: UIKit keeps both clear.
+      const turned = results.landscapeInsets?.safeArea;
+      if (!turned)
+        warn(
+          'landscape safe area UNVERIFIED: the orientation check did not record it',
+        );
+      else if (!(turned.left > 0 && turned.right > 0))
+        failures.push(
+          'safe area on ' +
+            name +
+            ' in landscape is ' +
+            JSON.stringify(turned) +
+            ': expected left and right > 0',
+        );
+    } else {
+      if (!(safe.top >= kinds.statusBars?.top))
+        failures.push(
+          'safe area top ' + safe.top + ' is less than the status bar',
+        );
+      warn(
+        'Dynamic Island safe area UNVERIFIED: ' +
+          (name ?? 'an unknown model') +
+          ' has none',
+      );
+    }
+  }
+
+  // A field raises the software keyboard (the editor host TextField uses),
+  // with UIKit's animation; dismissKeyboard() takes it down. A simulator
+  // that forwards the Mac's keyboard shows none: the workflow disconnects
+  // it (`defaults write com.apple.iphonesimulator ConnectHardwareKeyboard
+  // -bool false` before boot).
+  const trip = results.keyboardTrip;
+  if (!trip)
+    failures.push('no keyboard round trip recorded: ' + results.keyboard);
+  // The probe's own check threw (no editor, a dispose that failed): never
+  // excused by a hardware keyboard.
+  else if (!passed('keyboard'))
+    failures.push('keyboard round trip failed: ' + results.keyboard);
+  else if (!(trip.height > 0)) {
+    if (trip.hardwareKeyboard === true)
+      warn(
+        'keyboard UNVERIFIED: the simulator has a hardware keyboard connected, so no software keyboard rose',
+      );
+    else
+      failures.push(
+        'keyboard().height ' +
+          trip.height +
+          ' after a field took focus: ' +
+          results.keyboard,
+      );
+  } else {
+    if (!(trip.duration > 0))
+      failures.push(
+        'keyboard() rose ' +
+          trip.height +
+          ' with no animation: ' +
+          results.keyboard,
+      );
+    if (trip.afterDismiss !== 0)
+      failures.push(
+        'keyboard().height ' +
+          trip.afterDismiss +
+          ' after dismissKeyboard(): ' +
+          results.keyboard,
+      );
+    if (!(trip.blurred > 0))
+      failures.push(
+        'dismissKeyboard() did not end the edit: ' + results.keyboard,
+      );
+  }
 }
 
 // These need the simulator to act on request from outside the app (switch

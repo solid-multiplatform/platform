@@ -3,14 +3,15 @@
 // service is made when an app first uses it.
 //
 // Provided: clipboard, openExternal, deviceInfo, battery, memory, keepAwake,
-// colorScheme, locale, keyEvents, lifecycle, settings, fileSystem,
-// filePicker, download, request, links (the link the app was opened with),
+// colorScheme, preferences (reduced motion), locale, keyEvents, lifecycle,
+// settings, fileSystem, filePicker, download, request, links (the link the
+// app was opened with),
 // notifications where the session bus has a notification service,
 // connectivity where NetworkManager is on the system bus, and secureStorage
 // where the session bus has a Secret Service.
 //
 // Not provided, so `unavailable`: share, haptics, orientation, systemBars,
-// appReview, push, jobs.
+// appReview, push, jobs, speech.
 //
 // Three things are asked when these are installed, because whether those
 // services are there at all depends on the answers: whether the session bus
@@ -41,6 +42,7 @@ import {
 import { download, filePicker, fileSystem } from './files.js';
 import { links } from './links.js';
 import { notifications, notificationsAvailable } from './notifications.js';
+import { preferences } from './preferences.js';
 import { desktopFetch } from './request.js';
 import { secureStorage, secureStorageAvailable } from './secrets.js';
 import { settings } from './storage.js';
@@ -81,6 +83,8 @@ export function desktopServices(app: DesktopApp): ProviderMap {
           clipboard,
           keepAwake,
           colorScheme,
+          // The host reads the motion setting for the window.
+          preferences,
           lifecycle,
           filePicker,
           download,

@@ -61,6 +61,8 @@ const SERVICES = {
   jobs: {},
   locale: {},
   colorScheme: {},
+  preferences: {},
+  speech: {},
   keyEvents: {},
   biometrics: {
     phone: true,

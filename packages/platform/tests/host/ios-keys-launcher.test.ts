@@ -57,9 +57,6 @@ vi.mock('../../hosts/nativescript/touch.mjs', () => ({
 vi.mock('../../hosts/apple/platform.ts', () => ({
   bindAppleCanvas: () => () => {},
 }));
-vi.mock('../../hosts/nativescript/providers/apple/accessibility.ts', () => ({
-  bindAppleTextPreferences: () => () => {},
-}));
 vi.mock('../../hosts/ios/system-bars.mjs', () => ({
   createPhoneRoot: () => ({}),
   phoneSystemBars: () => ({ apply: () => () => {} }),
@@ -83,7 +80,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('feeds the keyboard to the bridge, Escape to the dispatcher and keyEvents to shortcuts, until the app stops', () => {
+it('feeds the keyboard to the bridge and keyEvents to shortcuts, until the app stops', () => {
   vi.stubGlobal('UIApplication', {
     sharedApplication: { delegate: { respondsToSelector: () => true } },
   });
@@ -100,20 +97,16 @@ it('feeds the keyboard to the bridge, Escape to the dispatcher and keyEvents to 
   expect(peekService('keyEvents')?.target()).toBe(bridge);
   expect(peekService('keyEvents')?.primaryModifier?.()).toBe('meta');
 
-  // Escape is Back, once per press, and consumed; a later listener (the
-  // app's focus manager) never sees it.
+  // Escape and Backspace are the keyboard's own keys: they reach the bridge's
+  // listeners (the app's focus manager) and are not Back.
   const later = vi.fn();
   bridge!.addEventListener('keydown', later);
-  expect(bridge!.tap('Escape')).toBe(false);
-  expect(back!.handle).toHaveBeenCalledTimes(1);
-  expect(later).not.toHaveBeenCalled();
-  // On iOS Backspace is a text key, not Back.
+  expect(bridge!.tap('Escape')).toBe(true);
   expect(bridge!.tap('Backspace')).toBe(true);
-  expect(back!.handle).toHaveBeenCalledTimes(1);
+  expect(later).toHaveBeenCalledTimes(2);
+  expect(back!.handle).not.toHaveBeenCalled();
 
   stop();
   expect(device.keys[0]!.unbound).toBe(true);
   expect(peekService('keyEvents')).toBeUndefined();
-  expect(bridge!.tap('Escape')).toBe(true);
-  expect(back!.handle).toHaveBeenCalledTimes(1);
 });

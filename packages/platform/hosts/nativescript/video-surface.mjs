@@ -31,6 +31,50 @@ function showScene(canvas, shown) {
   else canvas.visibility = shown ? 'visible' : 'hidden';
 }
 
+/** The SurfaceView an engine put in `view`, or `view` itself. */
+function surfaceViewIn(view) {
+  if (view instanceof android.view.SurfaceView) return view;
+  for (let i = 0; i < (view.getChildCount?.() ?? 0); i++) {
+    const found = surfaceViewIn(view.getChildAt(i));
+    if (found) return found;
+  }
+}
+
+/**
+ * Cuts a SurfaceView in `clip` off at its edges. Android draws the surface
+ * of a SurfaceView whole, under the window: no parent's bounds clip it, and
+ * where the scene draws nothing beside the clip the rest of the video would
+ * show. The compositor's crop cuts it, from Android 13 on; there is no
+ * public call for it before. Set when the clip lays out (its own box, or
+ * anything in it) and when the surface is made or resized, which resets it.
+ */
+function cropSurface(clip) {
+  if (!(clip.android && android.os.Build.VERSION.SDK_INT >= 33)) return;
+  let surface;
+  const crop = () => {
+    if (!surface?.isAttachedToWindow()) {
+      surface = surfaceViewIn(clip.android);
+      surface?.getHolder().addCallback(holder);
+    }
+    const control = surface?.getSurfaceControl();
+    const window = surface?.getRootSurfaceControl();
+    const seen = new android.graphics.Rect();
+    // In the view's own pixels, which are the surface's.
+    if (control?.isValid() && window && surface.getLocalVisibleRect(seen))
+      window.applyTransactionOnDraw(
+        new android.view.SurfaceControl.Transaction().setCrop(control, seen),
+      );
+  };
+  const holder = new android.view.SurfaceHolder.Callback({
+    surfaceCreated() {},
+    surfaceChanged: crop,
+    surfaceDestroyed() {},
+  });
+  clip.android.addOnLayoutChangeListener(
+    new android.view.View.OnLayoutChangeListener({ onLayoutChange: crop }),
+  );
+}
+
 export function nativeVideoSurface(root, canvas) {
   let prepared = false;
   // Surfaces created and not released. The scene's layer lets video through
@@ -63,6 +107,7 @@ export function nativeVideoSurface(root, canvas) {
       clip.addChild(container);
       // First child: under the canvas and under anything placed earlier.
       root.insertChild(clip, 0);
+      cropSurface(clip);
       let released = false;
       let placed;
       let alone = false;

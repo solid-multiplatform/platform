@@ -36,11 +36,13 @@ function idxInArray(idx: number, arr: readonly unknown[]): boolean {
 }
 
 /**
- * Whether navigation passes over a child. `skipFocus` decides when it is set.
+ * Whether navigation passes over a child: always one whose exit is running,
+ * else `skipFocus` decides when it is set.
  * Otherwise a text is a label, not a focus stop, unless it takes focus the way
  * a pointer target does: `onEnter`, `onFocus` or a focus-state style.
  */
 function skipsFocus(child: lng.ElementNode['children'][number]): boolean {
+  if ((child as lng.ElementNode)._leaving) return true;
   const skip = child.skipFocus as boolean | undefined;
   if (skip !== undefined || child._type === lng.NodeType.Element) {
     return !!skip;
@@ -137,7 +139,12 @@ export const navigableForwardFocus: lng.ForwardFocusHandler = function () {
     }
   }
 
-  selected = findFirstFocusableChildIdx(navigable, selected);
+  const from = selected;
+  selected = findFirstFocusableChildIdx(navigable, from);
+  // None from there on (the selected child is the last one and is leaving):
+  // the nearest one before it.
+  if (selected === -1 && from > 0)
+    selected = findFirstFocusableChildIdx(navigable, from - 1, -1);
   // update selected as firstfocusable maybe different if first element has skipFocus
   navigable.selected = selected;
   return selectChild(navigable, selected);
@@ -263,6 +270,19 @@ export function applyNavigationTransition(
   el.transition = applied as lng.ElementNode['transition'];
 }
 
+/**
+ * One arrow step. Focus is on the list itself, in none of its items, where the
+ * focused one left it on a pointer-first host: forward is then the item that
+ * took its place, not the one after.
+ */
+function step(el: lngp.NavigableElement, delta: 1 | -1): boolean {
+  if (delta === 1 && s.untrack(lng.activeElement) === el) {
+    const index = findFirstFocusableChildIdx(el, el.selected);
+    if (index !== -1) return selectChild(el, index);
+  }
+  return moveSelection(el, delta);
+}
+
 export function handleNavigation(
   direction: 'up' | 'right' | 'down' | 'left',
 ): lng.KeyHandler {
@@ -280,10 +300,7 @@ export function handleNavigation(
       e !== undefined && e.repeat === true,
     );
 
-    return moveSelection(
-      el,
-      direction === 'up' || direction === 'left' ? -1 : 1,
-    );
+    return step(el, direction === 'up' || direction === 'left' ? -1 : 1);
   };
 }
 
@@ -343,7 +360,7 @@ export const navigableHandleNavigation: lng.KeyHandler = function (
   mappedEvent,
 ) {
   const arrow = arrowOf(e, mappedEvent);
-  return moveSelection(
+  return step(
     this as lngp.NavigableElement,
     arrow === 'Up' || arrow === 'Left' ? -1 : 1,
   );

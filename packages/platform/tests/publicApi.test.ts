@@ -31,7 +31,7 @@ import * as scroll from '../src/sdk/scroll.js';
 const names = (mod: object) => Object.keys(mod).sort();
 
 v.describe('Exports: runtime export names of every entry point', () => {
-  v.test('@solid-multiplatform/platform (src/index.ts): 319 names', () => {
+  v.test('@solid-multiplatform/platform (src/index.ts): 321 names', () => {
     v.expect(names(main)).toEqual([
       'Config',
       'DOMNode',
@@ -292,6 +292,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'setActiveElementCore',
       'setAppVersion',
       'setApplicationMenu',
+      'setBoldText',
       'setCapabilities',
       'setColorScheme',
       'setCrashReporter',
@@ -328,6 +329,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'unregisterServiceWorkers',
       'updateSource',
       'use',
+      'useBoldText',
       'useBreakpoint',
       'useCapabilities',
       'useColorScheme',
@@ -884,6 +886,7 @@ v.describe('package.json exports', () => {
       './device',
       './i18n',
       './a11y',
+      './preferences',
       './list',
       './crash',
       './responsive',

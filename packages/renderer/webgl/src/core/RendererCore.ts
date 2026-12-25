@@ -54,6 +54,7 @@ import type { ShaderNode } from './shaders/ShaderNode.js';
 import type { ShaderType } from './shaders/ShaderType.js';
 import { viewportGlsl } from './shaders/glsl.js';
 import { FontRegistry } from './text/FontRegistry.js';
+import { GlyphFallback } from './text/GlyphFallback.js';
 import { TextNodes } from './text/TextNodes.js';
 import { TextEmitter } from './text/TextEmitter.js';
 import type { TextBaselineMode } from './text/TextLayout.js';
@@ -198,6 +199,14 @@ export class RendererCore
    */
   readonly fonts: FontRegistry;
   /**
+   * Glyphs the fonts' atlases lack, drawn from a system font. Headless it
+   * has no platform, so the fallback glyph stands in; the Renderer gives
+   * it the platform and the GL backend.
+   *
+   * @hidden
+   */
+  readonly glyphs: GlyphFallback;
+  /**
    * The scene pass's text hook, the font wait lists and the layout cache.
    *
    * @hidden
@@ -336,6 +345,9 @@ export class RendererCore
     this.hooks.perOpMatch = (id, opNode) => shaders.perOpMatch(id, opNode);
     const fonts = new FontRegistry(textures);
     this.fonts = fonts;
+    const glyphs = new GlyphFallback(textures);
+    this.glyphs = glyphs;
+    fonts.glyphs = glyphs;
     this.textEvents = new FrameEvents();
     const textNodes = new TextNodes(
       this.nodes,
@@ -345,6 +357,7 @@ export class RendererCore
       resolved.textLayoutCacheSize,
       resolved.textBaselineMode,
       resolved.idleTextLayouts,
+      glyphs,
     );
     this.textNodes = textNodes;
     this.hooks.layoutText = (id) => textNodes.layoutText(id);
@@ -537,6 +550,7 @@ export class RendererCore
         this.textures.decodeToSize === true
           ? IMAGE_CAPABILITIES_BOX
           : IMAGE_CAPABILITIES,
+      textFallback: this.glyphs.available(),
     };
   }
 
@@ -691,6 +705,8 @@ export class RendererCore
       this.flushes === 0
     );
     this.updateIterations = iterations;
+    // Text with a glyph still to draw is marked for the next frame.
+    this.textNodes.endFrame();
     // Cleared only here, when nothing is outstanding: an update that throws
     // never gets here and leaves the flag raised.
     if (

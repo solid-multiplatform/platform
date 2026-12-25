@@ -35,6 +35,7 @@ const emulateMedia: BrowserCommand<
     options: {
       colorScheme?: 'light' | 'dark' | null;
       reducedMotion?: 'reduce' | 'no-preference' | null;
+      contrast?: 'more' | 'no-preference' | null;
     },
   ]
 > = (context, options) => context.page.emulateMedia(options);
@@ -89,6 +90,7 @@ declare module 'vitest/browser' {
     emulateMedia(options: {
       colorScheme?: 'light' | 'dark' | null;
       reducedMotion?: 'reduce' | 'no-preference' | null;
+      contrast?: 'more' | 'no-preference' | null;
     }): Promise<void>;
     grantPermissions(names: string[]): Promise<boolean>;
     clearPermissions(): Promise<void>;

@@ -12,7 +12,6 @@ import { lightBarGlyphs } from './bar-glyphs.mjs';
 import { Application, Utils } from '@nativescript/core';
 import { installServices } from '@solid-multiplatform/platform/services';
 import { androidServices } from '../nativescript/providers/android/manifest.ts';
-import { bindAndroidTextScale } from '../nativescript/providers/android/text-scale.ts';
 
 // A layout under the canvas for a playback engine, made on first use.
 const videoSurface = (root, canvas) => () =>
@@ -49,9 +48,6 @@ export function runAndroid(loadApp, options = {}) {
         videoSurface: videoSurface(root, canvas),
       });
       Utils.android.setDarkModeHandler({ handler: lightBarGlyphs });
-      // The system font size: useTextScale, in place (the activity handles
-      // fontScale changes itself).
-      const stopTextScale = bindAndroidTextScale(Application.android);
       const viewport = bindMobileViewport(root, 'android');
       const touch = bindSceneTouch(canvas, 'android');
       // A keyboard, D-pad or gamepad: the TV's key path. Back stays with
@@ -62,7 +58,6 @@ export function runAndroid(loadApp, options = {}) {
       return {
         input: touch.input,
         dispose() {
-          stopTextScale();
           stopBack();
           unbindKeys();
           touch.dispose();

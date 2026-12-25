@@ -2,9 +2,7 @@ import { Application } from '@nativescript/core';
 import { Canvas } from '@nativescript/canvas';
 import { createPhoneRoot, phoneSystemBars } from './system-bars.mjs';
 import { installServices } from '@solid-multiplatform/platform/services';
-import { bindBackKey } from '@solid-multiplatform/platform/shortcuts';
 import { appleServices } from '../nativescript/providers/apple/manifest.ts';
-import { bindAppleTextPreferences } from '../nativescript/providers/apple/accessibility.ts';
 import { liveDelegateHook } from '../apple/delegate.mjs';
 import { captureAppleLinks } from '../apple/links.mjs';
 import { captureAppleOrientation } from '../apple/orientation.mjs';
@@ -53,8 +51,6 @@ export function runIOS(loadApp, options = {}) {
             m.nativeVideoSurface(root, canvas),
           ),
       });
-      // Dynamic Type and Increase Contrast: useTextScale, useHighContrast.
-      const stopText = bindAppleTextPreferences();
       // Dark for the native controls this view hosts over the black render
       // surface, and only for them: nothing may read this view's traits for
       // the system's scheme, which the colorScheme service reports from the
@@ -65,20 +61,16 @@ export function runIOS(loadApp, options = {}) {
       const touch = bindSceneTouch(canvas, 'ios');
       const stopBack = bindIOSEdgeBack(root.ios, back);
       // A hardware keyboard: the scene controller hands its presses to the
-      // bridge. Escape is Back, through the dispatcher and never as a key
-      // (bound before the app's focus manager listens). Tab moves focus
-      // through the scene pointer `startApp` connects to `input`.
-      const stopBackKey = bindBackKey(bridge, back);
+      // bridge, where the app's focus manager listens. Escape is a key there
+      // (it closes a dialog), not Back.
       const stopKeys = bindIOSKeys(root.viewController, bridge);
       return {
         input: touch.input,
         dispose() {
           stopKeys();
-          stopBackKey();
           stopBack();
           touch.dispose();
           viewport.dispose();
-          stopText();
           removeServices();
           unbindPlatform();
         },

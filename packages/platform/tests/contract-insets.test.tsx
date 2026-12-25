@@ -15,7 +15,7 @@ import {
   windowSize,
 } from '@solid-multiplatform/platform';
 import { Modal, SafeArea } from '@solid-multiplatform/platform/primitives';
-import { Screen } from '@solid-multiplatform/platform/app';
+import { Screen, Spacer } from '@solid-multiplatform/platform/app';
 import { setCapabilities } from '../src/sdk/capabilities.js';
 import { breakpoint, layoutMargin } from '../src/sdk/responsive.js';
 import type { Insets } from '../src/sdk/viewport.js';
@@ -431,6 +431,63 @@ v.describe('consumption', () => {
     updateViewport({ ...phone, safeArea: edges(0, 44, 21, 44) });
     v.expect(area()).toEqual(edges(0, 22, 10.5, 22));
   });
+
+  v.it(
+    "the docs' tab bar runs under the home indicator and the cutout, and only its tabs clear them",
+    async () => {
+      // docs/essentials/insets.md, "Applying an inset once".
+      let bar!: lng.ElementNode;
+      let tabs!: lng.ElementNode;
+      function TabBar() {
+        const { safeArea } = useInsets();
+        return (
+          <SafeArea
+            ref={bar}
+            edges={['left', 'right', 'bottom']}
+            width={windowSize().width}
+            height={49 + safeArea().bottom}
+            style={{ color: 0x101826ff }}
+          >
+            <view ref={tabs} width={100} height={49} />
+          </SafeArea>
+        );
+      }
+      for (const [input, x, inner] of [
+        [phone, 0, 390],
+        [
+          {
+            ...phone,
+            width: 844,
+            height: 390,
+            safeArea: edges(0, 59, 21, 59),
+          },
+          59,
+          844 - 118,
+        ],
+      ] as const) {
+        updateViewport(input);
+        await mount(() => (
+          <Screen safeAreaEdges={['top']} padding={0}>
+            <view width={windowSize().width} height={200} />
+            <Spacer />
+            <TabBar />
+          </Screen>
+        ));
+        const { width, height, safeArea } = input;
+        // The colour from edge to edge, down to the window's bottom.
+        v.expect([bar.lng.absX, bar.width]).toEqual([0, width]);
+        v.expect(bar.lng.absY + bar.height).toBe(height);
+        // The tabs above the home indicator, clear of the sides.
+        v.expect([tabs.lng.absX, tabs.lng.absY]).toEqual([
+          x,
+          height - safeArea.bottom - 49,
+        ]);
+        v.expect(tabs.parent!.width).toBe(inner);
+        dispose!();
+        dispose = undefined;
+      }
+    },
+  );
 });
 
 v.describe('platform margins and the TV overscan floor', () => {

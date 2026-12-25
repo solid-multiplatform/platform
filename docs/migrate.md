@@ -199,8 +199,13 @@ do. See [Transitions](/essentials/transitions.md#motion-tokens).
   it), and so is `motion` in `defineTheme` overrides. Use `motion()` tokens.
 - `Config.animationsEnabled` is the app's switch only: it no longer reads
   `false` under reduced motion, and `false` now also lands `animate()`
-  (except `role: 'gesture'` runs). Read `viewport().reducedMotion` for the
-  preference.
+  (except `role: 'gesture'` runs). Read `wantsReducedMotion()` from
+  `@solid-multiplatform/platform/preferences` for the preference.
+- `viewport().reducedMotion` and `ViewportInput.reducedMotion` are deprecated:
+  the host's `preferences` service is the setting's only source, and a
+  viewport publish no longer changes what animates. An app started with
+  `mount()` instead of `startApp` calls `bindPreferences()` from
+  `@solid-multiplatform/platform/preferences` itself.
 - Under reduced motion, alpha and colour fade instead of landing, and focus
   scrolling keeps animating (see
   [Reduced motion](/essentials/transitions.md#reduced-motion)). Give a fling
@@ -284,6 +289,15 @@ Also changed:
 - **`Screen` takes `safeAreaEdges`.** The default is all four edges. An edge left out is not applied by the screen; its children read it from `useInsets()` (a tab bar that draws under the home indicator and pads only its labels).
 - **Web: the keyboard is reported when the page is zoomed.** It was 0 whenever `visualViewport.scale` was not 1. Where the browser has the VirtualKeyboard API (Chromium), the page sets `navigator.virtualKeyboard.overlaysContent`, so the browser no longer resizes or pans the page for the keyboard: the keyboard is read from `geometrychange`, with Android's keyboard timing.
 - **Hosts publish `keyboard` and `insets`.** `ViewportInput.keyboardInset`, `ime`, `systemBars` and `displayCutout` are deprecated and still read: `keyboard: { height, animation }` replaces the first two, `insets: { statusBars, navigationBars, displayCutout, … }` the others.
+
+## Keys and focus: a keyboard's own keys, and nothing focused that is gone
+
+- **Escape no longer goes back on the web and on iOS.** On a host with a keyboard it travels the focus path as `Escape`: an open dialog, menu or sheet closes on it, an `onEscape` of yours runs (it never did in a browser), and an Escape nothing takes does nothing. Back is a Back key (`GoBack`, `BrowserBack`), the browser's own Back, or a remote's. To keep going back on Escape, handle `onEscape` at your root and call your history's `back()`.
+- **Tab is a mapped key.** `onTab` and `onCaptureTab` hear it, `onKeyPress` gets `'Tab'` as its mapped name, and a `FocusGroup`'s order and `wrap={false}` now hold: the scene's own tab order used to move focus after them. It also works on a host without a pointer. `focusNext` is gone from the scene pointer and `key` from `createInputScope()`: a host's Tab goes to its key target like any other key.
+- **Space presses the focused button, checkbox, radio or switch** on its release. Return `true` from `onSpace` to use the key for something else.
+- **`l` is not mapped to `Last` any more.** Map a key yourself: `keyMap: { Last: 'l' }`.
+- **The latest focus request wins.** A `setFocus()` in `onMount` used to lose to the `autofocus` of the screen or list around it. An autofocused `Row`, `Column` or `VirtualGrid` calls `onSelectedChanged` once on mount, not twice, after its children have rendered and been laid out.
+- **Focus leaves an element as it leaves the scene**, on every target, also while it fades out. On the web, the desktop and phones it used to stay, and Enter ran the removed element's handler again. See [Focus](/essentials/focus.md#when-the-focused-element-goes-away).
 
 ## Keyboard: the screen moves with it, a tap outside dismisses it
 

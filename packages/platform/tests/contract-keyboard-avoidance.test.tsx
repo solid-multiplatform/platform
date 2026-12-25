@@ -148,14 +148,18 @@ v.describe('Screen', () => {
         });
       }
       const animate = v.vi.spyOn(lng.ElementNode.prototype, 'animate');
+      // No time passes between the host's keyboard and the move.
+      const clock = v.vi
+        .spyOn(performance, 'now')
+        .mockReturnValue(performance.now());
       showKeyboard(336, linear(250));
+      clock.mockRestore();
       const shown = animationsOf(animate, layer);
       v.expect(shown).toHaveLength(1);
       const [props, settings] = shown[0]!;
       v.expect(props).toEqual({ y: -offset });
       v.expect(settings!.easing).toBe('linear');
-      v.expect(settings!.duration).toBeGreaterThan(240);
-      v.expect(settings!.duration).toBeLessThanOrEqual(250);
+      v.expect(settings!.duration).toBe(250);
       // The layout is the same: the column is neither moved nor shrunk.
       v.expect(writes).toEqual([]);
       v.expect([column.y, column.height]).toEqual(before);

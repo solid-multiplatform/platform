@@ -202,6 +202,13 @@
         "default": "./dist/src/sdk/a11y.js"
       }
     },
+    "./preferences": {
+      "@solidtv/source": "./src/sdk/preferences.ts",
+      "import": {
+        "types": "./dist/src/sdk/preferences.d.ts",
+        "default": "./dist/src/sdk/preferences.js"
+      }
+    },
     "./list": {
       "@solidtv/source": "./src/sdk/list.ts",
       "import": {

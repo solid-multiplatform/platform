@@ -10,6 +10,7 @@ import { createSignal, For, type JSX } from 'solid-js';
 import {
   auditOverflow,
   Config,
+  formatOverflowFinding,
   isElementNode,
   rootNode,
   type ElementNode,
@@ -593,6 +594,75 @@ v.describe('overflow audit: geometry', () => {
       setX(-30);
       await settle();
       v.expect(keys()).toEqual(expected);
+    },
+  );
+
+  v.it(
+    'small-target: at phone with minTarget 44, a 30x30 target reports and a 44x44 one does not',
+    async () => {
+      const p = profile('phone');
+      const restore = applyProfile(p);
+      const [width, setWidth] = createSignal(30);
+      const [height, setHeight] = createSignal(30);
+      try {
+        await mount(() => (
+          <view>
+            <view
+              x={100}
+              y={200}
+              width={width()}
+              height={height()}
+              onMouseClick={noop}
+            />
+            <Label x={100} y={300} width={20} height={20} />
+          </view>
+        ));
+        const small = auditScreen({ profile: p, minTarget: 44 });
+        v.expect(rules(small)).toEqual(['small-target:target by 7,7,7,7']);
+        v.expect(small.findings[0]!.rect).toEqual({
+          x: 100,
+          y: 200,
+          width: 30,
+          height: 30,
+        });
+        v.expect(small.findings[0]!.bounds).toEqual({
+          x: 93,
+          y: 193,
+          width: 44,
+          height: 44,
+        });
+        v.expect(formatOverflowFinding(small.findings[0]!)).toBe(
+          '[overflow] target is smaller than the minimum target by 7 top, 7 right, 7 bottom, 7 left: box 100,200 30x30 at target',
+        );
+        // Only when a minimum is given, and the rule can be turned off.
+        v.expect(rules(auditScreen({ profile: p }))).toEqual([]);
+        v.expect(
+          rules(
+            auditScreen({
+              profile: p,
+              minTarget: 44,
+              rules: { 'small-target': false },
+            }),
+          ),
+        ).toEqual([]);
+        // Either axis is enough; the text beside it is not a target.
+        setWidth(120);
+        await settle();
+        v.expect(rules(auditScreen({ profile: p, minTarget: 44 }))).toEqual([
+          'small-target:target by 7,0,7,0',
+        ]);
+        setWidth(44);
+        setHeight(44);
+        await settle();
+        v.expect(rules(auditScreen({ profile: p, minTarget: 44 }))).toEqual([]);
+        // Within the tolerance (1 by default) is not short.
+        setWidth(43.5);
+        await settle();
+        v.expect(rules(auditScreen({ profile: p, minTarget: 44 }))).toEqual([]);
+      } finally {
+        unmount();
+        restore();
+      }
     },
   );
 

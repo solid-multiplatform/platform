@@ -39,6 +39,7 @@ import { DesktopPlatform, windowMetrics } from './platform.js';
 import { desktopPointers } from './pointer.js';
 import { desktopSemantics } from './semantics.js';
 import { desktopServices } from './services/manifest.js';
+import { reportReducedMotion } from './services/preferences.js';
 import {
   configureHttpCache,
   type HttpCacheOptions,
@@ -198,6 +199,7 @@ function motionReader(): { read(): void; stop(): void } {
       ) {
         reducedMotion = reduced;
         applyWindowSize();
+        reportReducedMotion(reduced);
       }
       if (again) {
         again = false;
@@ -259,6 +261,7 @@ export function launchDesktop(
   // preference follows when it does.
   const motionAtStart = __solid.system.reducedMotion();
   reducedMotion = motionAtStart ?? false;
+  if (motionAtStart !== undefined) reportReducedMotion(motionAtStart);
   applyWindowSize();
   const motion = motionReader();
   if (motionAtStart === undefined) motion.read();

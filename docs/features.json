@@ -270,7 +270,7 @@
             },
             "ios": {
               "status": "preview",
-              "note": "A hardware keyboard (an iPad's, any Bluetooth one) reaches the scene through the scene controller, the first responder (`hosts/ios/keys.ts`): arrows, Enter, Tab and Shift+Tab, Page Up/Down, Home, End, letters and digits with their modifiers; Escape is Back through the dispatcher; a press no listener consumed goes on to the system. `tests/ios-keys.test.tsx` checks it against UIKit stand-ins. `packages/platform/tests/native-device/apple-probe/KeyboardTests.swift` (test.yml: apple (ios), Check iPad hardware keyboard) drives it with `typeKey` on an iPad simulator but has not run in CI yet."
+              "note": "A hardware keyboard (an iPad's, any Bluetooth one) reaches the scene through the scene controller, the first responder (`hosts/ios/keys.ts`): arrows, Enter, Tab and Shift+Tab, Page Up/Down, Home, End, letters and digits with their modifiers; Escape closes a dialog along the focus path and does not go back; a press no listener consumed goes on to the system. `tests/ios-keys.test.tsx` checks it against UIKit stand-ins. `packages/platform/tests/native-device/apple-probe/KeyboardTests.swift` (test.yml: apple (ios), Check iPad hardware keyboard) drives it with `typeKey` on an iPad simulator but has not run in CI yet."
             },
             "apple-tv": {
               "status": "preview",
@@ -344,22 +344,22 @@
         },
         {
           "id": "viewport-insets",
-          "feature": "Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard)",
+          "feature": "Safe area and insets (`insets(kind)`: system bars, display cutout, gesture areas, keyboard, TV overscan; `viewport().insets` for compatibility)",
           "default": {
             "status": "unavailable"
           },
           "cells": {
             "web": {
               "status": "preview",
-              "note": "`src/sdk/browser-viewport.ts` reads `env(safe-area-inset-*)` and `visualViewport`. No test reads an inset in a browser that has one."
+              "note": "`src/hosts/web-services/viewport.ts` reads `env(safe-area-inset-*)` and `visualViewport` (unit test with jsdom: `tests/web-viewport.test.ts`); the kinds are not separated. No test reads an inset in a browser that has one."
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; the viewport row compares per-edge bar, cutout and keyboard insets with the window manager and checks SafeArea in screenshots across rotations and navigation modes). Additional runs: docs/evidence/2026-12-03-android-viewport-phone.md (API 36) and docs/evidence/2026-12-03-android-viewport-phone-api29.md (API 29)."
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; the viewport row compares every kind (status and navigation bars, cutout, system gestures, tappable bars, keyboard) per edge with the window manager and checks SafeArea in screenshots in portrait and both landscapes, with gesture and three-button navigation, and with each cutout the image emulates). Additional runs: docs/evidence/2026-12-24-android-insets-phone.md (API 36, every kind and cutout), docs/evidence/2026-12-03-android-viewport-phone.md (API 36) and docs/evidence/2026-12-03-android-viewport-phone-api29.md (API 29)."
             },
             "ios": {
               "status": "preview",
-              "note": "The safe area, its kinds (status bar, home indicator, sensor housing) and the keyboard with UIKit's duration and curve (`hosts/nativescript/ios-insets.mjs`; `tests/native/ios-viewport.test.mjs` with UIKit faked). No test reads them on a simulator."
+              "note": "The safe area, its kinds (status bar, home indicator, sensor housing) and the keyboard with UIKit's duration and curve (`hosts/nativescript/ios-insets.mjs`; `tests/native/ios-viewport.test.mjs` with UIKit faked). `tests/native-device/apple-probe/check.mjs`, run by `tests/cli/apple-smoke.sh`, fails a phone simulator whose status bar is 0, whose Dynamic Island safe area is not at least 47 at the top and 34 at the bottom, or whose keyboard round trip is not animated (`tests/native/apple-probe-check.test.mjs` with recorded values); preview until CI has run it."
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview",
@@ -371,11 +371,32 @@
             },
             "android-tv": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks viewport on an API 36 TV emulator)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks on an API 36 TV emulator that `insets('overscan')` and the safe area are what the window reports, never less than the 5% floor)"
             },
             "apple-tv": {
               "status": "tested",
               "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the services probe fails unless the 1920x1080 scene reports a safe area on every edge in a tvOS simulator)"
+            }
+          }
+        },
+        {
+          "id": "keyboard-avoidance",
+          "feature": "Keyboard avoidance and dismissal (`Screen` keeps the focused field above the keyboard; tap outside and `dismissKeyboard()`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "android": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-android-insets-phone.md (a tap on the last field of a Screen raises the keyboard and the field ends wholly above it, 16 units clear; a tap on empty space and `dismissKeyboard()` each put it down and the screen back)"
+            },
+            "ios": {
+              "status": "preview",
+              "note": "The same `Screen` with UIKit's keyboard frame, duration and curve; `dismissKeyboard()` ends editing (`window.endEditing`). `tests/native-device/apple-probe/check.mjs` asserts a keyboard round trip on a phone simulator; preview until CI has run it. No test moves a field on iOS."
+            },
+            "web": {
+              "status": "preview",
+              "note": "The same `Screen` over the VirtualKeyboard API (Chromium) or `visualViewport`; `dismissKeyboard()` blurs the focused input. `tests/webgl/keyboard-avoidance.test.tsx` draws the move in Chromium for a keyboard published by the test; unit tests with jsdom: `tests/contract-keyboard-avoidance.test.tsx`, `tests/contract-keyboard.test.tsx`. No test raises a software keyboard in a browser."
             }
           }
         },
@@ -547,7 +568,8 @@
           "id": "accessibility",
           "feature": "Accessibility semantics (`src/sdk/semantics.ts`)",
           "default": {
-            "status": "unavailable"
+            "status": "unavailable",
+            "note": "The `Announcer` primitive is separate: it speaks through the `speech` service where a host installs one (the `service-speech` row)."
           },
           "cells": {
             "web": {
@@ -569,6 +591,10 @@
             "desktop-windows,desktop-macos": {
               "status": "unavailable",
               "note": "No accessibility adapter is implemented for these systems: the runtime builds and runs its headless tests, but `__solid.a11y` is absent."
+            },
+            "roku": {
+              "status": "preview",
+              "note": "Audio Guide speaks the focused control (name, role, states, value), the dialog it is in and live regions through the firmware's AudioGuide (`hosts/roku/semantics.ts`); `tests/host-roku/semantics.test.ts` and `tests/host/roku-semantics-anchor.test.tsx` (test.yml: unit) run it on a faked firmware. The host asks TextToSpeech once as the app starts: Audio Guide turned on later takes effect at the next launch. No list position ('3 of 20'), and the words are English. Not heard on a TV."
             }
           }
         },
@@ -659,12 +685,12 @@
           "feature": "Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `Presence`, `Marquee`; scroll and gesture runs keep moving)",
           "default": {
             "status": "preview",
-            "note": "One policy in core (`core/motion/policy.ts`): props that move land, alpha and colours fade with the `reducedFade` token (0 on Android phones), runs with role `scroll` or `gesture` run, `Marquee` shows ellipsized text. Covered by `packages/platform/tests/contract-reduced-motion.test.tsx` and `contract-motion-policy.test.tsx` in jsdom; no test turns the preference on on a target."
+            "note": "One policy in core (`core/motion/policy.ts`): props that move land, alpha and colours fade with the `reducedFade` token (0 on Android phones), runs with role `scroll` or `gesture` run, `Marquee` shows ellipsized text. The setting is the host's `preferences` service, which the app shell binds to `wantsReducedMotion()` and follows while the app runs (the `service-preferences` row). Covered by `packages/platform/tests/contract-reduced-motion.test.tsx` and `contract-motion-policy.test.tsx` in jsdom; on a target, only the desktop window test checks that an animation lands."
           },
           "cells": {
             "desktop-linux": {
               "status": "tested",
-              "evidence": "packages/host-desktop/tests/window/run.mjs (desktop-runtime.yml: linux; a stand-in desktop portal on a test bus turns the preference on through GNOME's `enable-animations`, KDE's `AnimationDurationFactor`, `org.freedesktop.appearance reduced-motion` and a version 1 portal; `viewport().reducedMotion` has it in the app's first frame, follows a portal that answers late, and follows again when the window gains focus, an animation started while it is on lands at once, it is false without a portal or a bus, and the scene stays idle)"
+              "evidence": "packages/host-desktop/tests/window/run.mjs (desktop-runtime.yml: linux; a stand-in desktop portal on a test bus turns the preference on through GNOME's `enable-animations`, KDE's `AnimationDurationFactor`, `org.freedesktop.appearance reduced-motion` and a version 1 portal; `wantsReducedMotion()` has it in the app's first frame, follows a portal that answers late, and follows again when the window gains focus, an animation started while it is on lands at once, it is false without a portal or a bus, and the scene stays idle)"
             },
             "desktop-windows": {
               "status": "preview",
@@ -672,29 +698,43 @@
             },
             "desktop-macos": {
               "status": "unavailable",
-              "note": "The runtime does not read the macOS setting yet; `reducedMotion` stays false."
+              "note": "The runtime does not read the macOS setting yet; `wantsReducedMotion()` stays false."
+            },
+            "roku": {
+              "status": "preview",
+              "note": "No `preferences` provider reads a Roku setting, so the preference is never on."
             }
           }
         },
         {
           "id": "text-scale",
-          "feature": "System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`)",
+          "feature": "System text size, bold text and contrast (`useTextScale`, `useBoldText`, `useHighContrast` in `src/sdk/i18n.ts`)",
           "default": {
             "status": "unavailable",
-            "note": "No host reads the system's text size or contrast setting; an app can call `setTextScale` and `setHighContrast` itself."
+            "note": "No host reads the system's text size or contrast setting; an app can call `setTextScale`, `setBoldText` and `setHighContrast` itself."
           },
           "cells": {
+            "web,tizen,webos,vizio,ps4": {
+              "status": "preview",
+              "note": "Contrast only: `prefers-contrast: more` sets `useHighContrast()` through the `preferences` service (checked in Chromium by `tests/webgl/services-web.test.tsx`). A browser does not tell a page the system's text size or bold text."
+            },
+            "android": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-android-phone-preferences-speech.md (API 36 phone emulator: font scale and high-contrast text reached `useTextScale()` and `useHighContrast()` in the mounted scene; the contrast level and Bold Text reached the app after the activity was recreated)",
+              "note": "From the `preferences` service (`hosts/nativescript/providers/android/preferences.ts`), applied at launch and on every change. The activity handles `fontScale` changes itself, so the text grows in place; a change of Bold Text (API 31+) or of the contrast level (API 34+) recreates it. No primitive reads `useBoldText()` yet."
+            },
+            "android-tv": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv changes the font scale, the contrast level and high-contrast text on an API 36 TV emulator, and `useTextScale()` and `useHighContrast()` follow in the mounted scene)",
+              "note": "The activity handles `fontScale` changes itself. The first run is recorded in docs/evidence/2026-12-24-android-tv-preferences-speech.md. Bold text was changed on a phone emulator only. No primitive reads `useBoldText()` yet."
+            },
             "ios": {
               "status": "preview",
-              "note": "Dynamic Type (UIKit's own scale for body text) and Increase Contrast, applied at launch and on every change (`hosts/nativescript/providers/apple/accessibility.ts`). The services probe's `textScale` and `highContrast` checks (`packages/platform/tests/cli/apple-smoke.sh`) have not run in CI yet. Bold Text is read but has no SDK signal."
+              "note": "Dynamic Type (UIKit's own scale for body text), Bold Text and Increase Contrast from the `preferences` service, applied at launch and on every change (`hosts/nativescript/providers/apple/preferences.ts`). The services probe's `textScale` and `highContrast` checks (`packages/platform/tests/cli/apple-smoke.sh`) have not run in CI yet. No primitive reads `useBoldText()` yet."
             },
             "apple-tv": {
               "status": "preview",
-              "note": "The same provider as iOS. On tvOS the services probe only reports whether the text size and contrast settings are followed (a simulator may not honour them), and fails unless the default text size gives a scale of 1. It has not run in CI yet. Bold Text is read but has no SDK signal."
-            },
-            "android,android-tv": {
-              "status": "preview",
-              "note": "The system font size (`Configuration.fontScale`), applied at launch and on every change without recreating the activity (`hosts/nativescript/providers/android/text-scale.ts`). The probe's `activityRecreation` check (`packages/platform/tests/native-device/android-viewport.mjs`) sees the scene text grow at font scale 1.3 on phone and TV emulators, but no CI job has run it yet. Contrast is not read."
+              "note": "The same provider as iOS. On tvOS the services probe only reports whether the text size and contrast settings are followed (a simulator may not honour them), and fails unless the default text size gives a scale of 1. It has not run in CI yet. No primitive reads `useBoldText()` yet."
             }
           }
         }
@@ -1497,17 +1537,25 @@
             "status": "unavailable"
           },
           "cells": {
-            "web,tizen,webos,vizio,ps4": {
+            "web": {
               "status": "preview",
-              "note": "`dismissKeyboard()` and a tap on a Screen's empty space blur the focused `input` or `textarea` (the scene's editor), which closes the browser's keyboard. Unit test with jsdom: `tests/contract-keyboard-avoidance.test.tsx`. Not run on a phone browser or a TV."
+              "note": "`dismissKeyboard()` and a tap on a Screen's empty space blur the focused `input` or `textarea` (the scene's editor), which closes the browser's keyboard. Unit test with jsdom: `tests/contract-keyboard-avoidance.test.tsx`. Not run on a phone browser."
             },
-            "android,android-tv": {
+            "tizen,webos,vizio,ps4": {
               "status": "preview",
-              "note": "`WindowInsetsControllerCompat.hide(ime())` on the foreground activity's window and `clearFocus()` on its focused view, so the native field's blur fires. Fake-AndroidX unit test: `tests/android-services.test.ts`. Not run on a device."
+              "note": "`dismissKeyboard()` blurs the focused `input` or `textarea`, as on the web. The browser-TV host reports no keyboard (`hosts/web-tv/viewport.mjs`), so a tap on a Screen's empty space does not. Not run on a TV."
+            },
+            "android": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-android-insets-phone.md (`WindowInsetsControllerCompat.hide(ime())` and `clearFocus()` on the focused view: the `softKeyboard` row of `verify --form phone` raises the keyboard with a native field and `dismissKeyboard()` puts it down, as the input method service reports; the `viewport` row does the same over a Screen's TextField)"
+            },
+            "android-tv": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-android-soft-keyboard-tv.md (the `softKeyboard` row of `verify --form tv`: the TV's keyboard, raised by a native field, goes down on `dismissKeyboard()`)"
             },
             "ios": {
               "status": "preview",
-              "note": "`endEditing(true)` on the scene view's window. Fake-UIKit unit test: `tests/native/ios-viewport.test.mjs`. Not run on a simulator."
+              "note": "`endEditing(true)` on the scene view's window. Fake-UIKit unit test: `tests/native/ios-viewport.test.mjs`. `tests/native-device/apple-probe/check.mjs`, run by `tests/cli/apple-smoke.sh`, fails a phone simulator on which `dismissKeyboard()` leaves the keyboard up or the field editing; preview until CI has run it."
             }
           }
         },
@@ -1519,8 +1567,8 @@
           },
           "cells": {
             "android": {
-              "status": "preview",
-              "note": "Android 10 and later, phone only: `excludeSystemGestures(node)` sends the node's drawn rect, times the display density, to `View.setSystemGestureExclusionRects` on the decor view when the scene settles and the rect changed. Android honours at most 200 dp per side edge. Fake-AndroidX unit tests: `tests/android-services.test.ts` (the pixels) and `tests/contract-system-gestures.test.tsx` (when the rects are sent). Not run on a device."
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-android-insets-phone.md (Android 10 and later, phone only: the `systemGestures` row of `verify --form phone` gives the port a rect at the left edge and finds it, times the display density, in the window manager's `mSystemGestureExclusion`, then gives it back. When `excludeSystemGestures(node)` sends a node's rect is unit-tested only, in `tests/contract-system-gestures.test.tsx`; Android honours at most 200 dp per side edge)"
             },
             "ios": {
               "status": "unavailable",
@@ -1627,6 +1675,90 @@
             "desktop-windows,desktop-macos": {
               "status": "preview",
               "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
+            }
+          }
+        },
+        {
+          "id": "service-preferences",
+          "feature": "`preferences` (`src/sdk/preferences.ts`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "web": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; through `bindPreferences()`, reduced motion emulated on then off in Chromium and Firefox reaches `wantsReducedMotion()` while the page runs, and `prefers-contrast: more` reaches `useHighContrast()` in Chromium)",
+              "note": "Reduced motion and contrast from media queries, listened to only while the app is bound; a browser does not tell a page the system's text size or bold text, so those are left to the app."
+            },
+            "tizen,webos,vizio,ps4": {
+              "status": "preview",
+              "note": "The web provider; a media query the TV's browser does not understand is left out (`tests/contract-preferences.test.ts`). Not run on a TV."
+            },
+            "roku": {
+              "status": "unavailable",
+              "note": "No provider: the Roku host reads none of these settings."
+            },
+            "android": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-android-phone-preferences-speech.md (API 36 phone emulator: the probe's `preferences` check passed, 0 failed; the contrast level and Bold Text by hand)",
+              "note": "Font scale, bold text (API 31+), contrast (the contrast level from API 34, and high-contrast text) and an animator scale of 0 as reduced motion, observed only while bound (`hosts/nativescript/providers/android/preferences.ts`). A change of Bold Text or of the contrast level recreates the activity on a phone, and the new mount reads it. The phone job of android.yml runs the check on API 35 and has not run yet."
+            },
+            "android-tv": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv puts each system setting on an API 36 TV emulator, and the bound signals follow in the scene already mounted)",
+              "note": "Font scale, bold text (API 31+), contrast (the contrast level from API 34, and high-contrast text) and an animator scale of 0 as reduced motion, observed only while bound (`hosts/nativescript/providers/android/preferences.ts`). The first run is recorded in docs/evidence/2026-12-24-android-tv-preferences-speech.md; bold text was changed on a phone emulator only."
+            },
+            "ios,apple-tv": {
+              "status": "preview",
+              "note": "Dynamic Type, Bold Text, Increase Contrast and Reduce Motion, with the four change notifications observed only while bound (`hosts/nativescript/providers/apple/preferences.ts`). Tested with stand-ins in jsdom (`tests/contract-preferences.test.ts`, `tests/apple-signals.test.ts`); the services probe's text size and contrast checks have not run in CI yet."
+            },
+            "desktop-linux": {
+              "status": "tested",
+              "evidence": "packages/host-desktop/tests/window/run.mjs (desktop-runtime.yml: linux; a stand-in desktop portal turns reduced motion on: `wantsReducedMotion()` has it in the app's first frame, follows a portal that answers late and a change read when the window gains focus, and an animation started while it is on lands at once)",
+              "note": "Reduced motion only: the runtime reads no text size, bold text or contrast setting."
+            },
+            "desktop-windows": {
+              "status": "preview",
+              "note": "Reduced motion only, from `SPI_GETCLIENTAREAANIMATION`. Built in CI; no job opens a window on Windows."
+            },
+            "desktop-macos": {
+              "status": "preview",
+              "note": "Installed, but the runtime reads no macOS setting yet: `get()` is empty and the app's own values stand."
+            }
+          }
+        },
+        {
+          "id": "service-speech",
+          "feature": "`speech` (`src/sdk/a11y.ts`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "web,tizen,webos,vizio,ps4": {
+              "status": "preview",
+              "note": "Installed only where the Web Speech API's `speechSynthesis` exists. The announcer speaks through it; tested against a stand-in synthesis in jsdom (`tests/contract-preferences.test.ts`, `tests/announcer-speech-errors.spec.ts`): no automated test hears a browser speak."
+            },
+            "roku": {
+              "status": "unavailable",
+              "note": "No provider: the announcer stays silent. Audio Guide speaks the scene's semantics instead (the `accessibility` row)."
+            },
+            "android": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-android-phone-preferences-speech.md (API 36 phone emulator: an accessibility service received the announcer's two phrases in order; with TalkBack on, `active()` was true and it sent them to the speech engine)",
+              "note": "An accessibility announcement (`TYPE_ANNOUNCEMENT`) that TalkBack speaks, silent when no accessibility service is on; `active()` is whether a spoken-feedback service runs (`hosts/nativescript/providers/android/speech.ts`). The spoken words were not checked. The phone job of android.yml runs the probe's `speech` check on API 35 and has not run yet."
+            },
+            "android-tv": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv has the announcer say two phrases on an API 36 TV emulator: an accessibility service receives them in order)",
+              "note": "An accessibility announcement (`TYPE_ANNOUNCEMENT`) that TalkBack speaks, silent when no accessibility service is on; `active()` is whether a spoken-feedback service runs (`hosts/nativescript/providers/android/speech.ts`). The first run is recorded in docs/evidence/2026-12-24-android-tv-preferences-speech.md. The TV image has no TalkBack: `active()` was true on a phone emulator only."
+            },
+            "ios,apple-tv": {
+              "status": "preview",
+              "note": "An announcement to VoiceOver, silent when VoiceOver is off (`hosts/nativescript/providers/apple/speech.ts`). Tested with stand-ins in jsdom only."
+            },
+            "desktop-linux,desktop-windows,desktop-macos": {
+              "status": "unavailable",
+              "note": "No provider: the announcer stays silent."
             }
           }
         },
@@ -2230,7 +2362,7 @@
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; runs player conformance on Media3 in a generated app, including the idle timer check)",
+              "evidence": "packages/platform/tests/native-device/android-video.mjs (android.yml: android-video; API 35 phone emulator; runs player conformance on Media3 in a generated app, including the idle timer check)",
               "note": "Rate, volume, audio and text tracks, video quality selection, picture-in-picture, and opt-in background audio."
             },
             "ios,apple-tv": {
@@ -2287,7 +2419,7 @@
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; a screenshot checks that a playing clip fills the cutout at the `<Video>` node's size and position)"
+              "evidence": "packages/platform/tests/native-device/android-video.mjs (android.yml: android-video; API 35 phone emulator; screenshots check that a playing clip fills the cutout at the `<Video>` node's size and position, and that a clipping parent over a transparent scene cuts it off)"
             },
             "android-tv": {
               "status": "device",
@@ -2333,7 +2465,7 @@
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; checks `enterPip`, `exitPip`, and auto-entry on Home using the pinned task and screenshots)",
+              "evidence": "packages/platform/tests/native-device/android-video.mjs (android.yml: android-video; API 35 phone emulator; checks `enterPip`, `exitPip`, and auto-entry on Home using the pinned task and screenshots)",
               "note": "Needs `\"video\": { \"pictureInPicture\": true }` in the app's config, which the build writes into the manifest. Entering by itself needs Android 12."
             }
           }

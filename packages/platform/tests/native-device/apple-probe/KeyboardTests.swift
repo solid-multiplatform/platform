@@ -63,7 +63,7 @@ final class KeyboardTests: XCTestCase {
         type(app, XCUIKeyboardKey.return.rawValue)
         expect(app, "detail", "Return did not open the detail screen")
         type(app, XCUIKeyboardKey.escape.rawValue)
-        expect(app, "home:left", "Escape did not go back one screen")
+        expect(app, "home:left", "Escape did not reach the detail screen's onEscape")
 
         type(app, XCUIKeyboardKey.tab.rawValue)
         expect(app, "home:right", "Tab did not move focus to the next control")

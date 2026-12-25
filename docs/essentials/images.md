@@ -329,11 +329,10 @@ holds it to it. Today:
 as false.
 
 ¹ Where the platform's `createImageBitmap` resizes: checked when the renderer
-starts, so the flag is false until the first image has loaded. Chromium
-resizes (tested), and so does Android TV (checked on an emulator: 48 posters of
-512 x 768 at 140 x 210 took 9 MiB of textures instead of 106). The desktop host
-refuses a resize today and reports false; other hosts report what the check
-finds on the device.
+starts, so the flag is false until the first image has loaded. Chromium resizes
+(tested), and so do Android TV (checked on an emulator) and the desktop runtime:
+48 posters of 512 x 768 at 140 x 210 took 9 MiB of textures instead of 106 on
+each. Other hosts report what the check finds on the device.
 
 ## For host authors
 

@@ -18,12 +18,22 @@ import {
   useHighContrast,
   useTextScale,
 } from '@solid-multiplatform/platform/i18n';
+import { bindPreferences } from '@solid-multiplatform/platform/preferences';
 import { createShortcuts } from '@solid-multiplatform/platform/shortcuts';
+import type { EditorHost } from '@solid-multiplatform/platform/editor';
+import { dismissKeyboard } from '@solid-multiplatform/platform/keyboard';
 import {
   bindColorScheme,
   useColorScheme,
 } from '@solid-multiplatform/platform/theme';
-import { viewport } from '@solid-multiplatform/platform/viewport';
+import {
+  insets,
+  keyboard,
+  viewport,
+  windowSize,
+  type InsetGroup,
+  type InsetKind,
+} from '@solid-multiplatform/platform/viewport';
 
 const NSDocumentDirectory = 9;
 const NSUserDomainMask = 1;
@@ -36,12 +46,14 @@ const wait = (milliseconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
 /**
- * The part of the native host the probe drives: its key bridge, and its root
- * view, whose layout event the viewport binding listens to.
+ * The part of the native host the probe drives: its key bridge, its root
+ * view, whose layout event the viewport binding listens to, and the editor
+ * host `TextField` opens its native field with.
  */
 export type ServicesProbeHost = {
   keys: { tap(key: string, keyCode?: number, modifiers?: number): boolean };
   root: { notify(data: { eventName: string; object: unknown }): void };
+  text: EditorHost;
 };
 
 /** Waits up to `seconds` for `done`; whether it came. */
@@ -50,10 +62,38 @@ async function until(done: () => boolean, seconds: number): Promise<boolean> {
   return done();
 }
 
+/** The inset kinds and groups check.mjs reads on a phone. */
+const PHONE_INSETS: readonly (InsetKind | InsetGroup)[] = [
+  'statusBars',
+  'navigationBars',
+  'displayCutout',
+  'systemGestures',
+  'tappableElement',
+  'systemBars',
+  'safeArea',
+];
+
+/**
+ * Whether the simulator forwards the Mac's keyboard, which keeps iOS from
+ * showing its own; undefined where GameController cannot say.
+ */
+function hardwareKeyboard(): boolean | undefined {
+  try {
+    return typeof GCKeyboard === 'undefined'
+      ? undefined
+      : GCKeyboard.coalescedKeyboard != null;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function runServicesProbe(
   form: 'phone' | 'tv',
   host: ServicesProbeHost,
 ): Promise<void> {
+  // The probe is mounted without `mountApp`, which binds the user's text
+  // size and contrast for an app: it binds them itself.
+  bindPreferences();
   const results: Record<string, unknown> = {};
   const file =
     NSSearchPathForDirectoriesInDomains(
@@ -77,6 +117,12 @@ export async function runServicesProbe(
   if (form === 'phone')
     await check('sceneSemantics', () => checkPhoneSemantics(host));
   results.form = form;
+  // The simulator's model, which decides the safe area check.mjs expects.
+  const environment = NSProcessInfo.processInfo.environment;
+  results.device = {
+    name: environment.objectForKey('SIMULATOR_DEVICE_NAME') ?? null,
+    model: environment.objectForKey('SIMULATOR_MODEL_IDENTIFIER') ?? null,
+  };
   results.installed = installedServices();
   results.unavailable = (
     [
@@ -337,6 +383,53 @@ export async function runServicesProbe(
       );
       return 'status bar visibility and controller preferences applied and restored';
     });
+    // The inset kinds the host publishes, as the scene reads them, with the
+    // status bar shown again. check.mjs holds them to the model.
+    await check('insetsCheck', async () => {
+      expect(await until(() => windowSize().width > 0, 5), 'no window size');
+      // The bar the systemBars check hid and showed again reaches the scene
+      // with the next layout: read once it has, or after 5 s whatever is
+      // there (check.mjs fails a 0).
+      await until(() => insets('statusBars').top > 0, 5);
+      results.insets = Object.fromEntries(
+        PHONE_INSETS.map((kind) => [kind, insets(kind)]),
+      );
+      return JSON.stringify(results.insets);
+    });
+    // A field of the editor host TextField uses raises the keyboard, which
+    // the scene reads with UIKit's timing; dismissKeyboard() ends the edit.
+    await check('keyboard', async () => {
+      const trip: Record<string, unknown> = {
+        hardwareKeyboard: hardwareKeyboard(),
+      };
+      results.keyboardTrip = trip;
+      let blurred = 0;
+      const editor = host.text.createEditor({
+        label: 'Services probe field',
+        onChange: () => {},
+        onBlur: () => blurred++,
+      });
+      try {
+        editor.setBounds({ x: 24, y: 160, width: 240, height: 44 });
+        await wait(300);
+        editor.focus();
+        await until(() => keyboard().height > 0, 10);
+        const shown = keyboard();
+        trip.height = shown.height;
+        trip.duration = shown.animation?.duration ?? 0;
+        dismissKeyboard();
+        await until(() => keyboard().height === 0, 10);
+        trip.afterDismiss = keyboard().height;
+        await until(() => blurred > 0, 2);
+        trip.blurred = blurred;
+        return (
+          `${trip.height} pt over ${trip.duration} ms, ` +
+          `${trip.afterDismiss} after dismissKeyboard(), ${blurred} blur`
+        );
+      } finally {
+        editor.dispose();
+      }
+    });
     await check('clipboard', async () => {
       const port = await loadService('clipboard');
       await port.writeText('solid-probe');
@@ -519,6 +612,12 @@ export async function runServicesProbe(
         await port.lock('landscape');
         expect(allowed() === 24, 'landscape lock allows ' + allowed());
         expect(await turned(true), 'did not turn to landscape');
+        // The sensor housing is on a side now: check.mjs reads both sides.
+        if (await until(() => windowSize().width > windowSize().height, 5))
+          results.landscapeInsets = {
+            safeArea: insets('safeArea'),
+            displayCutout: insets('displayCutout'),
+          };
         await port.lock('portrait');
         expect(allowed() === 2, 'portrait lock allows ' + allowed());
         expect(await turned(false), 'did not turn back to portrait');

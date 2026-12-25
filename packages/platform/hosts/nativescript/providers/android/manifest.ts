@@ -36,9 +36,11 @@ import type { AndroidJobs } from './jobs.js';
 import { locale } from './locale.js';
 import { mediaSession } from './media-session.js';
 import { memory } from './memory.js';
+import { preferences } from './preferences.js';
 import type { AndroidApp } from './runtime.js';
 import { sensors } from './sensors.js';
 import { softKeyboard } from './soft-keyboard.js';
+import { speech } from './speech.js';
 import { systemBars } from './system-bars.js';
 import { systemGestures } from './system-gestures.js';
 
@@ -140,6 +142,10 @@ function everyService(options: AndroidServicesOptions): Providers {
     display: () => display(app),
     locale: () => locale(app),
     colorScheme: () => colorScheme(app),
+    // `mountApp` binds it before the first layout; the announcer speaks at
+    // once.
+    preferences: () => preferences(app),
+    speech: () => speech(app),
     fileSystem: () => fileSystem(app),
     mediaSession: () => mediaSession(app),
     softKeyboard: () => softKeyboard(app),

@@ -77,7 +77,7 @@ A few SDK functions degrade on purpose instead of throwing. `share()` copies the
 
 - A port that needs the user's consent exposes it. `notifications` has `permission()` and `request()` next to `show()`.
 - `createPermissions(providers)` from `@solid-multiplatform/platform/permissions` groups permission ports under names. `query(name)` never prompts. Concurrent `request(name)` calls share one prompt. An unknown name resolves to `'unavailable'`.
-- `androidPermission(name)` from `@solid-multiplatform/platform/permissions/android` is the Android port for one manifest permission. The app declares the permission in its manifest.
+- `androidPermission(name)` from `@solid-multiplatform/platform/permissions/android` is the Android port for one manifest permission. The app declares the permission in its manifest; one it does not declare is `'unavailable'`. After a refusal it stays `'prompt'` while Android would still ask again, and is `'denied'` once it would not. Android shows one prompt at a time: requests for one permission share it, and one for another waits its turn.
 - Request from a user gesture. Browsers allow the clipboard, the share sheet, fullscreen, file pickers, the notification prompt and the camera and microphone prompts only while handling one. The registry keeps the gesture: when a port is already loaded, the SDK function calls it in the same turn as your call, with no tick in between. The web host installs the gesture-bound providers eagerly for that reason.
 
 ## The services
@@ -118,6 +118,8 @@ App shell:
 
 - `locale`: `src/sdk/i18n.ts` (`/i18n`)
 - `colorScheme`: `src/sdk/theme.tsx` (`/theme`)
+- `preferences`: `src/sdk/preferences.ts` (`/preferences`). See [Accessibility settings and speech](#accessibility-settings-and-speech)
+- `speech`: `src/sdk/a11y.ts` (`/a11y`). See [Accessibility settings and speech](#accessibility-settings-and-speech)
 - `keyEvents`: `src/sdk/shortcuts.ts` (`/shortcuts`)
 - `launch`: `src/sdk/launch.ts` (`/launch`). `launchReady()` says the launch is complete: the home screen, or the screen a deep link opened, has its content and takes input; `launchReady({ after: 'playback' })` says it is complete once the video plays. `launchDialog('start' | 'end')` marks a dialog the user answers before home (sign-in, profile choice). Both do nothing where `launch` is `unavailable`, so shared app code calls them on every target. Only Roku provides it, as its certification beacons ([Roku](/targets/roku.md#launch-beacons)).
 - `menus`: `src/sdk/menus.ts` (`/menus`)
@@ -156,6 +158,30 @@ A field the system does not report is absent, never a guessed `false`: a browser
 | Web, browser TVs    | `navigator.connection` (Chromium) when asked; its `change` listener exists only while subscribed, and reaches subscribers only when one of the fields changes, not for each new bandwidth estimate. `undefined` without the API                                                                                                                                                                                               |
 | Roku                | `roDeviceInfo.GetConnectionType()`: `wifi`, `ethernet` or `none`, with `saveData` false. Asked once on the Task thread when the connectivity service is first used, with `GetInternetStatus()`, so `online()` is the device's answer before anything subscribes; until it comes, `online()` is true and the quality `undefined`. Nothing polls: later changes of reachability come from the firmware's event while subscribed |
 | Desktop             | None yet                                                                                                                                                                                                                                                                                                                                                                                                                      |
+
+## Accessibility settings and speech
+
+The user's text size, bold text, contrast and reduced-motion settings reach the framework from the host's `preferences` service. `bindPreferences()` (`/preferences`) reads them once, applies them, and applies them again on each change, until the function it returns is called; `mountApp`, and so `startApp` and every app the CLI builds, calls it before the app's first layout and stops it when the app is disposed. An app that builds its renderer itself (an app from before the component API, a test probe) calls `bindPreferences()` once.
+
+| Setting     | Read it with                              | Android, Android TV                                                            | iOS, tvOS                                                                   | Web, browser TVs                 | Desktop                                                                                  |
+| ----------- | ----------------------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------- |
+| Text size   | `useTextScale()` (`/i18n`), clamped 0.5-3 | `Configuration.fontScale`                                                      | Dynamic Type: UIKit's scale for body text at the user's size (0.82 to 3.12) | Not exposed to a page            | Not read yet                                                                             |
+| Bold text   | `useBoldText()` (`/i18n`)                 | `Configuration.fontWeightAdjustment` above 0 (Android 12 and later)            | Bold Text                                                                   | Not exposed to a page            | Not read yet                                                                             |
+| Contrast    | `useHighContrast()` (`/i18n`)             | The contrast level above standard (Android 14 and later) or high-contrast text | Increase Contrast                                                           | `prefers-contrast: more`         | Not read yet                                                                             |
+| Less motion | `wantsReducedMotion()` (`/preferences`)   | `ANIMATOR_DURATION_SCALE` 0 (Remove animations)                                | Reduce Motion                                                               | `prefers-reduced-motion: reduce` | The Settings portal on Linux, the client-area animation setting on Windows; not on macOS |
+
+A setting the host cannot read is left out of `get()`, and its signal keeps the value it has, so an app may set it with `setTextScale`, `setBoldText` or `setHighContrast` itself. `wantsReducedMotion()` has one writer, this binding: `ViewportInput.reducedMotion` and `viewport().reducedMotion` are deprecated, and a host's viewport publish no longer changes what animates. The framework's animations follow the setting through the motion policy ([Reduced motion](/essentials/transitions.md#reduced-motion)); an app reads `wantsReducedMotion()`, which a reactive reader follows.
+
+Each provider listens to the system only while it has a subscriber: on Android a component callback (font scale and weight), a content observer on the animator scale, one on high-contrast text (the system's own listener from Android 16), and on Android 14 and later a contrast listener; on iOS and tvOS the four change notifications; in a browser a `change` listener on each media query (`addListener` where a TV browser's `MediaQueryList` is no event target). Roku has no `preferences` service. The Android host's activity handles `fontScale` changes itself, so the text grows in place; a change of Bold Text, and on a phone of the contrast level, recreates the activity, and the app's next mount reads it.
+
+The `speech` service says announcements: `speak(text, { lang, voice, interrupt })` resolves once the phrase is said or handed to the screen reader, `cancel()` stops it, and `active()`, where the host can tell, says whether a screen reader or voice guide is on. The `Announcer` primitive speaks through it and is silent without it; it reads no browser global.
+
+| Host                | Speech                                                                                                                                                                                                                                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web, browser TVs    | The Web Speech API's `speechSynthesis`, where the browser has it (a browser without it has no `speech` service); a phrase cut off by `cancel()` or an interrupting phrase resolves, and a `network` failure is retried by the announcer. No `active()`: a page cannot tell whether a screen reader runs |
+| Android, Android TV | An accessibility event of type `TYPE_ANNOUNCEMENT`, sent only while an accessibility service is on, so TalkBack says it; `interrupt` and `cancel()` interrupt the services. `active()` is a spoken-feedback service enabled. TalkBack chooses the language                                              |
+| iOS, tvOS           | `UIAccessibilityAnnouncementNotification` while VoiceOver runs; a phrase that does not interrupt is queued, and `lang` is its speech language. `cancel()` does nothing (VoiceOver has no way to stop an announcement). `active()` is VoiceOver running                                                  |
+| Roku, desktop       | None yet                                                                                                                                                                                                                                                                                                |
 
 ## Network requests
 
@@ -205,7 +231,7 @@ Limits of each transport:
 
 The web host (`src/hosts/web.ts`) installs `webServices` and `webAppServices(namespace)` from `@solid-multiplatform/platform/services/web`. The manifests under `src/hosts/web-services/` list what the browser provides:
 
-- `device.manifest.ts`: `clipboard`, `share`, `openExternal`, `orientation`, `keepAwake`, `notifications`, `memory`, `connectivity`, `systemBars`, `locale`, `colorScheme`, `keyEvents` (eager); `haptics`, `deviceInfo`, `battery`, `lifecycle`, `links`, `request` (loaded on first use).
+- `device.manifest.ts`: `clipboard`, `share`, `openExternal`, `orientation`, `keepAwake`, `notifications`, `memory`, `connectivity`, `systemBars`, `locale`, `colorScheme`, `preferences`, `speech`, `keyEvents` (eager); `haptics`, `deviceInfo`, `battery`, `lifecycle`, `links`, `request` (loaded on first use).
 - `media.manifest.ts`: `audio`, `fullscreen`, `filePicker`, `download`, `camera`, `microphone`, `mediaSession` (eager); `thumbnails`, `mediaCapabilities` (loaded on first use).
 - `sensors.manifest.ts`: `geolocation`, `sensors`.
 - `webAppServices(namespace, worker?)`: `settings` always. With a service worker registration, `notifications` go through the worker, and `push` and `jobs` are present where the worker supports them.
@@ -214,9 +240,10 @@ What depends on the browser is decided when the host installs, by `browserDevice
 
 - On a browser TV (`tizen`, `webos`, `vizio`, `ps4`): no `haptics`, `orientation` or `systemBars`.
 - `haptics` needs `navigator.vibrate` on a touch screen (`(pointer: coarse)`): Safari has no Vibration API, and a desktop browser can have it without a motor.
+- `speech` needs the Web Speech API's `speechSynthesis` and `SpeechSynthesisUtterance` (webOS has neither).
 - `keepAwake` needs the Screen Wake Lock API. On Tizen, Samsung's `webapis.appcommon` comes first when the app loads `$WEBAPIS/webapis/webapis.js`: the TV's screen saver is off while keepAwake is held. A browser releases a wake lock when the page is hidden and refuses one to a hidden page; while the app holds keepAwake (`keepAwake(true)` on a hidden page included) the provider asks for it again when the page is shown, with a `visibilitychange` listener that exists only while it is held.
 
-`tests/webgl/services-web.test.tsx` launches the web host in Chromium, Firefox and WebKit and drives the browser from outside the page (offline, the system colour scheme, the keyboard, a granted permission, a routed request). Each probe also runs against a provider that does nothing, and must fail there.
+`tests/webgl/services-web.test.tsx` launches the web host in Chromium, Firefox and WebKit and drives the browser from outside the page (offline, the system colour scheme, reduced motion and contrast, the keyboard, a granted permission, a routed request). Each probe also runs against a provider that does nothing, and must fail there.
 
 Not provided in a browser: `appReview`, `secureStorage`, `fileSystem`, `maps`, `updateDelivery`, `updateSource`, `contacts`, `calendar`, `biometrics`, `menus`. They report `unavailable` there. For maps and update delivery the SDK opens a link through `openExternal` instead.
 

@@ -71,7 +71,13 @@ for (const c of CASES)
       await run.waitUntilStopped();
       const trace = recording.stop();
       expect(validateTrace(trace)).toEqual([]);
-      expect(trace.samples.length).toBeGreaterThan(10);
+      // A frame was drawn on the way (how many is the host's load): the
+      // comparison judges the curve, not only where it ends.
+      expect(
+        trace.samples.some(
+          ([, x]) => Math.abs(x - FROM) > 1 && Math.abs(x - TO) > 1,
+        ),
+      ).toBe(true);
       const reference = referenceFor(trace);
       const comparison = compareTraces(
         trace,

@@ -27,6 +27,9 @@ let resetFocusPathTimer: DebounceWithFlushFunction<void>;
 let prevFocusPath: ElementNode[] = [];
 let currentlySpeaking: SeriesResult | undefined;
 let voiceOutDisabled = false;
+// A screen reader takes a phrase and says it later: a notification's series
+// is over while it is still being said. The focus announced after it waits.
+let queueNext = false;
 const fiveMinutes = 300000;
 
 function debounceWithFlush<T>(
@@ -113,13 +116,22 @@ function textToSpeech(
   toSpeak: SpeechType,
   aria: boolean,
   lang: string,
-  voice?: string,
+  voice: string | undefined,
+  append: boolean,
 ) {
   if (voiceOutDisabled) {
     return;
   }
+  const interrupt = !append && !queueNext;
+  queueNext = false;
 
-  return (currentlySpeaking = SpeechEngine(toSpeak, aria, lang, voice));
+  return (currentlySpeaking = SpeechEngine(
+    toSpeak,
+    aria,
+    lang,
+    voice,
+    interrupt,
+  ));
 }
 
 export interface Announcer {
@@ -160,7 +172,13 @@ export const Announcer: Announcer = {
         currentlySpeaking.append(text);
       } else {
         Announcer.cancel();
-        textToSpeech(text, Announcer.aria, Announcer.lang, Announcer.voice);
+        textToSpeech(
+          text,
+          Announcer.aria,
+          Announcer.lang,
+          Announcer.voice,
+          append,
+        );
       }
 
       if (notification) {
@@ -168,6 +186,7 @@ export const Announcer: Announcer = {
         currentlySpeaking?.series
           .finally(() => {
             voiceOutDisabled = false;
+            queueNext = true;
             Announcer.refresh();
           })
           .catch(console.error);

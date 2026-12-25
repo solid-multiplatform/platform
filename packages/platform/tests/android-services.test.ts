@@ -351,9 +351,11 @@ describe('androidServices', () => {
       // Before Android 13 notifications need no declared permission.
       'notifications',
       'orientation',
+      'preferences',
       'secureStorage',
       'settings',
       'softKeyboard',
+      'speech',
       'systemBars',
     ]);
     const tv = androidServices({

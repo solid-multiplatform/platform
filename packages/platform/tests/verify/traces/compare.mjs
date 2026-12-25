@@ -233,6 +233,8 @@ export const MODELS = {
   springs: async () => (await import('../reference/springs.mjs')).model,
   'android-scroll': async () =>
     (await import('../reference/android-scroll.mjs')).model,
+  sheets: async () => (await import('../reference/sheets.mjs')).model,
+  navigation: async () => (await import('../reference/navigation.mjs')).model,
 };
 
 /**
@@ -386,8 +388,17 @@ async function selfTest(out, err) {
   const uikit = await import('../reference/uikit-scroll.mjs');
   const android = await import('../reference/android-scroll.mjs');
   const springs = await import('../reference/springs.mjs');
-  const { SCRIPTS, RATES, frameTimes, rateName, validateScript } =
-    await import('./scripts.mjs');
+  const sheets = await import('../reference/sheets.mjs');
+  const navigation = await import('../reference/navigation.mjs');
+  const metrics = await import('../reference/platform-metrics.mjs');
+  const {
+    SCRIPTS,
+    PAGING_SCRIPTS,
+    RATES,
+    frameTimes,
+    rateName,
+    validateScript,
+  } = await import('./scripts.mjs');
   const { makeTrace } = await import('./format.mjs');
 
   // Models and scripts are well formed.
@@ -396,9 +407,13 @@ async function selfTest(out, err) {
     uikit.noBounceModel,
     android.model,
     springs.model,
+    sheets.model,
+    navigation.model,
   ])
     for (const e of validateModel(m)) check(false, e);
-  for (const s of SCRIPTS) for (const e of validateScript(s)) check(false, e);
+  for (const e of metrics.validateMetrics()) check(false, e);
+  for (const s of [...SCRIPTS, ...PAGING_SCRIPTS])
+    for (const e of validateScript(s)) check(false, e);
 
   // Goldens (python3 commands in tests/verify/reference.test.ts).
   near(uikit.projection(1000), 499, 'uikit projection of 1000 pt/s');
@@ -428,6 +443,73 @@ async function selfTest(out, err) {
   });
   near(back.duration, 0.6283, 'Spring(1, 100, 10) duration (docs: 0.63)');
   near(back.bounce, 0.5, 'Spring(1, 100, 10) bounce (docs: 0.5)');
+
+  // Paging: the page nearest the projected end, at most one page on.
+  const at60 = { hz: 60, frames: frameTimes({ hz: 60, drops: null }, 6000) };
+  /** @param {string} id */
+  const paged = (id) =>
+    uikit.simulate(
+      /** @type {any} */ (PAGING_SCRIPTS.find((s) => s.id === id)),
+      at60,
+    );
+  const flicked = paged('page-flick');
+  near(flicked.rest, 2000, 'page-flick: one page on (projected 2853.5)');
+  check(
+    flicked.components.includes('page-limit') && !flicked.gated,
+    'page-flick: the one-page limit applies, provisional: does not gate',
+  );
+  near(paged('page-drag').rest, 2000, 'page-drag: past half, the next page');
+  near(paged('page-drag-back').rest, 1000, 'page-drag-back: back to its page');
+
+  // Sheets: medium is half of large; the detent nearest the projection.
+  near(sheets.detentHeights(800).medium, 400, 'sheet medium of 800');
+  /** @param {number} height @param {number} velocity */
+  const detent = (height, velocity) =>
+    sheets.chooseDetent({ height, velocity, large: 800 });
+  near(detent(500, 0.8).target, 800, 'sheet: 500 up 0.8 u/ms rests large');
+  near(detent(500, -0.5).target, 400, 'sheet: 500 down 0.5 u/ms rests medium');
+  near(detent(300, -1.2).target, 0, 'sheet: 300 down 1.2 u/ms dismisses');
+  near(detent(150, 0.05).target, 400, 'sheet: moving up never dismisses');
+  near(detent(150, -0.05).target, 0, 'sheet: 150 down 0.05 u/ms dismisses');
+  near(sheets.settle(500, 800, 0.8, 100), 630.0906, 'sheet settle at 100 ms');
+  const sheetRef = sheets.referenceFor(
+    /** @type {any} */ ({ meta: { large: 800, height: 500, velocity: 0.8 } }),
+  );
+  check(!sheetRef.gated, 'sheets are provisional: a sheet trace does not gate');
+
+  // Navigation: push geometry; an edge release pops past half its width.
+  near(navigation.pushFrame(0.5, 400).top, 200, 'push at 0.5: top at 200');
+  near(navigation.pushFrame(0.5, 400).under, -60, 'push at 0.5: under at -60');
+  /** @param {number} x @param {number} velocity */
+  const swipe = (x, velocity) =>
+    navigation.edgeRelease({ x, velocity, width: 400 });
+  check(swipe(150, 0.4).pops, 'edge release 150 at 0.4 u/ms pops (349.6)');
+  check(!swipe(250, -0.5).pops, 'edge release 250 at -0.5 u/ms returns (0.5)');
+  check(swipe(220, 0).pops, 'edge release past half at rest pops');
+  check(!swipe(100, 0.15).pops, 'edge release 100 at 0.15 u/ms returns');
+  const edgeRef = navigation.referenceFor(
+    /** @type {any} */ ({
+      meta: { transition: 'edge-release', width: 400, x: 150, velocity: 0.4 },
+    }),
+  );
+  near(edgeRef.valueAt(100), 250.8193, 'edge release top at 100 ms');
+  check(!edgeRef.gated, 'navigation is provisional: a trace does not gate');
+
+  // Platform metrics.
+  check(
+    metrics.metric('ios', 'minTarget') === 44 &&
+      metrics.metric('android', 'minTarget') === 48,
+    'touch targets: 44 pt on iOS, 48 dp on Android',
+  );
+  const roku = metrics.zoneInsets(
+    metrics.metric('roku', 'titleSafe'),
+    1920,
+    1080,
+  );
+  check(
+    roku.left === 192 && roku.top === 106 && roku.right === 194,
+    'Roku FHD title safe: 192, 106, 194 from the edges',
+  );
 
   // The trace format.
   const sample = makeTrace({
@@ -469,7 +551,7 @@ async function selfTest(out, err) {
 
   // The comparator: every script's reference against itself passes at every
   // rate; shifted by 3 units it fails, and a provisional one does not gate.
-  for (const s of SCRIPTS)
+  for (const s of [...SCRIPTS, ...PAGING_SCRIPTS])
     for (const rate of RATES) {
       const end = (s.samples[s.samples.length - 1]?.t ?? 0) + 6000;
       const frames = frameTimes(rate, end);

@@ -81,9 +81,11 @@ describe('Apple service manifest', () => {
       'memory',
       'notifications',
       'openExternal',
+      'preferences',
       'secureStorage',
       'settings',
       'share',
+      'speech',
     ]);
     expect(imported).toEqual([]);
   });

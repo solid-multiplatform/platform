@@ -111,21 +111,13 @@ async function run(): Promise<void> {
   equal('broken', events.broken, [['decode', null]]);
   equal('missing', events.missing, [['http', 404]]);
   // A 100 x 100 box covered from 3000 x 2000 needs 0.05 of it, and gets the
-  // next power of 1.25; the turned one is resized in a second step. Until
-  // the renderer asks for that, each is uploaded at its own size, once.
-  const boxed = renderer.capabilities.images?.decodeToSize === true;
-  equal(
-    'uploads',
-    uploads.sort(),
-    boxed
-      ? ['165 x 110', '4 x 2', '4 x 4']
-      : ['16 x 8', '3000 x 2000', '4 x 4'],
-  );
+  // next power of 1.25; the turned one is resized in a second step.
+  equal('uploads', uploads.sort(), ['165 x 110', '4 x 2', '4 x 4']);
   equal('drawn', await pixels(corners(100)), [RED, GREEN, BLUE, WHITE]);
   uploads.length = 0;
   setSize(400);
-  if (boxed) await until(() => uploads.length > 0);
-  equal('uploads once grown', uploads, boxed ? ['629 x 419'] : []);
+  await until(() => uploads.length > 0);
+  equal('uploads once grown', uploads, ['629 x 419']);
   equal('growing is no second load', events.large!.length, 1);
   equal('drawn grown', await pixels(corners(400)), [RED, GREEN, BLUE, WHITE]);
 }
@@ -134,11 +126,10 @@ run()
   .catch((error: Error) => failures.push(String(error.stack)))
   .then(() => {
     for (const failure of failures) console.log('FAILED', failure);
-    const sized = renderer.capabilities.images?.decodeToSize === true;
     console.log(
-      failures.length > 0
-        ? `images: ${failures.length} failed`
-        : `images: ok, each decoded at ${sized ? 'the size it is drawn at' : 'its own size (the renderer does not ask for less yet)'}`,
+      failures.length === 0
+        ? 'images: ok'
+        : `images: ${failures.length} failed`,
     );
     __solid.exit(failures.length === 0 ? 0 : 1);
   });

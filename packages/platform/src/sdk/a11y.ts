@@ -208,3 +208,45 @@ export function readingOrder<T extends ReadingOrderItem>(
     return direction === 'rtl' ? second.x - first.x : first.x - second.x;
   });
 }
+
+/** How `SpeechPort.speak` says a phrase. */
+export interface SpeechOptions {
+  /** The text's language, a BCP 47 tag. A host whose engine cannot switch ignores it. */
+  lang?: string;
+  /** A voice by name, where the engine has named voices (the web); else ignored. */
+  voice?: string;
+  /**
+   * Stop what is being said first (the default). `false` queues the phrase
+   * after it.
+   */
+  interrupt?: boolean;
+}
+
+/**
+ * The device's speech output for announcements: the browser's speech
+ * synthesis, or the screen reader (TalkBack, VoiceOver) on a phone or TV.
+ * The announcer speaks through it; without it the announcer is silent.
+ */
+export interface SpeechPort {
+  /**
+   * Says `text`. Resolves once it has been said, or handed to the screen
+   * reader, or cut off by `cancel()` or an interrupting phrase; at once,
+   * saying nothing, where the screen reader is off. Rejects when the engine
+   * could not say it: with `transient: true` on the error when trying again
+   * may succeed (a network voice).
+   */
+  speak(text: string, options?: SpeechOptions): Promise<void>;
+  /** Stops what is being said and drops what is queued. */
+  cancel(): void;
+  /**
+   * Whether a screen reader or voice guide is on. A host that cannot tell
+   * (a browser) leaves it out.
+   */
+  active?(): boolean;
+}
+
+declare module './registry.js' {
+  interface ServiceProviders {
+    speech: SpeechPort;
+  }
+}

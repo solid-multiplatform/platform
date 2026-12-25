@@ -303,6 +303,35 @@ export const serviceTable: Record<ServiceName, ServiceSpec> = {
       );
     },
   },
+  preferences: {
+    call: "useService('preferences').get()",
+    judge:
+      'every setting it reports has its type; one it cannot read is absent',
+    probe: () => {
+      const { textScale, ...flags } = useService('preferences').get();
+      const right =
+        (textScale === undefined ||
+          (Number.isFinite(textScale) && textScale > 0)) &&
+        Object.values(flags).every((flag) => typeof flag === 'boolean');
+      return expect(
+        right,
+        Object.entries({ textScale, ...flags })
+          .filter(([, value]) => value !== undefined)
+          .map(([name, value]) => `${name}=${value}`)
+          .join(' ') || 'the host reads none of them',
+        'wrong type',
+      );
+    },
+  },
+  speech: {
+    call: "useService('speech').speak(text)",
+    judge: 'the words are heard, or read by the screen reader that is on',
+    manual: needsPerson('speaks out loud'),
+    activate: async () => {
+      await useService('speech').speak('Showreel');
+      return unverified('speak() resolved; a person must hear it');
+    },
+  },
   softKeyboard: {
     call: 'dismissKeyboard()',
     judge: 'an open software keyboard closes and the field it edited blurs',

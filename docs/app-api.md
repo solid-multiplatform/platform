@@ -56,7 +56,7 @@ import {
 
 export const options: AppSettings = {
   theme: defineTheme({ colors: { primary: 0xe11d48ff, focus: 0xe11d48ff } }),
-  keyMap: { Back: ['Escape', 'Backspace'] },
+  keyMap: { Menu: ['m', 'ContextMenu'] },
 };
 ```
 
@@ -416,7 +416,7 @@ on the family's `emphasized` timing unless `motion` gives one.
 - `useHost()`: `{ target, capabilities, native }`, the target's name, what the host can do, and its native root.
 - `usePlugins<T>()`: the project's plugins built for this target, by name.
 - `usePlugin<T>(name)`: one plugin, or `undefined` when it is not built for this target.
-- `useViewport()`: the viewport's `width`, `height`, `scale` and `insets` (`safeArea`, `systemBars`, `displayCutout`, `ime`; see [System bars and insets](/essentials/system-bars.md)), with `safeArea` and `keyboardInset` as shorthands. Reactive.
+- `useViewport()`: the viewport's `width`, `height`, `scale` and every inset kind under `insets`, with `safeArea` and `keyboardInset` as shorthands. Reactive, and it runs again when any part changes: new code reads `windowSize()`, `insets(kind)` and `keyboard()`, which change only with their own part (see [Insets, the keyboard and safe areas](/essentials/insets.md)).
 - `useDesignSize()`: the design space `Screen` scales to the viewport (the project's `app.designSize`, on TV targets), or `undefined` where screens use the viewport's units. With `useViewport().scale` it gives the device pixels a design unit covers, which an image request is sized by.
 - `useMediaBase()`: where the target serves the app's `assets/media` folder, which the build stages beside the fonts: `./media` on browsers and the desktop, `file:///app/media` on Android and iOS, `pkg:/media` on Roku.
 - `useBreakpoint()`: `compact`, `medium` or `expanded`, from the viewport's width. Reactive.

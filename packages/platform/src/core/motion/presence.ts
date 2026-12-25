@@ -16,7 +16,7 @@ import {
 } from 'solid-js';
 import type { SceneAnimationController } from '@solid-multiplatform/renderer/contracts';
 import type { ElementNode } from '../elementNode.js';
-import { onAfterLayout } from '../postMutation.js';
+import { markLeaving, onAfterLayout } from '../postMutation.js';
 import { motionPolicy } from './policy.js';
 import {
   awaitingSize,
@@ -160,11 +160,13 @@ export class PresenceRuns {
    * The motion as the policy plays it. Under Reduced Motion a view fades
    * where it is (HIG, Accessibility: "replacing transitions in x-, y-, and
    * z-axes with fades"): the poses keep only alpha, so an exit never jumps
-   * to an offset or a scale before it fades.
+   * to an offset or a scale before it fades. Untracked: a node's create and
+   * destroy hooks run inside the insert that made it, which must not make
+   * the view again when the user's setting changes.
    */
   private spec(): PresenceMotion {
     const m = this.motion();
-    if (motionPolicy() !== 'reduced') return m;
+    if (untrack(motionPolicy) !== 'reduced') return m;
     const faded: PresenceMotion = { ...m, from: { alpha: m.from.alpha ?? 0 } };
     return m.to === undefined
       ? faded
@@ -271,8 +273,12 @@ export function createPresence(options: PresenceOptions): PresenceValues {
       if (visible) {
         // Mid-exit, or exited on a view the app kept mounted: back from
         // where it is.
-        if (bound.phase === 'exiting' || bound.phase === 'gone') bound.enter();
+        if (bound.phase === 'exiting' || bound.phase === 'gone') {
+          markLeaving(node, false);
+          bound.enter();
+        }
       } else if (bound.phase !== 'exiting' && bound.phase !== 'gone') {
+        markLeaving(node, true);
         bound.exit(exited);
       }
     }),

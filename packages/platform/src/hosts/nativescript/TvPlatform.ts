@@ -120,4 +120,15 @@ export class TvPlatform extends WebPlatform {
     canvas.width = width;
     canvas.height = height;
   }
+
+  /**
+   * No glyph fallback yet: a character the SDF atlas lacks draws as the
+   * font's fallback glyph (`capabilities.textFallback` is false), and
+   * `rasterizeGlyph` is never called. The web platform's pair draws into a
+   * DOM 2D canvas, which this runtime is not known to provide; a native one
+   * (Paint on Android, Core Text on Apple) belongs here.
+   */
+  override measureGlyph(): null {
+    return null;
+  }
 }

@@ -431,3 +431,70 @@ test('the keyboard moves at the animator duration scale', () => {
   assert.equal(cycle(600).keyboard.animation.duration, 142.5);
   binding.dispose();
 });
+
+// What tests/native-device/android-viewport.mjs holds the app to: every
+// kind as the window manager lists its sources. Trimmed from `dumpsys window
+// displays` on the API 36 phone emulator (Pixel 7 profile, gesture
+// navigation, portrait).
+const DISPLAY = `  Display: mDisplayId=0 (organized)
+    init=1080x2400 420dpi mMinSizeOfResizeableTaskDp=220 cur=1080x2400 app=1080x2400 rng=1080x1080-2400x2400
+  WindowInsetsStateController
+    InsetsState
+      mDisplayFrame=Rect(0, 0 - 1080, 2400)
+      mDisplayCutout=DisplayCutout{insets=Rect(0, 136 - 0, 0) waterfall=Insets{left=0, top=0, right=0, bottom=0} boundingRect={Bounds=[Rect(0, 0 - 0, 0), Rect(480, 0 - 625, 136), Rect(0, 0 - 0, 0), Rect(0, 0 - 0, 0)]} cutoutPathParserInfo={CutoutPathParserInfo{displayWidth=1080 displayHeight=2400 density={2.625} cutoutSpec={M 506,68 a 34,34 0 1 0 68,0 34,34 0 1 0 -68,0 Z @left} rotation={0}}}
+        InsetsSource id=8eb20001 type=navigationBars frame=[0,2337][1080,2400] visible=true flags=SUPPRESS_SCRIM|ANIMATE_RESIZING sideHint=BOTTOM boundingRects=null
+        InsetsSource id=8eb20004 type=systemGestures frame=[0,0][78,2400] visible=true flags= sideHint=LEFT boundingRects=null
+        InsetsSource id=8eb20005 type=mandatorySystemGestures frame=[0,2316][1080,2400] visible=true flags= sideHint=BOTTOM boundingRects=null
+        InsetsSource id=8eb20006 type=tappableElement frame=[0,0][0,0] visible=true flags= sideHint=NONE boundingRects=null
+        InsetsSource id=8eb20024 type=systemGestures frame=[1002,0][1080,2400] visible=true flags= sideHint=RIGHT boundingRects=null
+        InsetsSource id=91560000 type=statusBars frame=[0,0][1080,136] visible=true flags= sideHint=TOP boundingRects=null
+        InsetsSource id=91560005 type=mandatorySystemGestures frame=[0,0][1080,168] visible=true flags= sideHint=TOP boundingRects=null
+        InsetsSource id=91560006 type=tappableElement frame=[0,0][1080,136] visible=true flags= sideHint=TOP boundingRects=null
+        InsetsSource id=3 type=ime frame=[0,0][0,0] visible=false flags= sideHint=NONE boundingRects=null
+        InsetsSource id=27 type=displayCutout frame=[0,0][1080,136] visible=true flags= sideHint=TOP boundingRects=null
+    Control map:
+        InsetsSourceControl: {3 mType=ime mSurfacePosition=Point(0, 136) mInsetsHint=Insets{left=0, top=0, right=0, bottom=883}}
+`;
+
+test('the display check reads every kind from the window manager', async () => {
+  const { parseDisplay } =
+    await import('../native-device/android-viewport.mjs');
+  const display = parseDisplay(DISPLAY);
+  const edges = (top, right, bottom, left) => ({ top, right, bottom, left });
+  assert.equal(display.width, 1080);
+  assert.equal(display.height, 2400);
+  assert.match(
+    display.cutoutSpec,
+    /^M 506,68 a 34,34 .* \| left=0, top=0, right=0, bottom=0$/,
+  );
+  assert.deepEqual(display.insets, {
+    safeArea: edges(136, 0, 63, 0),
+    systemBars: edges(136, 0, 63, 0),
+    statusBars: edges(136, 0, 0, 0),
+    navigationBars: edges(0, 0, 63, 0),
+    displayCutout: edges(136, 0, 0, 0),
+    // A gesture area on each side, and the mandatory ones (Notification
+    // Center from the top, Home from the bottom) count as gestures too.
+    systemGestures: edges(168, 78, 84, 78),
+    mandatorySystemGestures: edges(168, 0, 84, 0),
+    // The gesture handle takes no taps.
+    tappableElement: edges(136, 0, 0, 0),
+    // Hidden: the control map's hint is not the keyboard.
+    ime: edges(0, 0, 0, 0),
+  });
+
+  // The keyboard up and the status bar hidden.
+  const changed = parseDisplay(
+    DISPLAY.replace(
+      'type=ime frame=[0,0][0,0] visible=false',
+      'type=ime frame=[0,1517][1080,2400] visible=true',
+    ).replace(
+      'type=statusBars frame=[0,0][1080,136] visible=true',
+      'type=statusBars frame=[0,0][1080,136] visible=false',
+    ),
+  );
+  assert.deepEqual(changed.insets.ime, edges(0, 0, 883, 0));
+  assert.deepEqual(changed.insets.statusBars, edges(0, 0, 0, 0));
+  // The cutout still keeps the top clear.
+  assert.deepEqual(changed.insets.safeArea, edges(136, 0, 63, 0));
+});

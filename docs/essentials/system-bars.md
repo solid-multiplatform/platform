@@ -61,7 +61,7 @@ On Android `enterFullscreen()` is one of these styles (both bars `hidden`) and `
 
 On Android a bar the app has not styled follows the system: dark glyphs in light mode, light glyphs in dark mode. A `content` the app applied stays when the user switches between the two.
 
-From Android 15 an app is drawn edge to edge and both bars are transparent: draw the colour you want behind a bar in the scene. Where the bars are, per edge, is in `useViewport().insets.systemBars`.
+From Android 15 an app is drawn edge to edge and both bars are transparent: draw the colour you want behind a bar in the scene. Where the bars are, per edge, is `insets('systemBars')`.
 
 A generated phone app with a fixed theme uses light glyphs for a dark theme and dark glyphs for a light theme. A screen can override either bar with `applySystemBarStyle`. The default system theme follows the device.
 
@@ -71,30 +71,28 @@ On iPhone, `statusBar.content` selects the glyph colour and `statusBar.hidden` c
 
 ## Where the bars are: insets
 
-A phone app is drawn edge to edge: the scene covers the whole window, behind the status bar, the navigation bar and the camera cutout. `useViewport().insets` (the `viewport()` signal) says how much of each edge they take, in the scene's units. It is the one place to ask.
+A phone app is drawn edge to edge: the scene covers the whole window, behind the status bar, the navigation bar and the camera cutout. `insets(kind)` says how much of each edge they take, in scene units, and is reactive. The bars' kinds:
 
-| Inset           | What it is                                                                             |
-| --------------- | -------------------------------------------------------------------------------------- |
-| `safeArea`      | Keep content inside this. The bars and the cutout together, per edge.                  |
-| `systemBars`    | The status and navigation bars alone.                                                  |
-| `displayCutout` | The camera housing alone.                                                              |
-| `ime`           | The software keyboard, measured from the bottom of the window. Zero when it is closed. |
-
-Each has `top`, `right`, `bottom` and `left`, and each is reactive.
+| Inset            | What it is                                                                             |
+| ---------------- | -------------------------------------------------------------------------------------- |
+| `statusBars`     | The status bar. 0 while it is hidden.                                                  |
+| `navigationBars` | Android's navigation bar (three buttons or the gesture handle); iOS's home indicator.  |
+| `systemBars`     | Both, per edge.                                                                        |
+| `displayCutout`  | The camera housing: the notch, the punch hole or the Dynamic Island.                   |
+| `safeArea`       | Keep content inside this: the bars, the cutout and a TV's overscan together, per edge. |
 
 ```tsx
-import { useViewport } from '@solid-multiplatform/platform/app';
+import { insets, windowSize } from '@solid-multiplatform/platform';
 
 function Header() {
-  const viewport = useViewport();
   // The colour runs behind the status bar; the title starts below it.
   return (
     <view
-      width={viewport().width}
-      height={viewport().insets.safeArea.top + 56}
+      width={windowSize().width}
+      height={insets('safeArea').top + 56}
       color={0x101826ff}
     >
-      <text y={viewport().insets.safeArea.top + 12} x={16}>
+      <text y={insets('safeArea').top + 12} x={16}>
         Library
       </text>
     </view>
@@ -102,26 +100,19 @@ function Header() {
 }
 ```
 
-`<SafeArea>` and `<Screen>` apply `safeArea` for you; reach for the numbers when a surface should run behind a bar and only its content should clear it.
-
-Three things to know:
+`<SafeArea>` and `<Screen>` apply `safeArea` for you, once: a `SafeArea` inside a `Screen` does not apply the edges the screen already has. Reach for the numbers when a surface should run behind a bar and only its content should clear it.
 
 - **The edges move.** In landscape the cutout is on the left or the right, depending on which way the phone was turned. With three-button navigation the navigation bar moves to the other side; with gesture navigation it stays at the bottom. Never assume the top and bottom are the only insets.
-- **The keyboard includes the navigation bar it covers.** `ime.bottom` is measured from the bottom of the window. The room to keep clear at the bottom is `Math.max(safeArea.bottom, ime.bottom)`, not their sum. `<Screen>` does this.
-- **The window does not shrink for the keyboard.** `viewport().height` stays the window's height while the keyboard is open; only `ime` changes.
+- **Hiding a bar keeps the cutout.** With the status bar hidden, `statusBars` is 0 and the safe area still keeps content below the camera: on iOS `displayCutout.top` then has all of it.
 
-| Target        | `safeArea`                                               | `systemBars`, `displayCutout`                 | `ime`                 |
-| ------------- | -------------------------------------------------------- | --------------------------------------------- | --------------------- |
-| Android phone | bars and cutout, every Android version the host supports | each on its own                               | the keyboard          |
-| iOS           | UIKit's safe area                                        | derived from the safe area and the status bar | the keyboard          |
-| Web           | `env(safe-area-inset-*)`                                 | not separated: zero                           | from `visualViewport` |
-| Desktop       | the scene's own title bar, at the top                    | the same, at the top                          | none                  |
+| Target        | `statusBars`, `navigationBars`                                       | `displayCutout`                                         | `safeArea`                            |
+| ------------- | -------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------- |
+| Android phone | each from the system, every Android version the host supports        | from the system, per edge                               | the bars and the cutout               |
+| iOS           | the status bar's height (0 while hidden); the home indicator's inset | the part of the safe area the status bar does not cover | UIKit's safe area                     |
+| Web           | not separated: zero                                                  | not separated: zero                                     | `env(safe-area-inset-*)`              |
+| Desktop       | none (`captionBar` is the scene's own title bar)                     | none                                                    | the scene's own title bar, at the top |
 
-## Margins and TV overscan
-
-`<Screen>` keeps its content inside the safe area and, by default, `layoutMargin()` from the left and right edges: the platform's horizontal margin (iOS 16 at compact width and 20 wider, as UIKit's system minimum layout margins; Android, the web and desktop 16 and 24, as Material's window margins). There is no top or bottom margin: content starts right under the status bar. A TV has no margin of its own: its safe area is the margin.
-
-A TV may crop the edges of the picture (overscan). On Roku, Tizen, webOS, Vizio, PS4 and Android TV, `insets('overscan')` is never less than 5% of the screen on each edge (96 by 54 at 1920 by 1080, the action-safe zone Roku and Android TV ask for), whatever the host measures; Apple TV keeps the safe area tvOS reports (60 by 80). The floor is part of `safeArea`, so `<Screen>`, `<SafeArea>` and the overlays keep content inside it, and a background drawn edge to edge still fills the screen. `app.overscan` in `solid-platform.config.json`, or `setOverscan`, changes it: a fraction, exact insets, or `0` for none.
+The keyboard, the gesture areas, keeping a field above the keyboard, TV overscan and the platform margins are on [Insets, the keyboard and safe areas](/essentials/insets.md).
 
 ## Edge swipes: `excludeSystemGestures`
 

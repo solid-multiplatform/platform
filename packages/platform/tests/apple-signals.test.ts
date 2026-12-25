@@ -1,22 +1,23 @@
 // The Apple system signals, against stand-ins for UIKit: the colour scheme's
-// live updates on every OS version, Dynamic Type, Increase Contrast and Bold
-// Text, and the memory warning. Each is observed only while something
-// listens.
+// live updates on every OS version, Dynamic Type, Increase Contrast, Bold
+// Text and Reduce Motion (the `preferences` service), and the memory
+// warning. Each is observed only while something listens.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { colorScheme } from '../hosts/nativescript/providers/apple/color-scheme.js';
-import {
-  appleTextPreferences,
-  bindAppleTextPreferences,
-} from '../hosts/nativescript/providers/apple/accessibility.js';
+import { preferences as applePreferences } from '../hosts/nativescript/providers/apple/preferences.js';
 import { memory } from '../hosts/nativescript/providers/apple/memory.js';
 import { installServices } from '../src/sdk/services.js';
 import { bindColorScheme, useColorScheme } from '../src/sdk/theme.js';
 import {
+  setBoldText,
   setHighContrast,
   setTextScale,
+  useBoldText,
   useHighContrast,
   useTextScale,
 } from '../src/sdk/i18n.js';
+import { bindPreferences } from '../src/sdk/preferences.js';
+import { setSystemReducedMotion } from './fake-preferences.js';
 
 /** `NSNotificationCenter.defaultCenter` with the observers it holds. */
 function notificationCenter() {
@@ -117,6 +118,8 @@ afterEach(() => {
   restore = undefined;
   setTextScale(1);
   setHighContrast(false);
+  setBoldText(false);
+  setSystemReducedMotion(false);
   vi.unstubAllGlobals();
 });
 
@@ -319,10 +322,12 @@ function textSettings(settings: {
   vi.stubGlobal('UIAccessibilityIsBoldTextEnabled', () =>
     Boolean(settings.bold),
   );
+  vi.stubGlobal('UIAccessibilityIsReduceMotionEnabled', () => false);
   for (const name of [
     'UIContentSizeCategoryDidChangeNotification',
     'UIAccessibilityDarkerSystemColorsStatusDidChangeNotification',
     'UIAccessibilityBoldTextStatusDidChangeNotification',
+    'UIAccessibilityReduceMotionStatusDidChangeNotification',
   ])
     vi.stubGlobal(name, name);
   return center;
@@ -336,29 +341,30 @@ describe('Apple text preferences', () => {
       bold: true,
     };
     textSettings(settings);
-    const preferences = appleTextPreferences();
-    expect(preferences.textScale()).toBeCloseTo(14 / 17);
+    const preferences = applePreferences();
+    expect(preferences.get().textScale).toBeCloseTo(14 / 17);
     settings.category = 'UICTContentSizeCategoryL';
-    expect(preferences.textScale()).toBe(1);
+    expect(preferences.get().textScale).toBe(1);
     settings.category = 'UICTContentSizeCategoryAccessibilityXXXL';
-    expect(preferences.textScale()).toBeCloseTo(53 / 17);
-    expect(preferences.highContrast()).toBe(false);
-    expect(preferences.boldText()).toBe(true);
+    expect(preferences.get().textScale).toBeCloseTo(53 / 17);
+    expect(preferences.get().highContrast).toBe(false);
+    expect(preferences.get().boldText).toBe(true);
   });
 
-  it('observes the three settings only while subscribed', () => {
+  it('observes the four settings only while subscribed', () => {
     const center = textSettings({
       category: 'UICTContentSizeCategoryL',
       contrast: false,
       bold: false,
     });
-    const preferences = appleTextPreferences();
+    const preferences = applePreferences();
     expect(center.names()).toEqual([]);
     const listener = vi.fn();
-    const stop = preferences.subscribe(listener);
+    const stop = preferences.subscribe!(listener);
     expect(center.names()).toEqual([
       'UIAccessibilityBoldTextStatusDidChangeNotification',
       'UIAccessibilityDarkerSystemColorsStatusDidChangeNotification',
+      'UIAccessibilityReduceMotionStatusDidChangeNotification',
       'UIContentSizeCategoryDidChangeNotification',
     ]);
     center.post('UIAccessibilityBoldTextStatusDidChangeNotification');
@@ -367,7 +373,7 @@ describe('Apple text preferences', () => {
     expect(center.names()).toEqual([]);
   });
 
-  it('sets useTextScale and useHighContrast now and on every change', () => {
+  it('sets useTextScale, useHighContrast and useBoldText now and on every change', () => {
     // Before, no host called either setter: both stayed at their defaults.
     const settings = {
       category: 'UICTContentSizeCategoryXXXL',
@@ -375,7 +381,12 @@ describe('Apple text preferences', () => {
       bold: false,
     };
     const center = textSettings(settings);
-    restore = bindAppleTextPreferences();
+    const remove = installServices({ preferences: applePreferences() });
+    const unbind = bindPreferences();
+    restore = () => {
+      unbind();
+      remove();
+    };
     expect(useTextScale()).toBeCloseTo(23 / 17);
     expect(useHighContrast()).toBe(false);
 
@@ -386,6 +397,9 @@ describe('Apple text preferences', () => {
     settings.contrast = true;
     center.post('UIAccessibilityDarkerSystemColorsStatusDidChangeNotification');
     expect(useHighContrast()).toBe(true);
+    settings.bold = true;
+    center.post('UIAccessibilityBoldTextStatusDidChangeNotification');
+    expect(useBoldText()).toBe(true);
 
     restore();
     restore = undefined;
