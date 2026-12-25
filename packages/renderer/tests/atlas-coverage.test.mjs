@@ -11,9 +11,12 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const platform = new URL('../../platform/', import.meta.url);
-const { DEFAULT_CHARSET, parseCharset, readFont, readPng } = await import(
+const { DEFAULT_CHARSET, parseCharset, readPng } = await import(
   new URL('scripts/sdf-atlas.mjs', platform).href
 );
+// The build-time font reader the generator uses (checked against fontTools in
+// roku-font-file.test.mjs).
+const { parseFont } = await import('../dist/roku/font-file.js');
 
 /**
  * Each atlas, its TTF, and the atlas as it was before glyphs were added
@@ -72,10 +75,12 @@ for (const { atlas, ttf, before } of ATLASES) {
   const data = JSON.parse(read('.json').toString('utf8'));
   const ids = new Set(data.chars.map((c) => c.id));
 
+  const font = parseFont(new Uint8Array(readFileSync(new URL(ttf, platform))));
+  const mapped = new Map(font.codes.map((code, i) => [code, font.glyphs[i]]));
+
   test(`${name} holds every charset code point its TTF maps`, () => {
-    const font = readFont(readFileSync(new URL(ttf, platform)));
     const lacking = parseCharset(DEFAULT_CHARSET).filter(
-      (code) => font.glyphs.has(code) && !ids.has(code),
+      (code) => mapped.has(code) && !ids.has(code),
     );
     assert.deepEqual(
       lacking.map((code) => 'U+' + code.toString(16).toUpperCase()),
@@ -83,6 +88,20 @@ for (const { atlas, ttf, before } of ATLASES) {
     );
     for (const char of REQUIRED) {
       assert.ok(ids.has(char.codePointAt(0)), `${name} lacks ${char}`);
+    }
+  });
+
+  test(`${name}'s added glyphs advance as the TTF does`, () => {
+    // xadvance is the hmtx advance at the atlas size, as msdf-bmfont writes
+    // it (six decimals); a code point the TTF does not map is never added.
+    const scale = data.info.size / font.unitsPerEm;
+    for (const c of data.chars.slice(before.glyphs)) {
+      assert.ok(mapped.has(c.id), `U+${c.id.toString(16)} is not in the TTF`);
+      const advance = font.advances[mapped.get(c.id)] * scale;
+      assert.ok(
+        Math.abs(c.xadvance - advance) < 1e-5,
+        `U+${c.id.toString(16)}: xadvance ${c.xadvance}, the TTF's ${advance}`,
+      );
     }
   });
 

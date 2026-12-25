@@ -17,9 +17,9 @@
  * renderer's SDF shader draws with the same program and distance range as
  * the MSDF glyphs (the median of three equal channels is the channel):
  *
- * - the TTF's cmap (formats 4 and 12) says which code points the font has;
- *   the others are skipped, since Chromium would draw them from a system
- *   font;
+ * - the TTF's cmap says which code points the font has (the renderer's
+ *   build-time font reader, roku/font-file.ts); the others are skipped,
+ *   since Chromium would draw them from a system font;
  * - headless Chromium rasterizes each glyph from the TTF (FontFace, canvas
  *   fillText) at 8x the atlas size;
  * - the ink box and the signed distances (webgl/src/core/text/glyphSdf.ts,
@@ -35,7 +35,7 @@
  * the font the atlas was made from. `--verify` does only that and prints the
  * deviations.
  *
- *   corepack pnpm build    # the renderer's dist, for glyphSdf
+ *   corepack pnpm build    # the renderer's dist: glyphSdf and the font reader
  *   node packages/platform/scripts/sdf-atlas.mjs \
  *     --font path/Font.ttf --atlas path/Font.msdf.json [--charset LIST] [--verify]
  *
@@ -75,86 +75,6 @@ export function parseCharset(list) {
     for (let c = from; c <= to; c++) codes.push(c);
   }
   return codes;
-}
-
-/**
- * The tables of a TrueType or OpenType font that the atlas needs: units per
- * em, the advance of every glyph (hmtx) and the code point to glyph map
- * (cmap formats 4 and 12, Unicode).
- */
-export function readFont(bytes) {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const tables = new Map();
-  const numTables = view.getUint16(4);
-  for (let i = 0; i < numTables; i++) {
-    const record = 12 + i * 16;
-    const tag = String.fromCharCode(...bytes.subarray(record, record + 4));
-    tables.set(tag, view.getUint32(record + 8));
-  }
-  const table = (tag) => {
-    const offset = tables.get(tag);
-    if (offset === undefined) throw new Error(`font has no ${tag} table`);
-    return offset;
-  };
-  const unitsPerEm = view.getUint16(table('head') + 18);
-  const numberOfHMetrics = view.getUint16(table('hhea') + 34);
-  const hmtx = table('hmtx');
-  const advance = (glyph) =>
-    view.getUint16(hmtx + Math.min(glyph, numberOfHMetrics - 1) * 4);
-
-  const cmap = table('cmap');
-  const subtables = new Map();
-  for (let i = 0; i < view.getUint16(cmap + 2); i++) {
-    const record = cmap + 4 + i * 8;
-    const key = `${view.getUint16(record)}.${view.getUint16(record + 2)}`;
-    subtables.set(key, cmap + view.getUint32(record + 4));
-  }
-  const glyphs = new Map();
-  // Full Unicode first (format 12), then the BMP (format 4).
-  for (const key of ['3.10', '0.6', '0.4', '3.1', '0.3', '0.2', '0.1', '0.0']) {
-    const at = subtables.get(key);
-    if (at === undefined) continue;
-    const format = view.getUint16(at);
-    if (format === 12) {
-      const groups = view.getUint32(at + 12);
-      for (let g = 0; g < groups; g++) {
-        const group = at + 16 + g * 12;
-        const start = view.getUint32(group);
-        const end = view.getUint32(group + 4);
-        const first = view.getUint32(group + 8);
-        for (let c = start; c <= end; c++) glyphs.set(c, first + c - start);
-      }
-    } else if (format === 4) {
-      const segments = view.getUint16(at + 6) / 2;
-      const ends = at + 14;
-      const starts = ends + segments * 2 + 2;
-      const deltas = starts + segments * 2;
-      const rangeOffsets = deltas + segments * 2;
-      for (let s = 0; s < segments; s++) {
-        const start = view.getUint16(starts + s * 2);
-        const end = view.getUint16(ends + s * 2);
-        const delta = view.getInt16(deltas + s * 2);
-        const rangeOffset = view.getUint16(rangeOffsets + s * 2);
-        for (let c = start; c <= end && c !== 0xffff; c++) {
-          let glyph;
-          if (rangeOffset === 0) {
-            glyph = (c + delta) & 0xffff;
-          } else {
-            glyph = view.getUint16(
-              rangeOffsets + s * 2 + rangeOffset + (c - start) * 2,
-            );
-            if (glyph !== 0) glyph = (glyph + delta) & 0xffff;
-          }
-          if (glyph !== 0) glyphs.set(c, glyph);
-        }
-      }
-    } else {
-      continue;
-    }
-    break;
-  }
-  if (glyphs.size === 0) throw new Error('font has no Unicode cmap (4 or 12)');
-  return { unitsPerEm, advance, glyphs };
 }
 
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -588,6 +508,16 @@ function compareSamples(atlas, png, made) {
   return { worst, largest: Math.max(...Object.values(worst)), lines };
 }
 
+/** A module of the renderer's build (packages/renderer/dist). */
+async function importRenderer(file) {
+  const at = path.resolve(here, '../../renderer/dist', file);
+  try {
+    return await import(pathToFileURL(at).href);
+  } catch {
+    throw new Error(`${at} is missing: run corepack pnpm build first`);
+  }
+}
+
 async function main(argv) {
   const options = { charset: DEFAULT_CHARSET, verify: false };
   for (let i = 0; i < argv.length; i++) {
@@ -603,23 +533,18 @@ async function main(argv) {
       'usage: sdf-atlas.mjs --font Font.ttf --atlas Font.msdf.json [--charset LIST] [--verify]',
     );
   }
-  const glyphSdfPath = path.resolve(
-    here,
-    '../../renderer/dist/webgl/src/core/text/glyphSdf.js',
-  );
-  let glyphSdf;
-  try {
-    glyphSdf = await import(pathToFileURL(glyphSdfPath).href);
-  } catch {
-    throw new Error(
-      `${glyphSdfPath} is missing: run corepack pnpm build first`,
-    );
-  }
+  const glyphSdf = await importRenderer('webgl/src/core/text/glyphSdf.js');
+  const { parseFont } = await importRenderer('roku/font-file.js');
   const jsonPath = path.resolve(options.atlas);
   const pngPath = jsonPath.replace(/\.json$/, '.png');
   const atlas = JSON.parse(readFileSync(jsonPath, 'utf8'));
   const fontBytes = readFileSync(options.font);
-  const font = readFont(fontBytes);
+  const parsed = parseFont(new Uint8Array(fontBytes));
+  const font = {
+    unitsPerEm: parsed.unitsPerEm,
+    advance: (glyph) => parsed.advances[glyph],
+    glyphs: new Map(parsed.codes.map((code, i) => [code, parsed.glyphs[i]])),
+  };
   if (
     atlas.distanceField.fieldType !== 'msdf' &&
     atlas.distanceField.fieldType !== 'sdf'
