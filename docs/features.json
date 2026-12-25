@@ -892,8 +892,9 @@
               "status": "preview"
             },
             "roku": {
-              "status": "preview",
-              "note": "`online()` and the link type are asked of the device once, on the Task thread, when the service is first used, so a TV that started offline says so before anything subscribes (tests/host-roku/services.test.ts). On a TV the answer came 439 ms after first use with the link type, without a subscriber (docs/evidence/2026-12-24-roku-signals.md); preview until a TV started offline is seen."
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-roku-signals.md (TCL 50S435, Roku OS 16.1.4; without a subscriber, `online()` and `connectionQuality()` came from the device 439 ms after first use: online, `type: 'wifi'`)",
+              "note": "`online()` and the link type are asked of the device once, on the Task thread, when the service is first used, so a TV that started offline says so before anything subscribes (tests/host-roku/services.test.ts). A TV started offline and the firmware's internet-status event have not been seen in this run."
             },
             "android": {
               "status": "tested",

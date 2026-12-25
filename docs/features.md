@@ -17,8 +17,8 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | Status      | Cells |
 | ----------- | ----- |
 | tested      | 228   |
-| device      | 28    |
-| preview     | 569   |
+| device      | 29    |
+| preview     | 568   |
 | in progress | 12    |
 | no          | 489   |
 
@@ -29,7 +29,7 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `webos`           | 6      | 0      | 62      | 0           | 34  |
 | `vizio`           | 5      | 0      | 61      | 0           | 36  |
 | `ps4`             | 6      | 0      | 61      | 0           | 35  |
-| `roku`            | 7      | 17     | 20      | 0           | 58  |
+| `roku`            | 7      | 18     | 19      | 0           | 58  |
 | `android`         | 44     | 6      | 32      | 0           | 20  |
 | `android-tv`      | 27     | 5      | 34      | 0           | 36  |
 | `ios`             | 31     | 0      | 41      | 0           | 30  |
@@ -172,7 +172,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlaye
 | `settings` (`src/sdk/services.ts`)                 | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `secureStorage` (`src/sdk/services.ts`)            | no      | no      | no      | no      | no      | device  | tested  | tested     | preview | preview  | tested        | no              | no            |
 | `lifecycle` (`src/sdk/services.ts`)                | preview | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
-| `connectivity` (`src/sdk/services.ts`)             | tested  | preview | preview | preview | preview | preview | tested  | tested     | tested  | tested   | tested        | no              | no            |
+| `connectivity` (`src/sdk/services.ts`)             | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | no              | no            |
 | `links` (`src/sdk/services.ts`)                    | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | preview  | tested        | preview         | preview       |
 | `notifications` (`src/sdk/services.ts`)            | preview | preview | preview | preview | preview | no      | tested  | no         | tested  | no       | tested        | no              | no            |
 | `push` (`src/sdk/services.ts`)                     | preview | preview | preview | preview | preview | no      | no      | no         | preview | no       | no            | no              | no            |
@@ -223,7 +223,7 @@ Notes:
 - `lifecycle` (`src/sdk/services.ts`), roku: Suspend and resume need a channel that opts in to Instant Resume (`instantResume` in the Roku preset, which writes `sdk_instant_resume=1`); without it the app is always active and no event comes (seen on a TV: docs/evidence/2026-12-24-roku-signals.md).
 - `lifecycle` (`src/sdk/services.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `connectivity` (`src/sdk/services.ts`), web: `quality()` reads the Network Information API (Chromium): `saveData`, `constrained` for an effective type of 2G or slower, and the link type on Android and ChromeOS; a browser has no metered flag (tests/contract-signals.test.ts).
-- `connectivity` (`src/sdk/services.ts`), roku: `online()` and the link type are asked of the device once, on the Task thread, when the service is first used, so a TV that started offline says so before anything subscribes (tests/host-roku/services.test.ts). On a TV the answer came 439 ms after first use with the link type, without a subscriber (docs/evidence/2026-12-24-roku-signals.md); preview until a TV started offline is seen.
+- `connectivity` (`src/sdk/services.ts`), roku: `online()` and the link type are asked of the device once, on the Task thread, when the service is first used, so a TV that started offline says so before anything subscribes (tests/host-roku/services.test.ts). A TV started offline and the firmware's internet-status event have not been seen in this run.
 - `connectivity` (`src/sdk/services.ts`), android: `quality()` reports metered, Data Saver and the transport, and subscribers hear of their changes. The probe checks the type against the system's default network and turns Data Saver on and off; seen on the API 36 TV emulator, not yet run on a phone.
 - `connectivity` (`src/sdk/services.ts`), android-tv: `quality()` reports metered, Data Saver and the transport, and subscribers hear of their changes. On the API 36 TV emulator the probe read `{metered: false, saveData: false, type: 'ethernet'}` and saw Data Saver on and off reach `saveData` and the subscriber.
 - `connectivity` (`src/sdk/services.ts`), ios, apple-tv: `quality()` is the last path the monitor saw while subscribed (expensive, Low Data Mode, the interface), undefined without a subscriber; tested with a stand-in for Network.framework only.
@@ -651,6 +651,7 @@ Notes:
 - `settings` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; write, read back and survive a relaunch; HOST RESULT passed=48 failed=0)
 - `secureStorage` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; cipher text in the registry, plaintext absent, survives a relaunch; HOST RESULT passed=48 failed=0)
 - `lifecycle` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; active on start and a suspend/resume pair; HOST RESULT passed=48 failed=0)
+- `connectivity` (`src/sdk/services.ts`), roku: docs/evidence/2026-12-24-roku-signals.md (TCL 50S435, Roku OS 16.1.4; without a subscriber, `online()` and `connectionQuality()` came from the device 439 ms after first use: online, `type: 'wifi'`)
 - `links` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; launch and running deep links reach the service; HOST RESULT passed=48 failed=0)
 - `request` (`src/sdk/services.ts`), roku: docs/evidence/2026-12-24-roku-request.md (TCL 50S435, Roku OS 16.1.4; a page returns 200 with its headers read in any case, a 404 resolves, a missing host rejects with TypeError, timeoutMs 2000 rejects with TimeoutError at 1989 ms, an abort rejects with AbortError at once, a redirect is followed)
 - `deviceInfo` (`src/sdk/device.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; platform, model, OS and app version from the device; HOST RESULT passed=48 failed=0)
