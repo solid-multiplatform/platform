@@ -19,9 +19,11 @@ import {
   type LifecyclePort,
   type LinksPort,
   type PushPort,
+  type RequestOptions,
   type RequestPort,
   type Store,
 } from '../../sdk/services.js';
+import { boundedFetch, wholeResponse } from '../../sdk/network.js';
 import { subscribeLocationMoves } from '../web-history.js';
 
 // The web host installs haptics only where `navigator.vibrate` exists
@@ -98,9 +100,29 @@ export const battery: BatteryPort = {
   },
 };
 
-export const request: RequestPort = {
-  fetch: (input, init) => fetch(input, init),
-};
+/**
+ * The browser's fetch, the body read to its end before the response is
+ * given: the deadline and the signal of `boundedFetch` then cover the whole
+ * transfer, as on the hosts whose transports deliver a body whole, and a
+ * body that stalls after its headers cannot hang the app.
+ */
+async function wholeFetch(
+  input: RequestInfo | URL,
+  { timeoutMs: _deadline, ...init }: RequestOptions,
+): Promise<Response> {
+  const response = await fetch(input, init);
+  // An opaque response has no body to read, and a status (0) no Response
+  // can be made with; a response without a body cannot stall.
+  if (
+    response.body === null ||
+    response.type === 'opaque' ||
+    response.type === 'opaqueredirect'
+  )
+    return response;
+  return wholeResponse(await response.arrayBuffer(), response);
+}
+
+export const request: RequestPort = { fetch: boundedFetch(wholeFetch) };
 
 /** `localStorage` under the application's namespace. */
 export function settings(namespace: string): Store {
