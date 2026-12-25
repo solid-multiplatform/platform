@@ -67,7 +67,8 @@ v.describe('FocusGroup', () => {
     const event = target.down('Tab');
     await flush();
     v.expect(lng.activeElement()).toBe(c);
-    v.expect(event.preventDefault).not.toHaveBeenCalled();
+    // The group took the key: nothing after it moves focus out.
+    v.expect(event.preventDefault).toHaveBeenCalled();
 
     a.setFocus();
     await flush();

@@ -177,6 +177,7 @@ extern "C" {
         result: *mut napi_ref,
     ) -> napi_status;
     pub fn napi_remove_wrap(env: napi_env, object: napi_value, native: *mut *mut c_void) -> napi_status;
+    pub fn napi_unwrap(env: napi_env, object: napi_value, native: *mut *mut c_void) -> napi_status;
     pub fn napi_type_tag_object(env: napi_env, value: napi_value, tag: *const napi_type_tag) -> napi_status;
     pub fn napi_check_object_type_tag(
         env: napi_env,

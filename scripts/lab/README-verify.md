@@ -188,9 +188,9 @@ Pitfalls:
 A framework animation on Roku runs on SceneGraph's render thread, not on the
 JavaScript clock. `rokuLikeProduction()` in
 `packages/platform/tests/verify/backends.ts` builds the renderer as a Roku app
-does (`new SceneGraphRenderer({}, createElement('group'),
-createRokuMotionHost())`, as `packages/platform/hosts/roku/anchor.tsx` does),
-over the in-browser fake of the Roku SDK. It is the one place to change when
+does (`new SceneGraphRenderer({}, createElement('group'))`, as
+`packages/platform/hosts/roku/anchor.tsx` does), over the in-browser fake of
+the Roku SDK. It is the one place to change when
 the Roku host changes.
 
 `expectNoJsClock(during, { maxCallbacks: 4, maxPerSite: 2 })` records what

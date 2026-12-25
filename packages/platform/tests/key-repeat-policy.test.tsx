@@ -34,6 +34,7 @@ import { renderer } from './setup.js';
 
 const savedSetActiveElement = lng.Config.setActiveElement;
 const animationsEnabled = lng.Config.animationsEnabled;
+const repeatingKeys = lng.Config.repeatingKeys;
 let dispose: (() => void) | undefined;
 
 v.beforeAll(() => {
@@ -46,7 +47,7 @@ v.afterEach(() => {
   dispose = undefined;
   v.vi.restoreAllMocks();
   setCapabilities('web');
-  lng.Config.repeatingKeys = ['Up', 'Down', 'Left', 'Right'];
+  lng.Config.repeatingKeys = repeatingKeys;
   lng.Config.keyUpReliable = true;
   lng.Config.preventDefaultOnHandledKeys = false;
   // The focus path and the active element are module state other files see.
@@ -220,7 +221,7 @@ v.describe('one press is one action', () => {
     v.expect(onEnter).toHaveBeenCalledTimes(2);
   });
 
-  v.it('bindBackKey: a held Escape is one Back', () => {
+  v.it('bindBackKey: a held Back key is one Back', () => {
     const target = new EventTarget();
     const back = createBackDispatcher();
     const handle = v.vi.spyOn(back, 'handle');
@@ -228,7 +229,7 @@ v.describe('one press is one action', () => {
     const events = [false, true, true, true].map(
       (repeat) =>
         new KeyboardEvent('keydown', {
-          key: 'Escape',
+          key: 'GoBack',
           repeat,
           cancelable: true,
         }),

@@ -11,7 +11,7 @@ import { registerHooks } from 'node:module';
 
 const stubs = {
   '@nativescript/core':
-    'export class GridLayout {} export class AbsoluteLayout { children = []; addChild(child) { this.children.push(child); } }',
+    'export class GridLayout {} export class AbsoluteLayout { android = globalThis.clipView; children = []; addChild(child) { this.children.push(child); } }',
   '@solid-multiplatform/platform':
     'export const getRenderer = () => globalThis.videoSurfaceRenderer;',
   '@solid-multiplatform/renderer/webgl/shaders': 'export const Cutout = {};',
@@ -187,6 +187,90 @@ test('the video is cut off where the node is clipped, and hidden when none of it
 
   surface.release();
   assert.deepEqual(root.children, []);
+});
+
+test("an Android SurfaceView is cropped to what its parents leave, which don't clip it", () => {
+  const before = globalThis.android;
+  const crops = [];
+  class SurfaceView {
+    callbacks = [];
+    visible = { bottom: 90 };
+    isAttachedToWindow = () => true;
+    getHolder = () => ({ addCallback: (next) => this.callbacks.push(next) });
+    getSurfaceControl = () => ({ isValid: () => true });
+    getRootSurfaceControl = () => ({
+      applyTransactionOnDraw: (transaction) =>
+        crops.push(transaction.crop.bottom),
+    });
+    getLocalVisibleRect = (rect) => !!Object.assign(rect, this.visible);
+  }
+  class Implemented {
+    constructor(methods) {
+      Object.assign(this, methods);
+    }
+  }
+  const view = (...children) => ({
+    listeners: [],
+    getChildCount: () => children.length,
+    getChildAt: (i) => children[i],
+    addOnLayoutChangeListener(next) {
+      this.listeners.push(next);
+    },
+  });
+  const build = { VERSION: { SDK_INT: 33 } };
+  globalThis.android = {
+    os: { Build: build },
+    graphics: { Rect: class {} },
+    view: {
+      SurfaceView,
+      SurfaceControl: {
+        Transaction: class {
+          setCrop(_control, rect) {
+            this.crop = rect;
+            return this;
+          }
+        },
+      },
+      SurfaceHolder: { Callback: Implemented },
+      View: { OnLayoutChangeListener: Implemented },
+    },
+  };
+  const make = (native) => {
+    globalThis.clipView = native;
+    return nativeVideoSurface(fakeRoot(), { android: {} }).create();
+  };
+  try {
+    // The engine's surface is some layouts down, as in a PlayerView.
+    const surface = new SurfaceView();
+    const clip = view(view(view(), view(surface)));
+    make(clip);
+    assert.equal(clip.listeners.length, 1);
+    const laidOut = clip.listeners[0].onLayoutChange;
+    laidOut();
+    assert.deepEqual(crops, [90]);
+    // Android sets the crop itself when it makes or resizes the surface.
+    surface.visible = { bottom: 40 };
+    surface.callbacks[0].surfaceChanged();
+    laidOut();
+    assert.deepEqual(crops, [90, 40, 40]);
+    assert.equal(surface.callbacks.length, 1);
+
+    // No engine view yet: nothing to crop.
+    const empty = view();
+    make(empty);
+    empty.listeners[0].onLayoutChange();
+    assert.equal(crops.length, 3);
+
+    // Before Android 13 there is no call for it.
+    build.VERSION.SDK_INT = 32;
+    const old = view(new SurfaceView());
+    make(old);
+    assert.equal(old.listeners.length, 0);
+  } finally {
+    delete globalThis.clipView;
+    if (before) globalThis.android = before;
+    else delete globalThis.android;
+  }
 });
 
 test('an Android canvas has no layer to change', () => {

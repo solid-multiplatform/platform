@@ -154,6 +154,47 @@ export function imageConformance(h: ConformanceHarness): ConformanceCase[] {
     loadedOnce(heard, 64, 32, 'a 64 x 32 image in a 100 x 100 node');
   });
 
+  // R9: a node far smaller than the image (a box decode, where the backend
+  // makes one) hears the source's pixels; the declared exception
+  // (intrinsicSize false) hears a decoded size of the same aspect ratio.
+  add(
+    'an image drawn smaller than its source reports its source size',
+    async (r) => {
+      const { heard } = image(r, fixtures.wide, { w: 8, h: 4 });
+      await until(() => heard.loaded.length > 0, 'loaded of a 64 x 32 image');
+      await linger();
+      if (r.capabilities.images?.intrinsicSize === false) {
+        equal(heard.loaded.length, 1, 'loaded events of an 8 x 4 node');
+        const { w, h } = heard.loaded[0]!.dimensions;
+        if (Math.abs(w - 2 * h) > 1)
+          fail(`loaded dimensions ${w} x ${h} lost the 2:1 aspect ratio`);
+        return;
+      }
+      loadedOnce(heard, 64, 32, 'a 64 x 32 image in an 8 x 4 node');
+    },
+  );
+
+  // R9: an autosize node takes the source size, even of an image another
+  // node already draws small.
+  add(
+    'an autosize node takes the source size of an image a small node draws',
+    async (r) => {
+      const small = image(r, fixtures.wide, { w: 8, h: 4 });
+      await until(() => small.heard.loaded.length > 0, 'the small node');
+      const auto = image(r, fixtures.wide, {
+        x: 200,
+        w: 0,
+        h: 0,
+        autosize: true,
+      });
+      await until(() => auto.heard.loaded.length > 0, 'the autosize node');
+      await linger();
+      loadedOnce(auto.heard, 64, 32, 'an autosize node');
+      equal(auto.node.w, 64, 'w of the autosize node');
+      equal(auto.node.h, 32, 'h of the autosize node');
+    },
+  );
+
   // R4: any size, 1 px too.
   add('a 1 px image reports loaded', async (r) => {
     const { heard } = image(r, fixtures.pixel);

@@ -13,7 +13,7 @@ import {
 import type { ElementNode } from '@solid-multiplatform/platform';
 import { Row, ScreenTransition } from '@solid-multiplatform/platform/app';
 import { rokuHost } from '@solid-multiplatform/platform/roku';
-import { BG, FADE, MOVE, SCREEN, U02, U03 } from './motion-cases.mjs';
+import { BG, FADE, MOVE, SCREEN, U02, U03, U04 } from './motion-cases.mjs';
 
 let armed = 0;
 const testTimeout = globalThis.setTimeout;
@@ -54,8 +54,13 @@ const scene = (el: ElementNode) =>
       props: Record<string, number>,
       settings: Record<string, unknown>,
     ): {
-      start(): { stop(): void; pause(): void; start(): void; state: string };
-      waitUntilStopped(): Promise<void>;
+      start(): {
+        stop(): void;
+        pause(): void;
+        start(): void;
+        waitUntilStopped(): Promise<void>;
+        state: string;
+      };
     };
     animateProp(
       name: string,
@@ -170,18 +175,69 @@ async function sequenceU03(u: U03Nodes): Promise<void> {
   );
   await sleep(5000);
   for (const run of runs) run.start();
-  await Promise.all(
-    U03.curves.map((_, i) =>
-      (
-        runs[i] as unknown as { waitUntilStopped(): Promise<void> }
-      ).waitUntilStopped(),
-    ),
-  );
+  await Promise.all(runs.map((run) => run.waitUntilStopped()));
   await sleep(300);
   log(
     `U03_DONE ${u.curves.map((el, i) => `c${i}=${xRead(el)}`).join(' ')} loop=${xRead(u.loop!)}`,
   );
   await sleep(4000);
+}
+
+/** The roku-u04 nodes: x and y in one op, a mount change under a run, and a node never seen that takes the bursts. */
+interface U04Nodes {
+  merge?: ElementNode;
+  mount?: ElementNode;
+  burst?: ElementNode;
+}
+
+/** roku-u04: what the motion driver composes, held for a screenshot at `at`. */
+async function sequenceU04(u: U04Nodes): Promise<void> {
+  const { merge, mount, burst } = U04;
+  const linear = (duration: number) => ({ duration, easing: 'linear' });
+  const x = scene(u.merge!)
+    .animate(
+      { x: merge.x1 },
+      { duration: merge.duration, easing: 'ease-in-out' },
+    )
+    .start();
+  const shifted = scene(u.mount!)
+    .animate({ x: mount.x1 }, linear(mount.duration))
+    .start();
+  await sleep(merge.yAt);
+  const started = clock();
+  let yMs = -1;
+  void scene(u.merge!)
+    .animate({ y: merge.y1 }, linear(merge.yDuration))
+    .start()
+    .waitUntilStopped()
+    .then(() => (yMs = clock() - started));
+  await sleep(mount.mountAt - merge.yAt);
+  u.mount!.setImmediate('mountX', 0.5);
+  await sleep(merge.at - mount.mountAt);
+  x.pause();
+  shifted.pause();
+  log(
+    `U04_PAUSED merge=${xRead(u.merge!)} y=${(u.merge!.lng as unknown as { y: number }).y} yMs=${yMs.toFixed(0)} mount=${xRead(u.mount!)}`,
+  );
+  await sleep(5000);
+  x.start();
+  shifted.start();
+  await Promise.all([x.waitUntilStopped(), shifted.waitUntilStopped()]);
+  await sleep(300);
+  log(`U04_DONE merge=${xRead(u.merge!)} mount=${xRead(u.mount!)}`);
+  await sleep(4000);
+
+  const node = scene(u.burst!);
+  for (let round = 0; round < burst.rounds; round++) {
+    let last = node.animate({ x: 0 }, linear(burst.duration)).start();
+    for (let i = 1; i < burst.count; i++) {
+      await sleep(0);
+      last = node.animate({ x: i * 10 }, linear(burst.duration)).start();
+    }
+    const t0 = clock();
+    await last.waitUntilStopped();
+    log(`U04_BURST round=${round} x=${node.x} ms=${(clock() - t0).toFixed(0)}`);
+  }
 }
 
 /**
@@ -250,7 +306,9 @@ async function sequence(
   fade: ElementNode,
   u02: U02Nodes,
   u03: U03Nodes,
+  u04: U04Nodes,
 ): Promise<void> {
+  await sequenceU04(u04);
   await sequenceU03(u03);
   log('START');
   // Start, pause mid-way and resume: the paused position is stable for the
@@ -349,6 +407,7 @@ export function launch(): void {
     const [entered, setEntered] = createSignal(false);
     const u02: U02Nodes = { enter: setEntered };
     const u03: U03Nodes = { curves: [] };
+    const u04: U04Nodes = {};
     render(() => (
       <view width={SCREEN.w} height={SCREEN.h} color={BG}>
         <Show when={entered()}>
@@ -470,6 +529,33 @@ export function launch(): void {
           }}
         />
         <view
+          x={U04.merge.x0}
+          y={U04.merge.y0}
+          width={U04.merge.w}
+          height={U04.merge.h}
+          color={U04.merge.color}
+          onCreate={(el) => {
+            u04.merge = el;
+          }}
+        />
+        <view
+          x={U04.mount.x0}
+          y={U04.mount.y}
+          width={U04.mount.w}
+          height={U04.mount.h}
+          color={U04.mount.color}
+          onCreate={(el) => {
+            u04.mount = el;
+          }}
+        />
+        <view
+          width={0}
+          height={0}
+          onCreate={(el) => {
+            u04.burst = el;
+          }}
+        />
+        <view
           x={MOVE.x0}
           y={MOVE.y}
           width={MOVE.w}
@@ -496,7 +582,7 @@ export function launch(): void {
     // the runner's side.
     testTimeout(() => {
       if (move && fade)
-        void sequence(move, fade, u02, u03).catch((error) =>
+        void sequence(move, fade, u02, u03, u04).catch((error) =>
           log('ERROR ' + String(error)),
         );
     }, 300);

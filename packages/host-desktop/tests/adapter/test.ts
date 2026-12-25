@@ -15,6 +15,7 @@ async function rejects(
   name: string,
   pattern: RegExp,
   action: () => Promise<unknown>,
+  fields?: Record<string, unknown>,
 ): Promise<void> {
   try {
     await action();
@@ -25,8 +26,18 @@ async function rejects(
       pattern.test(String((error as Error).message)),
       (error as Error).message,
     );
+    for (const [key, value] of Object.entries(fields ?? {})) {
+      const actual = (error as unknown as Record<string, unknown>)[key];
+      check(`${name}: ${key}`, actual === value, `${String(actual)}`);
+    }
   }
 }
+
+/** A cancellation token as the renderer makes one. */
+const loadSignal = (): { aborted: boolean; onabort: (() => void) | null } => ({
+  aborted: false,
+  onabort: null,
+});
 
 interface Pixels {
   width: number;
@@ -83,8 +94,13 @@ async function run(): Promise<void> {
     copy.byteLength === 87 && new Uint8Array(copy)[1] === 0x50,
   );
 
-  await rejects('a missing file', /Cannot read .*missing\.png/, () =>
-    platform.fetch('fixtures/missing.png', 'blob'),
+  // Failures as the renderer's image contract names them: a missing file
+  // as a 404.
+  await rejects(
+    'a missing file',
+    /Cannot read .*missing\.png/,
+    () => platform.fetch('fixtures/missing.png', 'blob'),
+    { reason: 'http', status: 404 },
   );
   await rejects('a missing JSON file', /Cannot read/, () =>
     platform.fetch('fixtures/missing.json', 'json'),
@@ -98,6 +114,7 @@ async function run(): Promise<void> {
     'a scheme that is not loaded',
     /only files and http\(s\) URLs are implemented/,
     () => platform.fetch('ftp://example.com/a.png', 'blob'),
+    { reason: 'unsupported' },
   );
 
   // Images: colours.png is 4 x 2; its fourth pixel is half-transparent red.
@@ -138,15 +155,256 @@ async function run(): Promise<void> {
   check('decode, JPEG', jpeg.width === 16 && jpeg.height === 8);
   await rejects(
     'a source that is no Blob',
-    /only a Blob source is implemented/,
+    /only a Blob source or an image it made is implemented/,
     () => platform.createImageBitmap({} as ImageBitmapSource),
   );
-  await rejects('an option that is not implemented', /not implemented/, () =>
-    platform.createImageBitmap(blob, { imageOrientation: 'flipY' }),
+  // An image it made is a source too: the renderer decodes a JPEG tagged
+  // with an orientation of 5 to 8 at its own size, then resizes that
+  // image (images design 4.6, R11). It keeps its alpha unless asked, and
+  // the image it came from stays open.
+  const fromImage = (await platform.createImageBitmap(
+    premultiplied as unknown as ImageBitmap,
+    { resizeWidth: 8, resizeQuality: 'pixelated' },
+  )) as unknown as Pixels;
+  check(
+    'an image resized',
+    fromImage.width === 8 &&
+      fromImage.height === 4 &&
+      rgba(fromImage, 0, 0) === '255,0,0,255' &&
+      rgba(fromImage, 7, 0) === '128,0,0,128' &&
+      premultiplied.data.length === 32,
+    `${fromImage.width} x ${fromImage.height} ${rgba(fromImage, 7, 0)}, the source ${premultiplied.data.length} bytes`,
   );
-  await rejects('bytes that are no image', /Cannot decode the image/, () =>
-    platform.createImageBitmap(new Blob([new Uint8Array(16)])),
+  const unmultiplied = (await platform.createImageBitmap(
+    premultiplied as unknown as ImageBitmap,
+    2,
+    0,
+    2,
+    1,
+    { premultiplyAlpha: 'none' },
+  )) as unknown as Pixels;
+  check(
+    'an image cropped, straight alpha asked',
+    unmultiplied.width === 2 && rgba(unmultiplied, 1, 0) === '255,0,0,128',
+    rgba(unmultiplied, 1, 0),
   );
+  const multiplied = (await platform.createImageBitmap(
+    straight as unknown as ImageBitmap,
+    { premultiplyAlpha: 'premultiply', imageOrientation: 'flipY' },
+  )) as unknown as Pixels;
+  check(
+    'a straight image premultiplied and flipped',
+    rgba(multiplied, 3, 1) === '128,0,0,128' &&
+      rgba(multiplied, 2, 0) === '255,255,0,255',
+    `${rgba(multiplied, 3, 1)} ${rgba(multiplied, 2, 0)}`,
+  );
+  // Resized from 3000 x 2000 to 300 x 200 and then to 30 x 20: the
+  // quadrants stay where they were.
+  const quadrantsAtSource = (await platform.createImageBitmap(
+    (await platform.fetch('fixtures/quadrants.png', 'blob')) as Blob,
+    { resizeWidth: 300 },
+  )) as unknown as Pixels;
+  const twice = (await platform.createImageBitmap(
+    quadrantsAtSource as unknown as ImageBitmap,
+    { resizeWidth: 30, resizeHeight: 20, resizeQuality: 'medium' },
+  )) as unknown as Pixels;
+  (quadrantsAtSource as unknown as ImageBitmap).close();
+  check(
+    'an image resized again',
+    twice.width === 30 &&
+      twice.height === 20 &&
+      rgba(twice, 5, 5) === '255,0,0,255' &&
+      rgba(twice, 25, 15) === '255,255,255,255',
+    `${twice.width} x ${twice.height} ${rgba(twice, 5, 5)} ${rgba(twice, 25, 15)}`,
+  );
+  await rejects(
+    'a closed image',
+    /closed/,
+    () =>
+      platform.createImageBitmap(quadrantsAtSource as unknown as ImageBitmap),
+    { name: 'InvalidStateError' },
+  );
+  await rejects(
+    'bytes that are no image',
+    /Cannot decode the image/,
+    () => platform.createImageBitmap(new Blob([new Uint8Array(16)])),
+    { reason: 'decode' },
+  );
+
+  // Decoding at a size: quadrants.png is 3000 x 2000, red, green above
+  // blue, white.
+  const quadrants = (await platform.fetch(
+    'fixtures/quadrants.png',
+    'blob',
+  )) as Blob;
+  const resized = (await platform.createImageBitmap(quadrants, {
+    resizeWidth: 300,
+  })) as unknown as Pixels;
+  check(
+    'resizeWidth alone keeps the proportions',
+    resized.width === 300 && resized.height === 200,
+    `${resized.width} x ${resized.height}`,
+  );
+  check(
+    'a resized image keeps its content',
+    rgba(resized, 70, 45) === '255,0,0,255' &&
+      rgba(resized, 230, 155) === '255,255,255,255',
+    `${rgba(resized, 70, 45)} ${rgba(resized, 230, 155)}`,
+  );
+  // The source rectangle, in source pixels, is cut first; drawn leftwards
+  // it is the same rectangle.
+  for (const [name, x, w] of [
+    ['crop then resize', 1000, 1000],
+    ['a rectangle drawn leftwards', 2000, -1000],
+  ] as const) {
+    const part = (await platform.createImageBitmap(quadrants, x, 0, w, 1000, {
+      resizeWidth: 100,
+      resizeHeight: 50,
+      resizeQuality: 'medium',
+      premultiplyAlpha: 'premultiply',
+      colorSpaceConversion: 'none',
+      imageOrientation: 'none',
+    })) as unknown as Pixels;
+    check(
+      name,
+      part.width === 100 &&
+        part.height === 50 &&
+        rgba(part, 20, 25) === '255,0,0,255' &&
+        rgba(part, 80, 25) === '0,255,0,255',
+      `${part.width} x ${part.height} ${rgba(part, 20, 25)} ${rgba(part, 80, 25)}`,
+    );
+  }
+  // What the renderer's startup probe asks (images design 4.6): 2 x 2 to 1.
+  const probe = (await platform.createImageBitmap(blob, {
+    resizeWidth: 1,
+    resizeHeight: 1,
+  })) as unknown as Pixels;
+  check('a resize to 1 x 1', probe.width === 1 && probe.height === 1);
+  await rejects(
+    'a resize side of 0',
+    /resizeWidth is 0/,
+    () => platform.createImageBitmap(blob, { resizeWidth: 0 }),
+    { name: 'InvalidStateError' },
+  );
+  await rejects(
+    'a negative resize side',
+    /resizeHeight must be a number/,
+    () => platform.createImageBitmap(blob, { resizeHeight: -1 }),
+    { name: 'TypeError' },
+  );
+  await rejects(
+    'a resizeQuality that is none of them',
+    /resizeQuality/,
+    () =>
+      platform.createImageBitmap(blob, {
+        resizeQuality: 'best' as ResizeQuality,
+      }),
+    { name: 'TypeError' },
+  );
+  await rejects(
+    'a source rectangle with no area',
+    /no area/,
+    () => platform.createImageBitmap(blob, 0, 0, 0, 2),
+    { name: 'RangeError' },
+  );
+  // flipY: the bottom row first.
+  const flipped = (await platform.createImageBitmap(blob, {
+    imageOrientation: 'flipY',
+    premultiplyAlpha: 'none',
+  })) as unknown as Pixels;
+  check(
+    'flipY',
+    rgba(flipped, 0, 0) === '255,255,255,255' &&
+      rgba(flipped, 0, 1) === '255,0,0,255',
+    `${rgba(flipped, 0, 0)} ${rgba(flipped, 0, 1)}`,
+  );
+  // EXIF orientation 6: from the image by default, not with 'none', which
+  // is what the renderer asks for.
+  const tagged = (await platform.fetch(
+    'fixtures/orientation-6.jpg',
+    'blob',
+  )) as Blob;
+  const oriented = (await platform.createImageBitmap(
+    tagged,
+  )) as unknown as Pixels;
+  const stored = (await platform.createImageBitmap(tagged, {
+    imageOrientation: 'none',
+  })) as unknown as Pixels;
+  check(
+    'EXIF orientation',
+    oriented.width === 8 &&
+      oriented.height === 16 &&
+      stored.width === 16 &&
+      stored.height === 8,
+    `${oriented.width} x ${oriented.height}, ${stored.width} x ${stored.height}`,
+  );
+  const gif = (await platform.fetch('fixtures/two-frames.gif', 'blob')) as Blob;
+  const frame = (await platform.createImageBitmap(gif)) as unknown as Pixels;
+  check(
+    'GIF, its first frame',
+    gif.type === 'image/gif' && rgba(frame, 1, 1) === '255,0,0,255',
+    `${gif.type} ${rgba(frame, 1, 1)}`,
+  );
+
+  // Cancelling (the renderer's LoadSignal): a signal aborted already stops
+  // the load at once; one aborted while the image decodes stops the decode.
+  const early = loadSignal();
+  early.aborted = true;
+  await rejects(
+    'a load cancelled before it starts',
+    /cancelled/,
+    () => platform.fetch('fixtures/colours.png', 'blob', { signal: early }),
+    { name: 'AbortError' },
+  );
+  const late = loadSignal();
+  const big = (await platform.fetch('fixtures/solid-4096.png', 'blob', {
+    signal: late,
+  })) as Blob;
+  check('the fetch lets go of the signal', late.onabort === null);
+  let decodedAnyway = false;
+  const decoding = platform.createImageBitmap(big).then(
+    (image) => {
+      decodedAnyway = true;
+      return image;
+    },
+    (error: Error) => error,
+  );
+  check('the decode holds the signal', typeof late.onabort === 'function');
+  late.onabort!();
+  late.aborted = true;
+  const outcome = await decoding;
+  check(
+    'a decode cancelled while it runs rejects with an AbortError',
+    !decodedAnyway && (outcome as Error).name === 'AbortError',
+    String(outcome),
+  );
+  await rejects(
+    'a Blob of a cancelled load does not decode',
+    /cancelled/,
+    () => platform.createImageBitmap(big),
+    { name: 'AbortError' },
+  );
+  // The renderer's two steps for a JPEG tagged 5 to 8: the image decoded,
+  // then resized. The load's signal stops the second step too.
+  const turning = loadSignal();
+  const whole = await platform.createImageBitmap(
+    (await platform.fetch('fixtures/orientation-6.jpg', 'blob', {
+      signal: turning,
+    })) as Blob,
+  );
+  const shrinking = platform.createImageBitmap(whole, { resizeWidth: 2 }).then(
+    () => 'an image',
+    (error: Error) => error.name,
+  );
+  check('the resize holds the signal', typeof turning.onabort === 'function');
+  turning.onabort?.();
+  turning.aborted = true;
+  const shrunk = await shrinking;
+  check('a resize cancelled with its load', shrunk === 'AbortError', shrunk);
+  whole.close();
+  // Nothing comes later from the cancelled decode.
+  await new Promise<void>((resolve) => setTimeout(resolve, 300));
+  check('no image after the cancel', !decodedAnyway);
 
   // The <img> path: loads its src, then is an image source with straight alpha.
   const image = platform.createImage() as unknown as Pixels & HTMLImageElement;
@@ -208,8 +466,8 @@ async function run(): Promise<void> {
   }, 5);
   platform.clearTimeout(cancelled);
   await new Promise<void>((resolve) => setTimeout(resolve, 30));
-  check('a cleared timer does not run', cancelledRan === false);
-  check('a timer runs', keptRan === true);
+  check('a cleared timer does not run', !cancelledRan);
+  check('a timer runs', keptRan);
 }
 
 run()
