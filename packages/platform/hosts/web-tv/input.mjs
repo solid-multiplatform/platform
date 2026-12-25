@@ -200,8 +200,8 @@ const ENTER = Object.freeze({
 });
 
 /**
- * A browser TV's host. `create` is the web host for the TV's engine
- * (`webHost`, or `canvasHost` where there is no WebGL 2); around it this fits
+ * A browser TV's host. `create` is the web host of the build's backend
+ * (`webHost`, or `canvasHost` for Canvas 2D); around it this fits
  * the fixed TV stage in the window and binds the remote. `options` are the
  * web host's; `pointer: false` leaves the pointer remote out. `ps4: true`
  * binds the PS4's pointer-only input instead (see {@link bindPS4}).
@@ -250,7 +250,7 @@ export function tvHost(create, options = {}) {
 /**
  * The PlayStation 4 host: the browser TV host with the pointer-only input
  * (focus follows the pointer, left click is Select, Back is Escape). `create`
- * is `webHost`, or `canvasHost` for the `--legacy` Canvas 2D build.
+ * is `webHost`, or `canvasHost` for a Canvas 2D build.
  */
 export function ps4Host(create, options = {}) {
   return tvHost(create, { ...options, target: 'ps4', ps4: true });

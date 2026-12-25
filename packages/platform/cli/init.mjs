@@ -86,8 +86,14 @@ export function init(destination, selected) {
       path.join(root, 'src/app.tsx'),
       template('app/app.tsx', { APP_NAME: name }),
     );
+    // The starter's font: its MSDF atlas, which WebGL draws text from, and
+    // the font file itself with its licence, which Canvas 2D draws from.
     copy(
       path.join(framework, 'tests/webgl/fonts'),
+      path.join(root, 'assets/fonts'),
+    );
+    copy(
+      path.join(framework, 'cli/templates/roku/fonts'),
       path.join(root, 'assets/fonts'),
     );
     write(
