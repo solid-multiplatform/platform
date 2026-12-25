@@ -11,6 +11,8 @@ import { labById } from './catalog';
 
 const screens: Readonly<Record<string, Component>> = {
   diagnostics: lazy(() => import('./Diagnostics')),
+  services: lazy(() => import('./services/index')),
+  input: lazy(() => import('./input/index')),
 };
 
 export default function Lab(): JSX.Element {

@@ -12,7 +12,7 @@
   "scripts": {
     "build": "npm --prefix packages/renderer run build && npm --prefix packages/platform run build",
     "test": "npm --prefix packages/renderer test && npm --prefix packages/platform test && npm --prefix packages/video test",
-    "test:showcase": "npm --prefix apps/showcase test",
+    "test:showreel": "npm --prefix apps/showreel run build:web && npm --prefix apps/showreel run build:tizen && node apps/showreel/tests/web.e2e.mjs",
     "prelint": "node -e \"for (const [path, fix] of [['packages/renderer/dist', 'corepack pnpm build'], ['packages/platform/dist', 'corepack pnpm build'], ['packages/platform/examples/roku/node_modules/@roku-sdk/rsg-ts', 'corepack pnpm install --frozen-lockfile in packages/platform/examples/roku']]) if (!require('fs').existsSync(path)) { console.error('lint needs ' + path + ': run ' + fix); process.exitCode = 1; }\"",
     "lint": "prettier --check \"**/*.{ts,js,cjs,md}\" && oxlint",
     "lint:fix": "prettier --write \"**/*.{ts,js,cjs,md}\" && oxlint --fix",

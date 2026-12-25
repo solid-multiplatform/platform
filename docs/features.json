@@ -291,11 +291,11 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the same keys and pointer drive the built showcase in Chromium and WebKit) with packages/platform/tests/focus-visibility.test.tsx (test.yml: unit; a pointer click focuses without the `$focus` state, a key turns it on, and a focused Button follows the policy)"
+              "evidence": "apps/showreel/tests/web.e2e.mjs (test.yml: showreel; the same keys and pointer drive the built showreel's Input lab in Chromium, Firefox and WebKit: no ring before a key, one after it, none after a click) with packages/platform/tests/focus-visibility.test.tsx (test.yml: unit; a pointer click focuses without the `$focus` state, a key turns it on, and a focused Button follows the policy)"
             },
             "desktop-linux": {
               "status": "preview",
-              "note": "The policy is tested in jsdom and in the showcase in a browser; no test in the desktop runtime checks it."
+              "note": "The policy is tested in jsdom and in the showreel in a browser; no test in the desktop runtime checks it."
             },
             "tizen,webos,vizio,roku,android-tv,apple-tv": {
               "status": "preview",
@@ -417,7 +417,7 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; in Chromium and WebKit a real mouse hovers a control, right-clicks a menu and drives it with ArrowDown and Enter, Escape closes it, the wheel scrolls the virtual list, a drag selects and copies a paragraph, and the scene stays idle for 2 s afterwards) with packages/platform/tests/scene-pointer.test.tsx (test.yml: unit; enter/leave fire once per crossing, the cursor follows `cursorStyle`, a secondary click reaches the nearest `onPointerContext` and is not a click, a disabled control stops it, and Escape cancels a drag; with contract-row-column.test.tsx, contract-tooltip.test.ts and contract-scroll-gestures.test.ts for wheel/page steps, tooltip delay and delta normalisation)"
+              "evidence": "apps/showreel/tests/web.e2e.mjs (test.yml: showreel; in Chromium, Firefox and WebKit a real mouse hovers a control and gets the pointer cursor, right-clicks a menu and drives it with ArrowDown and Enter, Escape closes it, the wheel scrolls the virtual list, a drag selects and copies a paragraph (read back where the browser allows it), and the scene stays idle for 2 s afterwards) with packages/platform/tests/scene-pointer.test.tsx (test.yml: unit; enter/leave fire once per crossing, the cursor follows `cursorStyle`, a secondary click reaches the nearest `onPointerContext` and is not a click, a disabled control stops it, and Escape cancels a drag; with contract-row-column.test.tsx, contract-tooltip.test.ts and contract-scroll-gestures.test.ts for wheel/page steps, tooltip delay and delta normalisation)"
             },
             "desktop-linux": {
               "status": "preview",
@@ -530,7 +530,7 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase (chromium, firefox, webkit); a real keyboard walk checks the ARIA mirror at every step in each engine)"
+              "evidence": "apps/showreel/tests/web.e2e.mjs (test.yml: showreel (chromium, firefox, webkit); a real keyboard walk checks the ARIA mirror at every step in each engine)"
             },
             "android": {
               "status": "device",
@@ -1783,8 +1783,8 @@
               "note": "`webHost` installs it. `<Video>` uses it: its tests are the Video group's `video-scene` row."
             },
             "roku": {
-              "status": "unavailable",
-              "note": "The Roku adapter (`packages/video/roku.mjs`) drives a SceneGraph Video node of its own; `<Video>` of `/scene` does not run there."
+              "status": "preview",
+              "note": "The host installs it over the scene's one SceneGraph Video layer (`hosts/roku/video-surface.ts`): `place` moves and sizes the node; a second surface throws `CapabilityError('videoSurface')`. Its tests are the Video group's `video-scene` row."
             },
             "android,android-tv,ios,apple-tv": {
               "status": "preview",
@@ -1808,8 +1808,8 @@
               "note": "The generated entry installs the target's engine when the app depends on the video package (`platform add video`). `<Video>` uses it: its tests are the Video group's rows."
             },
             "roku": {
-              "status": "unavailable",
-              "note": "The Roku adapter (`packages/video/roku.mjs`) drives a SceneGraph Video node of its own; `<Video>` of `/scene` does not run there."
+              "status": "preview",
+              "note": "`rokuVideo` (`packages/video/roku.mjs`): the generated entry installs it when the app depends on the video package (`platform add video`). `<Video>` uses it: its tests are the Video group's rows."
             },
             "desktop-linux,desktop-windows,desktop-macos": {
               "status": "in-progress",
@@ -2223,7 +2223,7 @@
             "roku": {
               "status": "device",
               "evidence": "docs/evidence/2026-12-24-roku-video.md (TCL 50S435, Roku OS 16.1.4; VIDEO RESULT passed=19 failed=0 -- createRokuPlayer on the host's bridge: a paused open is muted and hidden until ready and never reports playing, play and pause through the media session, the end and a restart from 0, a 404 as not-found with status and errorInfo, five loads in a second ending on the last, caption and audio track selection on HLS, dispose with no timer left and nothing drawn while paused)",
-              "note": "`createRokuPlayer` (`packages/video/roku.mjs`) drives the host's SceneGraph Video layer beneath the app surface, through numbered command batches (`hosts/roku/components/SolidVideo.brs`); `tests/roku-video-contract.test.mjs` runs the conformance suite on a model of that bridge. No rate or volume (mute only). A source starts at the key frame at or before `startAt`."
+              "note": "`rokuVideo` and `createRokuPlayer` (`packages/video/roku.mjs`) drive the host's SceneGraph Video layer beneath the app surface, through numbered command batches (`hosts/roku/components/SolidVideo.brs`) over the bridge of the host's `videoSurface`; `tests/roku-video-contract.test.mjs` runs the conformance suite on a model of that bridge. No rate or volume (mute only). A source starts at the key frame at or before `startAt`. The device run predates the video surface: the player then had the whole screen and a media-session binder of its own; no device run has yet placed the node with a `bounds` command or bound the remote through `<Video>`."
             },
             "desktop-linux,desktop-windows,desktop-macos": {
               "status": "in-progress",
@@ -2262,7 +2262,7 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/video.test.tsx (test.yml: browser; the surface is under the canvas at the node, the scene is cut over it on WebGL and Canvas 2D, and in Chromium and Firefox the page shows the clip through the cut while the position advances)"
+              "evidence": "packages/platform/tests/webgl/video.test.tsx (test.yml: browser; the surface is under the canvas at the node, the scene is cut over it on WebGL and Canvas 2D, and in Chromium and Firefox the page shows the clip through the cut while the position advances, and only the part a clipping parent leaves, none while that parent is at alpha 0)"
             },
             "android": {
               "status": "tested",
@@ -2283,6 +2283,10 @@
             "vizio,ps4": {
               "status": "preview",
               "note": "The generated entry installs the same browser video engine as web. Device playback awaits a run."
+            },
+            "roku": {
+              "status": "preview",
+              "note": "The host's Video layer is moved and sized to the element (`tests/video-scene.test.tsx` and `tests/roku-video.test.mjs` on a model of `SolidVideo.brs`). SceneGraph cannot cut the scene open: the scene must be transparent over the `<Video>`. The video plane is not clipped: it shows whole while any of the element is seen."
             },
             "desktop-linux,desktop-windows,desktop-macos": {
               "status": "in-progress",

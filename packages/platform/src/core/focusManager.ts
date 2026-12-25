@@ -34,9 +34,11 @@ export { focusVisible };
 
 /**
  * Whether a focused element should draw its focus style right now, given
- * the host's {@link focusVisibility} policy.
+ * the host's {@link focusVisibility} policy: what an app reads to say
+ * whether the ring is drawn (`focusVisible` is only the modality, and a TV
+ * draws the ring before any key). Reactive.
  */
-function isFocusVisible(): boolean {
+export function isFocusVisible(): boolean {
   const policy = focusVisibility();
   if (policy === 'always') return true;
   if (policy === 'never') return false;
