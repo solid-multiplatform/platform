@@ -422,6 +422,13 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
       equal(child.x, 5, 'x after the animation');
       equal(child.absX, 95, 'absX after the animation');
       equal(child.absY, 61, 'absY after the animation');
+      // Visibility follows where the node is painted.
+      parent.translateX = -10000;
+      await h.settle();
+      notShown(child, 'a child offset off screen with its parent');
+      parent.translateX = 0;
+      await h.settle();
+      equal(child.renderState, RenderState.InViewport, 'the child back');
     },
   );
 
