@@ -26,7 +26,8 @@ export interface VideoSurfaceRect {
 export interface VideoSurface {
   /**
    * What an engine fills: an `HTMLElement` on the web, a layout on a native
-   * host. The engine's own view takes the whole of it.
+   * host, the bridge to the scene's one `Video` node on Roku. The engine's
+   * own view takes the whole of it.
    */
   readonly container: unknown;
   /**

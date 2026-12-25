@@ -77,13 +77,18 @@ export function Video(props) {
   // once more when it goes idle: `frameTick` comes before a frame's own
   // updates.
   const follow = () => {
-    const { x, y, width, height } = sceneRect(el);
-    const rect = { x, y, width, height };
+    const box = sceneRect(el);
     const clip = seen(el)
-      ? visibleSceneRect(el, rect)
-      : { x, y, width: 0, height: 0 };
-    if (placed && same(placed, rect) && same(placed.clip, clip)) return;
-    placed = { ...rect, clip };
+      ? visibleSceneRect(el, box)
+      : { x: box.x, y: box.y, width: 0, height: 0 };
+    if (placed && same(placed, box) && same(placed.clip, clip)) return;
+    placed = {
+      x: box.x,
+      y: box.y,
+      width: box.width,
+      height: box.height,
+      clip,
+    };
     surface.place(placed);
   };
 
