@@ -31,7 +31,7 @@ static ROOTS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 /// An id is a directory name on every system: letters, digits, `.`, `_` and
 /// `-`, not starting with a dot.
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128
         && !id.starts_with('.')
@@ -54,7 +54,7 @@ unsafe fn pref_path(id: &str) -> Result<PathBuf, String> {
 }
 
 /// The system's directory for files that can be made again.
-fn cache_home() -> Option<PathBuf> {
+pub(crate) fn cache_home() -> Option<PathBuf> {
     let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
     if cfg!(target_os = "windows") {
         var("LOCALAPPDATA").map(|path| path.join("Cache"))

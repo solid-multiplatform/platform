@@ -15,6 +15,8 @@ import { TextNode } from '../src/core/nodeTypes.ts';
 import flex from '../src/core/flexLayout.ts';
 import { renderer, waitForUpdate } from './setup.js';
 
+const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 // The `$focus` layout test asserts what a TV always draws.
 beforeEach(() => lng.setCapabilities('roku'));
 afterEach(() => lng.resetCapabilities());
@@ -162,6 +164,39 @@ const cases: FlexCase[] = [
     container: { width: 300, height: 100 },
     kids: [],
     expected: res(false, { w: 300, h: 100 }, []),
+  },
+  {
+    name: 'display flex: a container whose only child is a raw string (TextNode) is not laid out',
+    container: { width: 100, height: 100 },
+    kids: [{ kind: 'textNode' }],
+    expected: res(false, { w: 100, h: 100 }, []),
+  },
+  {
+    name: 'auto-size: a row grows past an explicit width to fit wider content',
+    container: { width: 200, height: 100 },
+    kids: [view(100, 50), view(120, 50)],
+    expected: res(true, { w: 220, h: 100 }, [
+      { x: 0, y: U, w: 100, h: 50 },
+      { x: 100, y: U, w: 120, h: 50 },
+    ]),
+  },
+  {
+    name: 'flexBoundary: "fixed" keeps the container width when the content overflows it',
+    container: { width: 200, height: 100, flexBoundary: 'fixed' },
+    kids: [view(100, 50), view(120, 50)],
+    expected: res(false, { w: 200, h: 100 }, [
+      { x: 0, y: U, w: 100, h: 50 },
+      { x: 100, y: U, w: 120, h: 50 },
+    ]),
+  },
+  {
+    name: 'auto-size (column): a column grows past an explicit height to fit taller content',
+    container: { width: 100, height: 200, flexDirection: 'column' },
+    kids: [view(50, 100), view(50, 120)],
+    expected: res(true, { w: 100, h: 220 }, [
+      { x: U, y: 0, w: 50, h: 100 },
+      { x: U, y: 100, w: 50, h: 120 },
+    ]),
   },
 
   // --- justifyContent, row -------------------------------------------------
@@ -689,6 +724,19 @@ const cases: FlexCase[] = [
       { x: 50, y: U, w: 60, h: 40 },
     ]),
   },
+  {
+    name: 'flexGrow: a child minWidth is its base size before the free space is shared',
+    container: { width: 200, height: 100 },
+    kids: [
+      view(10, 50, { minWidth: 50, flexGrow: 1 }),
+      view(10, 50, { flexGrow: 1 }),
+    ],
+    // Bases 50 (minWidth) and 10; the free 140 is split 70/70.
+    expected: res(false, { w: 200, h: 100 }, [
+      { x: 0, y: U, w: 120, h: 50 },
+      { x: 120, y: U, w: 80, h: 50 },
+    ]),
+  },
 
   // --- flexWrap -------------------------------------------------------------
   {
@@ -768,6 +816,23 @@ const cases: FlexCase[] = [
       { x: 0, y: 0, w: 100, h: 50 },
       { x: 110, y: 0, w: 100, h: 50 },
       { x: 0, y: 60, w: 100, h: 50 },
+    ]),
+  },
+  {
+    name: 'flexWrap + alignItems flexStart: one item per line, the container height grows to the lines',
+    container: {
+      width: 150,
+      height: 40,
+      gap: 5,
+      flexWrap: 'wrap',
+      alignItems: 'flexStart',
+    },
+    kids: [view(100, 30), view(100, 40), view(100, 35)],
+    // Lines are as tall as the first child (30) plus the gap: 0, 35, 70.
+    expected: res(true, { w: 150, h: 100 }, [
+      { x: 0, y: 0, w: 100, h: 30 },
+      { x: 0, y: 35, w: 100, h: 40 },
+      { x: 0, y: 70, w: 100, h: 35 },
     ]),
   },
   {
@@ -883,6 +948,12 @@ const cases: FlexCase[] = [
     ]),
   },
   {
+    name: 'text in flex: a lone unmeasured <text> is placed and the row fits to its width 0',
+    container: { width: 100, height: 100 },
+    kids: [{ kind: 'text', props: { text: 'Hello' } }],
+    expected: res(true, { w: 0, h: 100 }, [{ x: 0, y: U, w: U, h: U }]),
+  },
+  {
     name: 'child minWidth/minHeight raise the child size before layout',
     container: { width: 300 },
     kids: [A({ minWidth: 80, minHeight: 70 }), B()],
@@ -907,47 +978,38 @@ describe('contract: flex props, table', () => {
 describe('contract: flex props, details', () => {
   const engine = flex;
 
-  it(
-    'flexGrow: a second pass on the same tree gives the same result',
-    () => {
-      const { node, children } = build({ width: 300, gap: 10 }, [
-        A({ flexGrow: 1 }),
-        B(),
-      ]);
-      const first = snapshot(node, children, engine(node));
-      const second = snapshot(node, children, engine(node));
-      expect(second).toEqual(first);
-      expect(first.children[0]).toEqual({ x: 0, y: U, w: 230, h: 50 });
-    },
-  );
+  it('flexGrow: a second pass on the same tree gives the same result', () => {
+    const { node, children } = build({ width: 300, gap: 10 }, [
+      A({ flexGrow: 1 }),
+      B(),
+    ]);
+    const first = snapshot(node, children, engine(node));
+    const second = snapshot(node, children, engine(node));
+    expect(second).toEqual(first);
+    expect(first.children[0]).toEqual({ x: 0, y: U, w: 230, h: 50 });
+  });
 
   // flexGrow starts from the item's own size on every pass: after the sibling
   // grows to 100 the grow item is 300 - 100 - 10 = 190.
-  it(
-    'flexGrow: a grown item shrinks back when a sibling grows',
-    () => {
-      const { node, children } = build({ width: 300, gap: 10 }, [
-        A({ flexGrow: 1 }),
-        B(),
-      ]);
-      engine(node);
-      const [grow, sibling] = children as ElementNode[];
-      sibling!.width = 100;
-      engine(node);
-      expect(grow!.width).toBe(190);
-      expect(sibling!.x).toBe(200);
-    },
-  );
+  it('flexGrow: a grown item shrinks back when a sibling grows', () => {
+    const { node, children } = build({ width: 300, gap: 10 }, [
+      A({ flexGrow: 1 }),
+      B(),
+    ]);
+    engine(node);
+    const [grow, sibling] = children as ElementNode[];
+    sibling!.width = 100;
+    engine(node);
+    expect(grow!.width).toBe(190);
+    expect(sibling!.x).toBe(200);
+  });
 
-  it(
-    'flexGrow: the container gets flexBoundary "fixed" written onto it',
-    () => {
-      const { node } = build({ width: 300 }, [A({ flexGrow: 1 }), B()]);
-      expect(node.flexBoundary).toBeUndefined();
-      engine(node);
-      expect(node.flexBoundary).toBe('fixed');
-    },
-  );
+  it('flexGrow: the container gets flexBoundary "fixed" written onto it', () => {
+    const { node } = build({ width: 300 }, [A({ flexGrow: 1 }), B()]);
+    expect(node.flexBoundary).toBeUndefined();
+    engine(node);
+    expect(node.flexBoundary).toBe('fixed');
+  });
 
   it('flexGrow with no free space warns in dev', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -1066,56 +1128,47 @@ describe('contract: flex props, details', () => {
 
   // With a symmetric padding the items are centered in the container:
   // (300 - 110) / 2 = 95.
-  it(
-    'padding + justifyContent center centers the items',
-    () => {
-      const r = run(engine, {
-        container: {
-          width: 300,
-          height: 100,
-          padding: 10,
-          justifyContent: 'center',
-        },
-        kids: [A(), B()],
-      });
-      expect(r.children.map((c) => c.x)).toEqual([95, 145]);
-    },
-  );
+  it('padding + justifyContent center centers the items', () => {
+    const r = run(engine, {
+      container: {
+        width: 300,
+        height: 100,
+        padding: 10,
+        justifyContent: 'center',
+      },
+      kids: [A(), B()],
+    });
+    expect(r.children.map((c) => c.x)).toEqual([95, 145]);
+  });
 
-  it(
-    'flexWrap moves wrapped items to the next line even when the container has no height',
-    () => {
-      const r = run(engine, {
-        container: { width: 250, gap: 10, flexWrap: 'wrap' },
-        kids: [view(100, 50), view(100, 50), view(100, 50)],
-      });
-      expect(r.children.map((c) => c.y)).toEqual([0, 0, 60]);
-    },
-  );
+  it('flexWrap moves wrapped items to the next line even when the container has no height', () => {
+    const r = run(engine, {
+      container: { width: 250, gap: 10, flexWrap: 'wrap' },
+      kids: [view(100, 50), view(100, 50), view(100, 50)],
+    });
+    expect(r.children.map((c) => c.y)).toEqual([0, 0, 60]);
+  });
 
   // wrap-reverse puts the first line at the bottom of the grown container:
   // lines at y 60 and 0 in a 110-high container, width kept.
-  it(
-    'flexWrap wrap-reverse stacks lines from the bottom',
-    () => {
-      const r = run(engine, {
-        container: {
-          width: 250,
-          height: 50,
-          gap: 10,
-          flexWrap: 'wrap-reverse',
-        },
-        kids: [view(100, 50), view(100, 50), view(100, 50)],
-      });
-      expect(r).toEqual(
-        res(true, { w: 250, h: 110 }, [
-          { x: 0, y: 60, w: 100, h: 50 },
-          { x: 110, y: 60, w: 100, h: 50 },
-          { x: 0, y: 0, w: 100, h: 50 },
-        ]),
-      );
-    },
-  );
+  it('flexWrap wrap-reverse stacks lines from the bottom', () => {
+    const r = run(engine, {
+      container: {
+        width: 250,
+        height: 50,
+        gap: 10,
+        flexWrap: 'wrap-reverse',
+      },
+      kids: [view(100, 50), view(100, 50), view(100, 50)],
+    });
+    expect(r).toEqual(
+      res(true, { w: 250, h: 110 }, [
+        { x: 0, y: 60, w: 100, h: 50 },
+        { x: 110, y: 60, w: 100, h: 50 },
+        { x: 0, y: 0, w: 100, h: 50 },
+      ]),
+    );
+  });
 
   // Cross-axis flexEnd with padding keeps the child inside the padded box:
   // y = 100 - 10 - 50 = 40 for a 50-high child.
@@ -1423,7 +1476,10 @@ describe('contract: flex through the renderer', () => {
     dispose();
   });
 
-  it('onLayout: a truthy return value queues the parent layout; a falsy one does not', async () => {
+  // core-engine-13 (flipped in layout-u01): the return value of onLayout is
+  // ignored. Before, a truthy one (Marquee returned a signal setter's value)
+  // laid the parent out again.
+  it('onLayout: the return value is ignored; a truthy one does not queue the parent', async () => {
     let parentCount = 0;
     let returnValue = false;
     let child!: lng.ElementNode;
@@ -1445,11 +1501,14 @@ describe('contract: flex through the renderer', () => {
     returnValue = true;
     child.updateLayout();
     await waitForUpdate();
-    expect(parentCount).toBe(afterRender + 1);
+    expect(parentCount).toBe(afterRender);
     dispose();
   });
 
-  it('relayout: a reactive width change on a flex child does NOT reflow the parent; updateLayout() does', async () => {
+  // core-engine-01 / layout-overflow-01 (flipped in layout-u01): a write to a
+  // layout input lays the parent out again in the same microtask, with no
+  // updateLayout() or updateLayoutOn.
+  it('relayout: a reactive width change on a flex child reflows the parent in the same microtask', async () => {
     const [w, setW] = s.createSignal(50);
     let row!: lng.ElementNode;
     let first!: lng.ElementNode;
@@ -1465,18 +1524,19 @@ describe('contract: flex through the renderer', () => {
     expect(row.width).toBe(110);
 
     setW(100);
-    await waitForUpdate();
     expect(first.width).toBe(100);
-    // Today: no automatic relayout on a child size change.
-    expect(second.x).toBe(50);
-    expect(row.width).toBe(110);
-
-    row.updateLayout();
+    await Promise.resolve();
     expect(second.x).toBe(100);
     expect(row.width).toBe(160);
+
+    // updateLayout() still lays out at once.
+    row.updateLayout();
+    expect(second.x).toBe(100);
     dispose();
   });
 
+  // updateLayoutOn marks the node; the layout runs in the same microtask
+  // (it ran synchronously before layout-u01).
   it('relayout: updateLayoutOn={signal} relays out when the signal changes', async () => {
     const [w, setW] = s.createSignal(50);
     const [tick, setTick] = s.createSignal(0);
@@ -1493,12 +1553,16 @@ describe('contract: flex through the renderer', () => {
 
     setW(100);
     setTick(1);
+    await Promise.resolve();
     expect(second.x).toBe(100);
     expect(row.width).toBe(160);
     dispose();
   });
 
-  it('$focus: a focus-state width change on a flex child does NOT reflow its flex parent', async () => {
+  // core-engine-01 / layout-overflow-01 (flipped in layout-u01): a state
+  // style that writes a size lays the parent out again. Focus growth that
+  // should not move siblings belongs in `scale`.
+  it('$focus: a focus-state width change on a flex child reflows its flex parent', async () => {
     let row!: lng.ElementNode;
     let first!: lng.ElementNode;
     let second!: lng.ElementNode;
@@ -1516,18 +1580,19 @@ describe('contract: flex through the renderer', () => {
     expect(row.width).toBe(110);
     expect(row.height).toBe(50);
 
+    // The focus phase writes the state style; its layout runs in the next
+    // microtask.
     first.setFocus();
-    await waitForUpdate();
+    await nextTask();
     expect(first.states.has('$focus')).toBe(true);
     expect(first.width).toBe(100);
     expect(first.height).toBe(70);
-    // Today: siblings and the parent keep the pre-focus layout.
-    expect(second.x).toBe(50);
-    expect(row.width).toBe(110);
-    expect(row.height).toBe(50);
+    expect(second.x).toBe(100);
+    expect(row.width).toBe(160);
+    expect(row.height).toBe(70);
 
     second.setFocus();
-    await waitForUpdate();
+    await nextTask();
     expect(first.states.has('$focus')).toBe(false);
     expect(first.width).toBe(50);
     expect(second.x).toBe(50);

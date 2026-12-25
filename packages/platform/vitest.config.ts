@@ -123,6 +123,10 @@ export default defineConfig(() => ({
               './tests/stubs/nativescript.ts',
               import.meta.url,
             ).pathname,
+            '@nativescript/canvas-polyfill': new URL(
+              './tests/stubs/nativescript.ts',
+              import.meta.url,
+            ).pathname,
           },
         },
       },
@@ -144,6 +148,12 @@ export default defineConfig(() => ({
       {
         find: '@roku-sdk/solid',
         replacement: new URL('./tests/stubs/roku-solid.mjs', import.meta.url)
+          .pathname,
+      },
+      // The SDK packages the Roku anchor (hosts/roku/anchor.tsx) imports.
+      {
+        find: /^@roku-sdk\/(rsg-ts|components)$/,
+        replacement: new URL('./tests/stubs/roku-sdk.mjs', import.meta.url)
           .pathname,
       },
       // The Roku host's services (tests/host, tests/host-roku) read the

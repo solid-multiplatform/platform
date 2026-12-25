@@ -8,7 +8,7 @@ Roku does not run a browser. The scene runs on the device's JavaScript engine an
 
 - Backend: `packages/renderer/roku` (`@solid-multiplatform/renderer/roku`). `SceneGraphRenderer` maps scene nodes to SceneGraph nodes, with its own animation, text layout, font and effect code.
 - Host: `packages/platform/hosts/roku`. `rokuHost({ namespace })` is a `HostDefinition`, so the generated entry is `startApp(rokuHost(...), App, options)`; `rokuKeyMap` supplies the media keys. The host supplies router history in memory, so the router no longer reads a shimmed `window.history`. `rokuConfig({ title, entry, assets })` from `@solid-multiplatform/platform/roku/preset` configures the Roku SDK build; in an app it takes the version, icons and splash from the app config (see [Build](#build)). `@solid-multiplatform/platform/roku` is the channel entry.
-- Services: the host installs `settings`, encrypted `secureStorage`, `deviceInfo`, `locale`, `links` (launch, running and resume), `request` over the firmware's `fetch` (it rejects on abort and at the `timeoutMs` deadline), `keyEvents` (held arrows repeat, see [Remote keys](#remote-keys-and-text-entry)), `memory`, `connectivity`, `mediaCapabilities` (asked of the device, see [Media capabilities](#media-capabilities)) and `mediaSession` (the remote's transport keys, Play/Pause, Rewind, Fast Forward and Instant Replay, reach the handlers an app or the video adapter sets; none is listened for until one is set). `lifecycle` is installed only in a channel that opts in to Instant Resume (`rokuConfig({ instantResume: true })`). Text entry is `@solid-multiplatform/platform/editor/roku`.
+- Services: the host installs `settings`, encrypted `secureStorage`, `deviceInfo`, `locale`, `links` (launch, running and resume), `request` over the firmware's `fetch` (it rejects on abort and at the `timeoutMs` deadline), `keyEvents` (held arrows repeat, see [Remote keys](#remote-keys-and-text-entry)), `memory`, `connectivity`, `mediaCapabilities` (asked of the device, see [Media capabilities](#media-capabilities)), `launch` (the certification beacons, see [Launch beacons](#launch-beacons)) and `mediaSession` (the remote's transport keys, Play/Pause, Rewind, Fast Forward and Instant Replay, reach the handlers an app or the video adapter sets; none is listened for until one is set). `lifecycle` reports suspend and resume only in a channel that opts in to Instant Resume (`rokuConfig({ instantResume: true })`); without it the app is always active and no event comes. Text entry is `@solid-multiplatform/platform/editor/roku`.
 - CLI target: `targets/roku` with a `roku-config.ts`. Plugins are SceneGraph Tasks written in BrighterScript and compiled with `bsc`.
 
 ## Web-standard globals
@@ -26,6 +26,39 @@ They cost about 38 KB of the minified bundle (the URL parser is half of it).
 SceneGraph sends one press and one release for a held key, nothing in between. The host repeats a held arrow itself, as a keyboard does: a `keydown` with `repeat` set after 400 ms, then every 110 ms, for as long as the app consumes the repeats. A repeat that nothing consumes (the end of a list), the key's release, another key's press, a system dialog taking the remote, an Instant Resume suspend or the anchor losing SceneGraph focus stops it, so its one timer exists only while a key is held. OK, Back and the media keys act once per press. `rokuHost({ keyRepeat: { delay, interval, keys } })` changes the timing or the keys; `keyRepeat: false` turns repeating off.
 
 Text entry opens a system dialog. A one-time-code field (`purpose: 'one-time-code'`) opens the PIN pad (`StandardPinPadDialog`), which takes digits only, shown as typed, up to 8 of them (the field states no length, and the pad's own 4 would not fit a 6-digit code). Every other field opens the keyboard dialog (`StandardKeyboardDialog`), in its `numeric` domain for a number field (`TextField numeric`), `email` for an e-mail address and `password` for a password.
+
+## Launch beacons
+
+Roku's certification times a launch from the press of the app's tile to the `AppLaunchComplete` beacon, which belongs where the home screen is drawn and takes input, or where playback starts for a deep link into a video. By default (`rokuHost({ launch: 'first-frame' })`) the host sends it when the scene has written the app's first render, which may be a loading screen. It does not wait for the scene to settle: a looping run on that screen (a spinner) never lets it.
+
+An app whose home screen gets its content after the first frame starts the host with `rokuHost({ launch: 'manual' })` and says when the launch is complete, with the `launch` service's functions:
+
+```ts
+import {
+  launchDialog,
+  launchReady,
+} from '@solid-multiplatform/platform/launch';
+
+export function onHomeContent(): void {
+  launchReady();
+}
+
+export function onDeepLinkPlayback(): void {
+  launchReady({ after: 'playback' });
+}
+
+export function onSignInShown(shown: boolean): void {
+  launchDialog(shown ? 'start' : 'end');
+}
+```
+
+- `launchReady()` sends the beacon once; a later call does nothing. With `after: 'playback'` it is sent on the video layer's next `playing` state, or at once if the video plays already; buffering does not count. If playback fails, call `launchReady()` on the screen shown instead.
+- The firmware holds the beacon until the scene's next render pass and times it there (`Pending Render Pass`, then `Duration(...)` on the console). A playing video is not one: with `after: 'playback'`, change the screen as playback starts (hide the loading indicator), or the beacon stays pending. Seen on a TV ([record](/evidence/2026-12-24-roku-launch-beacons.md)).
+- `launchDialog('start')` and `launchDialog('end')` send `AppDialogInitiate` and `AppDialogComplete` around a dialog the user answers before home (sign-in, profile choice), so the time spent in it does not count. They belong before the launch completes: a call after it, an `end` with no dialog open or a second `start` is reported on the console (`ROKU_LAUNCH`) and sends nothing. A launch completed while a dialog is open ends the dialog first.
+- In `first-frame` mode `launchReady()` does nothing, and a dialog can be marked only before the first frame.
+- In `manual` mode the app calls `launchReady()` on every path, an error screen of its own included: without it the firmware gets no launch beacon. A boot error (the host's red screen) completes the launch at once in either mode.
+
+Both functions do nothing on other targets, so shared code calls them everywhere. Nothing waits on a timer: in `manual` mode the host follows the video layer's state events until the launch is complete, and nothing after it.
 
 ## Build
 
@@ -70,7 +103,7 @@ The RSG SDK says that during its beta, apps built with it cannot be published to
 
 - `browser` job: `packages/platform/tests/webgl/conformance-roku.test.tsx` runs the scene conformance cases on the SceneGraph backend, and `fixture-roku.test.tsx` runs the shared app fixture on it. Both run in Chromium on a fake of the Roku SDK (`tests/webgl/scenegraph-sdk`). They test the backend's logic, not a device.
 - `renderer` job: `packages/renderer/tests/roku-contract-props.test.mjs`, on fakes.
-- `unit` job: `tests/roku-native-text.test.ts`, `tests/host-roku/keys.test.ts` (and `keys-focus.test.tsx`, a held Down walking a Column through the focus manager), `tests/host-roku/media-capabilities.test.ts` and `services.test.ts` (the capability mapping, one query per session, the request service's abort, deadline and headers), `tests/roku-video-bridge.test.ts` and `tests/roku-video.test.mjs`, in jsdom or Node. `tests/host/roku-suspend-keys.test.ts` suspends the app while an arrow repeats. `tests/host/roku-runtime.test.ts` takes away the globals the firmware lacks and runs screen history's Back restore, deep links, the network deadline and the maps fallback, without and then with the web-standard globals; it also runs the injected installer in a realm that has only the language's built-ins and the firmware's own globals. `tests/contract-certification.test.ts` holds the certification gate to its budgets and fails a metric that is missing, not a number or negative.
+- `unit` job: `tests/roku-native-text.test.ts`, `tests/host-roku/keys.test.ts` (and `keys-focus.test.tsx`, a held Down walking a Column through the focus manager), `tests/host-roku/media-capabilities.test.ts` and `services.test.ts` (the capability mapping, one query per session, the request service's abort, deadline and headers), `tests/host-roku/launch.test.ts` (the launch beacons in each mode, waiting for playback, dialog order and misuse, no timer), `tests/roku-video-bridge.test.ts` and `tests/roku-video.test.mjs`, in jsdom or Node. `tests/host/roku-suspend-keys.test.ts` suspends the app while an arrow repeats. `tests/host/roku-launch-anchor.test.tsx` mounts the anchor with the SDK faked: the first frame, `launchReady()` and the video layer's events in each launch mode, and a boot error in the app's start or first render drawing the error screen and completing the launch at once. `tests/host/roku-launch-scene.test.tsx` mounts it over the real SceneGraph backend on the renderer's device fake: the beacon goes out after the first flush though a looping spinner keeps the scene from settling, and a later failure is reported, not drawn over the app. `tests/host/roku-runtime.test.ts` takes away the globals the firmware lacks and runs screen history's Back restore, deep links, the network deadline and the maps fallback, without and then with the web-standard globals; it also runs the injected installer in a realm that has only the language's built-ins and the firmware's own globals. `tests/contract-certification.test.ts` holds the certification gate to its budgets and fails a metric that is missing, not a number or negative.
 - `unit` job, CLI: `tests/cli/unit/roku-branding.test.mjs` runs `rokuConfig` in an app's `targets/roku` (version, named and generic icons and splash, the warning, explicit values winning); `roku-package.test.mjs` runs `package roku`, the build's size warning, `doctor roku` and `certify roku` against a faked Roku, and checks that the signing password appears in no output; `roku-sign.test.mjs` runs `signPackage` against a local server that answers as the developer web server does (digest authentication, the form, the download, the device's error pages).
 - `projects` job: `tests/cli/projects-smoke.sh` builds `roku` from a generated app and checks that the ZIP contains the compiled plugin component.
 
@@ -105,7 +138,7 @@ Agents working in this repository reach the TV only through `scripts/lab/lab.mjs
 
 ## Not verified
 
-- Animation of `x`, `y` and `alpha` runs on the SceneGraph render thread through `Animation` + `FloatFieldInterpolator`. Colour, `scale`, delay, loop and unknown easing fall back to the JavaScript clock. Frame pacing was measured on the render thread on 2026-11-19, one pass per case ([Performance](/performance.md#measure-on-roku)): 6 to 28 frames in 60 s took over 17.67 ms, so the zero-missed-frames rule is not met yet.
+- Animation of `x`, `y` and `alpha` runs on the SceneGraph render thread through `Animation` + `FloatFieldInterpolator`, every easing, spring, delay, repeat and loop baked into its keys; the baked path is tested on a fake of the SDK and ran on a TV on 2026-12-24 ([record](/evidence/2026-12-24-roku-baked-curves.md)): two curves SceneGraph has no name for and a delayed loop played where JavaScript read them, within 17 px of a 1400 px run. The first bake of a timing costs 8 to 41 ms of the app's thread on that TV (137 ms for the app's first). Colour and `scale` fall back to the JavaScript clock. Frame pacing was measured on the render thread on 2026-11-19, before the curves were baked, one pass per case ([Performance](/performance.md#measure-on-roku)): 6 to 28 frames in 60 s took over 17.67 ms, so the zero-missed-frames rule is not met yet.
 - The video player drives the host's `Video` node beneath the app surface ([record](/evidence/2026-12-24-roku-video.md)). DRM was not exercised (no licence server), and per-player volume is not available on SceneGraph (mute only).
 - Clipping children to a rounded shape is not implemented.
 - The image-fallback tier has only been forced on an OpenGL TV, never on a device that needs it.
@@ -114,4 +147,5 @@ Agents working in this repository reach the TV only through `scripts/lab/lab.mjs
 - The web-standard globals have not run on a TV. They are lowered by the SDK's Babel pass and compile with its `hermesc` 0.12, and their tests pass in that lowered form in Node; no device run has used them yet.
 - `HashRouter` does not load: `@solidjs/router`, which it wraps, reads `window.history` when its module is evaluated (`dist/index.js` line 43), and the device has no `window`. Seen in Node with the device's globals, not yet on a TV.
 - `package roku` has not run on a device: signing needs a Roku keyed with the owner's key and that key's password. The request and the answers it reads follow the SDK's `rk device package sign` and are tested against a local server, not against firmware. The size budget's figure is unverified (see [Build](#build)).
+- The launch beacons were read on one TV ([record](/evidence/2026-12-24-roku-launch-beacons.md)), but not with a default-mode first screen that loops (the renderer's device fake covers it), and `after: 'playback'` not since the video bridge became `components/SolidVideo.brs`, which ends an open with a `ready` event: the launch reads it, tested on fakes only. In `first-frame` mode the beacon goes after the first flush of the app's nodes; a flush split by the time budget may leave part of the first screen for the next one.
 - Icons and splash from the app config have not been looked at on a TV; their sizes are checked at build time only. A channel branded that way installed and launched on the TV, which reported its version from the config ([record](/evidence/2026-12-24-roku-branded-channel.md)).

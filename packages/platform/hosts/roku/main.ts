@@ -16,7 +16,7 @@ import { createAnchor, type RokuHostOptions, type RokuSurface } from './anchor';
 
 export type { RokuHostOptions, RokuSurface } from './anchor';
 export { rokuKeyMap, type RokuKeyRepeat } from './keys';
-export type { RokuDeviceInfo } from './services';
+export type { RokuDeviceInfo, RokuLaunchMode } from './services';
 
 export function rokuHost(
   options: RokuHostOptions = {},

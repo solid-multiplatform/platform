@@ -14,6 +14,18 @@ export class FrameClock {
     return this.timer !== null;
   }
 
+  /**
+   * The time of the values it stepped at `now`: its last frame (its start,
+   * before the first), while it runs and that frame is current, less than two
+   * intervals old. Else null: a late clock (a busy JavaScript thread) is not
+   * the time of anything.
+   */
+  timeAt(now: number): number | null {
+    const previous = this.previous;
+    if (this.timer === null || previous === null) return null;
+    return previous <= now && now - previous < 2 * this.interval ? previous : null;
+  }
+
   start() {
     if (this.timer !== null) return;
     const now = this.now();

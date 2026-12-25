@@ -26,6 +26,7 @@ import type {
 import type { ProviderMap } from '../../../../src/sdk/services.js';
 import type { KeyEventsPort } from '../../../../src/sdk/shortcuts.js';
 import { colorScheme } from './color-scheme.js';
+import { connectivity } from './connectivity.js';
 import { display } from './display.js';
 import { download } from './download.js';
 import { detectAndroidFeatures, type AndroidFeatures } from './features.js';
@@ -39,6 +40,7 @@ import type { AndroidApp } from './runtime.js';
 import { sensors } from './sensors.js';
 import { softKeyboard } from './soft-keyboard.js';
 import { systemBars } from './system-bars.js';
+import { systemGestures } from './system-gestures.js';
 
 export {
   ANDROID_SERVICES,
@@ -147,9 +149,9 @@ function everyService(options: AndroidServicesOptions): Providers {
     map.battery = () => import('./battery.js').then((m) => m.battery(app));
   if (declares('INTERNET'))
     map.request = () => import('./request.js').then((m) => m.request(app));
+  // Read by `connectionQuality()`, which is synchronous.
   if (declares('ACCESS_NETWORK_STATE'))
-    map.connectivity = () =>
-      import('./connectivity.js').then((m) => m.connectivity(app));
+    map.connectivity = () => connectivity(app);
   if (has.share)
     map.share = () => import('./share.js').then((m) => m.share(app));
   if (has.browser)
@@ -178,9 +180,10 @@ function everyService(options: AndroidServicesOptions): Providers {
   if (has.sensors) map.sensors = () => sensors(app);
   if (!phone) return map;
 
-  map.fullscreen = () =>
-    import('./fullscreen.js').then((m) => m.fullscreen(app));
+  map.fullscreen = () => import('./fullscreen.js').then((m) => m.fullscreen());
   map.systemBars = () => systemBars(app);
+  // Gesture navigation arrived with Android 10.
+  if (has.sdk >= 29) map.systemGestures = () => systemGestures(app);
   map.orientation = () =>
     import('./orientation.js').then((m) => m.orientation(app));
   if (has.vibrator && declares('VIBRATE'))

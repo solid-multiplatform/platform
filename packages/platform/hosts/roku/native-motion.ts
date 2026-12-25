@@ -5,9 +5,9 @@
  * (components/SolidMotionGroup.xml): one `Animation` node per channel, with a
  * `FloatFieldInterpolator` driving a float field the component copies to
  * `translation`/`opacity`. With `nativeMotion`, the renderer makes every node
- * as that component, decides which runs the render thread plays, and sends
- * them itself (renderer/roku/motion/channel.ts). The JavaScript side never
- * ticks those props, so no frame timer runs while they animate.
+ * as that component and sends every x, y and alpha run to it, its timing baked
+ * into keys (renderer/roku/motion/channel.ts, motion/curve.ts). The JavaScript
+ * side never ticks those props, so no frame timer runs while they animate.
  */
 import type { SceneGraphHost } from '@solid-multiplatform/renderer/roku';
 

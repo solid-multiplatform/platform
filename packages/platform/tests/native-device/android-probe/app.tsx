@@ -41,6 +41,10 @@ import {
   enterFullscreen,
   exitFullscreen,
 } from '@solid-multiplatform/platform/media';
+import {
+  locale as sceneLocale,
+  useTextScale,
+} from '@solid-multiplatform/platform/i18n';
 import { request } from '@solid-multiplatform/platform/network';
 import { createPermissions } from '@solid-multiplatform/platform/permissions';
 import { SafeArea } from '@solid-multiplatform/platform/primitives';
@@ -50,6 +54,7 @@ import {
   type SensorType,
 } from '@solid-multiplatform/platform/sensors';
 import {
+  connectionQuality,
   installedServices,
   installServices,
   loadService,
@@ -261,6 +266,11 @@ export function mount(
     deviceInfo: () => device.deviceInfo(),
     battery: () => device.batteryState(),
     memory: () => device.deviceMemory(),
+    'memory-pressure-subscribe': (_args, id) => {
+      const record = recorder(id);
+      subscriptions.set('memory-pressure', device.onMemoryPressure(record));
+      return RECORDING;
+    },
     display: () => ({ ...displayInfo(), current: displayRefreshRate() }),
     // The keyboard with the host's animation of its last change.
     viewport: () => ({ ...viewport(), keyboard: keyboard() }),
@@ -272,6 +282,9 @@ export function mount(
         locale: config.getLocales().get(0).toLanguageTag(),
         fontScale: config.fontScale,
         density: config.densityDpi,
+        // What the scene has of them: the host updates both in place.
+        textScale: useTextScale(),
+        sceneLocale: sceneLocale(),
       };
     },
     // The software keyboard, raised by a native text field of the probe's
@@ -352,6 +365,8 @@ export function mount(
       return RECORDING;
     },
     connectivity: async () => (await loadService('connectivity')).online(),
+    // The connectivity service is synchronous: the first read answers.
+    'connection-quality': () => connectionQuality() ?? null,
     'connectivity-subscribe': async (_args, id) => {
       const port = await loadService('connectivity');
       const record = recorder(id, { online: port.online() });
@@ -839,7 +854,12 @@ export function mount(
       color={0x101820ff}
     >
       <SafeArea mode="margin" style={{ color: 0x1f6f5cff }} />
-      <text x={48} y={viewport().insets.safeArea.top + 48} color={0xffffffff}>
+      <text
+        x={48}
+        y={viewport().insets.safeArea.top + 48}
+        fontSize={Math.round(32 * useTextScale())}
+        color={0xffffffff}
+      >
         Android service probe
       </text>
     </view>
