@@ -2,13 +2,12 @@
 //
 // The family each host gets; that tokens are data a backend can run (no
 // functions); that every value says where it came from; that the tv family
-// runs on Roku's compositor without the JS clock; Apple's spring presets;
+// runs on Roku's render thread without the JS clock; Apple's spring presets;
 // and what `setMotion` changes.
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, test } from 'vitest';
-import { compositorEasing } from '../../renderer/roku/compositor-animation.js';
 import { springPhysics } from '../../renderer/common/spring.js';
 import { SceneGraphRenderer } from '@solid-multiplatform/renderer/roku';
 import { createRokuMotionHost } from '../hosts/roku/native-motion.js';
@@ -134,18 +133,27 @@ describe('the tv family runs on the Roku compositor', () => {
     expect(spec.delay ?? 0).toBe(0);
     expect(spec.loop).toBeUndefined();
     expect(spec.repeat).toBeUndefined();
-    // An easing the device has a curve for, or nothing to run (a 0 ms fade).
-    if ((spec.duration as number) > 0)
-      expect(compositorEasing(spec as never), key).toBeTruthy();
   });
 
   test.each(Object.keys(tv.presence) as (keyof typeof tv.presence)[])(
-    'tv.presence.%s: a crossfade on compositor curves',
+    'tv.presence.%s: a crossfade on the render thread',
     (kind) => {
       const presence = tv.presence[kind];
       // Alpha only, until the Roku host runs translate and scale natively.
       expect(Object.keys(presence.from)).toEqual(['alpha']);
       expect(presence.to).toBeUndefined();
+      const renderer = new SceneGraphRenderer(
+        { flushBudgetMs: Infinity },
+        createElement('group'),
+        createRokuMotionHost(),
+      );
+      const node = renderer.createNode({
+        w: 10,
+        h: 10,
+        alpha: 0,
+        parent: renderer.root,
+      });
+      const before = renderer.stats();
       for (const spec of [presence.enter, presence.exit] as Record<
         string,
         unknown
@@ -154,8 +162,13 @@ describe('the tv family runs on the Roku compositor', () => {
         expect(spec.delay ?? 0).toBe(0);
         expect(spec.loop).toBeUndefined();
         expect(spec.repeat).toBeUndefined();
-        expect(compositorEasing(spec as never), kind).toBeTruthy();
       }
+      node.animate({ alpha: 1 }, presence.enter as never).start();
+      node.animate({ alpha: 0 }, presence.exit as never).start();
+      const after = renderer.stats();
+      renderer.destroy();
+      expect(after.nativeRuns - before.nativeRuns, kind).toBe(2);
+      expect(after.jsRuns - before.jsRuns, kind).toBe(0);
     },
   );
 
@@ -174,8 +187,27 @@ describe('the tv family runs on the Roku compositor', () => {
       expect(props).toContain(prop);
   });
 
-  test('the scroll token is SceneGraph outCubic, the same both ways', () => {
-    expect(compositorEasing(tv.scroll as never)).toBe('outCubic');
+  test('every tv token moves x on the render thread, not the JS clock', () => {
+    // The Roku renderer bakes any easing into the device's keys.
+    const renderer = new SceneGraphRenderer(
+      { flushBudgetMs: Infinity },
+      createElement('group'),
+      createRokuMotionHost(),
+    );
+    const node = renderer.createNode({
+      x: 0,
+      y: 0,
+      w: 10,
+      h: 10,
+      parent: renderer.root,
+    });
+    const before = renderer.stats();
+    for (const key of SPEC_KEYS)
+      node.animate({ x: 100 }, tv[key] as never).start();
+    const after = renderer.stats();
+    renderer.destroy();
+    expect(after.nativeRuns - before.nativeRuns).toBe(SPEC_KEYS.length);
+    expect(after.jsRuns - before.jsRuns).toBe(0);
   });
 });
 

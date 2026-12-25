@@ -138,7 +138,7 @@ Agents working in this repository reach the TV only through `scripts/lab/lab.mjs
 
 ## Not verified
 
-- Animation of `x`, `y` and `alpha` runs on the SceneGraph render thread through `Animation` + `FloatFieldInterpolator`. Colour, `scale`, delay, loop and unknown easing fall back to the JavaScript clock. Frame pacing was measured on the render thread on 2026-11-19, one pass per case ([Performance](/performance.md#measure-on-roku)): 6 to 28 frames in 60 s took over 17.67 ms, so the zero-missed-frames rule is not met yet.
+- Animation of `x`, `y` and `alpha` runs on the SceneGraph render thread through `Animation` + `FloatFieldInterpolator`, every easing, spring, delay, repeat and loop baked into its keys; the baked path is tested on a fake of the SDK and ran on a TV on 2026-12-24 ([record](/evidence/2026-12-24-roku-baked-curves.md)): two curves SceneGraph has no name for and a delayed loop played where JavaScript read them, within 17 px of a 1400 px run. The first bake of a timing costs 8 to 41 ms of the app's thread on that TV (137 ms for the app's first). Colour and `scale` fall back to the JavaScript clock. Frame pacing was measured on the render thread on 2026-11-19, before the curves were baked, one pass per case ([Performance](/performance.md#measure-on-roku)): 6 to 28 frames in 60 s took over 17.67 ms, so the zero-missed-frames rule is not met yet.
 - The video player drives the host's `Video` node beneath the app surface ([record](/evidence/2026-12-24-roku-video.md)). DRM was not exercised (no licence server), and per-player volume is not available on SceneGraph (mute only).
 - Clipping children to a rounded shape is not implemented.
 - The image-fallback tier has only been forced on an OpenGL TV, never on a device that needs it.

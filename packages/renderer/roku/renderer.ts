@@ -170,7 +170,9 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
 
   constructor(settings: any, rootId: object, readonly host: SceneGraphHost = {}) {
     super();
-    this.nativeMotion = host.nativeMotion ? new MotionSystem({ markDirty: (node) => this.markDirty(node) }, this.flight) : null;
+    this.nativeMotion = host.nativeMotion
+      ? new MotionSystem({ markDirty: (node) => this.markDirty(node), frameTime: (now) => this.ticker.timeAt(now) }, this.flight)
+      : null;
     this.animator = new Animator(this.nativeMotion);
     this.settings = settings;
     this.rootId = rootId;

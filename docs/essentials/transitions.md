@@ -78,10 +78,11 @@ The easing names are `linear`, `step-start`, `step-end`, and the CSS curves
 `ease-in-out-` followed by `sine`, `cubic`, `circ` or `back` (`ease-out-cubic`).
 A name is the same curve on every target. An unknown name eases linearly.
 
-On Roku, `x`, `y` and `alpha` run on the device's render thread when the
-easing is within 8% of one of the device's own curves; that covers every name
-above except the `back` curves and the steps, which run from JavaScript and
-are exact.
+On Roku, `x`, `y` and `alpha` run on the device's render thread whatever the
+easing: the renderer bakes the curve, with its delay, repeats and loop, into
+the device's keyframes, within a thousandth of the run's distance. This is
+tested on a fake of the Roku SDK and has run on a TV
+([record](/evidence/2026-12-24-roku-baked-curves.md)).
 
 ## Springs
 
@@ -124,15 +125,14 @@ With `spring`, `duration` and `easing` are not used. `delay`, `loop`, `repeat`
 and `stopMethod` work as they do without it. Every form also takes
 `velocity`: the speed, in units per second, of a prop that starts at rest.
 
-A spring is the same curve on every target. On Roku it runs from JavaScript,
-not on the device's render thread.
+A spring is the same curve on every target. On Roku a spring of `x`, `y` or
+`alpha` is baked like an easing and runs on the device's render thread.
 
 A prop has one animation at a time, and a new one takes over smoothly. When a
 prop is written while it is still moving, the new spring starts at the speed
 the prop has, so focus that moves again before an element has settled does
 not make it stop and start. An eased transition does the same: it starts at
-the prop's speed, eases into its curve, and never passes its new target. (On
-Roku, a leg that runs on the device's render thread starts from rest.)
+the prop's speed, eases into its curve, and never passes its new target.
 `velocity` in the settings is for a prop at rest: the speed a finger had when
 it let go, for example.
 
@@ -332,6 +332,12 @@ setMotion({
 
 Reopening during an exit turns the same view round from where it is, at its
 speed; layout moving the view during a run moves where it lands.
+
+On Roku an `x`, `y` or `alpha` run, with any easing or spring, plays on the
+render thread: the renderer bakes its curve into SceneGraph keyframes. Every
+TV kind animates alpha only, so it runs there; a `translateX`/`translateY`
+run (a custom pose, `LayoutTransition`) runs on the JavaScript clock until
+Roku runs the render offset natively.
 
 ## Reduced motion
 
