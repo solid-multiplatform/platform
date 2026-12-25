@@ -54,9 +54,24 @@ export interface BatteryState {
 export interface DeviceMemoryInfo {
   /** Approximate physical memory in GiB, when the host reports it. */
   deviceMemoryGb?: number;
+  /**
+   * The memory the system lets this app use, in MiB, where it says: on
+   * Android the per-app heap limit (`ActivityManager.getMemoryClass()`, or
+   * `getLargeMemoryClass()` for a `largeHeap` app); on iOS and tvOS what the
+   * app can still allocate before the system ends it, at the moment of the
+   * read (`os_proc_available_memory()`). Absent elsewhere.
+   */
+  appLimitMb?: number;
   /** True at or below the low-memory threshold. */
   lowMemory: boolean;
 }
+
+/**
+ * How hard the system asks the app to free memory: `critical` when it will
+ * end the app otherwise, `moderate` for an earlier request (the app's screen
+ * left, or the device running low while the app runs).
+ */
+export type MemoryPressure = 'moderate' | 'critical';
 
 /**
  * What a system bar draws over the app: its icons and text. `light` is light
@@ -76,6 +91,13 @@ export interface SystemBarAppearance {
   color?: number;
   /** Hide the bar. The system shows it again for a moment on a swipe. */
   hidden?: boolean;
+  /**
+   * The navigation bar only: `false` removes the translucent scrim Android
+   * 10 and later draw behind three-button navigation to keep its buttons
+   * legible, so the scene shows through the bar as it does under the gesture
+   * handle. Ignored for the status bar and where there is no scrim.
+   */
+  scrim?: boolean;
 }
 
 export interface SystemBarStyle {
@@ -88,6 +110,12 @@ export interface SystemBarStyle {
 export interface SystemBarsPort {
   /** Apply the style; the returned function restores the previous one. */
   apply(style: SystemBarStyle): () => void;
+  /**
+   * Runs `change` (a restore, then usually an apply) as one update, so a bar
+   * the change shows and hides again is left as it is. A host whose bars
+   * animate on every show or hide (Android) provides it. Optional.
+   */
+  batch?(change: () => void): void;
 }
 
 /**
@@ -164,7 +192,7 @@ export interface MemoryPort {
    * subscribed; returns the function that stops listening. A host whose
    * system sends no such event leaves this out.
    */
-  subscribe?(listener: (level: 'moderate' | 'critical') => void): () => void;
+  subscribe?(listener: (pressure: MemoryPressure) => void): () => void;
 }
 
 export interface KeepAwakePort {
@@ -288,18 +316,35 @@ export async function deviceInfo(): Promise<DeviceInfo> {
 /**
  * Low-RAM signal for image cache/list window budgets. Android hosts can map
  * `ActivityManager.isLowRamDevice()`; the web host reports
- * `navigator.deviceMemory`. A host with no memory service reports no signal.
+ * `navigator.deviceMemory`. `appLimitMb` is the app's own share where the
+ * system states one. A host with no memory service reports no signal.
  */
 export function deviceMemory(thresholdGb = 2): DeviceMemoryInfo {
   const info = peekService('memory')?.get();
   return {
     deviceMemoryGb: info?.deviceMemoryGb,
+    appLimitMb: info?.appLimitMb,
     lowMemory:
       info !== undefined &&
       (info.lowMemory ||
         (info.deviceMemoryGb !== undefined &&
           info.deviceMemoryGb <= thresholdGb)),
   };
+}
+
+/**
+ * Calls `listener` each time the system asks the app to free memory, until
+ * the returned function is called. The host registers with the system only
+ * while something listens. Where the system sends no such request (a
+ * browser, desktop), or there is no memory service, the returned function
+ * does nothing and `listener` is never called.
+ */
+export function onMemoryPressure(
+  listener: (pressure: MemoryPressure) => void,
+): () => void {
+  const port = peekService('memory');
+  if (port?.subscribe === undefined) return () => {};
+  return port.subscribe(listener);
 }
 
 /** Battery level/charging state, or `undefined` when the host has no API. */
@@ -346,6 +391,7 @@ function mergeBars(styles: readonly SystemBarStyle[]): SystemBarStyle {
       if (from.content !== undefined) to.content = from.content;
       if (from.color !== undefined) to.color = from.color;
       if (from.hidden !== undefined) to.hidden = from.hidden;
+      if (from.scrim !== undefined) to.scrim = from.scrim;
     }
   return merged;
 }
@@ -370,12 +416,15 @@ export function applySystemBarStyle(style: SystemBarStyle): () => void {
   if (requests === undefined)
     barRequests.set(port, (requests = { styles: [] }));
   const { styles } = requests;
-  const sync = () => {
+  const update = () => {
     const restore = requests.restore;
     requests.restore = undefined;
     restore?.();
     if (styles.length > 0) requests.restore = port.apply(mergeBars(styles));
   };
+  // Restoring and applying again in one update: a bar both styles hide (a
+  // player's status bar as fullscreen ends) is never shown in between.
+  const sync = () => (port.batch ? port.batch(update) : update());
   // A copy: this call's own entry, whatever object the caller passed.
   const entry = { ...style };
   styles.push(entry);

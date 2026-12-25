@@ -51,11 +51,15 @@ The backend node reports loading and visibility. Listen with `onEvent`.
 - `loaded`: the node's texture or text loaded.
 - `failed`: it failed to load.
 - `freed`: its texture was freed.
-- `inViewport`: the node entered the viewport.
+- `inViewport`: the node entered the viewport, its first frame included.
 - `outOfViewport`: the node left the viewport.
 
-The WebGL backend only emits the two viewport events in a build with the
-`__emitBoundsEvents__` flag set to `true`. It is `false` by default.
+The viewport events follow the node's `renderState`: the payload is
+`{ previous, current }`, and each fires once per change. The viewport here is
+the screen intersected with every clipping ancestor (`clipping`), so a card
+scrolled out of its clipped rail is out of the viewport though it is on
+screen. Every backend emits them, always; a node without a listener costs
+nothing. The Roku backend does not emit them yet.
 
 ## Focus and key events
 

@@ -397,8 +397,9 @@ export interface FpsUpdatePayload {
    * {@link maxUpdateMs}.
    *
    * @remarks
-   * A frame's uploads stop at `textureProcessingTimeLimit`, and while
-   * animating a large texture waits behind the smaller ones, so a spike here
+   * An idle frame's uploads stop at `textureProcessingTimeLimit` (at most
+   * three quarters of the frame), and a busy one's at `busyUploadPixels`,
+   * where a large texture waits behind the smaller ones, so a spike here
    * is usually one large `texImage2D` on the device: compare it against
    * your source image dimensions.
    */
@@ -526,6 +527,8 @@ export interface MemoryInfo {
   renderableTexturesLoaded: number;
   loadedTextures: number;
   baselineMemoryAllocation: number;
+  /** Decoded images waiting for upload, in bytes (part of memUsed; SceneMemoryInfo). */
+  decodedBytes: number;
   /** Images queued, loading, decoded or waiting for a retry (SceneMemoryInfo). */
   pending: number;
 }

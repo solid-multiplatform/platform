@@ -5,6 +5,7 @@ import type { EventEmitter } from '../../common/EventEmitter.js';
 import type { NodeImageState, TextureOptions } from '../../common/types.js';
 import {
   DIRTY_LOCAL,
+  DIRTY_SIZED,
   DIRTY_TEXTURE,
   NULL,
   ST_AUTOSIZE,
@@ -781,7 +782,7 @@ export class TextureNodes {
         s.f64[id * F_STRIDE + F_TEX_W] = 0;
         s.f64[id * F_STRIDE + F_TEX_H] = 0;
         if ((s.u32[id * I_STRIDE + I_STATE]! & ST_CONTAIN) !== 0) {
-          s.markDirty(id, DIRTY_LOCAL);
+          s.markDirty(id, DIRTY_LOCAL | DIRTY_SIZED);
           this.sizedInWalk(id, writes);
         }
       }
@@ -853,7 +854,10 @@ export class TextureNodes {
     if ((s.u32[id * I_STRIDE + I_STATE]! & ST_CONTAIN) === 0) {
       return false;
     }
-    s.markDirty(id, DIRTY_LOCAL);
+    // Sized by its texture, not moved: an image arriving does not make the
+    // frame that composes it busy (its uploads would then go by the busy
+    // budget, and so would the next frame's, as long as images arrive).
+    s.markDirty(id, DIRTY_LOCAL | DIRTY_SIZED);
     return true;
   }
 
@@ -880,6 +884,8 @@ export class TextureNodes {
       return false;
     }
     s.applySize(id, w, h);
+    // Sized by its texture, not moved (applyTexSize).
+    s.markDirty(id, DIRTY_SIZED);
     return true;
   }
 

@@ -283,12 +283,12 @@ beforeAll(() => {
   const video = { send() {}, subscribe: () => () => {}, features() {} };
   device.rokuManifest = {};
   const roku = Object.keys(
-    rokuServices('app', keys as never, undefined, video as never),
+    rokuServices('app', keys as never, undefined, undefined, video as never),
   );
   device.rokuManifest = { sdk_instant_resume: '1' };
   record('roku', roku, {
     '`instantResume`': Object.keys(
-      rokuServices('app', keys as never, undefined, video as never),
+      rokuServices('app', keys as never, undefined, undefined, video as never),
     ),
   });
 

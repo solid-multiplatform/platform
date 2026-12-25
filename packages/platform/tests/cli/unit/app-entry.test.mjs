@@ -174,6 +174,26 @@ test('the design size reaches TV targets only', (t) => {
     );
 });
 
+test('the overscan setting reaches TV targets only', (t) => {
+  for (const overscan of [0, 0.03, 'auto', { top: 27, right: 48, bottom: 27, left: 48 }]) {
+    const root = scratch(t, {
+      'solid-platform.config.json': config({ overscan }),
+    });
+    const setting = `overscan: ${JSON.stringify(overscan)}`;
+    for (const target of ['tizen', 'roku', 'android-tv', 'apple-tv'])
+      assert.ok(
+        appSettings(root, target, "'r'").settings.includes(setting),
+        target,
+      );
+    for (const target of ['web', 'android', 'ios', 'desktop'])
+      assert.equal(
+        appSettings(root, target, "'r'").settings,
+        '{ fonts: [] }',
+        target,
+      );
+  }
+});
+
 test('Roku imports font files; `app.fonts` replaces the convention', (t) => {
   const root = scratch(t, {
     'solid-platform.config.json': config({

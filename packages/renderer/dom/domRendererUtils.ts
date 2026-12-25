@@ -214,55 +214,126 @@ export function normalizeBoundsMargin(
   return [arr[0] || 0, arr[1] || 0, arr[2] || 0, arr[3] || 0];
 }
 
+/**
+ * The scene contract's `renderState` of `node` from its current geometry,
+ * as WebGL's ScenePass.classify derives it: the node's box against the
+ * viewport (the root's box) intersected with the clip window of every
+ * clipping ancestor; a clipping ancestor rotated in place does not clip.
+ * Geometry is this backend's: translation and mount, as `absX` (scale and
+ * rotation are not applied). Clip windows intersect as the WebGL clip store
+ * does: windows that do not meet leave one of no area where they cross, and
+ * nothing is InViewport through a window of no area. A node not attached
+ * to the root is `Init`; the root is `InViewport`.
+ */
 export function computeRenderStateForNode(
   node: DOMNode,
-): lng.CoreNodeRenderState | null {
-  const stageRoot = node.stage.root as DOMNode | undefined;
-  if (!stageRoot || stageRoot === node) return null;
+): lng.CoreNodeRenderState {
+  const root = node.stage.root as DOMNode | undefined;
+  if (!root) return 0;
+  if (node === root) return 8;
+  const chain: DOMNode[] = [];
+  let ancestor = node.props.parent;
+  while (ancestor !== root) {
+    if (!(ancestor instanceof DOMNode)) return 0;
+    chain.push(ancestor);
+    ancestor = ancestor.props.parent;
+  }
 
-  const rootWidth = stageRoot.props.w ?? 0;
-  const rootHeight = stageRoot.props.h ?? 0;
-  if (rootWidth <= 0 || rootHeight <= 0) return 4;
+  const rootProps = root.props;
+  let ax = (rootProps.x ?? 0) - (rootProps.w ?? 0) * (rootProps.mountX ?? 0);
+  let ay = (rootProps.y ?? 0) - (rootProps.h ?? 0) * (rootProps.mountY ?? 0);
+  // The viewport.
+  const vx1 = ax;
+  const vy1 = ay;
+  const vx2 = ax + (rootProps.w ?? 0);
+  const vy2 = ay + (rootProps.h ?? 0);
+  // The clip window the ancestors close, when one does.
+  let clipped = false;
+  let cx1 = 0;
+  let cy1 = 0;
+  let cx2 = 0;
+  let cy2 = 0;
+  for (let i = chain.length - 1; i >= 0; i--) {
+    const props = chain[i]!.props;
+    const w = props.w ?? 0;
+    const h = props.h ?? 0;
+    ax += (props.x ?? 0) - w * (props.mountX ?? 0);
+    ay += (props.y ?? 0) - h * (props.mountY ?? 0);
+    const clipping = props.clipping;
+    if (!clipping || (props.rotation ?? 0) !== 0) continue;
+    let x1 = ax;
+    let y1 = ay;
+    let x2 = ax + w;
+    let y2 = ay + h;
+    if (Array.isArray(clipping)) {
+      // Margins [top, right, bottom, left] grow the window past the box.
+      y1 -= clipping[0] || 0;
+      x2 += clipping[1] || 0;
+      y2 += clipping[2] || 0;
+      x1 -= clipping[3] || 0;
+    }
+    if (clipped) {
+      x1 = Math.max(x1, cx1);
+      y1 = Math.max(y1, cy1);
+      x2 = Math.min(x2, cx2);
+      y2 = Math.min(y2, cy2);
+      // Windows that do not meet leave one of no area where they cross.
+      if (x2 < x1) x2 = x1;
+      if (y2 < y1) y2 = y1;
+    }
+    clipped = true;
+    cx1 = x1;
+    cy1 = y1;
+    cx2 = x2;
+    cy2 = y2;
+  }
 
-  const rootLeft = stageRoot.absX;
-  const rootTop = stageRoot.absY;
-  const rootRight = rootLeft + rootWidth;
-  const rootBottom = rootTop + rootHeight;
+  // The window: the viewport and the clip, uncapped, so that a window that
+  // left the viewport crosses itself as WebGL's does.
+  let x1 = vx1;
+  let y1 = vy1;
+  let x2 = vx2;
+  let y2 = vy2;
+  if (clipped) {
+    if (cx1 > x1) x1 = cx1;
+    if (cy1 > y1) y1 = cy1;
+    if (cx2 < x2) x2 = cx2;
+    if (cy2 < y2) y2 = cy2;
+  }
 
-  const margin = normalizeBoundsMargin(node.stage.renderer.boundsMargin);
-
-  const width = node.props.w ?? 0;
-  const height = node.props.h ?? 0;
-
-  const left = node.absX;
-  const top = node.absY;
+  const props = node.props;
+  const width = props.w ?? 0;
+  const height = props.h ?? 0;
+  const left = ax + (props.x ?? 0) - width * (props.mountX ?? 0);
+  const top = ay + (props.y ?? 0) - height * (props.mountY ?? 0);
   const right = left + width;
   const bottom = top + height;
 
-  const expandedLeft = rootLeft - margin[3];
-  const expandedTop = rootTop - margin[0];
-  const expandedRight = rootRight + margin[1];
-  const expandedBottom = rootBottom + margin[2];
-
-  const intersectsBounds =
-    right >= expandedLeft &&
-    left <= expandedRight &&
-    bottom >= expandedTop &&
-    top <= expandedBottom;
-
-  if (!intersectsBounds) {
-    return 2;
-  }
-
-  const intersectsViewport =
-    right >= rootLeft &&
-    left <= rootRight &&
-    bottom >= rootTop &&
-    top <= rootBottom;
-
-  if (intersectsViewport) {
+  // A window of no area shows nothing; the margin test reads its edges.
+  if (
+    x1 < x2 &&
+    y1 < y2 &&
+    left <= x2 &&
+    right >= x1 &&
+    top <= y2 &&
+    bottom >= y1
+  )
     return 8;
+
+  const margin = normalizeBoundsMargin(node.stage.renderer.boundsMargin);
+  if (
+    left <= x2 + margin[1] &&
+    right >= x1 - margin[3] &&
+    top <= y2 + margin[2] &&
+    bottom >= y1 - margin[0]
+  ) {
+    return 4;
   }
 
-  return 4;
+  // A node of zero size takes its parent's state.
+  if (width === 0 || height === 0) {
+    const parent = props.parent as DOMNode;
+    return parent === root ? 8 : computeRenderStateForNode(parent);
+  }
+  return 2;
 }

@@ -751,7 +751,7 @@ v.describe("Roku's video surface", () => {
     () => {
       const host = rokuVideoHost();
       const keys = createKeySource();
-      const services = rokuServices('app', keys, undefined, host);
+      const services = rokuServices('app', keys, undefined, undefined, host);
       v.expect(services.videoSurface).toBeTypeOf('function');
       const surface = services.videoSurface().create();
       v.expect(surface.container).toBe(host);

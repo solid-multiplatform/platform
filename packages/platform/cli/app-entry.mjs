@@ -78,7 +78,7 @@ export function appSettings(
   backend,
   mediaBase,
 ) {
-  const { designSize, theme } = project(root).app;
+  const { designSize, theme, overscan } = project(root).app;
   const files = target === 'roku' || backend === 'canvas';
   const imports = [];
   const fonts = [];
@@ -116,6 +116,8 @@ export function appSettings(
   // A design size describes a TV screen; phones and windows keep their units.
   if (designSize && variantOrder(target).includes('tv'))
     settings.push(`designSize: ${JSON.stringify(designSize)}`);
+  if (overscan !== undefined && variantOrder(target).includes('tv'))
+    settings.push(`overscan: ${JSON.stringify(overscan)}`);
   if (theme) settings.push(`theme: ${JSON.stringify(theme)}`);
   if (iconBase) settings.push(`icons: ${JSON.stringify(iconBase)}`);
   if (mediaBase) settings.push(`media: ${JSON.stringify(mediaBase)}`);

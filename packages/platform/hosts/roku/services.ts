@@ -8,9 +8,15 @@ import {
   getDeviceInfo,
   getRegistry,
 } from '@roku-sdk/rsg-ts/runtime';
-import type { DeviceInfo } from '@solid-multiplatform/platform/device';
+import type {
+  DeviceInfo,
+  MemoryPressure,
+} from '@solid-multiplatform/platform/device';
+import type { LaunchPort } from '@solid-multiplatform/platform/launch';
 import { boundedFetch } from '@solid-multiplatform/platform/network';
 import type {
+  ConnectionQuality,
+  ConnectionType,
   ProviderMap,
   Store,
 } from '@solid-multiplatform/platform/services';
@@ -62,8 +68,9 @@ interface LaunchConfig {
 interface Input {
   setInputHandler(handler: ((params: Params) => void) | null): void;
 }
+type Beacon = 'AppLaunchComplete' | 'AppDialogInitiate' | 'AppDialogComplete';
 interface SignalBeacon {
-  signal(name: 'AppLaunchComplete'): void;
+  signal(name: Beacon): void;
 }
 interface DeviceEvents {
   setInternetStatusHandler(handler: ((online: boolean) => void) | null): void;
@@ -223,15 +230,128 @@ interface RokuRuntime {
 const roku = (): RokuRuntime =>
   (globalThis as unknown as { roku: RokuRuntime }).roku;
 
-/** Tells the firmware the app's first screen is on: a certification beacon. */
-export function signalLaunchComplete(): void {
+/** Sends one of the firmware's certification beacons. */
+function signal(name: Beacon): void {
   try {
-    roku()
-      .getRuntimeSingletonSync<SignalBeacon>('SignalBeacon')
-      .signal('AppLaunchComplete');
+    roku().getRuntimeSingletonSync<SignalBeacon>('SignalBeacon').signal(name);
   } catch (error) {
-    reportError('ROKU_BEACON AppLaunchComplete not sent', error);
+    reportError('ROKU_BEACON ' + name + ' not sent', error);
   }
+}
+
+/**
+ * When the launch is complete: when the scene has written its first frame
+ * (`first-frame`), or when the app calls `launchReady()` (`manual`).
+ */
+export type RokuLaunchMode = 'first-frame' | 'manual';
+
+/**
+ * The video layer's events as the anchor receives them, one write of its
+ * input field at a time (an array of events, or one); returns the
+ * unsubscribe.
+ */
+export type RokuVideoEvents = (
+  listener: (event: unknown) => void,
+) => () => void;
+
+/** The launch beacons of one app run. */
+export interface RokuLaunch {
+  /** The `launch` service's port. */
+  readonly port: LaunchPort;
+  /** The scene wrote its first frame: the launch is complete in `first-frame` mode. */
+  firstFrame(): void;
+  /**
+   * Completes the launch now, in either mode: the app could not start, and
+   * its error screen is the first screen.
+   */
+  complete(): void;
+}
+
+/**
+ * `AppLaunchComplete` once, and the dialog beacons before it. In `manual`
+ * mode it follows the video layer's state until the launch is complete, so
+ * that `ready({ after: 'playback' })` can wait for playback; nothing else
+ * listens or waits, and nothing does after the launch.
+ */
+export function createRokuLaunch(
+  mode: RokuLaunchMode = 'first-frame',
+  videoEvents?: RokuVideoEvents,
+): RokuLaunch {
+  let done = false;
+  let dialogOpen = false;
+  let playing = false;
+  let afterPlayback = false;
+  let unsubscribe: (() => void) | undefined;
+  const misuse = (message: string) => reportError('ROKU_LAUNCH', message);
+  // Any other value would leave no way to complete the launch.
+  if (mode !== 'first-frame' && mode !== 'manual') {
+    misuse(
+      `launch: ${String(mode)} is not 'first-frame' or 'manual'; the first frame completes the launch`,
+    );
+    mode = 'first-frame';
+  }
+  const complete = () => {
+    if (done) return;
+    done = true;
+    unsubscribe?.();
+    unsubscribe = undefined;
+    if (dialogOpen) {
+      // The firmware times a dialog from its start to its end: close it
+      // rather than leave the launch measured to a dialog that never ended.
+      misuse('the launch completed while a dialog was open; it is ended here');
+      dialogOpen = false;
+      signal('AppDialogComplete');
+    }
+    signal('AppLaunchComplete');
+  };
+  if (mode === 'manual' && videoEvents)
+    // components/SolidVideo.brs writes a JSON array of events per handler.
+    // An open ends with `ready` in the state the source starts in (no
+    // `state` event comes before it); `state` events follow.
+    unsubscribe = videoEvents((events) => {
+      for (const event of Array.isArray(events) ? events : [events]) {
+        const { type, state } = (event ?? {}) as {
+          type?: unknown;
+          state?: unknown;
+        };
+        if (type !== 'state' && type !== 'ready') continue;
+        playing = state === 'playing';
+        if (playing && afterPlayback) return complete();
+      }
+    });
+  return {
+    port: {
+      ready(options) {
+        // In first-frame mode the scene's first frame completes the launch.
+        if (mode !== 'manual' || done) return;
+        if (options?.after === 'playback' && !playing) afterPlayback = true;
+        else complete();
+      },
+      dialog(phase) {
+        if (phase !== 'start' && phase !== 'end')
+          return misuse(`dialog(${String(phase)}): the phase is start or end`);
+        if (done)
+          return misuse(
+            `dialog('${phase}') after the launch completed: dialog beacons mark a dialog before home` +
+              (mode === 'manual'
+                ? ''
+                : "; the first frame completed it (rokuHost({ launch: 'manual' }) lets the app complete it)"),
+          );
+        if ((phase === 'start') === dialogOpen)
+          return misuse(
+            phase === 'start'
+              ? "dialog('start') while a dialog is open"
+              : "dialog('end') with no dialog open",
+          );
+        dialogOpen = phase === 'start';
+        signal(dialogOpen ? 'AppDialogInitiate' : 'AppDialogComplete');
+      },
+    },
+    firstFrame() {
+      if (mode === 'first-frame') complete();
+    },
+    complete,
+  };
 }
 
 /** What `deviceInfo()` returns on Roku: the port's fields and the video mode. */
@@ -278,6 +398,36 @@ async function registryStore(
 }
 
 const same = (value: string): string => value;
+
+/**
+ * A firmware memory level as the SDK's pressure: `LOW` is moderate,
+ * `CRITICAL` critical; `NORMAL`, and a level the firmware does not name,
+ * none.
+ */
+export function memoryPressure(
+  levels: Record<string, unknown>,
+  level: number,
+): MemoryPressure | undefined {
+  const name = Object.keys(levels).find((each) => levels[each] === level);
+  if (name === undefined) return undefined;
+  if (/^low$/i.test(name)) return 'moderate';
+  if (/^critical$/i.test(name)) return 'critical';
+  return undefined;
+}
+
+/** The WorkerTask's `network-info` answer. */
+interface RokuNetworkInfo {
+  online?: unknown;
+  /** `WiFiConnection`, `WiredConnection`, or empty without a link. */
+  connection?: unknown;
+}
+
+function linkType(connection: unknown): ConnectionType | undefined {
+  if (typeof connection !== 'string') return undefined;
+  if (connection === 'WiFiConnection') return 'wifi';
+  if (connection === 'WiredConnection') return 'ethernet';
+  return connection === '' ? 'none' : 'other';
+}
 
 // Text to the bytes the device cipher takes, and its output as registry text.
 function seal(value: string): string {
@@ -425,6 +575,7 @@ export function rokuServices(
   namespace: string,
   keys: RokuKeySource,
   media: RokuMediaQuery = createRokuMediaQuery(),
+  launch: RokuLaunch = createRokuLaunch(),
   video?: RokuVideoBridge,
 ): ProviderMap {
   const linkListeners = new Set<(link: string) => void>();
@@ -456,33 +607,66 @@ export function rokuServices(
       current: () =>
         (getDeviceInfo()?.currentLocale || 'en-US').replace(/_/g, '-'),
     }),
-    // The firmware raises an event when the general memory level changes;
-    // from first use on, the last level is kept.
+    // The firmware raises an event when the general memory level changes.
+    // Its handler is set on first use and kept, since `get()` reports the
+    // last level; it runs only when the level changes, and passes a low or
+    // critical level on to subscribers.
     memory: () => {
       let low = false;
+      const listeners = new Set<(pressure: MemoryPressure) => void>();
       const levels = roku().MemoryLevel;
       roku()
         .getRuntimeSingletonSync<DeviceEvents>('DeviceInfo')
         .setLowGeneralMemoryHandler((level) => {
-          low = !Object.keys(levels).some(
-            (name) => levels[name] === level && /^normal$/i.test(name),
-          );
+          const pressure = memoryPressure(levels, level);
+          low = pressure !== undefined;
+          if (pressure)
+            for (const listener of Array.from(listeners)) listener(pressure);
         });
-      return { get: () => ({ lowMemory: low }) };
+      return {
+        get: () => ({ lowMemory: low }),
+        subscribe(listener) {
+          listeners.add(listener);
+          return () => {
+            listeners.delete(listener);
+          };
+        },
+      };
     },
-    // Internet reachability, as the firmware reports changes of it. The
-    // handler is set only while someone is subscribed; there is no way to
-    // ask, so the device counts as online until the firmware says otherwise.
+    // Internet reachability and the link, asked of the device once on the
+    // Task thread when the service is first used, so that a TV that started
+    // offline says so before anything subscribes. Until the answer comes the
+    // device counts as online and the quality is unknown. The firmware's
+    // reachability handler is set only while someone is subscribed.
     connectivity: () => {
       let online = true;
+      let heard = false;
+      let quality: ConnectionQuality | undefined;
       const listeners = new Set<(online: boolean) => void>();
       const events = () =>
         roku().getRuntimeSingletonSync<DeviceEvents>('DeviceInfo');
+      postRokuTask<RokuNetworkInfo | null>(
+        { op: 'network-info' },
+        { timeoutMs: 2500 },
+      ).result.then(
+        (info) => {
+          if (info === null || typeof info !== 'object') return;
+          // A firmware event since the question is newer than its answer.
+          if (!heard && typeof info.online === 'boolean') online = info.online;
+          // Roku has no metered networks or Data Saver to report.
+          quality = { saveData: false, type: linkType(info.connection) };
+          // The quality is new: subscribers hear of it, and of `online`.
+          for (const listener of Array.from(listeners)) listener(online);
+        },
+        (error: unknown) => reportError('ROKU_NETWORK_INFO failed', error),
+      );
       return {
         online: () => online,
+        quality: () => quality,
         subscribe(listener) {
           if (listeners.size === 0)
             events().setInternetStatusHandler((now) => {
+              heard = true;
               online = now;
               listeners.forEach((each) => each(now));
             });
@@ -539,6 +723,8 @@ export function rokuServices(
     mediaCapabilities: () => ({
       get: () => media.answers().then(rokuMediaCapabilities),
     }),
+    // The certification beacons: the launch's end and dialogs before it.
+    launch: launch.port,
     ...(video && { videoSurface: () => rokuVideoSurface(video) }),
   };
   // `mediaSession` is a port `src/sdk/media.ts` also declares. It is added
@@ -547,9 +733,13 @@ export function rokuServices(
   (providers as unknown as Record<string, unknown>).mediaSession = () =>
     rokuMediaSession(keys);
   // Suspend and resume exist only for a channel whose manifest opts in to
-  // Instant Resume.
+  // Instant Resume. Without it the app is in front for as long as it runs:
+  // always active, and no event ever comes.
   if (getAppInfo()?.getManifestValue('sdk_instant_resume') !== '1')
-    return providers;
+    return {
+      ...providers,
+      lifecycle: () => ({ active: () => true, subscribe: () => () => {} }),
+    };
   return {
     ...providers,
     lifecycle: async () => {

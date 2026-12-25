@@ -362,12 +362,12 @@
               "note": "The safe area, its kinds (status bar, home indicator, sensor housing) and the keyboard with UIKit's duration and curve (`hosts/nativescript/ios-insets.mjs`; `tests/native/ios-viewport.test.mjs` with UIKit faked). No test reads them on a simulator."
             },
             "tizen,webos,vizio,ps4": {
-              "status": "unavailable",
-              "note": "`bindTVViewport` (`hosts/web-tv/viewport.mjs`) publishes a zero safe area: a TV browser reports no overscan margin."
+              "status": "preview",
+              "note": "A TV browser reports no overscan margin (`hosts/web-tv/viewport.mjs` publishes a zero safe area), so `insets('overscan')` and the safe area are the SDK's floor: 5% of the screen per edge (96 by 54 at 1920 by 1080), set by `app.overscan` or `setOverscan`. Unit test with jsdom: `tests/contract-insets.test.tsx`. Not checked on a TV."
             },
             "roku": {
-              "status": "unavailable",
-              "note": "The Roku host publishes no viewport; the insets keep their zero defaults."
+              "status": "preview",
+              "note": "The Roku host publishes no viewport; `insets('overscan')` and the safe area are the SDK's floor for the `roku` target: 5% of the screen per edge (96 by 54 at 1920 by 1080), set by `app.overscan` or `setOverscan`. Unit test with jsdom: `tests/contract-insets.test.tsx`. Not checked on a device."
             },
             "android-tv": {
               "status": "tested",
@@ -388,7 +388,7 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/touch-scroll.test.tsx (test.yml: browser; pointer events drag a Row, it flings, snaps and stops; the suite runs in the Chromium, Firefox and WebKit browser projects)"
+              "evidence": "packages/platform/tests/webgl/touch-scroll.test.tsx (test.yml: browser; touch pointer events drag a Row, it flings, snaps and stops, and a mouse drag leaves it while the wheel scrolls it; the suite runs in the Chromium, Firefox and WebKit browser projects)"
             },
             "ps4": {
               "status": "preview",
@@ -400,7 +400,7 @@
             },
             "desktop-linux,desktop-windows,desktop-macos": {
               "status": "preview",
-              "note": "Mouse and touch drag work through `webHost`; desktop wheel and keyboard scrolling keep their native semantics."
+              "note": "Touch drags work through `webHost`; a mouse does not drag content, and the wheel scrolls it along its axis and passes on at its edge."
             },
             "tizen,webos,vizio,roku,android-tv,apple-tv": {
               "status": "unavailable",
@@ -848,7 +848,7 @@
             "roku": {
               "status": "device",
               "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; active on start and a suspend/resume pair; HOST RESULT passed=48 failed=0)",
-              "note": "Only for a channel that opts in to Instant Resume (`instantResume` in the Roku preset, which writes `sdk_instant_resume=1`)."
+              "note": "Suspend and resume need a channel that opts in to Instant Resume (`instantResume` in the Roku preset, which writes `sdk_instant_resume=1`); without it the app is always active and no event comes (seen on a TV: docs/evidence/2026-12-24-roku-signals.md)."
             },
             "android": {
               "status": "tested",
@@ -885,34 +885,41 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; offline then online in Chromium and Firefox: one call per change, and `online()` agrees at each)"
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; offline then online in Chromium and Firefox: one call per change, and `online()` agrees at each)",
+              "note": "`quality()` reads the Network Information API (Chromium): `saveData`, `constrained` for an effective type of 2G or slower, and the link type on Android and ChromeOS; a browser has no metered flag (tests/contract-signals.test.ts)."
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "roku": {
-              "status": "preview",
-              "note": "`online()` is constant true until something subscribes, so the device run proved nothing (services-u04)."
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-roku-signals.md (TCL 50S435, Roku OS 16.1.4; without a subscriber, `online()` and `connectionQuality()` came from the device 439 ms after first use: online, `type: 'wifi'`)",
+              "note": "`online()` and the link type are asked of the device once, on the Task thread, when the service is first used, so a TV that started offline says so before anything subscribes (tests/host-roku/services.test.ts). A TV started offline and the firmware's internet-status event have not been seen in this run."
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: offline then online events; no callback after dispose)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: offline then online events; no callback after dispose)",
+              "note": "`quality()` reports metered, Data Saver and the transport, and subscribers hear of their changes. The probe checks the type against the system's default network and turns Data Saver on and off; on an API 36 phone emulator it read `{metered: true, saveData: false, type: 'cellular'}` and Data Saver on and off reached `saveData` and the subscriber."
             },
             "android-tv": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks connectivity on an API 36 TV emulator)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks connectivity on an API 36 TV emulator)",
+              "note": "`quality()` reports metered, Data Saver and the transport, and subscribers hear of their changes. On the API 36 TV emulator the probe read `{metered: false, saveData: false, type: 'ethernet'}` and saw Data Saver on and off reach `saveData` and the subscriber."
             },
             "ios": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads online() and receives a path update in a simulator)"
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads online() and receives a path update in a simulator)",
+              "note": "`quality()` is the last path the monitor saw while subscribed (expensive, Low Data Mode, the interface), undefined without a subscriber; tested with a stand-in for Network.framework only."
             },
             "apple-tv": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe reads online() and receives a path update in a simulator)"
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe reads online() and receives a path update in a simulator)",
+              "note": "`quality()` is the last path the monitor saw while subscribed (expensive, Low Data Mode, the interface), undefined without a subscriber; tested with a stand-in for Network.framework only."
             },
             "desktop-linux": {
               "status": "tested",
-              "evidence": "packages/host-desktop/tests/services/run.mjs (desktop-runtime.yml: linux; a NetworkManager stand-in reports online, then offline and online again from its signal)"
+              "evidence": "packages/host-desktop/tests/services/run.mjs (desktop-runtime.yml: linux; a NetworkManager stand-in reports online, then offline and online again from its signal)",
+              "note": "No `quality()` yet."
             }
           }
         },
@@ -1265,40 +1272,45 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; `deviceMemory()` reports `navigator.deviceMemory` and its low-memory threshold, in Chromium)"
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; `deviceMemory()` reports `navigator.deviceMemory` and its low-memory threshold, in Chromium)",
+              "note": "No `subscribe`: a browser sends no memory pressure event, so `onMemoryPressure` does nothing."
             },
             "tizen,webos,vizio,ps4": {
               "status": "preview"
             },
             "roku": {
               "status": "device",
-              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; lowMemory and levels; HOST RESULT passed=48 failed=0)"
+              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; lowMemory and levels; HOST RESULT passed=48 failed=0)",
+              "note": "`subscribe` passes the firmware's `LOW` level on as `moderate` and `CRITICAL` as `critical` (tests/host-roku/services.test.ts); no pressure event seen on a device yet."
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: deviceMemoryGb from MemTotal)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: deviceMemoryGb from MemTotal)",
+              "note": "`subscribe` holds a `ComponentCallbacks2` while subscribed (UI_HIDDEN and BACKGROUND are `moderate`; the RUNNING_ levels, sent below API 34 only, COMPLETE and onLowMemory as in tests/contract-signals.test.ts) and `appLimitMb` is the memory class. The probe checks both: on an API 36 phone emulator leaving the app and then `am send-trim-memory HIDDEN` each gave `moderate`, and `appLimitMb` was 192."
             },
             "android-tv": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks memory on an API 36 TV emulator)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks memory on an API 36 TV emulator)",
+              "note": "`subscribe` holds a `ComponentCallbacks2` while subscribed and `appLimitMb` is the memory class. The probe checks both: on the API 36 TV emulator leaving the app and then `am send-trim-memory HIDDEN` each gave `moderate`, and `appLimitMb` was 192 (the heap growth limit)."
             },
             "ios": {
               "status": "tested",
               "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe reads deviceMemoryGb in a simulator)",
-              "note": "`subscribe` reports UIKit's memory warning as `critical`. The services probe's `memoryWarning` check has not run in CI yet, and nothing in the SDK frees memory on it yet."
+              "note": "`subscribe` reports UIKit's memory warning as `critical`, and `appLimitMb` is `os_proc_available_memory()`. The services probe's `memoryWarning` check has not run in CI yet."
             },
             "apple-tv": {
               "status": "tested",
               "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the service probe reads deviceMemoryGb in a simulator)",
-              "note": "`subscribe` reports UIKit's memory warning as `critical`. The services probe's `memoryWarning` check has not run in CI yet, and nothing in the SDK frees memory on it yet."
+              "note": "`subscribe` reports UIKit's memory warning as `critical`, and `appLimitMb` is `os_proc_available_memory()`. The services probe's `memoryWarning` check has not run in CI yet."
             },
             "desktop-linux": {
               "status": "tested",
-              "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; deviceMemoryGb from the system and an app threshold)"
+              "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; deviceMemoryGb from the system and an app threshold)",
+              "note": "No `subscribe`: the runtime reports no memory pressure yet."
             },
             "desktop-windows,desktop-macos": {
               "status": "preview",
-              "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
+              "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite. No `subscribe`: the runtime reports no memory pressure yet."
             }
           }
         },
@@ -1445,7 +1457,7 @@
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the glyph colour and the visibility of each bar set and restored, the glyphs kept across a system theme change and the bars restored when one style replaces another, read from `dumpsys window`. The same run on an API 36 emulator is recorded in docs/evidence/2026-12-03-android-system-bars-phone.md. `color` applies below Android 15 only and is not run)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the glyph colour and the visibility of each bar set and restored, the glyphs kept across a system theme change and the bars restored when one style replaces another, read from `dumpsys window`. The same run on an API 36 emulator is recorded in docs/evidence/2026-12-03-android-system-bars-phone.md. `color` applies below Android 15 only and is not run; `navigationBar.scrim` and the restore-and-apply batch are unit-tested only, in `tests/android-services.test.ts`)"
             },
             "ios": {
               "status": "tested",
@@ -1471,6 +1483,23 @@
             "ios": {
               "status": "preview",
               "note": "`endEditing(true)` on the scene view's window. Fake-UIKit unit test: `tests/native/ios-viewport.test.mjs`. Not run on a simulator."
+            }
+          }
+        },
+        {
+          "id": "service-systemGestures",
+          "feature": "`systemGestures` (`src/sdk/systemGestures.ts`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "android": {
+              "status": "preview",
+              "note": "Android 10 and later, phone only: `excludeSystemGestures(node)` sends the node's drawn rect, times the display density, to `View.setSystemGestureExclusionRects` on the decor view when the scene settles and the rect changed. Android honours at most 200 dp per side edge. Fake-AndroidX unit tests: `tests/android-services.test.ts` (the pixels) and `tests/contract-system-gestures.test.tsx` (when the rects are sent). Not run on a device."
+            },
+            "ios": {
+              "status": "unavailable",
+              "note": "An iOS app cannot take the home swipe from the system; deferring it (`preferredScreenEdgesDeferringSystemGestures`) is not exclusion."
             }
           }
         },
@@ -1617,6 +1646,24 @@
             "desktop-windows,desktop-macos": {
               "status": "preview",
               "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
+            }
+          }
+        },
+        {
+          "id": "service-launch",
+          "feature": "`launch` (`src/sdk/launch.ts`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "roku": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-roku-launch-beacons.md (TCL 50S435, Roku OS 16.1.4; manual mode timed after the app's content, Duration 3709 ms; AppDialogInitiate and AppDialogComplete before AppLaunchComplete, which carried DialogTime 933 ms; a deep link signalled on the first playing state, not on buffering, on the video bridge before components/SolidVideo.brs; the default mode, Duration 2544 ms; a boot error, at once)",
+              "note": "The certification beacons: `AppLaunchComplete` once the scene has written the app's first render, or with `rokuHost({ launch: 'manual' })` on the app's `launchReady()` (or on the video's first `playing` state with `after: 'playback'`), and `AppDialogInitiate`/`AppDialogComplete` for `launchDialog()`. The firmware times the beacon to the scene's next render pass, so a screen that does not change as playback starts leaves it pending. `after: 'playback'` on the current video bridge (`components/SolidVideo.brs`, which ends an open with `ready`) is tested on fakes only. Also tested on fakes: `tests/host-roku/launch.test.ts`, `tests/host/roku-launch-anchor.test.tsx` (the anchor with what `SolidVideo.brs` writes) and `tests/host/roku-launch-scene.test.tsx` (the real SceneGraph backend: a looping spinner does not hold the default beacon)."
+            },
+            "android,android-tv": {
+              "status": "unavailable",
+              "note": "Not provided yet: `Activity.reportFullyDrawn()` would back `ready()`."
             }
           }
         },

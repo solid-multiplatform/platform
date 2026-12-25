@@ -319,7 +319,9 @@ try {
     /"fairplay":false/.test(features) && /"hevc":(true|false)/.test(features),
     features,
   );
-  const beacon = await waitFor(/AppLaunchComplete/, 5000);
+  // A measured launch: the firmware's `Duration(...)`, not its
+  // `Pended without Render` for a beacon sent before anything was drawn.
+  const beacon = await waitFor(/AppLaunchComplete -*> Duration\(/, 5000);
   check(
     'AppLaunchComplete beacon',
     beacon !== undefined,

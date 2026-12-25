@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1326 cells: 102 features on 13 targets.
+1352 cells: 104 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
 | tested      | 228   |
-| device      | 28    |
-| preview     | 573   |
+| device      | 30    |
+| preview     | 578   |
 | in progress | 12    |
-| no          | 485   |
+| no          | 504   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 42     | 0      | 36      | 0           | 24  |
-| `tizen`           | 5      | 0      | 62      | 0           | 35  |
-| `webos`           | 6      | 0      | 62      | 0           | 34  |
-| `vizio`           | 5      | 0      | 61      | 0           | 36  |
-| `ps4`             | 6      | 0      | 61      | 0           | 35  |
-| `roku`            | 7      | 17     | 24      | 0           | 54  |
-| `android`         | 44     | 6      | 32      | 0           | 20  |
-| `android-tv`      | 27     | 5      | 34      | 0           | 36  |
-| `ios`             | 31     | 0      | 41      | 0           | 30  |
-| `apple-tv`        | 19     | 0      | 33      | 0           | 50  |
-| `desktop-linux`   | 36     | 0      | 22      | 4           | 40  |
-| `desktop-windows` | 0      | 0      | 53      | 4           | 45  |
-| `desktop-macos`   | 0      | 0      | 52      | 4           | 46  |
+| `web`             | 42     | 0      | 36      | 0           | 26  |
+| `tizen`           | 5      | 0      | 63      | 0           | 36  |
+| `webos`           | 6      | 0      | 63      | 0           | 35  |
+| `vizio`           | 5      | 0      | 62      | 0           | 37  |
+| `ps4`             | 6      | 0      | 62      | 0           | 36  |
+| `roku`            | 7      | 19     | 24      | 0           | 54  |
+| `android`         | 44     | 6      | 33      | 0           | 21  |
+| `android-tv`      | 27     | 5      | 34      | 0           | 38  |
+| `ios`             | 31     | 0      | 41      | 0           | 32  |
+| `apple-tv`        | 19     | 0      | 33      | 0           | 52  |
+| `desktop-linux`   | 36     | 0      | 22      | 4           | 42  |
+| `desktop-windows` | 0      | 0      | 53      | 4           | 47  |
+| `desktop-macos`   | 0      | 0      | 52      | 4           | 48  |
 
 ## Rendering backends
 
@@ -68,7 +68,7 @@ Notes:
 | Focus and key handling                                                                                                               | tested  | preview | preview | preview | tested  | device  | preview | preview    | preview | preview  | tested        | preview         | preview       |
 | Focus visibility policy (`focusVisibility`)                                                                                          | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Pointer and touch input (`src/sdk/input.ts`)                                                                                         | tested  | preview | preview | preview | tested  | no      | preview | no         | preview | no       | tested        | preview         | preview       |
-| Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard)                                                    | preview | no      | no      | no      | no      | no      | tested  | tested     | preview | tested   | no            | no              | no            |
+| Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard)                                                    | preview | preview | preview | preview | preview | preview | tested  | tested     | preview | tested   | no            | no              | no            |
 | Touch scrolling (`scroll="touch"` on Row and Column)                                                                                 | tested  | no      | no      | no      | preview | no      | preview | no         | preview | no       | preview       | preview         | preview       |
 | Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips)                                                            | tested  | no      | preview | no      | preview | no      | preview | no         | preview | no       | preview       | preview         | preview       |
 | Markdown and agent chat (`Markdown`, `ChatMessage`, `@solid-multiplatform/platform/markdown`)                                        | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
@@ -105,13 +105,13 @@ Notes:
 - Pointer and touch input (`src/sdk/input.ts`), webos: LG's Magic Remote: the pointer focuses what it is over, and when its cursor hides (`cursorStateChange`) the 5-way keys move focus from there. `tests/webgl/tv-host.test.tsx` (test.yml: browser) drives it with mouse and cursor events in desktop browsers; no LG TV run.
 - Pointer and touch input (`src/sdk/input.ts`), android, ios: Touch through `hosts/nativescript/touch.mjs`.
 - Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), web: `src/sdk/browser-viewport.ts` reads `env(safe-area-inset-*)` and `visualViewport`. No test reads an inset in a browser that has one.
-- Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), tizen, webos, vizio, ps4: `bindTVViewport` (`hosts/web-tv/viewport.mjs`) publishes a zero safe area: a TV browser reports no overscan margin.
-- Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), roku: The Roku host publishes no viewport; the insets keep their zero defaults.
+- Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), tizen, webos, vizio, ps4: A TV browser reports no overscan margin (`hosts/web-tv/viewport.mjs` publishes a zero safe area), so `insets('overscan')` and the safe area are the SDK's floor: 5% of the screen per edge (96 by 54 at 1920 by 1080), set by `app.overscan` or `setOverscan`. Unit test with jsdom: `tests/contract-insets.test.tsx`. Not checked on a TV.
+- Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), roku: The Roku host publishes no viewport; `insets('overscan')` and the safe area are the SDK's floor for the `roku` target: 5% of the screen per edge (96 by 54 at 1920 by 1080), set by `app.overscan` or `setOverscan`. Unit test with jsdom: `tests/contract-insets.test.tsx`. Not checked on a device.
 - Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), ios: The safe area, its kinds (status bar, home indicator, sensor housing) and the keyboard with UIKit's duration and curve (`hosts/nativescript/ios-insets.mjs`; `tests/native/ios-viewport.test.mjs` with UIKit faked). No test reads them on a simulator.
 - Touch scrolling (`scroll="touch"` on Row and Column), tizen, webos, vizio, roku, android-tv, apple-tv: Touch scrolling is opt-in for pointer-touch hosts; televisions keep the focus-driven scroll modes, even when the browser reports a mouse (webOS).
 - Touch scrolling (`scroll="touch"` on Row and Column), ps4: The PS4 host feeds the same scene pointer and mouse events; no test drives the rail through `ps4Host`.
 - Touch scrolling (`scroll="touch"` on Row and Column), android, ios: Same engine through `hosts/nativescript/touch.mjs`; not yet driven on an emulator.
-- Touch scrolling (`scroll="touch"` on Row and Column), desktop-linux, desktop-windows, desktop-macos: Mouse and touch drag work through `webHost`; desktop wheel and keyboard scrolling keep their native semantics.
+- Touch scrolling (`scroll="touch"` on Row and Column), desktop-linux, desktop-windows, desktop-macos: Touch drags work through `webHost`; a mouse does not drag content, and the wheel scrolls it along its axis and passes on at its edge.
 - Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips), tizen, vizio, roku, android-tv, apple-tv: No hover or secondary click on these hosts (a TV pointer remote clicks, it does not hover); the added handlers are opt-in and change none of their focus behaviour.
 - Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips), webos: LG's Magic Remote hovers: what the pointer is over takes the hover state and focus, as LG's pointer mode does; when the cursor hides the hover goes and the focus stays for the 5-way keys (`tests/webgl/tv-host.test.tsx`, test.yml: browser, in desktop browsers; no LG TV run). No secondary click.
 - Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips), desktop-linux: The desktop host feeds the same sink; secondary clicks arrive as button 2 and the wheel in layout pixels. The cursor follows `cursorStyle` through the runtime's system cursors (`packages/host-desktop/tests/window/run.mjs`, desktop-runtime.yml: linux: text, pointer and default as the pointer crosses a text node, a button and empty space; SDL called only on a change and never in a settled scene), and hover is checked by `packages/host-desktop/tests/host/run.mjs`. No desktop-runtime test drives a context menu or a tooltip.
@@ -172,7 +172,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlaye
 | `settings` (`src/sdk/services.ts`)                 | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `secureStorage` (`src/sdk/services.ts`)            | no      | no      | no      | no      | no      | device  | tested  | tested     | preview | preview  | tested        | no              | no            |
 | `lifecycle` (`src/sdk/services.ts`)                | preview | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
-| `connectivity` (`src/sdk/services.ts`)             | tested  | preview | preview | preview | preview | preview | tested  | tested     | tested  | tested   | tested        | no              | no            |
+| `connectivity` (`src/sdk/services.ts`)             | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | no              | no            |
 | `links` (`src/sdk/services.ts`)                    | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | preview  | tested        | preview         | preview       |
 | `notifications` (`src/sdk/services.ts`)            | preview | preview | preview | preview | preview | no      | tested  | no         | tested  | no       | tested        | no              | no            |
 | `push` (`src/sdk/services.ts`)                     | preview | preview | preview | preview | preview | no      | no      | no         | preview | no       | no            | no              | no            |
@@ -190,10 +190,12 @@ One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlaye
 | `orientation` (`src/sdk/device.ts`)                | preview | no      | no      | no      | no      | no      | tested  | no         | preview | no       | no            | no              | no            |
 | `systemBars` (`src/sdk/device.ts`)                 | tested  | no      | no      | no      | no      | no      | tested  | no         | tested  | no       | no            | no              | no            |
 | `softKeyboard` (`src/sdk/keyboard.ts`)             | preview | preview | preview | preview | preview | no      | preview | preview    | preview | no       | no            | no              | no            |
+| `systemGestures` (`src/sdk/systemGestures.ts`)     | no      | no      | no      | no      | no      | no      | preview | no         | no      | no       | no            | no              | no            |
 | `appReview` (`src/sdk/device.ts`)                  | no      | no      | no      | no      | no      | no      | preview | no         | tested  | no       | no            | no              | no            |
 | `locale` (`src/sdk/i18n.ts`)                       | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `colorScheme` (`src/sdk/theme.tsx`)                | tested  | preview | preview | preview | preview | no      | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `keyEvents` (`src/sdk/shortcuts.ts`)               | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
+| `launch` (`src/sdk/launch.ts`)                     | no      | no      | no      | no      | no      | device  | no      | no         | no      | no       | no            | no              | no            |
 | `audio` (`src/sdk/audio.ts`)                       | preview | preview | preview | preview | preview | no      | tested  | tested     | no      | no       | no            | no              | no            |
 | `mediaSession` (`src/sdk/media.ts`)                | preview | preview | preview | preview | preview | preview | tested  | tested     | tested  | tested   | no            | no              | no            |
 | `fullscreen` (`src/sdk/media.ts`)                  | preview | preview | preview | preview | preview | no      | tested  | no         | no      | no       | no            | no              | no            |
@@ -220,9 +222,14 @@ Notes:
 
 - `secureStorage` (`src/sdk/services.ts`), ios, apple-tv: The simulator probe only warns when the Keychain refuses the unsigned build (OSStatus -34018), so its check cannot fail.
 - `lifecycle` (`src/sdk/services.ts`), web: Not driven by a test: a headless browser's page cannot be hidden from outside (`tests/webgl/services-web.test.tsx` says why).
-- `lifecycle` (`src/sdk/services.ts`), roku: Only for a channel that opts in to Instant Resume (`instantResume` in the Roku preset, which writes `sdk_instant_resume=1`).
+- `lifecycle` (`src/sdk/services.ts`), roku: Suspend and resume need a channel that opts in to Instant Resume (`instantResume` in the Roku preset, which writes `sdk_instant_resume=1`); without it the app is always active and no event comes (seen on a TV: docs/evidence/2026-12-24-roku-signals.md).
 - `lifecycle` (`src/sdk/services.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
-- `connectivity` (`src/sdk/services.ts`), roku: `online()` is constant true until something subscribes, so the device run proved nothing (services-u04).
+- `connectivity` (`src/sdk/services.ts`), web: `quality()` reads the Network Information API (Chromium): `saveData`, `constrained` for an effective type of 2G or slower, and the link type on Android and ChromeOS; a browser has no metered flag (tests/contract-signals.test.ts).
+- `connectivity` (`src/sdk/services.ts`), roku: `online()` and the link type are asked of the device once, on the Task thread, when the service is first used, so a TV that started offline says so before anything subscribes (tests/host-roku/services.test.ts). A TV started offline and the firmware's internet-status event have not been seen in this run.
+- `connectivity` (`src/sdk/services.ts`), android: `quality()` reports metered, Data Saver and the transport, and subscribers hear of their changes. The probe checks the type against the system's default network and turns Data Saver on and off; on an API 36 phone emulator it read `{metered: true, saveData: false, type: 'cellular'}` and Data Saver on and off reached `saveData` and the subscriber.
+- `connectivity` (`src/sdk/services.ts`), android-tv: `quality()` reports metered, Data Saver and the transport, and subscribers hear of their changes. On the API 36 TV emulator the probe read `{metered: false, saveData: false, type: 'ethernet'}` and saw Data Saver on and off reach `saveData` and the subscriber.
+- `connectivity` (`src/sdk/services.ts`), ios, apple-tv: `quality()` is the last path the monitor saw while subscribed (expensive, Low Data Mode, the interface), undefined without a subscriber; tested with a stand-in for Network.framework only.
+- `connectivity` (`src/sdk/services.ts`), desktop-linux: No `quality()` yet.
 - `links` (`src/sdk/services.ts`), tizen, webos: Only the vendor's launch events are links: Tizen's app-control request and `appcontrol`, webOS's `launchParams`, `webOSLaunch` and `webOSRelaunch` (`tests/host/tv-launch-links.test.ts`, simulated events). Back and Forward in the page history are the router's, not links. No TV run.
 - `links` (`src/sdk/services.ts`), vizio, ps4: The web provider: the page URL and its location changes. Vizio's launch parameters are not read.
 - `links` (`src/sdk/services.ts`), ios: The in-app open arrives. `simctl openurl` delivery was not delivered in the simulator and stays unverified.
@@ -252,8 +259,13 @@ Notes:
 - `deviceInfo` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `battery` (`src/sdk/device.ts`), android-tv: Offered on a TV only with `preview: true` (`ANDROID_TV_PREVIEW_SERVICES` in `providers/android/manifest.ts`); the TV emulator could not check it.
 - `battery` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
-- `memory` (`src/sdk/device.ts`), ios, apple-tv: `subscribe` reports UIKit's memory warning as `critical`. The services probe's `memoryWarning` check has not run in CI yet, and nothing in the SDK frees memory on it yet.
-- `memory` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
+- `memory` (`src/sdk/device.ts`), web: No `subscribe`: a browser sends no memory pressure event, so `onMemoryPressure` does nothing.
+- `memory` (`src/sdk/device.ts`), roku: `subscribe` passes the firmware's `LOW` level on as `moderate` and `CRITICAL` as `critical` (tests/host-roku/services.test.ts); no pressure event seen on a device yet.
+- `memory` (`src/sdk/device.ts`), android: `subscribe` holds a `ComponentCallbacks2` while subscribed (UI*HIDDEN and BACKGROUND are `moderate`; the RUNNING* levels, sent below API 34 only, COMPLETE and onLowMemory as in tests/contract-signals.test.ts) and `appLimitMb` is the memory class. The probe checks both: on an API 36 phone emulator leaving the app and then `am send-trim-memory HIDDEN` each gave `moderate`, and `appLimitMb` was 192.
+- `memory` (`src/sdk/device.ts`), android-tv: `subscribe` holds a `ComponentCallbacks2` while subscribed and `appLimitMb` is the memory class. The probe checks both: on the API 36 TV emulator leaving the app and then `am send-trim-memory HIDDEN` each gave `moderate`, and `appLimitMb` was 192 (the heap growth limit).
+- `memory` (`src/sdk/device.ts`), ios, apple-tv: `subscribe` reports UIKit's memory warning as `critical`, and `appLimitMb` is `os_proc_available_memory()`. The services probe's `memoryWarning` check has not run in CI yet.
+- `memory` (`src/sdk/device.ts`), desktop-linux: No `subscribe`: the runtime reports no memory pressure yet.
+- `memory` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite. No `subscribe`: the runtime reports no memory pressure yet.
 - `display` (`src/sdk/display.ts`), android, android-tv: Android provider: `getMode().getRefreshRate()`, every mode's rate, and a `DisplayManager.DisplayListener` for changes; the host asks the window for the panel's highest mode at start-up, again after a mode switch, and again when the SurfaceView (re)creates its Surface, and pins the exact mode through `preferredDisplayModeId` at the current resolution. Unit tests: packages/platform/tests/display-service.test.ts and packages/renderer/tests/frame-loop.test.mjs (unit job). Measured on a phone emulator with the guest vsync at 120 Hz: 8.33 ms p50 frame deltas; at 60 Hz: 16.67 ms; an idle scene drew 0 frames. A multi-mode panel switch was not reproduced: the emulator exposes one mode. On a Pixel 7 Pro the start-up-only request left the app at 60 fps while the panel touch-boosted to 120 Hz; the surface and mode requests above are the fix, and the FPS meter now reports the display rate and the frame's own cost so the next device run distinguishes a rate request from a slow frame.
 - `keepAwake` (`src/sdk/device.ts`), web: Installed only where the Screen Wake Lock API exists. `tests/web-keep-awake.test.ts` checks against a fake API that the lock is asked for again after the browser releases it on hide; headless Chromium refuses a real lock.
 - `keepAwake` (`src/sdk/device.ts`), tizen, webos, vizio, ps4: Installed only where the Screen Wake Lock API exists or, on Tizen, Samsung's `webapis.appcommon` (the app loads `$WEBAPIS/webapis/webapis.js`), which turns the TV's screen saver off; elsewhere `unavailable` (`tests/host/web-tv-services.test.ts`). Not run on a TV.
@@ -269,11 +281,15 @@ Notes:
 - `softKeyboard` (`src/sdk/keyboard.ts`), web, tizen, webos, vizio, ps4: `dismissKeyboard()` and a tap on a Screen's empty space blur the focused `input` or `textarea` (the scene's editor), which closes the browser's keyboard. Unit test with jsdom: `tests/contract-keyboard-avoidance.test.tsx`. Not run on a phone browser or a TV.
 - `softKeyboard` (`src/sdk/keyboard.ts`), android, android-tv: `WindowInsetsControllerCompat.hide(ime())` on the foreground activity's window and `clearFocus()` on its focused view, so the native field's blur fires. Fake-AndroidX unit test: `tests/android-services.test.ts`. Not run on a device.
 - `softKeyboard` (`src/sdk/keyboard.ts`), ios: `endEditing(true)` on the scene view's window. Fake-UIKit unit test: `tests/native/ios-viewport.test.mjs`. Not run on a simulator.
+- `systemGestures` (`src/sdk/systemGestures.ts`), android: Android 10 and later, phone only: `excludeSystemGestures(node)` sends the node's drawn rect, times the display density, to `View.setSystemGestureExclusionRects` on the decor view when the scene settles and the rect changed. Android honours at most 200 dp per side edge. Fake-AndroidX unit tests: `tests/android-services.test.ts` (the pixels) and `tests/contract-system-gestures.test.tsx` (when the rects are sent). Not run on a device.
+- `systemGestures` (`src/sdk/systemGestures.ts`), ios: An iOS app cannot take the home swipe from the system; deferring it (`preferredScreenEdgesDeferringSystemGestures`) is not exclusion.
 - `appReview` (`src/sdk/device.ts`), android: Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES`): written but not verified on a device; the phone probe reports it unavailable.
 - `locale` (`src/sdk/i18n.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `colorScheme` (`src/sdk/theme.tsx`), apple-tv: The service answers. A simulator appearance change was not reported, so live updates stay unverified on tvOS.
 - `colorScheme` (`src/sdk/theme.tsx`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `keyEvents` (`src/sdk/shortcuts.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
+- `launch` (`src/sdk/launch.ts`), roku: The certification beacons: `AppLaunchComplete` once the scene has written the app's first render, or with `rokuHost({ launch: 'manual' })` on the app's `launchReady()` (or on the video's first `playing` state with `after: 'playback'`), and `AppDialogInitiate`/`AppDialogComplete` for `launchDialog()`. The firmware times the beacon to the scene's next render pass, so a screen that does not change as playback starts leaves it pending. `after: 'playback'` on the current video bridge (`components/SolidVideo.brs`, which ends an open with `ready`) is tested on fakes only. Also tested on fakes: `tests/host-roku/launch.test.ts`, `tests/host/roku-launch-anchor.test.tsx` (the anchor with what `SolidVideo.brs` writes) and `tests/host/roku-launch-scene.test.tsx` (the real SceneGraph backend: a looping spinner does not hold the default beacon).
+- `launch` (`src/sdk/launch.ts`), android, android-tv: Not provided yet: `Activity.reportFullyDrawn()` would back `ready()`.
 - `audio` (`src/sdk/audio.ts`), web: No automated test: it plays sound.
 - `mediaSession` (`src/sdk/media.ts`), web: No automated test: it changes the system media controls.
 - `mediaSession` (`src/sdk/media.ts`), roku: `rokuServices` installs it (`packages/platform/hosts/roku/services.ts`); no device run has checked it.
@@ -452,7 +468,7 @@ Notes:
 - Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; the viewport row compares per-edge bar, cutout and keyboard insets with the window manager and checks SafeArea in screenshots across rotations and navigation modes). Additional runs: docs/evidence/2026-12-03-android-viewport-phone.md (API 36) and docs/evidence/2026-12-03-android-viewport-phone-api29.md (API 29).
 - Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), android-tv: packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks viewport on an API 36 TV emulator)
 - Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the services probe fails unless the 1920x1080 scene reports a safe area on every edge in a tvOS simulator)
-- Touch scrolling (`scroll="touch"` on Row and Column), web: packages/platform/tests/webgl/touch-scroll.test.tsx (test.yml: browser; pointer events drag a Row, it flings, snaps and stops; the suite runs in the Chromium, Firefox and WebKit browser projects)
+- Touch scrolling (`scroll="touch"` on Row and Column), web: packages/platform/tests/webgl/touch-scroll.test.tsx (test.yml: browser; touch pointer events drag a Row, it flings, snaps and stops, and a mouse drag leaves it while the wheel scrolls it; the suite runs in the Chromium, Firefox and WebKit browser projects)
 - Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; in Chromium and WebKit a real mouse hovers a control, right-clicks a menu and drives it with ArrowDown and Enter, Escape closes it, the wheel scrolls the virtual list, a drag selects and copies a paragraph, and the scene stays idle for 2 s afterwards) with packages/platform/tests/scene-pointer.test.tsx (test.yml: unit; enter/leave fire once per crossing, the cursor follows `cursorStyle`, a secondary click reaches the nearest `onPointerContext` and is not a click, a disabled control stops it, and Escape cancels a drag; with contract-row-column.test.tsx, contract-tooltip.test.ts and contract-scroll-gestures.test.ts for wheel/page steps, tooltip delay and delta normalisation)
 - Screen history with keyed focus restore (`createScreenHistory`), web: packages/platform/tests/webgl/screen-history.test.tsx (test.yml: browser; a keyed card opens a detail route, the data is reordered in `restore`, and hardware Back focuses the same card in Chromium, Firefox and WebKit)
 - Screen history with keyed focus restore (`createScreenHistory`), desktop-linux: packages/host-desktop/tests/window/run.mjs (desktop-runtime.yml: linux; the host supplies a memory history and the Back dispatcher; a keyed card opens a detail screen, `restore` reorders the cards, and the mouse's back button and Alt+Left go Back and focus the same card; Escape and a plain Left do not go Back)
@@ -538,7 +554,7 @@ Notes:
 - `openExternal` (`src/sdk/device.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; an https URL reaches xdg-open, while file and program schemes are refused)
 - `orientation` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: landscape, portrait, then released)
 - `systemBars` (`src/sdk/device.ts`), web: packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; the status bar colour becomes `meta[name=theme-color]`; withdrawing it removes the tag or restores the page's own)
-- `systemBars` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the glyph colour and the visibility of each bar set and restored, the glyphs kept across a system theme change and the bars restored when one style replaces another, read from `dumpsys window`. The same run on an API 36 emulator is recorded in docs/evidence/2026-12-03-android-system-bars-phone.md. `color` applies below Android 15 only and is not run)
+- `systemBars` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the glyph colour and the visibility of each bar set and restored, the glyphs kept across a system theme change and the bars restored when one style replaces another, read from `dumpsys window`. The same run on an API 36 emulator is recorded in docs/evidence/2026-12-03-android-system-bars-phone.md. `color` applies below Android 15 only and is not run; `navigationBar.scrim` and the restore-and-apply batch are unit-tested only, in `tests/android-services.test.ts`)
 - `systemBars` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); generated phone app changed and restored status bar visibility, status bar glyph style and home indicator auto-hide preference on the simulator)
 - `appReview` (`src/sdk/device.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the service probe requests a review in a simulator)
 - `locale` (`src/sdk/i18n.ts`), web: packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; `createI18n()` starts from `navigator.language` and sets the page's `lang` and `dir`)
@@ -644,12 +660,14 @@ Notes:
 - `settings` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; write, read back and survive a relaunch; HOST RESULT passed=48 failed=0)
 - `secureStorage` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; cipher text in the registry, plaintext absent, survives a relaunch; HOST RESULT passed=48 failed=0)
 - `lifecycle` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; active on start and a suspend/resume pair; HOST RESULT passed=48 failed=0)
+- `connectivity` (`src/sdk/services.ts`), roku: docs/evidence/2026-12-24-roku-signals.md (TCL 50S435, Roku OS 16.1.4; without a subscriber, `online()` and `connectionQuality()` came from the device 439 ms after first use: online, `type: 'wifi'`)
 - `links` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; launch and running deep links reach the service; HOST RESULT passed=48 failed=0)
 - `request` (`src/sdk/services.ts`), roku: docs/evidence/2026-12-24-roku-request.md (TCL 50S435, Roku OS 16.1.4; a page returns 200 with its headers read in any case, a 404 resolves, a missing host rejects with TypeError, timeoutMs 2000 rejects with TimeoutError at 1989 ms, an abort rejects with AbortError at once, a redirect is followed)
 - `deviceInfo` (`src/sdk/device.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; platform, model, OS and app version from the device; HOST RESULT passed=48 failed=0)
 - `memory` (`src/sdk/device.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; lowMemory and levels; HOST RESULT passed=48 failed=0)
 - `locale` (`src/sdk/i18n.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a BCP 47 tag from the device; HOST RESULT passed=48 failed=0)
 - `keyEvents` (`src/sdk/shortcuts.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; the keyEvents service raises ArrowRight on keyup; HOST RESULT passed=48 failed=0)
+- `launch` (`src/sdk/launch.ts`), roku: docs/evidence/2026-12-24-roku-launch-beacons.md (TCL 50S435, Roku OS 16.1.4; manual mode timed after the app's content, Duration 3709 ms; AppDialogInitiate and AppDialogComplete before AppLaunchComplete, which carried DialogTime 933 ms; a deep link signalled on the first playing state, not on buffering, on the video bridge before components/SolidVideo.brs; the default mode, Duration 2544 ms; a boot error, at once)
 - `mediaCapabilities` (`src/sdk/drm.ts`), roku: docs/evidence/2026-12-24-roku-host-capabilities.md (TCL 50S435, Roku OS 16.1.4; PlayReady, Widevine, HEVC, VP9, AC-3, E-AC-3 and HDR as roDeviceInfo reports them, no FairPlay, answered in 25 ms)
 - Background audio through the player (`setBackgroundAudio`), android: docs/evidence/2026-12-03-android-video-background-phone.md (API 36 phone emulator; position advances after Home, Media3 provides the foreground service and now-playing metadata, and Home pauses playback when background audio is off)
 - Playback adapter (`packages/video`), roku: docs/evidence/2026-12-24-roku-video.md (TCL 50S435, Roku OS 16.1.4; VIDEO RESULT passed=19 failed=0 -- createRokuPlayer on the host's bridge: a paused open is muted and hidden until ready and never reports playing, play and pause through the media session, the end and a restart from 0, a 404 as not-found with status and errorInfo, five loads in a second ending on the last, caption and audio track selection on HLS, dispose with no timer left and nothing drawn while paused)

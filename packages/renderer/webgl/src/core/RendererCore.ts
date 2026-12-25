@@ -38,7 +38,10 @@ import { MAX_QUADS, VertexStream } from './gl/VertexStream.js';
 import { OpList } from './gl/OpList.js';
 import { AnimationManager } from './animation/AnimationManager.js';
 import { FrameEvents } from './FrameEvents.js';
-import { installBoundsEvents } from './boundsEvents.js';
+import {
+  installRenderableEvents,
+  installViewportEvents,
+} from './boundsEvents.js';
 import { TextureStore } from './textures/TextureStore.js';
 import { TextureNodes } from './textures/TextureNodes.js';
 import {
@@ -115,8 +118,9 @@ function noop(): void {}
 /**
  * What WebGL does of the image contract today: `loaded` reports source
  * pixels (images decode at their source size); `placeholderSrc` and
- * `fallbackSrc` are drawn (TextureNodes' alt). A flag turns true once
- * WebGL implements its member.
+ * `fallbackSrc` are drawn (TextureNodes' alt); the Renderer's `trimMemory`
+ * and `setImageMemoryBudget` drive its MemoryManager. A flag turns true
+ * once WebGL implements its member.
  */
 const IMAGE_CAPABILITIES: SceneImageCapabilities = Object.freeze({
   placeholderSrc: true,
@@ -126,7 +130,7 @@ const IMAGE_CAPABILITIES: SceneImageCapabilities = Object.freeze({
   decodeToSize: false,
   cancel: false,
   prefetch: false,
-  trim: false,
+  trim: true,
   intrinsicSize: true,
 });
 
@@ -297,10 +301,12 @@ export class RendererCore
       textureNodes.onVisibility(id, prev, next);
     this.hooks.onHidden = (id) => textureNodes.onHidden(id);
     this.hooks.onShown = (id) => textureNodes.onShown(id);
-    // 1.10's bounds events, chained after the texture system's visibility
-    // hook (roadmap 4.3); a build with the flag off drops them.
+    // The contract's viewport events, chained after the texture system's
+    // visibility hook (roadmap 4.3), always; 1.10's `renderable` event only
+    // in a build with the flag on.
+    installViewportEvents(this.hooks, this.nodes, this.events);
     if (EMIT_BOUNDS_EVENTS === true) {
-      installBoundsEvents(this.hooks, this.nodes, this.events);
+      installRenderableEvents(this.hooks, this.nodes, this.events);
     }
     const shaders = new ShaderRegistry(
       this.nodes,
@@ -624,6 +630,8 @@ export class RendererCore
    * fires for the full chunks flushed mid-walk.
    */
   update(): void {
+    // Counted across the frame's walks (the uploads' busy test).
+    this.scene.movedThisFrame = 0;
     // The root can be destroyed like any other node (ScenePass.run(NULL) is
     // itself a no-op, but getting there still needs a live this.root.id).
     // Once it is, nothing will ever have work again, so clear

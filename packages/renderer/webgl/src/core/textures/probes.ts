@@ -3,6 +3,13 @@ import { decodeImageBlob } from './ImageWorker.js';
 
 const PROBE_TIMEOUT = 2000;
 
+/**
+ * One startup probe decode of a 1 x 1 image: a createImageBitmap that has
+ * not answered in PROBE_TIMEOUT counts as unsupported (a late bitmap is
+ * closed), so that a hung decoder cannot hold every image back. The probes
+ * run once, before any image loads; image decodes themselves have no
+ * deadline (decodeImageBlob).
+ */
 function probeBitmap(
   platform: Platform,
   blob: Blob,
@@ -10,7 +17,7 @@ function probeBitmap(
   full = false,
   premultiply = false,
 ): Promise<ImageBitmap> {
-  return decodeImageBlob(
+  const decoding = decodeImageBlob(
     platform.createImageBitmap as (...args: unknown[]) => Promise<ImageBitmap>,
     platform,
     blob,
@@ -22,8 +29,33 @@ function probeBitmap(
     options,
     full,
     null,
-    PROBE_TIMEOUT,
-  ).then(decoded => decoded.data);
+  );
+  return new Promise<ImageBitmap>((resolve, reject) => {
+    let done = false;
+    const timer = platform.setTimeout(() => {
+      done = true;
+      reject(new Error('createImageBitmap probe timed out'));
+    }, PROBE_TIMEOUT);
+    decoding.then(
+      decoded => {
+        if (done === true) {
+          decoded.data.close?.();
+          return;
+        }
+        done = true;
+        platform.clearTimeout(timer);
+        resolve(decoded.data);
+      },
+      (error: unknown) => {
+        if (done === true) {
+          return;
+        }
+        done = true;
+        platform.clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 // Ported from 1.10 (main:src/core/lib/validateImageBitmap.ts). The

@@ -15,7 +15,8 @@ export const DIRTY_INHERITED = 128; // parent changed: re-derive world transform
 export const DIRTY_LAYOUT = 256; // text layout is stale (text nodes)
 export const DIRTY_CHILD = 512; // some descendant has dirty bits; advisory only, never sufficient to skip a subtree (see NodeStore.markDirty)
 export const DIRTY_DIRECTION = 1024; // rtl written: re-derive ST_RTL, then the children's
-export const DIRTY_SELF = 1535; // every bit except DIRTY_CHILD
+export const DIRTY_SIZED = 2048; // with DIRTY_LOCAL: the change is a size a texture gave the node (contain, autosize), not a move (the uploads' busy test, ScenePass.movedThisFrame)
+export const DIRTY_SELF = 3583; // every bit except DIRTY_CHILD
 
 // Inherit mask bits, pushed from a parent to its children during the pass.
 export const INH_TRANSFORM = 1;
@@ -77,6 +78,12 @@ export const ST_TEXT_CLIP = 1 << 29; // derived: the text's painted ink is clipp
 // texture evicted while the node was away and uploaded again when it
 // returns does not report a second time.
 export const ST_LOADED_REPORTED = 1 << 30; // derived: `loaded` was reported for the source the node resolved to
+// Visibility (scene contract: renderState): ScenePass.spillUp sets it, and
+// so does a cull of the node as its own box changed (its children are not
+// composed, so it is unknown); the walk clears it when it composes all of
+// the node's children again. Bit 31, so it reads back negative from a
+// bitwise op: test it with `!== 0`.
+export const ST_SPILLS = 1 << 31; // derived: a descendant's box reached past this node's box when last composed; out of bounds without it, the node culls its subtree
 
 export const VIS_INIT = 0;
 export const VIS_OUT = 1;

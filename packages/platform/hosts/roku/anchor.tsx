@@ -33,9 +33,10 @@ import { createNativeTextEntry } from './native-text-entry';
 import { reportError } from './report';
 import { createRokuMotionHost } from './native-motion';
 import {
+  createRokuLaunch,
   createRokuMediaQuery,
   rokuServices,
-  signalLaunchComplete,
+  type RokuLaunchMode,
 } from './services';
 import { setTaskRoot } from './worker-task';
 
@@ -60,6 +61,16 @@ export interface RokuHostOptions {
    * sends one `keydown` per press.
    */
   keyRepeat?: RokuKeyRepeat | false;
+  /**
+   * When the firmware is told the launch is complete (the `AppLaunchComplete`
+   * beacon certification times). `first-frame` (the default): when the scene
+   * has written its first frame. `manual`: when the app calls `launchReady()`
+   * from `@solid-multiplatform/platform/launch`, once its home screen has its
+   * content, or `launchReady({ after: 'playback' })` for a deep link into a
+   * video; `launchDialog('start' | 'end')` marks a dialog before home. A boot
+   * error completes the launch at once in either mode.
+   */
+  launch?: RokuLaunchMode;
 }
 
 /** The app failed to start: say so on screen instead of leaving it black. */
@@ -112,6 +123,11 @@ export function createAnchor(
     },
     (inputs, outputs) => {
       const videoListeners = new Set<(event: unknown) => void>();
+      const subscribeVideo = (listener: (event: unknown) => void) => {
+        videoListeners.add(listener);
+        return () => videoListeners.delete(listener);
+      };
+      const launch = createRokuLaunch(options.launch, subscribeVideo);
       createEffect(() => {
         const raw = inputs.videoevent;
         if (!raw) return;
@@ -154,13 +170,9 @@ export function createAnchor(
       // later failure is reported, not drawn over the app.
       let launched = false;
       let failed = false;
-      let signalled = false;
-      /** Tell the firmware the first screen is on, once. */
-      const launchComplete = () => {
+      const firstFrame = () => {
         launched = true;
-        if (signalled) return;
-        signalled = true;
-        signalLaunchComplete();
+        launch.firstFrame();
       };
       /**
        * A failure before the first screen. The SDK renders this component in
@@ -173,9 +185,11 @@ export function createAnchor(
           reportError('ROKU_APP_ERROR', error);
           return;
         }
-        if (failed) return;
+        // The error screen is the first screen, in either launch mode.
+        launched = true;
         failed = true;
         showBootError(root, error);
+        launch.complete();
       };
       onMount(() => {
         setTaskRoot(root);
@@ -190,14 +204,13 @@ export function createAnchor(
         // host's events arrive on its input field.
         const video = {
           send: (commands: string) => outputs.videocommand(commands),
-          subscribe(listener: (event: unknown) => void) {
-            videoListeners.add(listener);
-            return () => videoListeners.delete(listener);
-          },
+          subscribe: subscribeVideo,
+          // Every key true or false, from the device's answers; undefined
+          // until they are in (the first call asks).
           features: () => media.videoFeatures(),
         };
         removeServices = installServices(
-          rokuServices(options.namespace ?? 'app', keys, media, video),
+          rokuServices(options.namespace ?? 'app', keys, media, launch, video),
         );
         onCleanup(() => videoListeners.clear());
         // A channel that opted in to Instant Resume must answer the
@@ -252,10 +265,16 @@ export function createAnchor(
         } catch (error) {
           handleBootError(error);
         }
-        // The first screen is ready once the scene has written its first
-        // frame; a boot error has no frame to wait for.
-        if (scene && stop && !failed) scene.once('idle', launchComplete);
-        else launchComplete();
+        // The first screen is up once the scene has written the app's first
+        // render (`reprocessUpdates` runs after the pending writes); the
+        // launch is complete then unless the app completes it. Not on the
+        // first `idle`: that is a settled scene, and a run that loops (a
+        // loading spinner) holds it for good. A boot error has no frame to
+        // wait for. Solid defers an error handler to the end of the effect
+        // it is caught in, so `handleBootError` may not have run yet for a
+        // throw in `run` itself: `launched` is left to it.
+        if (scene && stop && !failed) scene.reprocessUpdates(firstFrame);
+        else launch.complete();
       });
       onCleanup(() => {
         try {
