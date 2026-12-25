@@ -10,8 +10,10 @@ import {
   FLOAT,
   LINEAR,
   LINEAR_MIPMAP_LINEAR,
+  LUMINANCE,
   MAX_TEXTURE_IMAGE_UNITS,
   MAX_TEXTURE_SIZE,
+  RGBA,
   UNSIGNED_BYTE,
   createGlContext,
   type GlContext,
@@ -355,13 +357,27 @@ export class GlBackend {
    * texels, LINEAR and CLAMP_TO_EDGE like every image texture.
    */
   createPage(id: number, w: number, h: number): void {
+    this.pageTexture(id, w, h, RGBA);
+  }
+
+  /**
+   * A glyph page as texture `id` (GlyphFallback): `size` x `size` texels of
+   * one channel, zero, which the SDF program's median reads as it reads an
+   * MSDF atlas's three (LUMINANCE samples as l, l, l, 1).
+   */
+  createGlyphPage(id: number, size: number): void {
+    this.pageTexture(id, size, size, LUMINANCE);
+  }
+
+  /** An empty texture `id` of `format`, LINEAR and CLAMP_TO_EDGE. */
+  private pageTexture(id: number, w: number, h: number, format: number): void {
     const textures = this.textures;
     while (textures.length <= id) {
       textures.push(null);
     }
     const texture = this.ctx.createTexture(LINEAR);
     textures[id] = texture;
-    this.ctx.texStorage(texture, w, h);
+    this.ctx.texStorage(texture, w, h, format);
   }
 
   /** Upload pixels into page `id` at `x`, `y` (AtlasPages). */
@@ -375,6 +391,27 @@ export class GlBackend {
     premultiply: boolean,
   ): void {
     this.ctx.texSubImage(this.textures[id]!, x, y, source, w, h, premultiply);
+  }
+
+  /** Upload one-channel texels into glyph page `id`; `w` a multiple of 4. */
+  uploadGlyph(
+    id: number,
+    x: number,
+    y: number,
+    texels: Uint8Array,
+    w: number,
+    h: number,
+  ): void {
+    this.ctx.texSubImage(
+      this.textures[id]!,
+      x,
+      y,
+      texels,
+      w,
+      h,
+      false,
+      LUMINANCE,
+    );
   }
 
   /**

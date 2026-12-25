@@ -19,7 +19,12 @@ import {
   takeSdfPrefetch,
   type PrefetchedSdfFont,
 } from './FontPrefetch.js';
-import { parseSdfFont, type SdfFont, type SdfFontData } from './sdfFont.js';
+import {
+  parseSdfFont,
+  type GlyphSource,
+  type SdfFont,
+  type SdfFontData,
+} from './sdfFont.js';
 
 /**
  * Retries of a failed atlas description request (1.10's count): it is
@@ -92,6 +97,11 @@ export class FontRegistry {
   onChange: ((font: FontRecord) => void) | null = null;
   /** Fonts loading: the description or the atlas on its way, or a retry to come. */
   pending = 0;
+  /**
+   * What draws the glyphs a font's atlas lacks (RendererCore's
+   * GlyphFallback): every font loaded gets it as its glyph source.
+   */
+  glyphs: GlyphSource | null = null;
 
   private readonly textures: TextureStore;
   private readonly byName = new Map<string, FontRecord>();
@@ -254,6 +264,7 @@ export class FontRegistry {
     if (this.stale() === true) {
       return;
     }
+    parsed.glyphSource = this.glyphs;
     font.font = parsed;
     this.changed(font);
     if (prefetched === undefined) {

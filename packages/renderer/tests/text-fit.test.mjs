@@ -16,6 +16,7 @@ const layoutOf = (ink) => ({
   inkTop: 0,
   inkRight: 0,
   inkBottom: 0,
+  distanceRange: 0,
   ...ink,
 });
 
@@ -24,6 +25,15 @@ test('ink inside the box needs no clip', () => {
   assert.equal(inkExceedsBox(layoutOf({ inkRight: 100.76 }), 0, 0, 100, 20), false);
   assert.equal(inkExceedsBox(layoutOf({ inkRight: 101 }), 0, 0, 100, 20), false);
   assert.equal(inkExceedsBox(layoutOf({ inkLeft: -1 }), 0, 0, 100, 20), false);
+});
+
+test('the padding around a glyph in the atlas is not ink', () => {
+  // A quad 2 px past the box on every side, its outer 2 px blank (half a
+  // distance range of 4): the ink ends at the box. A pixel more is allowed.
+  const quad = (by) => layoutOf({ inkLeft: -by, inkTop: -by, inkRight: 100 + by, inkBottom: 20 + by, distanceRange: 4 });
+  assert.equal(inkExceedsBox(quad(2), 0, 0, 100, 20), false);
+  assert.equal(inkExceedsBox(quad(3), 0, 0, 100, 20), false);
+  assert.equal(inkExceedsBox(quad(3.1), 0, 0, 100, 20), true);
 });
 
 test('ink past the box asks for a clip', () => {
@@ -42,6 +52,40 @@ test('empty text never asks for a clip', () => {
     inkExceedsBox({ glyphCount: 0, inkLeft: 0, inkTop: 0, inkRight: 999, inkBottom: 999 }, 0, 0, 10, 10),
     false,
   );
+});
+
+test('texts whose ink is in their box take no clip, and draw as one op', async () => {
+  const { RendererCore } = await import('../dist/webgl/src/core/RendererCore.js');
+  const glyph = (id, width, xoffset) => ({
+    id, x: 0, y: 0, width, height: width, xoffset, yoffset: 12, xadvance: 20,
+  });
+  const core = new RendererCore({ appWidth: 1920, appHeight: 1080 });
+  core.fonts.fetch = async () => ({
+    pages: ['t.png'],
+    // 'a' inside its advance; 'j' starts 6 px left of the pen.
+    chars: [glyph(32, 0, 0), glyph(97, 16, 2), glyph(106, 16, -6)],
+    kernings: [],
+    info: { face: 't', size: 42 },
+    common: { lineHeight: 50, base: 40, scaleW: 64, scaleH: 64 },
+    distanceField: { fieldType: 'msdf', distanceRange: 4 },
+    lightningMetrics: { ascender: 800, descender: -200, lineGap: 0, unitsPerEm: 1000 },
+  });
+  core.loadFont({ fontFamily: 'Test', atlasUrl: 't.png', atlasDataUrl: 't.json' });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  // Headless the atlas never arrives: say it is up, so the texts draw.
+  core.fonts.get('Test').ready = true;
+  const text = (chars, y) =>
+    core.createTextNode({ text: chars, fontFamily: 'Test', fontSize: 42, y, parent: core.root });
+  const plain = [0, 100, 200].map((y) => text('aaa', y));
+  core.update();
+  assert.ok(plain.every((node) => node.clippingRect.valid === false));
+  assert.equal(core.ops.length, 1);
+  assert.equal(core.ops.count[0], 9);
+  // One whose ink leaves its box is still cut to it, alone.
+  const overhang = text('jaa', 300);
+  core.update();
+  assert.equal(overhang.clippingRect.valid, true);
+  assert.equal(core.ops.length, 2);
 });
 
 /** A 10 px per character font, one 10 px line, for the Roku layout. */
