@@ -5,13 +5,19 @@ import type {
   ImageTextureProps,
   NoiseTextureProps,
 } from './Texture.js';
-import { KIND_COLOR, closeData, type TextureStore } from './TextureStore.js';
+import {
+  KIND_COLOR,
+  UPGRADE_LOADING,
+  closeData,
+  type TextureStore,
+} from './TextureStore.js';
 import {
   detectPremultiplyAlphaHonored,
+  probeResize,
   validateCreateImageBitmap,
   type CreateImageBitmapSupport,
 } from './probes.js';
-import { ImageWorkerManager } from './ImageWorker.js';
+import { ImageWorkerManager, type DecodeBox } from './ImageWorker.js';
 import { asImageError } from './TextureError.js';
 import { loadImage, type LoadedImage, type SourceContext } from './sources.js';
 
@@ -117,34 +123,58 @@ export class Loader {
   private readonly platform: Platform;
   private readonly store: TextureStore;
   private readonly settings: LoaderSettings;
-  setPixelRatio(value: number): void { this.settings.pixelRatio = value; }
   private ctx: SourceContext | null = null;
   private destroyed = false;
-  private readonly onLoaded = (rec: number, loaded: LoadedImage): void => {
+  /**
+   * A load finished: a record's first decode, or an upgrade of an uploaded
+   * one to a larger size (TextureStore.upgraded), which the record draws
+   * its old texture through.
+   */
+  private readonly onLoaded = (
+    rec: number,
+    loaded: LoadedImage,
+    upgrade: boolean,
+  ): void => {
     this.inFlight--;
     // Landed after the destroy: no upload will take it.
     if (this.destroyed === true) {
       closeData(loaded.data);
       return;
     }
-    this.store.decoded(
-      rec,
-      loaded.data,
-      loaded.w,
-      loaded.h,
-      loaded.premultiply,
-    );
+    if (upgrade === true) {
+      this.store.upgraded(rec, loaded);
+    } else {
+      this.store.decoded(
+        rec,
+        loaded.data,
+        loaded.w,
+        loaded.h,
+        loaded.premultiply,
+        loaded.srcW,
+        loaded.srcH,
+        loaded.vector === true,
+      );
+    }
     this.dispatch();
   };
   /**
    * A load failed: the store gets the contract's image error. What a source
    * classified (an HTTP status, no response, a timeout) keeps its reason;
    * anything else (a decode rejection, an `<img>` error, a source that
-   * threw) is 'decode'.
+   * threw) is 'decode'. A failed upgrade is dropped: the record keeps the
+   * texture it has.
    */
-  private readonly onFailed = (rec: number, error: unknown): void => {
+  private readonly onFailed = (
+    rec: number,
+    error: unknown,
+    upgrade: boolean,
+  ): void => {
     this.inFlight--;
-    this.store.failed(rec, asImageError(error, 'decode'));
+    if (upgrade === true) {
+      this.store.upgradeFailed(rec);
+    } else {
+      this.store.failed(rec, asImageError(error, 'decode'));
+    }
     this.dispatch();
   };
   /** The worker crashed (ImageWorkerManager.onUnavailable). */
@@ -172,14 +202,35 @@ export class Loader {
       );
     } else {
       // A microtask, as the probes defer 'auto': the worker never starts
-      // inside the constructor (1.10 started it from a timer).
+      // inside the constructor (1.10 started it from a timer). A mode with
+      // options is resized only once the resize probe passes too.
       const support: CreateImageBitmapSupport = {
         basic: mode === 'basic',
         options: mode === 'options',
         full: mode === 'full',
+        resize: false,
         premultiplyHonored: null,
       };
-      Promise.resolve().then(() => this.resolvePremultiply(support));
+      const probe =
+        support.options === true || support.full === true
+          ? Promise.resolve().then(() => probeResize(platform))
+          : Promise.resolve(false);
+      probe.then((resize) => {
+        support.resize = resize;
+        this.resolvePremultiply(support);
+      });
+    }
+  }
+
+  /**
+   * The device pixels per logical pixel SVGs are rasterized at when no
+   * node's box gives their size (Renderer.resize): the live value.
+   */
+  setPixelRatio(value: number): void {
+    this.settings.pixelRatio = value;
+    const ctx = this.ctx;
+    if (ctx !== null) {
+      ctx.pixelRatio = value;
     }
   }
 
@@ -234,17 +285,30 @@ export class Loader {
     this.ctx = null;
   }
 
-  /** An image loads asynchronously and takes a slot. */
+  /**
+   * An image loads asynchronously and takes a slot, at the boxes its owners
+   * need now (TextureStore.coverW...): a load, or an upgrade of an uploaded
+   * record (UPGRADE_LOADING, set by nextQueued).
+   */
   private start(ctx: SourceContext, rec: number): void {
     this.inFlight++;
-    const props = this.store.props[rec] as ImageTextureProps;
+    const store = this.store;
+    const props = store.props[rec] as ImageTextureProps;
+    const upgrade = store.upgrade[rec] === UPGRADE_LOADING;
+    const box: DecodeBox = [
+      store.coverW[rec]!,
+      store.coverH[rec]!,
+      store.containW[rec]!,
+      store.containH[rec]!,
+      store.maxTextureSize,
+    ];
     // Inside a promise: a source that throws at once (a malformed data
     // URI, a function source) fails its record like any other.
     new Promise<LoadedImage>((resolve) => {
-      resolve(loadImage(ctx, props));
+      resolve(loadImage(ctx, props, box));
     }).then(
-      (loaded) => this.onLoaded(rec, loaded),
-      (error: unknown) => this.onFailed(rec, error),
+      (loaded) => this.onLoaded(rec, loaded, upgrade),
+      (error: unknown) => this.onFailed(rec, error, upgrade),
     );
   }
 
@@ -341,6 +405,9 @@ export class Loader {
       worker,
       pixelRatio: this.settings.pixelRatio,
     };
+    // Box decodes need the resize: without it every image decodes at its
+    // source size, and one above MAX_TEXTURE_SIZE fails ('unsupported').
+    this.store.decodeToSize = usable === true && support!.resize === true;
     this.ready = true;
     this.dispatch();
   }

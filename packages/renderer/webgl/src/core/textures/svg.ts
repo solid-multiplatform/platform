@@ -4,7 +4,7 @@ import {
   imageError,
   type Platform,
 } from '../../platform/Platform.js';
-import { decodeImageBlob } from './ImageWorker.js';
+import { decodeImageBlob, type DecodeBox } from './ImageWorker.js';
 import type { LoadedImage, SourceContext } from './sources.js';
 
 /**
@@ -101,13 +101,17 @@ function freeCanvas(canvas: HTMLCanvasElement): void {
 
 /**
  * Rasterize an SVG for a texture (ported from 1.10's loadSvg): decode it in
- * an `<img>`, draw it into a 2D canvas at its target size times the pixel
- * ratio (never below 1, so a 720p stage on a 1080p grid stays sharp), and
- * upload that. The target size is the texture's w/h (a node's size when it
- * comes from `src`), else the crop's, else the SVG's own. sw/sh crop the
- * SVG itself. An ImageBitmap of the canvas where createImageBitmap exists
+ * an `<img>`, draw it into a 2D canvas, and upload that. The raster is the
+ * largest box its owners draw it in (`box`, device pixels: their layout
+ * size times the live pixel ratio), so it is sharp at its size and a
+ * larger owner upgrades it (TextureStore); with no box (a texture loaded
+ * by no node, an autosize owner) it is the texture's w/h, else the crop's,
+ * else the SVG's own, times the live pixel ratio (never below 1). Either
+ * way no side exceeds MAX_TEXTURE_SIZE (`box[4]`). sw/sh crop the SVG
+ * itself. An ImageBitmap of the canvas where createImageBitmap exists
  * (already premultiplied), its ImageData otherwise (straight: WebGL
- * premultiplies). The canvas is shrunk once its pixels are copied out.
+ * premultiplies). The canvas is shrunk once its pixels are copied out. The
+ * raster is the SVG's source size (`srcW` x `srcH`, what `loaded` reports).
  */
 export function loadSvg(
   ctx: SourceContext,
@@ -118,6 +122,7 @@ export function loadSvg(
   sy: number | null,
   sw: number | null,
   sh: number | null,
+  box: DecodeBox,
 ): Promise<LoadedImage> {
   const platform = ctx.platform;
   const img = platform.createImage();
@@ -143,11 +148,26 @@ export function loadSvg(
     };
     img.src = url;
   }).then(() => {
-    const targetW = firstSize(width, sw, img.naturalWidth, img.width);
-    const targetH = firstSize(height, sh, img.naturalHeight, img.height);
-    const ratio = ctx.pixelRatio > 1 ? ctx.pixelRatio : 1;
-    const w = Math.max(1, Math.ceil(targetW * ratio));
-    const h = Math.max(1, Math.ceil(targetH * ratio));
+    const boxW = box[0] > box[2] ? box[0] : box[2];
+    const boxH = box[1] > box[3] ? box[1] : box[3];
+    let w: number;
+    let h: number;
+    if (boxW > 0 && boxH > 0 && boxW !== Infinity && boxH !== Infinity) {
+      w = Math.ceil(boxW);
+      h = Math.ceil(boxH);
+    } else {
+      const targetW = firstSize(width, sw, img.naturalWidth, img.width);
+      const targetH = firstSize(height, sh, img.naturalHeight, img.height);
+      const ratio = ctx.pixelRatio > 1 ? ctx.pixelRatio : 1;
+      w = Math.max(1, Math.ceil(targetW * ratio));
+      h = Math.max(1, Math.ceil(targetH * ratio));
+    }
+    const max = box[4];
+    if (w > max || h > max) {
+      const k = max / (w > h ? w : h);
+      w = Math.max(1, Math.min(max, Math.round(w * k)));
+      h = Math.max(1, Math.min(max, Math.round(h * k)));
+    }
     const canvas = platform.createCanvas();
     canvas.width = w;
     canvas.height = h;
@@ -160,7 +180,7 @@ export function loadSvg(
     const imageData = (): LoadedImage => {
       const data = c2d.getImageData(0, 0, w, h);
       freeCanvas(canvas);
-      return { data, w, h, premultiply: true };
+      return { data, w, h, premultiply: true, srcW: w, srcH: h, vector: true };
     };
     if (ctx.support === null) {
       return imageData();
@@ -181,7 +201,15 @@ export function loadSvg(
       null,
     ).then(({ data: bitmap }): LoadedImage => {
       freeCanvas(canvas);
-      return { data: bitmap, w, h, premultiply: false };
+      return {
+        data: bitmap,
+        w,
+        h,
+        premultiply: false,
+        srcW: w,
+        srcH: h,
+        vector: true,
+      };
     }, imageData);
   });
 }

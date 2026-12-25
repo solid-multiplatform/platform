@@ -84,18 +84,26 @@ export class TextureNodes {
   private readonly store: TextureStore;
   private readonly nodes: NodeStore;
   private readonly events: FrameEvents;
+  /** The live device pixels per logical pixel (RendererCore.view). */
+  private readonly view: { readonly pixelRatio: number };
   private readonly rect = new Float64Array(4);
   /** The size `measure` found. */
   private dimW = 0;
   private dimH = 0;
 
-  constructor(store: TextureStore, events: FrameEvents) {
+  constructor(
+    store: TextureStore,
+    events: FrameEvents,
+    view: { readonly pixelRatio: number } = { pixelRatio: 1 },
+  ) {
     this.store = store;
     this.nodes = store.nodes;
     this.events = events;
+    this.view = view;
     store.onUploaded = (rec) => this.notify(rec, true);
     store.onFreed = (rec) => this.freed(rec);
     store.onHeld = (rec) => this.held(rec);
+    store.onUpgraded = (rec) => this.upgraded(rec);
     // Failed for good only: an attempt with a retry to come tells nobody,
     // node or handle (scene contract R5).
     store.onFailed = (rec) => this.notify(rec, false);
@@ -124,6 +132,9 @@ export class TextureNodes {
     const state = s.u32[id * I_STRIDE + I_STATE]!;
     if (src !== NULL && (state & ST_WANT) === 0 && this.shown(id, state)) {
       this.addWants(id, visibilityOf(state) === VIS_IN_VIEWPORT);
+    } else {
+      // A textureOptions or autosize write may ask for another decode.
+      this.noteBoxes(id);
     }
     this.pick(id);
     this.refresh(id);
@@ -236,11 +247,13 @@ export class TextureNodes {
 
   /**
    * The texture part of PassHooks.packShader (DIRTY_SHADER, which every
-   * w/h change raises): a cover crop depends on the node's size. Contain
-   * needs nothing here: composeWorld recomputes it.
+   * w/h change raises): the records the node wants get its new box (a
+   * larger one upgrades them), and a cover crop depends on the node's size.
+   * Contain needs nothing more: composeWorld recomputes it.
    */
   onResize(id: number): void {
     const s = this.nodes;
+    this.noteBoxes(id);
     const shown = s.i32[id * I_STRIDE + I_TEXTURE]!;
     if (shown === NULL) {
       return;
@@ -357,6 +370,7 @@ export class TextureNodes {
           s.u32[id * I_STRIDE + I_STATE] =
             s.u32[id * I_STRIDE + I_STATE]! | ST_PRELOAD_WANT;
           store.want(store.pixelsOf(src), false);
+          this.noteBox(id, src);
         }
       } else if ((state & ST_PRELOAD_WANT) !== 0) {
         s.u32[id * I_STRIDE + I_STATE] = state & ~ST_PRELOAD_WANT;
@@ -552,6 +566,7 @@ export class TextureNodes {
       store.ref(rec);
       if (wants === true) {
         store.want(rec, visibilityOf(state) === VIS_IN_VIEWPORT);
+        this.noteBox(id, rec);
       }
     }
     if (old !== NULL && s.i32[o + I_TEXTURE] === old) {
@@ -649,6 +664,9 @@ export class TextureNodes {
     if (preload === true) {
       store.want(pixels, false);
     }
+    if (wants === true || preload === true) {
+      this.noteBox(id, rec);
+    }
     const shown = s.i32[id * I_STRIDE + I_TEXTURE]!;
     const uploaded = store.state[pixels] === TX_UPLOADED;
     const failed = store.failedForGood(pixels);
@@ -728,6 +746,65 @@ export class TextureNodes {
     const src = s.i32[id * I_STRIDE + I_SOURCE_TEXTURE]!;
     if (src !== NULL) {
       store.want(store.pixelsOf(src), viewport);
+    }
+    this.noteBoxes(id);
+  }
+
+  /**
+   * The boxes node `id` needs its wanted source (its wants or its preload
+   * want) and alt decoded for (noteBox).
+   */
+  private noteBoxes(id: number): void {
+    const s = this.nodes;
+    const state = s.u32[id * I_STRIDE + I_STATE]!;
+    if ((state & (ST_WANT | ST_PRELOAD_WANT)) === 0) {
+      return;
+    }
+    const src = s.i32[id * I_STRIDE + I_SOURCE_TEXTURE]!;
+    if (src !== NULL) {
+      this.noteBox(id, src);
+    }
+    const alt = s.i32[id * I_STRIDE + I_ALT_TEXTURE]!;
+    if (alt !== NULL && (state & ST_WANT) !== 0) {
+      this.noteBox(id, alt);
+    }
+  }
+
+  /**
+   * Node `id` wants `rec` (its source, or its alt): the box it draws it in
+   * goes to the record whose pixels it shows (TextureStore.wantBox), in
+   * device pixels, the node's layout size times the live pixel ratio (not
+   * its world scale: a focus zoom decodes nothing again). Contain fits the
+   * box, cover and no fit cover it. The source size for `decodeSize:
+   * 'source'`, an autosize or text node (scene contract R9), and a
+   * SubTexture (its regions are in source pixels, and the sheet's other
+   * regions may be drawn larger). A node with no size gives no box.
+   */
+  private noteBox(id: number, rec: number): void {
+    const store = this.store;
+    const pixels = store.pixelsOf(rec);
+    if (store.kind[pixels] !== KIND_IMAGE) {
+      return;
+    }
+    const s = this.nodes;
+    const ratio = this.view.pixelRatio;
+    const w = s.f64[id * F_STRIDE + F_W]! * ratio;
+    const h = s.f64[id * F_STRIDE + F_H]! * ratio;
+    const state = s.u32[id * I_STRIDE + I_STATE]!;
+    const options = s.textureOptions[id] as TextureOptions | null;
+    if (pixels !== rec) {
+      store.wantBox(pixels, Infinity, Infinity, 0, 0, 0, 0);
+    } else if (
+      (state & (ST_AUTOSIZE | ST_TEXT)) !== 0 ||
+      (options !== null && options.decodeSize === 'source')
+    ) {
+      store.wantBox(pixels, Infinity, Infinity, 0, 0, w, h);
+    } else if (w > 0 && h > 0) {
+      if ((state & ST_CONTAIN) !== 0) {
+        store.wantBox(pixels, 0, 0, w, h, w, h);
+      } else {
+        store.wantBox(pixels, w, h, 0, 0, w, h);
+      }
     }
   }
 
@@ -889,7 +966,10 @@ export class TextureNodes {
     return true;
   }
 
-  /** The size a record shows at (a SubTexture: its region) into dimW / dimH. */
+  /**
+   * The size a record shows at into dimW / dimH: its source's (scene
+   * contract R9: whatever size it was decoded at), a SubTexture's region.
+   */
   private measure(rec: number): void {
     const store = this.store;
     if (store.kind[rec] === KIND_SUB) {
@@ -898,8 +978,8 @@ export class TextureNodes {
       this.dimH = region.h;
       return;
     }
-    this.dimW = store.w[rec]!;
-    this.dimH = store.h[rec]!;
+    this.dimW = store.srcW[rec]!;
+    this.dimH = store.srcH[rec]!;
   }
 
   /**
@@ -923,7 +1003,11 @@ export class TextureNodes {
     }
   }
 
-  /** Pack node `id`'s UV rect for the image it shows at `rec`'s region and size. */
+  /**
+   * Pack node `id`'s UV rect for the image it shows at `rec`'s region and
+   * size. Both are in source pixels, so the rect is the same whatever size
+   * the texture was decoded at; only an atlas page's slot is in texels.
+   */
   private packUv(id: number, rec: number): void {
     const s = this.nodes;
     const store = this.store;
@@ -938,8 +1022,8 @@ export class TextureNodes {
       store.u2[shown]!,
       store.v2[shown]!,
       sub,
-      store.w[shown]!,
-      store.h[shown]!,
+      store.srcW[shown]!,
+      store.srcH[shown]!,
       s.textureOptions[id] as TextureOptions | null,
       s.f64[id * F_STRIDE + F_W]!,
       s.f64[id * F_STRIDE + F_H]!,
@@ -1005,6 +1089,34 @@ export class TextureNodes {
       }
       s.markDirty(id, DIRTY_TEXTURE);
       id = next;
+    }
+  }
+
+  /**
+   * An upgrade replaced `rec`'s texture with a larger decode (scene
+   * contract R10): the nodes asking for it, directly, through a
+   * SubTexture or as their alt, resolve again in their next visit, which
+   * repacks their UVs (a record that left an atlas page) and their size (an
+   * SVG's raster is its size). Nothing is reported: the image is the same.
+   */
+  private upgraded(rec: number): void {
+    const store = this.store;
+    this.markOwners(rec);
+    const subs = store.subs[rec]!;
+    if (subs !== null) {
+      for (let i = 0; i < subs.length; i++) {
+        this.markOwners(subs[i]!);
+      }
+    }
+    this.markAlts(rec, false);
+  }
+
+  private markOwners(listRec: number): void {
+    const s = this.nodes;
+    let id = this.store.ownerHead[listRec]!;
+    while (id !== NULL) {
+      s.markDirty(id, DIRTY_TEXTURE);
+      id = s.i32[id * I_STRIDE + I_OWNER_NEXT]!;
     }
   }
 
