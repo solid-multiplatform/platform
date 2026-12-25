@@ -28,8 +28,8 @@ const SERVICES = {
   mediaSession: {},
   videoSurface: {},
   videoPlayer: {},
-  // The Siri Remote's key bridge; iOS feeds no keys yet.
-  keyEvents: { tv: true },
+  // The host's key bridge: the Siri Remote, an iPad's keyboard.
+  keyEvents: {},
   appReview: { phone: true },
   battery: { phone: true },
   clipboard: { phone: true },
