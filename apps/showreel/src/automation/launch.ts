@@ -19,11 +19,11 @@ import { loadService } from '@solid-multiplatform/platform/app';
 export interface LaunchParams {
   /** The path to open, query included: `/title/t0042?focus=title.play`. */
   route?: string;
-  /** A scripted tour to run: `smoke` (app-u02) and later ones. */
+  /** A scripted tour to run: a name in `tours` (tour.ts). */
   tour?: string;
   /** Install the inbound command channel (`globalThis.__showreel`, `?op=` links). */
   automation: boolean;
-  /** Run the services probe once (app-u03). */
+  /** Run the services probe once (labs/services/probe.ts). */
   probe: boolean;
   /** The catalogue's seed. */
   seed: number;

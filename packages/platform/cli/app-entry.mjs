@@ -206,6 +206,7 @@ const VIDEO_ENGINES = {
   webos: ['web', 'loadWebVideo'],
   vizio: ['web', 'loadWebVideo'],
   ps4: ['web', 'loadWebVideo'],
+  roku: ['roku', 'rokuVideo'],
 };
 
 /**
