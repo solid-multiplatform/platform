@@ -18,9 +18,9 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | ----------- | ----- |
 | tested      | 228   |
 | device      | 30    |
-| preview     | 576   |
+| preview     | 578   |
 | in progress | 12    |
-| no          | 506   |
+| no          | 504   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
@@ -30,8 +30,8 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `vizio`           | 5      | 0      | 62      | 0           | 37  |
 | `ps4`             | 6      | 0      | 62      | 0           | 36  |
 | `roku`            | 7      | 19     | 22      | 0           | 56  |
-| `android`         | 44     | 6      | 33      | 0           | 21  |
-| `android-tv`      | 27     | 5      | 34      | 0           | 38  |
+| `android`         | 44     | 6      | 34      | 0           | 20  |
+| `android-tv`      | 27     | 5      | 35      | 0           | 37  |
 | `ios`             | 31     | 0      | 41      | 0           | 32  |
 | `apple-tv`        | 19     | 0      | 33      | 0           | 52  |
 | `desktop-linux`   | 36     | 0      | 22      | 4           | 42  |
@@ -80,7 +80,7 @@ Notes:
 | Animation (`animateProp`, transitions)                                                                                               | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Spring animations (`spring` in the animation settings)                                                                               | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving) | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | tested        | preview         | no            |
-| System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`)                                               | no      | no      | no      | no      | no      | no      | no      | no         | preview | preview  | no            | no              | no            |
+| System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`)                                               | no      | no      | no      | no      | no      | no      | preview | preview    | preview | preview  | no            | no              | no            |
 
 Notes:
 
@@ -142,7 +142,8 @@ Notes:
 - Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving), web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv: One policy in core (`core/motion/policy.ts`): props that move land, alpha and colours fade with the `reducedFade` token (0 on Android phones), runs with role `scroll` or `gesture` run, `Marquee` shows ellipsized text. Covered by `packages/platform/tests/contract-reduced-motion.test.tsx` and `contract-motion-policy.test.tsx` in jsdom; no test turns the preference on on a target.
 - Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving), desktop-windows: Read from `SPI_GETCLIENTAREAANIMATION` at start, on focus and on a theme change. Built in CI; no job opens a window on Windows.
 - Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving), desktop-macos: The runtime does not read the macOS setting yet; `reducedMotion` stays false.
-- System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`), web, tizen, webos, vizio, ps4, roku, android, android-tv, desktop-linux, desktop-windows, desktop-macos: No host reads the system's text size or contrast setting; an app can call `setTextScale` and `setHighContrast` itself.
+- System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`), web, tizen, webos, vizio, ps4, roku, desktop-linux, desktop-windows, desktop-macos: No host reads the system's text size or contrast setting; an app can call `setTextScale` and `setHighContrast` itself.
+- System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`), android, android-tv: The system font size (`Configuration.fontScale`), applied at launch and on every change without recreating the activity (`hosts/nativescript/providers/android/text-scale.ts`). The probe's `activityRecreation` check (`packages/platform/tests/native-device/android-viewport.mjs`) sees the scene text grow at font scale 1.3 on phone and TV emulators, but no CI job has run it yet. Contrast is not read.
 - System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`), ios: Dynamic Type (UIKit's own scale for body text) and Increase Contrast, applied at launch and on every change (`hosts/nativescript/providers/apple/accessibility.ts`). The services probe's `textScale` and `highContrast` checks (`packages/platform/tests/cli/apple-smoke.sh`) have not run in CI yet. Bold Text is read but has no SDK signal.
 - System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`), apple-tv: The same provider as iOS. On tvOS the services probe only reports whether the text size and contrast settings are followed (a simulator may not honour them), and fails unless the default text size gives a scale of 1. It has not run in CI yet. Bold Text is read but has no SDK signal.
 

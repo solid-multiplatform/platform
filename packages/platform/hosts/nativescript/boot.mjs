@@ -11,6 +11,9 @@ import {
 import { createMemoryHistory } from './history.mjs';
 import { nativeEditorHost } from './editors.mjs';
 
+/** The saved-state key of the history's stack (history.mjs `save`). */
+const SAVED_HISTORY = 'solidMultiplatform.history';
+
 /**
  * Reports a start-up failure where a release build can see it. Android release
  * bundling strips `console.*`, so an app that failed to start used to be a
@@ -77,6 +80,36 @@ export function runNativeApp(
   installShims();
   const android = target === 'android' || target === 'android-tv';
 
+  // One history for the task's life, so a scene that an activity recreation
+  // remounts opens on the route the last one showed. Android also keeps its
+  // stack in the activity's saved state: a relaunch from recents after the
+  // system killed the process in the background starts from that stack
+  // (the first activity's 'launch' carries the saved state). When the user
+  // leaves the app (its last activity finished: Back at the root, or
+  // `exit`), NativeScript raises 'exit' and the stack goes with the task: a
+  // launch in the same process starts a new one. An app's own history is
+  // the app's.
+  let history = suppliedHistory;
+  const launched = ({ savedInstanceState }) => {
+    Application.off('launch', launched);
+    history ??= createMemoryHistory(
+      '',
+      savedInstanceState?.getString(SAVED_HISTORY) ?? undefined,
+    );
+  };
+  const save = ({ bundle }) => {
+    if (typeof history?.save === 'function')
+      bundle.putString(SAVED_HISTORY, history.save());
+  };
+  const left = () => {
+    history = suppliedHistory;
+  };
+  if (android) {
+    Application.on('launch', launched);
+    Application.on('exit', left);
+    Application.android.on('saveActivityState', save);
+  }
+
   let stopped = false;
   let disposeCurrent;
   const makeScene = (root, CanvasView) => {
@@ -126,7 +159,7 @@ export function runNativeApp(
       // Android repeats a held key itself: the host raises those repeats
       // (input.mjs), and the bridge runs no repeat timer of its own.
       const bridge = new KeyBridge(android ? { repeatDelay: 0 } : undefined);
-      const history = suppliedHistory ?? createMemoryHistory();
+      history ??= createMemoryHistory();
       const exit = android
         ? () => {
             try {
@@ -150,7 +183,7 @@ export function runNativeApp(
         history,
         back,
         exit,
-        text: nativeEditorHost(root, target),
+        text: nativeEditorHost(root, target, platform.getRenderer),
         input: binding.input,
       });
       if (!active) return;
@@ -203,6 +236,11 @@ export function runNativeApp(
   });
   return () => {
     stopped = true;
+    if (android) {
+      Application.off('launch', launched);
+      Application.off('exit', left);
+      Application.android.off('saveActivityState', save);
+    }
     disposeCurrent?.();
   };
 }
