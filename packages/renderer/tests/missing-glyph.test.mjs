@@ -1,4 +1,5 @@
-// A glyph the atlas lacks draws as the fallback, a space in production. A
+// A glyph the atlas lacks, and the font's glyph source (GlyphFallback, a
+// system font) does not draw, draws as the fallback, a space in production. A
 // development build says so, once per font and code point, from the measure
 // and layout loops (sdfFont.ts warnMissingGlyph); a production build does
 // not warn and keeps no set. The flag is read when the renderer's modules
@@ -9,9 +10,8 @@ import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 
 globalThis.__DEV__ = true;
-const { parseSdfFont, measureText, measureRange } = await import(
-  '../dist/webgl/src/core/text/sdfFont.js'
-);
+const sdfFont = await import('../dist/webgl/src/core/text/sdfFont.js');
+const { parseSdfFont, measureText, measureRange } = sdfFont;
 const { layoutText } = await import('../dist/webgl/src/core/text/TextLayout.js');
 
 /** An atlas of three glyphs: the space, '?' and 'a'. */
@@ -102,6 +102,43 @@ test('a development build draws a missing glyph as ?', () => {
     warnings(() => layoutText(props('a ?a'), font, 'optical')),
     [],
   );
+});
+
+test('a glyph the glyph source draws gives no warning; one it cannot draw warns once', () => {
+  const { GLYPH_UNDRAWN, GlyphRecord, setGlyph } = sdfFont;
+  const font = parseSdfFont('Epsilon', data, undefined);
+  const record = (texture) =>
+    new GlyphRecord(glyph(0x6771, 16), -1, null, 1 / 64, 1 / 64, texture);
+  const asked = [];
+  const drawn = [];
+  font.glyphSource = {
+    incomplete: false,
+    glyph(f, code) {
+      asked.push(code);
+      if (code !== 0x6771) return null;
+      const undrawn = record(GLYPH_UNDRAWN);
+      setGlyph(f, code, undrawn);
+      return undrawn;
+    },
+    draw(f, code) {
+      drawn.push(code);
+      setGlyph(f, code, record(7));
+      return record(7);
+    },
+  };
+  const seen = warnings(() => {
+    for (let i = 0; i < 3; i++) {
+      const layout = layoutText(props('a\u6771\u2014a'), font, 'optical');
+      // 'a', the drawn glyph, '?' and 'a'.
+      assert.equal(layout.glyphCount, 4);
+      assert.deepEqual([...layout.textures], [0, 7, 0, 0]);
+    }
+  });
+  assert.equal(seen.length, 1, seen.join('\n'));
+  assert.match(seen[0], /^Font Epsilon has no glyph for U\+2014 "\u2014", and no system font drew one/);
+  // The drawn glyph was asked for and drawn once.
+  assert.equal(asked.filter((c) => c === 0x6771).length, 1);
+  assert.deepEqual(drawn, [0x6771]);
 });
 
 test('a production build neither warns nor keeps a set', () => {

@@ -16,6 +16,7 @@ import {
   visibilityOf,
 } from '../nodes/NodeFlags.js';
 import type { FontRecord, FontRegistry } from './FontRegistry.js';
+import type { GlyphFallback } from './GlyphFallback.js';
 import {
   measureRange,
   measureText,
@@ -76,6 +77,14 @@ export class TextNodes {
   private readonly forced: number[] = [];
   /** Layouts layoutAhead makes per idle maintenance pass (settings.idleTextLayouts). */
   private readonly idleLayouts: number;
+  /** Draws the glyphs fonts lack, within a budget per frame. */
+  private readonly glyphs: GlyphFallback;
+  /**
+   * Text nodes whose layout has a glyph still to draw (TextLayout.pending),
+   * in the order they were laid out: they lay out again in later frames
+   * (endFrame).
+   */
+  private readonly glyphWaits: number[] = [];
 
   constructor(
     nodes: NodeStore,
@@ -85,6 +94,7 @@ export class TextNodes {
     cacheSize: number,
     baselineMode: TextBaselineMode,
     idleLayouts: number,
+    glyphs: GlyphFallback,
   ) {
     this.nodes = nodes;
     this.fonts = fonts;
@@ -93,6 +103,7 @@ export class TextNodes {
     this.cache = new LayoutCache(cacheSize);
     this.baselineMode = baselineMode;
     this.idleLayouts = idleLayouts;
+    this.glyphs = glyphs;
     fonts.onChange = (font) => this.fontChanged(font);
   }
 
@@ -106,6 +117,8 @@ export class TextNodes {
    * (else it waits for that). Returns the dirty bits the size and the
    * block raised (DIRTY_LOCAL | DIRTY_SHADER, DIRTY_LOCAL), which the visit
    * takes: the node is drawn in this walk with the transform they give.
+   * A layout with a glyph still to draw is made again, for its ink alone:
+   * its size stands, and `loaded` has told it.
    * Never -1: the wait lists raise DIRTY_LAYOUT again when the font
    * changes, so nothing is left pending.
    */
@@ -145,6 +158,12 @@ export class TextNodes {
     if (t.stale === true || layout === null || t.font !== font) {
       layout = this.lay(id, t, font, font.font);
       raised = s.applySizeInVisit(id, layout.width, layout.height);
+    } else if (layout.pending === true) {
+      layout = this.cached(font, font.font, t);
+      t.layout = layout;
+    }
+    if (layout.pending === true && this.glyphWaits.indexOf(id) === -1) {
+      this.glyphWaits.push(id);
     }
     raised |= this.place(id, t, layout);
     const state = s.u32[id * I_STRIDE + I_STATE]!;
@@ -156,6 +175,43 @@ export class TextNodes {
     s.u32[id * I_STRIDE + I_STATE] =
       layout.glyphCount > 0 ? state | ST_TEXT_READY : state & ~ST_TEXT_READY;
     return raised;
+  }
+
+  /**
+   * After a frame's walks: a new glyph budget, and the text nodes with a
+   * glyph still to draw are marked to lay out again, which asks for the
+   * next frame. The first `perFrame` of them only, in order: each has a
+   * glyph to draw, so more could not finish in one frame's budget, and
+   * laying them out would be for nothing. One marked before that no walk
+   * visited (hidden, out of bounds) leaves the list, still marked: it lays
+   * out when it is visited. So once the glyphs in sight are drawn, nothing
+   * is asked for.
+   */
+  endFrame(): void {
+    const glyphs = this.glyphs;
+    glyphs.refill();
+    const waits = this.glyphWaits;
+    if (waits.length === 0) {
+      return;
+    }
+    const s = this.nodes;
+    const u32 = s.u32;
+    let n = 0;
+    for (let i = 0; i < waits.length; i++) {
+      const id = waits[i]!;
+      const layout = (s.texts[id] as TextState).layout;
+      if (
+        layout !== null &&
+        layout.pending === true &&
+        (u32[id * I_STRIDE + I_DIRTY]! & DIRTY_LAYOUT) === 0
+      ) {
+        waits[n++] = id;
+      }
+    }
+    waits.length = n;
+    for (let i = 0; i < n && i < glyphs.perFrame; i++) {
+      s.markDirty(waits[i]!, DIRTY_LAYOUT);
+    }
   }
 
   /**
@@ -257,7 +313,8 @@ export class TextNodes {
   /**
    * RendererCore.measureText: lay `t` out ahead of any node, into the
    * cache a text node with the same text props lays out from (its visit
-   * then looks the layout up instead of laying out in its frame). No node,
+   * then looks the layout up instead of laying out in its frame; one with
+   * a glyph still to draw is not cached, but its size is final). No node,
    * no event, no frame. Returns the layout, or null while the font's
    * description is missing.
    */
@@ -326,7 +383,8 @@ export class TextNodes {
    * margin, under a hidden parent), from their text props as they are now,
    * as measureAhead does: the visit that brings one in looks its layout up
    * (taking the size, telling `loaded` and placing it as ever) instead of
-   * laying it out in its frame. The nodes are not touched: no size, no
+   * laying it out in its frame. The glyphs their fonts lack are drawn too,
+   * within a frame's glyph budget. The nodes are not touched: no size, no
    * event, no frame. A layout the cache has already is not made again nor
    * counted. Returns how many were made.
    */
@@ -350,29 +408,40 @@ export class TextNodes {
         continue;
       }
       this.syncDirection(id, t);
-      if (t.stale === false && t.layout !== null && t.font === font) {
+      if (
+        t.stale === false &&
+        t.layout !== null &&
+        t.layout.pending === false &&
+        t.font === font
+      ) {
         continue;
       }
       if (cache.get(font.id, t) !== undefined) {
         continue;
       }
-      cache.set(font.id, t, layoutText(t, font.font, this.baselineMode));
+      this.cached(font, font.font, t);
       made++;
     }
+    // A pass of its own: the next frame has its whole budget.
+    this.glyphs.refill();
     return made;
   }
 
   /**
-   * The layout of `t` in `font` from the cache, else laid out and cached.
-   * By the record, not a name: a font loaded again under its name (a
-   * failed load, retried) may lay text out differently.
+   * The layout of `t` in `font` from the cache, else laid out and cached,
+   * unless a glyph of it is still to draw (TextLayout.pending): the cache
+   * holds only complete layouts. By the record, not a name: a font loaded
+   * again under its name (a failed load, retried) may lay text out
+   * differently.
    */
   private cached(font: FontRecord, sdf: SdfFont, t: TextState): TextLayout {
     const cache = this.cache;
     let layout = cache.get(font.id, t);
     if (layout === undefined) {
       layout = layoutText(t, sdf, this.baselineMode);
-      cache.set(font.id, t, layout);
+      if (layout.pending === false) {
+        cache.set(font.id, t, layout);
+      }
     }
     return layout;
   }
@@ -429,6 +498,10 @@ export class TextNodes {
     }
     if (t.forced === true) {
       this.force(id, false);
+    }
+    const i = this.glyphWaits.indexOf(id);
+    if (i !== -1) {
+      this.glyphWaits.splice(i, 1);
     }
   }
 

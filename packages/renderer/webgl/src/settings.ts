@@ -136,6 +136,14 @@ export interface RendererSettings
    * the node's. Default false.
    */
   imageAtlas: boolean;
+  /**
+   * The CSS font-family list a character missing from a font's SDF atlas
+   * is drawn with: the platform rasterizes it once (`Platform.rasterizeGlyph`)
+   * and it is drawn as an SDF glyph beside the atlas's. Default
+   * `'sans-serif'`. A platform without a text stack draws the font's
+   * fallback glyph instead (`capabilities.textFallback` is false).
+   */
+  fallbackFontFamily: string;
 }
 
 // What a runtime change does beyond storing the value; bit flags so that
@@ -298,5 +306,6 @@ export function resolveSettings(
         : 0,
     presentOnIdle: s.presentOnIdle ?? false,
     imageAtlas: s.imageAtlas ?? false,
+    fallbackFontFamily: s.fallbackFontFamily ?? 'sans-serif',
   };
 }

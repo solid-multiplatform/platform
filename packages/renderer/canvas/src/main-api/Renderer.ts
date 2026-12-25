@@ -1273,6 +1273,9 @@ export class RendererMain extends EventEmitter {
       effects: EFFECT_KINDS.filter((kind) => shaders.hasShaderType(kind)),
       compositorProps: NO_COMPOSITOR_PROPS,
       images: CANVAS_IMAGE_CAPABILITIES,
+      // Text is drawn with the browser's fillText, whose font fallback
+      // draws any glyph the font lacks.
+      textFallback: true,
     };
   }
 

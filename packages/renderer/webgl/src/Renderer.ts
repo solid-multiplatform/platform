@@ -278,6 +278,12 @@ export class Renderer extends RendererCore {
     this.fonts.schedule = (callback, ms) => {
       platform.setTimeout(callback, ms);
     };
+    // A character an atlas lacks is drawn by the platform's text stack, in
+    // the fallback family, onto glyph pages in the GL backend.
+    const glyphs = this.glyphs;
+    glyphs.platform = platform;
+    glyphs.family = s.fallbackFontFamily;
+    glyphs.sink = backend;
     const animations = this.animationManager;
     const loop = new FrameLoop(platform, {
       // An animation inside its delay needs no frame: the loop sleeps

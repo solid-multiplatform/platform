@@ -406,7 +406,8 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
    * node. The host says which props its render thread animates.
    */
   get capabilities(): SceneCapabilities {
-    return { effects: DRAWN, compositorProps: this.nativeMotion !== null ? NATIVE_MOTION_PROPS : NO_COMPOSITOR_PROPS };
+    // textFallback: not confirmed on a device that Label draws a glyph the app's TTF lacks (the roku track's to establish).
+    return { effects: DRAWN, compositorProps: this.nativeMotion !== null ? NATIVE_MOTION_PROPS : NO_COMPOSITOR_PROPS, textFallback: false };
   }
 
   /** Cumulative counters since the renderer was made. Arms nothing. */

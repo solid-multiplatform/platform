@@ -4,6 +4,7 @@ import {
   imageError,
   type FetchInit,
   type FetchResponseType,
+  type RasterizedGlyph,
 } from './Platform.js';
 
 /** A request the renderer cancelled (LoadSignal): its outcome is ignored. */
@@ -17,6 +18,13 @@ function cancelled(url: string): Error {
 export class WebPlatform extends Platform {
   /** present() wrote 0.999 last: the next writes 1. */
   private presented = false;
+  /**
+   * The 2D context glyphs are measured and drawn with, on one canvas made
+   * at the first call and reused (grown, never shrunk); null before.
+   */
+  private glyphContext: CanvasRenderingContext2D | null = null;
+  /** The CSS font the context is set to: ctx.font parses on every write. */
+  private glyphFont = '';
 
   override createCanvas(): HTMLCanvasElement {
     return document.createElement('canvas');
@@ -129,6 +137,116 @@ export class WebPlatform extends Platform {
 
   override createImage(): HTMLImageElement {
     return new Image();
+  }
+
+  /**
+   * The glyph canvas's context with its font set, made at the first call;
+   * null where there is no 2D canvas. It asks to be read often, so the
+   * browser keeps it on the CPU (an older one ignores the attribute).
+   */
+  private glyphText(font: string): CanvasRenderingContext2D | null {
+    let ctx = this.glyphContext;
+    if (ctx === null) {
+      if (typeof document === 'undefined') {
+        return null;
+      }
+      ctx = document.createElement('canvas').getContext('2d', {
+        willReadFrequently: true,
+      }) as CanvasRenderingContext2D | null;
+      if (ctx === null) {
+        return null;
+      }
+      this.glyphContext = ctx;
+    }
+    if (this.glyphFont !== font) {
+      ctx.font = font;
+      this.glyphFont = font;
+    }
+    return ctx;
+  }
+
+  override measureGlyph(
+    text: string,
+    px: number,
+    family: string,
+    weight: number,
+  ): number | null {
+    const ctx = this.glyphText(`${weight} ${px}px ${family}`);
+    return ctx === null ? null : ctx.measureText(text).width;
+  }
+
+  /**
+   * fillText, then getImageData: the ink box is scanned from the alpha
+   * (TextMetrics' actualBoundingBox arrived in Chrome 77, above the Chrome
+   * 38 floor). The glyph is filled black, so a pixel with any colour is the
+   * glyph's own: an emoji's, which comes back null.
+   */
+  override rasterizeGlyph(
+    text: string,
+    px: number,
+    family: string,
+    weight: number,
+  ): RasterizedGlyph | null {
+    const font = `${weight} ${px}px ${family}`;
+    const ctx = this.glyphText(font);
+    if (ctx === null) {
+      return null;
+    }
+    const canvas = ctx.canvas;
+    const advance = ctx.measureText(text).width;
+    // Room for ink past the advance on either side (a mark that hangs left
+    // of the pen, an italic or a wide glyph's overhang) and for stacked
+    // marks above the ascender and below the descender.
+    const ox = Math.ceil(px * 0.5);
+    const above = Math.ceil(px * 1.25);
+    const w = ox + Math.ceil(advance + px * 0.5);
+    const h = above + Math.ceil(px * 0.75);
+    if (canvas.width < w || canvas.height < h) {
+      // Resizing clears the canvas and resets the context: the font is set
+      // again.
+      canvas.width = Math.max(canvas.width, w);
+      canvas.height = Math.max(canvas.height, h);
+      ctx.font = font;
+    } else {
+      // All of it: the last glyph's ink may reach past its own box.
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+    ctx.fillText(text, ox, above);
+    const data = ctx.getImageData(0, 0, w, h).data;
+    let x0 = w;
+    let y0 = h;
+    let x1 = -1;
+    let y1 = -1;
+    for (let y = 0; y < h; y++) {
+      const row = y * w * 4;
+      for (let x = 0; x < w; x++) {
+        const i = row + x * 4;
+        if (data[i + 3] === 0) {
+          continue;
+        }
+        if ((data[i]! | data[i + 1]! | data[i + 2]!) !== 0) {
+          return null;
+        }
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        y1 = y;
+      }
+    }
+    if (x1 < 0) {
+      return { alpha: new Uint8Array(0), width: 0, height: 0, left: 0, top: 0 };
+    }
+    const width = x1 - x0 + 1;
+    const height = y1 - y0 + 1;
+    const alpha = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) {
+      const row = ((y0 + y) * w + x0) * 4 + 3;
+      const out = y * width;
+      for (let x = 0; x < width; x++) {
+        alpha[out + x] = data[row + x * 4]!;
+      }
+    }
+    return { alpha, width, height, left: x0 - ox, top: y0 - above };
   }
 
   /**

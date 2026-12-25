@@ -50,6 +50,23 @@ export function imageError(
 }
 
 /**
+ * A glyph a host drew for the text renderer (Platform.rasterizeGlyph): its
+ * ink as one-channel coverage, cropped to the ink box, and where that box
+ * sits. All in pixels at the size it was asked for.
+ */
+export interface RasterizedGlyph {
+  /** Coverage per pixel, 0 (none) to 255 (full), row major, `width` x `height`. */
+  alpha: Uint8Array;
+  /** The ink box's size; 0 and 0 for a glyph without ink (a space). */
+  width: number;
+  height: number;
+  /** From the pen position to the ink box's left edge (negative: left of the pen). */
+  left: number;
+  /** From the baseline to the ink box's top edge (negative: above the baseline). */
+  top: number;
+}
+
+/**
  * ms an image request may take, its whole transfer included, before it
  * fails (into the retries): the web platform's fetch, the image worker's
  * XHR and the `<img>` paths. A stalled request would otherwise hold one of
@@ -63,6 +80,8 @@ export const REQUEST_TIMEOUT = 30000;
  * defined the loop and canvas members and phase 3 the image members (decode,
  * fetch, the image worker). SDF fonts need nothing more: their atlas
  * description comes through `fetch` and their atlas through the image path.
+ * A character an atlas lacks is drawn by the host's own text stack, through
+ * `measureGlyph` and `rasterizeGlyph`.
  */
 export abstract class Platform {
   /**
@@ -222,6 +241,49 @@ export abstract class Platform {
    * then decode on the main thread.
    */
   abstract createWorker(source: string): Worker | null;
+
+  /**
+   * How far the pen moves after `text` (one code point) in the system's
+   * fonts, at `px` pixels in the CSS font-family list `family` and CSS
+   * `weight`: the room a character the font's atlas lacks takes
+   * (GlyphFallback). Null where the host has no text stack for it (this
+   * default): such a character draws as the font's fallback glyph, and
+   * `capabilities.textFallback` is false. Called once per character a font
+   * lacks (once for all ideographs, once for all Hangul syllables), all of
+   * a text's in the frame that lays it out, so it must not draw. A host that implements it implements `rasterizeGlyph` too.
+   */
+  measureGlyph(
+    text: string,
+    px: number,
+    family: string,
+    weight: number,
+  ): number | null {
+    void text;
+    void px;
+    void family;
+    void weight;
+    return null;
+  }
+
+  /**
+   * Draw `text` as `measureGlyph` measured it and return its coverage,
+   * which the text renderer turns into an SDF glyph. Null when it cannot be
+   * a one-colour mask: a colour glyph (an emoji) stays blank. Called at
+   * layout time, a few times a frame at most (the renderer's budget), once
+   * per character a font lacks.
+   */
+  rasterizeGlyph(
+    text: string,
+    px: number,
+    family: string,
+    weight: number,
+  ): RasterizedGlyph | null {
+    void text;
+    void px;
+    void family;
+    void weight;
+    return null;
+  }
 }
 
 export type PlatformConstructor = new () => Platform;
