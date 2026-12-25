@@ -80,11 +80,15 @@ export function runNativeApp(
   installShims();
   const android = target === 'android' || target === 'android-tv';
 
-  // One history for the app's life, so a scene that an activity recreation
+  // One history for the task's life, so a scene that an activity recreation
   // remounts opens on the route the last one showed. Android also keeps its
   // stack in the activity's saved state: a relaunch from recents after the
   // system killed the process in the background starts from that stack
-  // (the first activity's 'launch' carries the saved state).
+  // (the first activity's 'launch' carries the saved state). When the user
+  // leaves the app (its last activity finished: Back at the root, or
+  // `exit`), NativeScript raises 'exit' and the stack goes with the task: a
+  // launch in the same process starts a new one. An app's own history is
+  // the app's.
   let history = suppliedHistory;
   const launched = ({ savedInstanceState }) => {
     Application.off('launch', launched);
@@ -97,8 +101,12 @@ export function runNativeApp(
     if (typeof history?.save === 'function')
       bundle.putString(SAVED_HISTORY, history.save());
   };
+  const left = () => {
+    history = suppliedHistory;
+  };
   if (android) {
     Application.on('launch', launched);
+    Application.on('exit', left);
     Application.android.on('saveActivityState', save);
   }
 
@@ -230,6 +238,7 @@ export function runNativeApp(
     stopped = true;
     if (android) {
       Application.off('launch', launched);
+      Application.off('exit', left);
       Application.android.off('saveActivityState', save);
     }
     disposeCurrent?.();

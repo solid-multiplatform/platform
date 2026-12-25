@@ -256,6 +256,26 @@ test('an activity recreation remounts the scene on the same history', async () =
   expect(device.listening('saveActivityState')).toBe(0);
 });
 
+test('a launch after the user left the app starts a new stack in the same process', async () => {
+  const { root, histories, stop } = await startAndroid();
+  histories[0]!.push('/settings');
+  // The activity finishes (Back at the root, or the app's `exit`): its scene
+  // stops, and NativeScript raises `exit` once no activity is left. The
+  // process stays, and the next launch makes a new root from the main entry
+  // without a second `launch` event.
+  root.disposeNativeView();
+  device.emit('exit', {});
+  const relaunched = device.entry!.create() as SceneRoot;
+  relaunched.initNativeView();
+  relaunched.scene!.listeners.get('ready')!();
+  await vi.waitFor(() => expect(histories).toHaveLength(2));
+  expect(histories[1]).not.toBe(histories[0]);
+  expect(histories[1]!.read().path).toBe('');
+  expect(histories[1]!.canGoBack()).toBe(false);
+  stop();
+  expect(device.listening('exit')).toBe(0);
+});
+
 test("the activity's saved state restores the stack after the process was killed", async () => {
   const first = await startAndroid();
   const history = first.histories[0]!;
