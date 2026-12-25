@@ -8,18 +8,17 @@
  * Works in jsdom (unit tests, where text is unmeasured) and in Chromium
  * (tests/webgl, real text). scripts/lab/README-verify.md has the playbook.
  */
-import { createRoot, type JSX } from 'solid-js';
+import type { JSX } from 'solid-js';
 import {
   auditOverflow,
   formatOverflowFinding,
-  insert,
-  isElementNode,
   rootNode,
   type ElementNode,
   type OverflowAuditOptions,
   type OverflowReport,
 } from '@solid-multiplatform/platform';
 import { viewport } from '../../src/sdk/viewport.ts';
+import { mountEntry } from './corpus/index.ts';
 import {
   applyProfile,
   CORE_PROFILES,
@@ -88,6 +87,22 @@ export interface OverflowEntry {
   act?(): Promise<void>;
 }
 
+export interface OverflowMatrixOptions {
+  variant?: 'default' | 'long';
+  textScale?: number;
+  /**
+   * The host's reduced-motion preference while the entry is shown: every
+   * animation lands on its target at once, so the audit sees the rest
+   * state without waiting out enter motion, and its keys do not depend on
+   * timing. The corpus matrix sets it; default false.
+   */
+  reducedMotion?: boolean;
+  /** Describe each profile's size without resizing the scene (`applyProfile`). */
+  fixedScene?: boolean;
+  rules?: OverflowAuditOptions['rules'];
+  settle?: () => Promise<void>;
+}
+
 const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const twoTasks = async () => {
   await nextTask();
@@ -102,24 +117,19 @@ const twoTasks = async () => {
 export async function runOverflowMatrix(
   entry: OverflowEntry,
   profiles: readonly Profile[] = CORE_PROFILES,
-  o: {
-    variant?: 'default' | 'long';
-    textScale?: number;
-    rules?: OverflowAuditOptions['rules'];
-    settle?: () => Promise<void>;
-  } = {},
+  o: OverflowMatrixOptions = {},
 ): Promise<Map<ProfileId, OverflowReport>> {
   const settle = o.settle ?? twoTasks;
   const reports = new Map<ProfileId, OverflowReport>();
   for (const p of profiles) {
-    const restore = applyProfile(p, { textScale: o.textScale });
-    const before = new Set(rootNode.children);
-    let dispose: (() => void) | undefined;
+    const restore = applyProfile(p, {
+      textScale: o.textScale,
+      reducedMotion: o.reducedMotion,
+      fixedScene: o.fixedScene,
+    });
+    let unmount: (() => void) | undefined;
     try {
-      dispose = createRoot((done) => {
-        insert(rootNode, () => entry.mount(o.variant ?? 'default'));
-        return done;
-      });
+      unmount = mountEntry(entry, o.variant ?? 'default');
       await settle();
       if (entry.act !== undefined) {
         await entry.act();
@@ -127,15 +137,25 @@ export async function runOverflowMatrix(
       }
       reports.set(p.id, auditScreen({ profile: p, rules: o.rules }));
     } finally {
-      dispose?.();
-      // Disposing leaves the nodes in the scene (the unit project shares it).
-      for (const child of [...rootNode.children]) {
-        if (before.has(child)) continue;
-        rootNode.removeChild(child);
-        if (isElementNode(child)) child.destroy();
-      }
+      // Disposes and removes what the entry left at the root (the unit
+      // project shares one scene).
+      unmount?.();
       restore();
     }
   }
   return reports;
+}
+
+/**
+ * The burn-down scope of one matrix run: `<prefix><profile>[-long][-x<scale>]`
+ * (`phone`, `phone-long-x2`, `webgl-tv-1080`).
+ */
+export function matrixScope(
+  profileId: ProfileId,
+  o: { variant?: 'default' | 'long'; textScale?: number; prefix?: string } = {},
+): string {
+  const long = o.variant === 'long' ? '-long' : '';
+  const scale =
+    o.textScale !== undefined && o.textScale !== 1 ? `-x${o.textScale}` : '';
+  return `${o.prefix ?? ''}${profileId}${long}${scale}`;
 }
