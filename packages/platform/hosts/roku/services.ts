@@ -305,13 +305,15 @@ export function createRokuLaunch(
   };
   if (mode === 'manual' && videoEvents)
     // components/SolidVideo.brs writes a JSON array of events per handler.
+    // An open ends with `ready` in the state the source starts in (no
+    // `state` event comes before it); `state` events follow.
     unsubscribe = videoEvents((events) => {
       for (const event of Array.isArray(events) ? events : [events]) {
         const { type, state } = (event ?? {}) as {
           type?: unknown;
           state?: unknown;
         };
-        if (type !== 'state') continue;
+        if (type !== 'state' && type !== 'ready') continue;
         playing = state === 'playing';
         if (playing && afterPlayback) return complete();
       }
