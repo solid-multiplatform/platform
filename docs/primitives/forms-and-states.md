@@ -35,7 +35,7 @@ function PlaybackPreferences() {
 
 ## Keep fields reachable
 
-- `FocusGroup` takes element refs in `items`, in Tab order. An accessor can omit hidden or unmounted fields. Traversal wraps by default. Set `wrap={false}` to stop at the ends.
+- `FocusGroup` takes element refs in `items`, in Tab order. An accessor can omit hidden or unmounted fields. Traversal wraps by default. Set `wrap={false}` to stop at the ends. A `TextField` with `returnKey="next"` inside it moves to the next item on submit and, when that is a field, starts editing it.
 - `SafeArea` insets all four edges by default. Set `edges` to a subset when an outer layout already accounts for the other edges. In padding mode its background reaches the window edges and an inner box holds the children. In margin mode the whole box sits inside the safe area.
 - `KeyboardAvoidingView` supports `behavior="padding"`, `"height"` and `"position"`: keep the frame and end the children's box at the keyboard, shrink the frame, or move the children up with the keyboard. Each makes room only for the part of the view the keyboard covers. A `Screen` already keeps the focused element above the keyboard, so a `KeyboardAvoidingView` inside one does nothing; use it outside a `Screen` or in one with `avoidKeyboard={false}`.
 - `GestureAlternatives` draws visible actions for interactions such as a swipe. Each action supplies an `id`, a human-readable `label` and a `run` callback. The buttons are a column (or, with `direction="row"`, a row): the arrows move between them, and the same action can be reached with a remote, a keyboard or a tap.

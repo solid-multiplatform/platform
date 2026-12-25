@@ -5,6 +5,48 @@ export const browserKeyTarget = () =>
 import type { Point, PointerSink } from '../../sdk/input.js';
 
 /**
+ * The surface's gestures are the scene's: with `touch-action` left at auto a
+ * mobile browser pans or zooms on a drag or a pinch and cancels the pointer
+ * (`pointercancel`) a few pixels in. No overscroll glow or pull-to-refresh,
+ * no text selection, long-press callout or tap highlight on the canvas. A
+ * host editor's input sets its own selection back. The page's own zoom
+ * (the viewport meta) is left alone.
+ */
+const SURFACE_STYLE: ReadonlyArray<readonly [string, string]> = [
+  ['touch-action', 'none'],
+  ['overscroll-behavior', 'none'],
+  ['user-select', 'none'],
+  ['-webkit-user-select', 'none'],
+  ['-webkit-touch-callout', 'none'],
+  ['-webkit-tap-highlight-color', 'transparent'],
+];
+
+/**
+ * Sets `SURFACE_STYLE` on `element`; returns how to put back what was there.
+ * Everything is read before anything is set: Chromium's
+ * `-webkit-user-select` is an alias of `user-select`.
+ */
+function claimGestures(element: HTMLElement): () => void {
+  const style = element.style;
+  const previous = SURFACE_STYLE.map(
+    ([name]) =>
+      [
+        name,
+        style.getPropertyValue(name),
+        style.getPropertyPriority(name),
+      ] as const,
+  );
+  for (const [name, value] of SURFACE_STYLE) style.setProperty(name, value);
+  return () => {
+    for (let i = previous.length - 1; i >= 0; i--) {
+      const [name, before, priority] = previous[i]!;
+      if (before === '') style.removeProperty(name);
+      else style.setProperty(name, before, priority);
+    }
+  };
+}
+
+/**
  * Feeds a page element's pointer events to `sink`. `project` turns client
  * coordinates into scene coordinates. Each point carries the event's
  * `timeStamp` and `pointerType`; a move that coalesces several samples
@@ -16,6 +58,7 @@ export function bindPointerEvents(
   sink: PointerSink,
   project: (x: number, y: number) => Point,
 ) {
+  const restoreStyle = claimGestures(element);
   const events = new AbortController();
   const opts = { signal: events.signal };
   const at = (e: PointerEvent): Point => {
@@ -131,6 +174,7 @@ export function bindPointerEvents(
   window.addEventListener('blur', cancelAll, opts);
   return () => {
     events.abort();
+    restoreStyle();
     sink.cancelAll();
   };
 }

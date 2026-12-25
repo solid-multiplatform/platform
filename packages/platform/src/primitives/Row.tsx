@@ -4,6 +4,7 @@ import {
   isElementNode,
   type NodeStyles,
   type ElementNode,
+  type ScenePoint,
 } from '@solid-multiplatform/platform';
 import { chainFunctions, chainRefs } from './utils/chainFunctions.js';
 import { followingFocus } from '../core/focusManager.js';
@@ -23,6 +24,7 @@ import {
   supportsTouchScroll,
   type TouchScrollBinding,
 } from './utils/touchScroll.js';
+import { UIKIT_PHYSICS } from '../sdk/scroll.js';
 
 const RowStyles: NodeStyles = {
   display: 'flex',
@@ -56,19 +58,18 @@ export const Row: Component<RowProps> = (props) => {
 
   const drag = (
     phase: 'start' | 'move' | 'end' | 'cancel',
-    point: { x: number; y: number },
-    origin: { x: number; y: number },
-  ) => touchBinding?.drag(phase, point, origin);
+    point: ScenePoint,
+  ) => touchBinding?.drag(phase, point);
 
   const layoutTouch = () => touchBinding?.layout();
   // A press on moving content stops it where it is drawn and is not a tap;
   // if that press does not drag it, lifting lets it settle.
   const catchPress = () => touchBinding?.catch() === true;
   const letGo = () => touchBinding?.release();
-  const dragWheel = (event: { deltaX: number; deltaY: number }): boolean => {
-    touchBinding?.wheel(event.deltaX);
-    return true;
-  };
+  // The wheel scrolls the content while it can; at its edge, or with no
+  // delta on this axis, it goes on to the scroller around it.
+  const dragWheel = (event: { deltaX: number; deltaY: number }): boolean =>
+    touchBinding?.wheel(event.deltaX) ?? false;
   const revealInitial = () => {
     if (rowNode === undefined) return;
     const child = rowNode.children[rowNode.selected ?? 0];
@@ -125,6 +126,15 @@ export const Row: Component<RowProps> = (props) => {
         /* @once */ touch
           ? chainFunctions(props.onPointerDrag, drag)
           : props.onPointerDrag
+      }
+      // The scene pointer gives this scroller the drags along its axis, and
+      // a touch on its content shows as pressed only once it is not a
+      // scroll.
+      dragAxis={/* @once */ touch ? 'x' : props.dragAxis}
+      pointerPressDelay={
+        /* @once */ touch
+          ? (props.pointerPressDelay ?? UIKIT_PHYSICS.pressDelayMs)
+          : props.pointerPressDelay
       }
       onPointerDownCapture={
         /* @once */ touch

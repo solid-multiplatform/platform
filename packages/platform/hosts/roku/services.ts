@@ -12,6 +12,7 @@ import type {
   DeviceInfo,
   MemoryPressure,
 } from '@solid-multiplatform/platform/device';
+import type { LaunchPort } from '@solid-multiplatform/platform/launch';
 import { boundedFetch } from '@solid-multiplatform/platform/network';
 import type {
   ConnectionQuality,
@@ -66,8 +67,9 @@ interface LaunchConfig {
 interface Input {
   setInputHandler(handler: ((params: Params) => void) | null): void;
 }
+type Beacon = 'AppLaunchComplete' | 'AppDialogInitiate' | 'AppDialogComplete';
 interface SignalBeacon {
-  signal(name: 'AppLaunchComplete'): void;
+  signal(name: Beacon): void;
 }
 interface DeviceEvents {
   setInternetStatusHandler(handler: ((online: boolean) => void) | null): void;
@@ -227,15 +229,126 @@ interface RokuRuntime {
 const roku = (): RokuRuntime =>
   (globalThis as unknown as { roku: RokuRuntime }).roku;
 
-/** Tells the firmware the app's first screen is on: a certification beacon. */
-export function signalLaunchComplete(): void {
+/** Sends one of the firmware's certification beacons. */
+function signal(name: Beacon): void {
   try {
-    roku()
-      .getRuntimeSingletonSync<SignalBeacon>('SignalBeacon')
-      .signal('AppLaunchComplete');
+    roku().getRuntimeSingletonSync<SignalBeacon>('SignalBeacon').signal(name);
   } catch (error) {
-    reportError('ROKU_BEACON AppLaunchComplete not sent', error);
+    reportError('ROKU_BEACON ' + name + ' not sent', error);
   }
+}
+
+/**
+ * When the launch is complete: when the scene has written its first frame
+ * (`first-frame`), or when the app calls `launchReady()` (`manual`).
+ */
+export type RokuLaunchMode = 'first-frame' | 'manual';
+
+/**
+ * The video layer's events as the anchor receives them, one write of its
+ * input field at a time (an array of events, or one); returns the
+ * unsubscribe.
+ */
+export type RokuVideoEvents = (
+  listener: (event: unknown) => void,
+) => () => void;
+
+/** The launch beacons of one app run. */
+export interface RokuLaunch {
+  /** The `launch` service's port. */
+  readonly port: LaunchPort;
+  /** The scene wrote its first frame: the launch is complete in `first-frame` mode. */
+  firstFrame(): void;
+  /**
+   * Completes the launch now, in either mode: the app could not start, and
+   * its error screen is the first screen.
+   */
+  complete(): void;
+}
+
+/**
+ * `AppLaunchComplete` once, and the dialog beacons before it. In `manual`
+ * mode it follows the video layer's state until the launch is complete, so
+ * that `ready({ after: 'playback' })` can wait for playback; nothing else
+ * listens or waits, and nothing does after the launch.
+ */
+export function createRokuLaunch(
+  mode: RokuLaunchMode = 'first-frame',
+  videoEvents?: RokuVideoEvents,
+): RokuLaunch {
+  let done = false;
+  let dialogOpen = false;
+  let playing = false;
+  let afterPlayback = false;
+  let unsubscribe: (() => void) | undefined;
+  const misuse = (message: string) => reportError('ROKU_LAUNCH', message);
+  // Any other value would leave no way to complete the launch.
+  if (mode !== 'first-frame' && mode !== 'manual') {
+    misuse(
+      `launch: ${String(mode)} is not 'first-frame' or 'manual'; the first frame completes the launch`,
+    );
+    mode = 'first-frame';
+  }
+  const complete = () => {
+    if (done) return;
+    done = true;
+    unsubscribe?.();
+    unsubscribe = undefined;
+    if (dialogOpen) {
+      // The firmware times a dialog from its start to its end: close it
+      // rather than leave the launch measured to a dialog that never ended.
+      misuse('the launch completed while a dialog was open; it is ended here');
+      dialogOpen = false;
+      signal('AppDialogComplete');
+    }
+    signal('AppLaunchComplete');
+  };
+  if (mode === 'manual' && videoEvents)
+    // components/SolidVideo.brs writes a JSON array of events per handler.
+    unsubscribe = videoEvents((events) => {
+      for (const event of Array.isArray(events) ? events : [events]) {
+        const { type, state } = (event ?? {}) as {
+          type?: unknown;
+          state?: unknown;
+        };
+        if (type !== 'state') continue;
+        playing = state === 'playing';
+        if (playing && afterPlayback) return complete();
+      }
+    });
+  return {
+    port: {
+      ready(options) {
+        // In first-frame mode the scene's first frame completes the launch.
+        if (mode !== 'manual' || done) return;
+        if (options?.after === 'playback' && !playing) afterPlayback = true;
+        else complete();
+      },
+      dialog(phase) {
+        if (phase !== 'start' && phase !== 'end')
+          return misuse(`dialog(${String(phase)}): the phase is start or end`);
+        if (done)
+          return misuse(
+            `dialog('${phase}') after the launch completed: dialog beacons mark a dialog before home` +
+              (mode === 'manual'
+                ? ''
+                : "; the first frame completed it (rokuHost({ launch: 'manual' }) lets the app complete it)"),
+          );
+        if ((phase === 'start') === dialogOpen)
+          return misuse(
+            phase === 'start'
+              ? "dialog('start') while a dialog is open"
+              : "dialog('end') with no dialog open",
+          );
+        dialogOpen = phase === 'start';
+        signal(dialogOpen ? 'AppDialogInitiate' : 'AppDialogComplete');
+      },
+    },
+    firstFrame() {
+      if (mode === 'first-frame') complete();
+    },
+    complete,
+  };
 }
 
 /** What `deviceInfo()` returns on Roku: the port's fields and the video mode. */
@@ -455,6 +568,7 @@ export function rokuServices(
   namespace: string,
   keys: RokuKeySource,
   media: RokuMediaQuery = createRokuMediaQuery(),
+  launch: RokuLaunch = createRokuLaunch(),
 ): ProviderMap {
   const linkListeners = new Set<(link: string) => void>();
   const emitLink = (params: Params | undefined) => {
@@ -601,6 +715,8 @@ export function rokuServices(
     mediaCapabilities: () => ({
       get: () => media.answers().then(rokuMediaCapabilities),
     }),
+    // The certification beacons: the launch's end and dialogs before it.
+    launch: launch.port,
   };
   // `mediaSession` is a port `src/sdk/media.ts` also declares. It is added
   // here rather than in the literal because this host build must not pull that
