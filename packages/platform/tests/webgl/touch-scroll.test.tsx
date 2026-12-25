@@ -68,7 +68,9 @@ function pointerAt(surface: HTMLElement) {
   });
 }
 
-test('a mouse drag flings a Row, snaps it and stops', async () => {
+// Changed in scroll-u03: this drag was a mouse's; a mouse no longer drags
+// content (the last test), so the fling is a finger's.
+test('a touch drag flings a Row, snaps it and stops', async () => {
   const { surface, row, stop } = mount();
   try {
     const renderer = getRenderer();
@@ -94,7 +96,7 @@ test('a mouse drag flings a Row, snaps it and stops', async () => {
       const event = new PointerEvent(type, {
         ...point,
         pointerId: 1,
-        pointerType: 'mouse',
+        pointerType: 'touch',
         button: 0,
         buttons: type === 'pointerup' ? 0 : 1,
         bubbles: true,
@@ -152,6 +154,55 @@ test('a mouse drag flings a Row, snaps it and stops', async () => {
     } finally {
       raf.mockRestore();
     }
+  } finally {
+    stop();
+  }
+});
+
+test('a mouse drag leaves the Row where it is: desktop content does not drag-scroll', async () => {
+  const { surface, row, stop } = mount();
+  try {
+    const renderer = getRenderer();
+    if (!(renderer instanceof RendererMain)) throw new Error('Expected WebGL');
+    let idle = false;
+    renderer.on('idle', () => {
+      idle = true;
+    });
+    await vi.waitFor(() => expect(idle).toBe(true), { timeout: 5_000 });
+    const at = pointerAt(surface);
+    let sampleTime = performance.now();
+    const send = (type: string, x: number, y: number) => {
+      const event = new PointerEvent(type, {
+        ...at(x, y),
+        pointerId: 1,
+        pointerType: 'mouse',
+        button: 0,
+        buttons: type === 'pointerup' ? 0 : 1,
+        bubbles: true,
+        cancelable: true,
+      });
+      Object.defineProperty(event, 'timeStamp', { value: sampleTime });
+      surface.dispatchEvent(event);
+    };
+    send('pointerdown', 500, 100);
+    for (let x = 470; x >= 110; x -= 30) {
+      sampleTime += 16;
+      send('pointermove', x, 100);
+    }
+    sampleTime += 16;
+    send('pointerup', 100, 100);
+    expect(row.x || 0).toBe(0);
+    // The wheel scrolls it instead, by the delta on its axis.
+    const point = at(300, 100);
+    surface.dispatchEvent(
+      new WheelEvent('wheel', {
+        ...point,
+        deltaX: 120,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(row.x).toBe(-120);
   } finally {
     stop();
   }

@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1339 cells: 103 features on 13 targets.
+1352 cells: 104 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
 | tested      | 228   |
-| device      | 28    |
+| device      | 29    |
 | preview     | 576   |
 | in progress | 12    |
-| no          | 495   |
+| no          | 507   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 42     | 0      | 36      | 0           | 25  |
-| `tizen`           | 5      | 0      | 63      | 0           | 35  |
-| `webos`           | 6      | 0      | 63      | 0           | 34  |
-| `vizio`           | 5      | 0      | 62      | 0           | 36  |
-| `ps4`             | 6      | 0      | 62      | 0           | 35  |
-| `roku`            | 7      | 17     | 22      | 0           | 57  |
-| `android`         | 44     | 6      | 33      | 0           | 20  |
-| `android-tv`      | 27     | 5      | 34      | 0           | 37  |
-| `ios`             | 31     | 0      | 41      | 0           | 31  |
-| `apple-tv`        | 19     | 0      | 33      | 0           | 51  |
-| `desktop-linux`   | 36     | 0      | 22      | 4           | 41  |
-| `desktop-windows` | 0      | 0      | 53      | 4           | 46  |
-| `desktop-macos`   | 0      | 0      | 52      | 4           | 47  |
+| `web`             | 42     | 0      | 36      | 0           | 26  |
+| `tizen`           | 5      | 0      | 63      | 0           | 36  |
+| `webos`           | 6      | 0      | 63      | 0           | 35  |
+| `vizio`           | 5      | 0      | 62      | 0           | 37  |
+| `ps4`             | 6      | 0      | 62      | 0           | 36  |
+| `roku`            | 7      | 18     | 22      | 0           | 57  |
+| `android`         | 44     | 6      | 33      | 0           | 21  |
+| `android-tv`      | 27     | 5      | 34      | 0           | 38  |
+| `ios`             | 31     | 0      | 41      | 0           | 32  |
+| `apple-tv`        | 19     | 0      | 33      | 0           | 52  |
+| `desktop-linux`   | 36     | 0      | 22      | 4           | 42  |
+| `desktop-windows` | 0      | 0      | 53      | 4           | 47  |
+| `desktop-macos`   | 0      | 0      | 52      | 4           | 48  |
 
 ## Rendering backends
 
@@ -111,7 +111,7 @@ Notes:
 - Touch scrolling (`scroll="touch"` on Row and Column), tizen, webos, vizio, roku, android-tv, apple-tv: Touch scrolling is opt-in for pointer-touch hosts; televisions keep the focus-driven scroll modes, even when the browser reports a mouse (webOS).
 - Touch scrolling (`scroll="touch"` on Row and Column), ps4: The PS4 host feeds the same scene pointer and mouse events; no test drives the rail through `ps4Host`.
 - Touch scrolling (`scroll="touch"` on Row and Column), android, ios: Same engine through `hosts/nativescript/touch.mjs`; not yet driven on an emulator.
-- Touch scrolling (`scroll="touch"` on Row and Column), desktop-linux, desktop-windows, desktop-macos: Mouse and touch drag work through `webHost`; desktop wheel and keyboard scrolling keep their native semantics.
+- Touch scrolling (`scroll="touch"` on Row and Column), desktop-linux, desktop-windows, desktop-macos: Touch drags work through `webHost`; a mouse does not drag content, and the wheel scrolls it along its axis and passes on at its edge.
 - Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips), tizen, vizio, roku, android-tv, apple-tv: No hover or secondary click on these hosts (a TV pointer remote clicks, it does not hover); the added handlers are opt-in and change none of their focus behaviour.
 - Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips), webos: LG's Magic Remote hovers: what the pointer is over takes the hover state and focus, as LG's pointer mode does; when the cursor hides the hover goes and the focus stays for the 5-way keys (`tests/webgl/tv-host.test.tsx`, test.yml: browser, in desktop browsers; no LG TV run). No secondary click.
 - Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips), desktop-linux: The desktop host feeds the same sink; secondary clicks arrive as button 2 and the wheel in layout pixels. The cursor follows `cursorStyle` through the runtime's system cursors (`packages/host-desktop/tests/window/run.mjs`, desktop-runtime.yml: linux: text, pointer and default as the pointer crosses a text node, a button and empty space; SDL called only on a change and never in a settled scene), and hover is checked by `packages/host-desktop/tests/host/run.mjs`. No desktop-runtime test drives a context menu or a tooltip.
@@ -195,6 +195,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlaye
 | `locale` (`src/sdk/i18n.ts`)                       | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `colorScheme` (`src/sdk/theme.tsx`)                | tested  | preview | preview | preview | preview | no      | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `keyEvents` (`src/sdk/shortcuts.ts`)               | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
+| `launch` (`src/sdk/launch.ts`)                     | no      | no      | no      | no      | no      | device  | no      | no         | no      | no       | no            | no              | no            |
 | `audio` (`src/sdk/audio.ts`)                       | preview | preview | preview | preview | preview | no      | tested  | tested     | no      | no       | no            | no              | no            |
 | `mediaSession` (`src/sdk/media.ts`)                | preview | preview | preview | preview | preview | preview | tested  | tested     | tested  | tested   | no            | no              | no            |
 | `fullscreen` (`src/sdk/media.ts`)                  | preview | preview | preview | preview | preview | no      | tested  | no         | no      | no       | no            | no              | no            |
@@ -277,6 +278,8 @@ Notes:
 - `colorScheme` (`src/sdk/theme.tsx`), apple-tv: The service answers. A simulator appearance change was not reported, so live updates stay unverified on tvOS.
 - `colorScheme` (`src/sdk/theme.tsx`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `keyEvents` (`src/sdk/shortcuts.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
+- `launch` (`src/sdk/launch.ts`), roku: The certification beacons: `AppLaunchComplete` once the scene has written the app's first render, or with `rokuHost({ launch: 'manual' })` on the app's `launchReady()` (or on the video's first `playing` state with `after: 'playback'`), and `AppDialogInitiate`/`AppDialogComplete` for `launchDialog()`. The firmware times the beacon to the scene's next render pass, so a screen that does not change as playback starts leaves it pending. Also tested on fakes: `tests/host-roku/launch.test.ts`, `tests/host/roku-launch-anchor.test.tsx` and `tests/host/roku-launch-scene.test.tsx` (the real SceneGraph backend: a looping spinner does not hold the default beacon).
+- `launch` (`src/sdk/launch.ts`), android, android-tv: Not provided yet: `Activity.reportFullyDrawn()` would back `ready()`.
 - `audio` (`src/sdk/audio.ts`), web: No automated test: it plays sound.
 - `mediaSession` (`src/sdk/media.ts`), web: No automated test: it changes the system media controls.
 - `mediaSession` (`src/sdk/media.ts`), roku: `rokuServices` installs it (`packages/platform/hosts/roku/services.ts`); no device run has checked it.
@@ -454,7 +457,7 @@ Notes:
 - Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; the viewport row compares per-edge bar, cutout and keyboard insets with the window manager and checks SafeArea in screenshots across rotations and navigation modes). Additional runs: docs/evidence/2026-12-03-android-viewport-phone.md (API 36) and docs/evidence/2026-12-03-android-viewport-phone-api29.md (API 29).
 - Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), android-tv: packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks viewport on an API 36 TV emulator)
 - Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the services probe fails unless the 1920x1080 scene reports a safe area on every edge in a tvOS simulator)
-- Touch scrolling (`scroll="touch"` on Row and Column), web: packages/platform/tests/webgl/touch-scroll.test.tsx (test.yml: browser; pointer events drag a Row, it flings, snaps and stops; the suite runs in the Chromium, Firefox and WebKit browser projects)
+- Touch scrolling (`scroll="touch"` on Row and Column), web: packages/platform/tests/webgl/touch-scroll.test.tsx (test.yml: browser; touch pointer events drag a Row, it flings, snaps and stops, and a mouse drag leaves it while the wheel scrolls it; the suite runs in the Chromium, Firefox and WebKit browser projects)
 - Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips), web: apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; in Chromium and WebKit a real mouse hovers a control, right-clicks a menu and drives it with ArrowDown and Enter, Escape closes it, the wheel scrolls the virtual list, a drag selects and copies a paragraph, and the scene stays idle for 2 s afterwards) with packages/platform/tests/scene-pointer.test.tsx (test.yml: unit; enter/leave fire once per crossing, the cursor follows `cursorStyle`, a secondary click reaches the nearest `onPointerContext` and is not a click, a disabled control stops it, and Escape cancels a drag; with contract-row-column.test.tsx, contract-tooltip.test.ts and contract-scroll-gestures.test.ts for wheel/page steps, tooltip delay and delta normalisation)
 - Screen history with keyed focus restore (`createScreenHistory`), web: packages/platform/tests/webgl/screen-history.test.tsx (test.yml: browser; a keyed card opens a detail route, the data is reordered in `restore`, and hardware Back focuses the same card in Chromium, Firefox and WebKit)
 - Screen history with keyed focus restore (`createScreenHistory`), desktop-linux: packages/host-desktop/tests/window/run.mjs (desktop-runtime.yml: linux; the host supplies a memory history and the Back dispatcher; a keyed card opens a detail screen, `restore` reorders the cards, and the mouse's back button and Alt+Left go Back and focus the same card; Escape and a plain Left do not go Back)
@@ -652,6 +655,7 @@ Notes:
 - `memory` (`src/sdk/device.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; lowMemory and levels; HOST RESULT passed=48 failed=0)
 - `locale` (`src/sdk/i18n.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a BCP 47 tag from the device; HOST RESULT passed=48 failed=0)
 - `keyEvents` (`src/sdk/shortcuts.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; the keyEvents service raises ArrowRight on keyup; HOST RESULT passed=48 failed=0)
+- `launch` (`src/sdk/launch.ts`), roku: docs/evidence/2026-12-24-roku-launch-beacons.md (TCL 50S435, Roku OS 16.1.4; manual mode timed after the app's content, Duration 3709 ms; AppDialogInitiate and AppDialogComplete before AppLaunchComplete, which carried DialogTime 933 ms; a deep link signalled on the first playing state, not on buffering; the default mode, Duration 2544 ms)
 - `mediaCapabilities` (`src/sdk/drm.ts`), roku: docs/evidence/2026-12-24-roku-host-capabilities.md (TCL 50S435, Roku OS 16.1.4; PlayReady, Widevine, HEVC, VP9, AC-3, E-AC-3 and HDR as roDeviceInfo reports them, no FairPlay, answered in 25 ms)
 - Background audio through the player (`setBackgroundAudio`), android: docs/evidence/2026-12-03-android-video-background-phone.md (API 36 phone emulator; position advances after Home, Media3 provides the foreground service and now-playing metadata, and Home pauses playback when background audio is off)
 - Playback adapter (`packages/video`), roku: docs/evidence/2026-12-24-roku-video.md (TCL 50S435, Roku OS 16.1.4; VIDEO RESULT passed=19 failed=0 -- createRokuPlayer on the host's bridge: a paused open is muted and hidden until ready and never reports playing, play and pause through the media session, the end and a restart from 0, a 404 as not-found with status and errorInfo, five loads in a second ending on the last, caption and audio track selection on HLS, dispose with no timer left and nothing drawn while paused)
