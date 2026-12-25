@@ -16,7 +16,7 @@ import {
   legacyFloor,
 } from '../../../cli/vite-config.mjs';
 import { checkTizenConfig, checkWebosAppInfo } from '../tv-manifest-check.mjs';
-import { config, machine } from './helpers.mjs';
+import { aresBin, aresInstalled, config, machine } from './helpers.mjs';
 
 const livingRoom = { id: 'com.example.living_room', name: 'living-room' };
 const attribute = (xml, element, name) =>
@@ -314,6 +314,7 @@ test('package tizen writes config.xml and signs only with a profile', () => {
 
   const signed = packaging({
     config: config({ signing: { tizen: { profile: 'release' } } }),
+    tools: ['corepack', 'tizen'],
   });
   packageTV(signed.m.ctx(), 'tizen', { legacy: true });
   assert.match(
@@ -322,7 +323,7 @@ test('package tizen writes config.xml and signs only with a profile', () => {
   );
   assert.deepEqual(signed.m.calls, [
     [
-      'tizen',
+      '/usr/bin/tizen',
       'package',
       '-t',
       'wgt',
@@ -358,22 +359,26 @@ test('the package takes the floor of the build it packs: minVersion, --backend, 
     tizen.written.get('/app/targets/tizen/dist-legacy/config.xml'),
     /required_version="3\.0"/,
   );
-  const webos = packaging({ config: config({ webos: { minVersion: '3' } }) });
+  const webos = packaging({
+    config: config({ webos: { minVersion: '3' } }),
+    texts: aresInstalled,
+  });
   packageTV(webos.m.ctx(), 'webos');
   assert.match(webos.m.out[0], /dist-package\. The bundle needs Chromium 38 /);
 });
 
 test('package webos writes appinfo.json and runs ares-package without minifying', () => {
-  const { m, written } = packaging();
+  const { m, written } = packaging({ texts: aresInstalled });
   packageTV(m.ctx(), 'webos');
   const info = JSON.parse(written.get('/app/targets/webos/dist/appinfo.json'));
   assert.deepEqual(checkWebosAppInfo(info), []);
   assert.equal(info.id, 'com.example.demo');
-  // Corepack runs pnpm's ares-package (through its JS entry on Windows).
+  // This Node runs the script of LG's CLI in targets/webos: no wrapper, on
+  // any system.
   assert.equal(m.calls.length, 1);
-  const [call] = m.calls;
-  assert.deepEqual(call.slice(call.indexOf('ares-package')), [
-    'ares-package',
+  assert.deepEqual(m.calls[0], [
+    process.execPath,
+    aresBin('ares-package'),
     '--no-minify',
     '/app/targets/webos/dist',
     '--outdir',
@@ -386,24 +391,46 @@ test('package webos writes appinfo.json and runs ares-package without minifying'
 });
 
 test('a failing vendor tool is one line that names it', () => {
-  const failing = packaging({ exec: () => ({ status: 3 }) });
+  const failing = packaging({
+    texts: aresInstalled,
+    exec: () => ({ status: 3 }),
+  });
   assert.throws(
     () => packageTV(failing.m.ctx(), 'webos', { legacy: true }),
     /^Error: ares-package failed with exit code 3$/,
   );
-  const missing = packaging({
-    config: config({ signing: { tizen: { profile: 'release' } } }),
-    exec: () => ({ status: null, stderr: 'spawnSync tizen ENOENT' }),
+  const signing = config({ signing: { tizen: { profile: 'release' } } });
+  const unstartable = packaging({
+    config: signing,
+    tools: ['corepack', 'tizen'],
+    exec: () => ({ status: null, stderr: 'spawnSync /usr/bin/tizen EACCES' }),
   });
   assert.throws(
-    () => packageTV(missing.m.ctx(), 'tizen'),
+    () => packageTV(unstartable.m.ctx(), 'tizen'),
     (error) => {
       assert.equal(
         error.message,
-        'tizen package could not start: spawnSync tizen ENOENT',
+        'tizen package could not start (spawnSync /usr/bin/tizen EACCES). Run `solid-platform doctor tizen`.',
       );
       assert.doesNotMatch(error.message, /release/);
       return true;
     },
   );
+  // Ended by a signal: said so, not "could not start".
+  const killed = packaging({
+    config: signing,
+    tools: ['corepack', 'tizen'],
+    exec: () => ({ status: null, signal: 'SIGKILL' }),
+  });
+  assert.throws(
+    () => packageTV(killed.m.ctx(), 'tizen'),
+    /^Error: tizen package was stopped \(SIGKILL\)\.$/,
+  );
+  // Not installed: where to get it, before anything runs.
+  const absent = packaging({ config: signing });
+  assert.throws(
+    () => packageTV(absent.m.ctx(), 'tizen'),
+    /^Error: Tizen Studio's tizen was not found\. .*TIZEN_STUDIO_HOME/,
+  );
+  assert.deepEqual(absent.m.calls, []);
 });

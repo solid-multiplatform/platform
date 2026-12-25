@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Run a TV web app built for the oldest Chromium the CLI targets.
 # chromium38.sh <dir> [--webgl] [--font <family>]: see legacy-tv-smoke.mjs.
+# chromium38.sh --inspector [--client <file>]: the web-inspector client of
+# `logs` and `screenshot` on its protocol 1.1 instead; see
+# tv-inspector-smoke.mjs.
 set -euo pipefail
-dist=${1:?expected a legacy TV build}
+dist=${1:?expected a legacy TV build or --inspector}
 root=${RUNNER_TEMP:-/tmp}/solid-tv-chromium-290033
 mkdir -p "$root/compat"
 fetch() {
@@ -29,4 +32,8 @@ for lib in "$root"/*.deb; do
 done
 export LD_LIBRARY_PATH="$root/compat/usr/lib/x86_64-linux-gnu:$root/compat/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 [[ "$("$root/chrome-linux/chrome" --version)" == 'Chromium 38.0.2125.0 '* ]]
-xvfb-run -a node "$(dirname "$0")/legacy-tv-smoke.mjs" "$root/chrome-linux/chrome" "$dist" "${@:2}"
+if [[ $dist == --inspector ]]; then
+  xvfb-run -a node "$(dirname "$0")/tv-inspector-smoke.mjs" "$root/chrome-linux/chrome" "${@:2}"
+else
+  xvfb-run -a node "$(dirname "$0")/legacy-tv-smoke.mjs" "$root/chrome-linux/chrome" "$dist" "${@:2}"
+fi

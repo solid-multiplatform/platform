@@ -11,8 +11,9 @@ Target name: `web`.
 ## Build and run
 
 ```sh
-corepack pnpm dev web      # Vite dev server
-corepack pnpm build web    # targets/web/dist
+corepack pnpm dev web                  # Vite dev server; --host serves it to the network
+corepack pnpm build web                # targets/web/dist
+corepack pnpm platform run web --host  # build, then serve dist to the network
 ```
 
 The build needs the define `SOLIDTV_DOM_RENDERING: false` and Solid in universal mode with `moduleName: '@solid-multiplatform/platform'`. The Vite config each build writes, `targets/web/work/vite.config.mjs`, sets both. `SOLIDTV_DOM_RENDERING` is a legacy name and will be renamed before 1.0.

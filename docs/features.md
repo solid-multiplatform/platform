@@ -18,17 +18,17 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | ----------- | ----- |
 | tested      | 228   |
 | device      | 30    |
-| preview     | 577   |
+| preview     | 575   |
 | in progress | 12    |
-| no          | 505   |
+| no          | 507   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
 | `web`             | 42     | 0      | 36      | 0           | 26  |
 | `tizen`           | 5      | 0      | 63      | 0           | 36  |
 | `webos`           | 6      | 0      | 63      | 0           | 35  |
-| `vizio`           | 5      | 0      | 62      | 0           | 37  |
-| `ps4`             | 6      | 0      | 62      | 0           | 36  |
+| `vizio`           | 5      | 0      | 61      | 0           | 38  |
+| `ps4`             | 6      | 0      | 61      | 0           | 37  |
 | `roku`            | 7      | 19     | 21      | 0           | 57  |
 | `android`         | 44     | 6      | 34      | 0           | 20  |
 | `android-tv`      | 27     | 5      | 35      | 0           | 37  |
@@ -377,7 +377,7 @@ A command is `tested` for a target when a CI job runs it for that target and che
 | `solid-platform dev <web\|desktop\|android\|ios>`         | preview | no      | no      | no      | no      | no      | device  | no         | preview | no       | preview       | preview         | preview       |
 | `solid-platform doctor [target]`                          | tested  | tested  | tested  | tested  | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | `solid-platform run <target>`                             | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
-| `solid-platform devices`                                  | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
+| `solid-platform devices`                                  | preview | preview | preview | no      | no      | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | `solid-platform plugin new`                               | tested  | tested  | tested  | tested  | preview | tested  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `solid-platform check [target]`                           | tested  | tested  | tested  | tested  | preview | tested  | preview | preview    | preview | preview  | tested        | preview         | preview       |
 | `solid-platform explain <target> <module>`                | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
@@ -392,8 +392,10 @@ Notes:
 - `solid-platform dev <web|desktop|android|ios>`, web: Implemented for web; no test runs the dev server.
 - `solid-platform dev <web|desktop|android|ios>`, ios: NativeScript run with source watching and target variants; simulator reload check awaits its first CI pass.
 - `solid-platform dev <web|desktop|android|ios>`, desktop-linux, desktop-windows, desktop-macos: Builds and starts the app in the Rust + Hermes runtime; no automated test covers the dev window.
-- `solid-platform run <target>`, web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: Device commands ran against faked tools only; no test installs and launches an app with `run`.
-- `solid-platform devices`, web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: Device commands ran against faked tools only; no test lists a real device with this command.
+- `solid-platform run <target>`, web, tizen, webos, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: Device commands ran against faked tools only; no test installs and launches an app with `run`.
+- `solid-platform run <target>`, vizio, ps4: Builds and serves `dist`; `--host` serves it on every network and prints a URL per address (`tests/cli/unit/device-commands.test.mjs` runs the real CLI). No Vizio TV or PS4 has opened it.
+- `solid-platform devices`, web, tizen, webos, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: Device commands ran against faked tools only; no test lists a real device with this command.
+- `solid-platform devices`, vizio, ps4: No device tool the CLI drives: `devices`, `logs` and `screenshot` exit 2. `run --host` serves the build for the device to open.
 - `solid-platform explain <target> <module>`, web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: The resolver has a unit test (tests/cli/variants.test.mjs); the command is not run for a target in CI.
 - `solid-platform package desktop`, desktop-linux, desktop-windows, desktop-macos: The `solid-platform` command is not run in CI; the host's `packageDesktop` is exercised by `packages/host-desktop/tests/package/run.mjs`, and the `Desktop packages` workflow runs only when started by hand.
 - `solid-platform certify roku <metrics.json>`, roku: Collecting the metrics from a device is not automated. The launch and key-response budgets are Roku figures; the scene-switch and package budgets are internal targets (`src/sdk/certification.ts`).

@@ -53,11 +53,14 @@ try {
   await page.waitForSelector('canvas');
   // The starter's layout: a title, a counter button, then one button per
   // plugin, down the left edge. The plugin's button is the lowest band of
-  // drawn pixels in a screenshot's column 40 scene units in: found, not
-  // assumed, so the check follows the theme's sizes. Its centre is returned
-  // in scene units: page pixels on the web, stage units on a TV, whose
-  // canvas is the 1920x1080 stage. The scene is ready once three bands
-  // (title, counter, plugin) hold still between two screenshots.
+  // drawn pixels in a screenshot's column a little inside the content's left
+  // edge (24 on the web, the 96 overscan floor on a TV; see
+  // docs/essentials/system-bars.md): found, not assumed, so the check follows
+  // the theme's sizes. The first of a few such columns that crosses the
+  // title's glyphs counts. Its centre is returned in scene units: page pixels
+  // on the web, stage units on a TV, whose canvas is the 1920x1080 stage. The
+  // scene is ready once three bands (title, counter, plugin) hold still
+  // between two screenshots.
   // legacy-tv-smoke.mjs finds it the same way in Chromium 38.
   const tv = process.argv.includes('--tv');
   const findPluginButton = async () => {
@@ -81,25 +84,34 @@ try {
           context.drawImage(image, 0, 0);
           // Screenshot pixels per page pixel.
           const ratio = image.width / innerWidth;
-          const x = Math.round((rect.left + 40 / unit) * ratio);
           const top = Math.ceil(rect.top * ratio);
           const height = Math.floor(rect.height * ratio);
-          // The scene's background is its top row's colour.
-          const column = context.getImageData(x, top, 1, height).data;
-          const differs = (y) =>
-            [0, 1, 2].some(
-              (c) => Math.abs(column[y * 4 + c] - column[c]) > 12,
-            );
-          const bands = [];
-          for (let y = 0, start = -1; y <= height; y++)
-            if (y < height && differs(y)) start = start < 0 ? y : start;
-            else if (start >= 0) [bands[bands.length], start] = [[start, y], -1];
-          const last = bands.at(-1);
-          return {
-            bands: bands.length,
-            x: (x / ratio - rect.left) * unit,
-            y: last && ((top + (last[0] + last[1]) / 2) / ratio - rect.top) * unit,
+          const probe = (offset) => {
+            const x = Math.round((rect.left + offset / unit) * ratio);
+            // The scene's background is its top row's colour.
+            const column = context.getImageData(x, top, 1, height).data;
+            const differs = (y) =>
+              [0, 1, 2].some(
+                (c) => Math.abs(column[y * 4 + c] - column[c]) > 12,
+              );
+            const bands = [];
+            for (let y = 0, start = -1; y <= height; y++)
+              if (y < height && differs(y)) start = start < 0 ? y : start;
+              else if (start >= 0) [bands[bands.length], start] = [[start, y], -1];
+            const last = bands.at(-1);
+            return {
+              bands: bands.length,
+              x: (x / ratio - rect.left) * unit,
+              y: last && ((top + (last[0] + last[1]) / 2) / ratio - rect.top) * unit,
+            };
           };
+          const edge = tv ? 96 : 24;
+          let found;
+          for (const inside of [16, 24, 32, 40, 8]) {
+            found = probe(edge + inside);
+            if (found.bands >= 3) break;
+          }
+          return found;
         },
         { png, tv },
       );

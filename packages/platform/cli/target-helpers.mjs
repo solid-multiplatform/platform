@@ -71,6 +71,7 @@ export function buildTarget(ctx, target, options = {}) {
   if (options.legacy) given.legacy = true;
   if (options.backend) given.backend = options.backend;
   if (options.device !== undefined) given.device = options.device;
+  if (options.host !== undefined) given.host = options.host;
   const session = pipeline(ctx.root, target, given);
   if (session instanceof Promise) return session;
 }

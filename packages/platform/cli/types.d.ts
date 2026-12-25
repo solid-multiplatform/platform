@@ -3,10 +3,13 @@ import type { ResolvedConfig, TargetName } from './config.d.ts';
 export type { ResolvedConfig, TargetName };
 
 export interface ExecResult {
-  /** The exit code, or null when the tool could not be started. */
+  /** The exit code, or null when the tool could not be started or a signal ended it. */
   status: number | null;
   stdout: string | Uint8Array;
+  /** What the tool wrote, or why it could not be started. */
   stderr: string | Uint8Array;
+  /** The signal that ended the tool. */
+  signal?: string;
 }
 
 export interface ExecOptions {
@@ -15,6 +18,27 @@ export interface ExecOptions {
   stdio?: 'pipe' | 'inherit';
   /** Return stdout as bytes, for screenshots. */
   binary?: boolean;
+  /**
+   * Set by the context, not by callers: the arguments are one command line
+   * already quoted for cmd.exe (a `.cmd` or `.bat` tool on Windows).
+   */
+  verbatim?: boolean;
+}
+
+export interface SpawnOptions {
+  cwd?: string;
+  /** Called with each line the tool prints, on stdout or stderr. */
+  onLine?(line: string): void;
+  /** As in `ExecOptions`. */
+  verbatim?: boolean;
+}
+
+/** A tool that keeps running: a tunnel to a TV. */
+export interface RunningTool {
+  /** Settles when the tool has ended: its exit code, or null and why (it could not start, or the signal that ended it). */
+  exited: Promise<{ status: number | null; reason?: string }>;
+  /** Ends the tool. Does nothing once it has ended. */
+  stop(): void;
 }
 
 /** Everything a target may use to look at or change the machine. Tests replace all of it. */
@@ -28,9 +52,19 @@ export interface TargetContext {
   platform: string;
   arch: string;
   nodeVersion: string;
+  /**
+   * Runs a tool to its end. On Windows a `.cmd` or `.bat` tool runs through
+   * cmd.exe with its arguments quoted, and npm and Corepack through their
+   * JavaScript entries. A test's `exec` replaces only the start of the
+   * process and receives that command line.
+   */
   exec(bin: string, args: string[], options?: ExecOptions): ExecResult;
+  /** Starts a tool that keeps running, as `exec` starts one. */
+  spawn(bin: string, args: string[], options?: SpawnOptions): RunningTool;
   /** The full path of a tool on PATH, or null. */
   which(bin: string): string | null;
+  /** This machine's IPv4 addresses on its networks, loopback excluded: where a TV reaches a server. */
+  networkAddresses(): string[];
   exists(file: string): boolean;
   /** Names in a directory; empty when it does not exist. */
   readdir(dir: string): string[];
@@ -50,6 +84,41 @@ export interface TargetContext {
   ) => void | Promise<void>;
   /** Test seam for `cli/roku-device.mjs`. */
   rokuDevice?: RokuDeviceModule;
+  /** Test seam for `cli/tv-inspector.mjs`. */
+  tvInspector?: TVInspectorModule;
+}
+
+/** The client of a TV's web inspector (the Chrome DevTools protocol). */
+export interface TVInspectorModule {
+  /**
+   * Prints the console of the app's page at `origin` (`http://host:port`)
+   * until `signal` aborts or the page closes. Resolves with why it stopped;
+   * an abort while the page is still being reached is `stopped` too.
+   */
+  logs(
+    origin: string,
+    options: TVInspectorPage & {
+      out(line: string): void;
+      signal: AbortSignal;
+    },
+  ): Promise<'stopped' | 'closed'>;
+  /** A PNG of the app's page at `origin`. An abort of `signal` ends every step. */
+  screenshot(
+    origin: string,
+    options: TVInspectorPage & { signal: AbortSignal },
+  ): Promise<Uint8Array>;
+}
+
+/** Which page of an inspector is the app's. */
+export interface TVInspectorPage {
+  /** The page whose address contains this id is the app's. */
+  appId: string;
+  /**
+   * The inspector serves this app only (Tizen's debug mode): its one page
+   * is the app's whatever its address. Otherwise (webOS) another app's page
+   * is never read.
+   */
+  appOnly: boolean;
 }
 
 export interface RokuDeviceModule {
@@ -95,6 +164,8 @@ export interface BuildOptions {
   legacy?: boolean;
   /** What draws a browser TV or PS4 build. Default `webgl`. */
   backend?: 'webgl' | 'canvas';
+  /** `dev web`: the address the dev server listens on. */
+  host?: string;
 }
 
 export interface RunOptions {
@@ -102,8 +173,13 @@ export interface RunOptions {
   device?: string;
   /** Use what the last build produced. */
   build?: boolean;
-  /** web: the port to serve on; 0 picks a free one. */
+  /** web, vizio and ps4: the port to serve on; 0 picks a free one. */
   port?: number;
+  /** web, vizio and ps4: the address to serve on. Default 127.0.0.1; `0.0.0.0` is every network. */
+  host?: string;
+  /** A browser TV's or the PS4's build, as `build` takes them. */
+  legacy?: boolean;
+  backend?: 'webgl' | 'canvas';
 }
 
 export interface LogOptions {
@@ -122,6 +198,8 @@ export interface TargetDefinition {
   name: TargetName;
   /** Targets in one family share a toolchain. */
   family: 'web' | 'browser-tv' | 'roku' | 'android' | 'apple' | 'desktop';
+  /** Targets that list the same devices (Android and Android TV); default `family`. */
+  deviceGroup?: string;
   /** One line for `solid-platform --help`. */
   summary: string;
   doctor(ctx: TargetContext): Check[] | Promise<Check[]>;

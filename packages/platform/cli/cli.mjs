@@ -7,11 +7,12 @@ import { CliError, createContext } from './context.mjs';
 import { configFiles } from './config.mjs';
 import { findTarget, targetNames, targets } from './targets/index.mjs';
 import { devTargets } from './build.mjs';
+import { servedTargets } from './families/browser.mjs';
 
 /** @typedef {import('./types.d.ts').TargetContext} TargetContext */
 /** @typedef {import('./types.d.ts').TargetDefinition} TargetDefinition */
 /** @typedef {'build' | 'run' | 'package' | 'devices' | 'logs' | 'screenshot'} Verb */
-/** @typedef {{ legacy?: boolean, backend?: string, help?: boolean, targets?: string, 'android-kind'?: string, device?: string, port?: string, 'no-build'?: boolean, timeout?: string }} Flags */
+/** @typedef {{ legacy?: boolean, backend?: string, help?: boolean, targets?: string, 'android-kind'?: string, device?: string, port?: string, host?: string, 'no-build'?: boolean, timeout?: string }} Flags */
 /** @typedef {{ usage: string, summary: string, run(args: string[], flags: Flags, ctx: TargetContext): unknown }} Command */
 
 const options = /** @type {const} */ ({
@@ -22,6 +23,8 @@ const options = /** @type {const} */ ({
   'android-kind': { type: 'string' },
   device: { type: 'string' },
   port: { type: 'string' },
+  // `--host` alone is every network; `--host=<address>` one address.
+  host: { type: 'string' },
   'no-build': { type: 'boolean' },
   timeout: { type: 'string' },
 });
@@ -81,12 +84,48 @@ function buildFlags(flags) {
   };
 }
 
+/** @param {TargetDefinition} target @param {Flags} flags */
+function browserBuildOnly(target, flags) {
+  const options = buildFlags(flags);
+  if (
+    (options.legacy || options.backend) &&
+    target.family !== 'web' &&
+    target.family !== 'browser-tv'
+  )
+    throw new CliError(
+      `--legacy and --backend choose a browser build; run ${target.name} takes neither`,
+    );
+  return options;
+}
+
+/** `--host` and `--host=<address>`; undefined without the flag. @param {Flags} flags */
+function host(flags) {
+  if (flags.host === '')
+    throw new CliError(
+      '--host expects an address, or no value for every network',
+    );
+  return flags.host;
+}
+
 /** @param {string | undefined} value @param {string} flag */
 function integer(value, flag) {
   if (value === undefined) return undefined;
   if (!/^\d+$/.test(value))
     throw new CliError(`--${flag} expects a whole number`);
   return Number(value);
+}
+
+/**
+ * The targets of the app in this directory, or every target outside an app.
+ * @param {TargetContext} ctx
+ * @returns {readonly string[]}
+ */
+function projectTargets(ctx) {
+  return [...configFiles, 'solid-platform.json'].some((file) =>
+    ctx.exists(path.join(ctx.root, file)),
+  )
+    ? ctx.config.targets
+    : targetNames;
 }
 
 /**
@@ -102,13 +141,7 @@ export async function doctor(ctx, requested) {
         `Unknown target: ${name}. Targets: ${targetNames.join(', ')}`,
       );
   const explicit = requested.length > 0;
-  const names = explicit
-    ? [...new Set(requested)]
-    : [...configFiles, 'solid-platform.json'].some((file) =>
-          ctx.exists(path.join(ctx.root, file)),
-        )
-      ? ctx.config.targets
-      : targetNames;
+  const names = explicit ? [...new Set(requested)] : projectTargets(ctx);
   /** @type {string[]} */
   const blocked = [];
   const shared = new Set();
@@ -161,7 +194,7 @@ const commands = {
   devices: {
     usage: 'devices [target]',
     summary:
-      'List the devices a target can run on: Android devices, emulators and AVDs, the configured Roku, Apple simulators.',
+      "List the devices a target can run on: Android devices, emulators and AVDs, the configured Roku, Apple simulators, Samsung TVs and emulators connected with sdb, the webOS TVs set up in LG's CLI.",
     async run(args, _flags, ctx) {
       arity(args, 0, 1, this);
       if (args.length) {
@@ -169,14 +202,23 @@ const commands = {
         return;
       }
       // Android and Android TV (and the two Apple targets) share devices.
-      const families = new Set();
+      // In an app, only its targets' devices: no line about a TV's tools
+      // the app does not build for.
+      const names = projectTargets(ctx);
+      const groups = new Set();
       for (const target of targets) {
-        if (!target.devices || families.has(target.family)) continue;
-        families.add(target.family);
+        const group = target.deviceGroup ?? target.family;
+        if (
+          !target.devices ||
+          !names.includes(target.name) ||
+          groups.has(group)
+        )
+          continue;
+        groups.add(group);
         try {
           await target.devices(ctx);
         } catch (error) {
-          ctx.err(`${target.family}  ${/** @type {Error} */ (error).message}`);
+          ctx.err(`${group}  ${/** @type {Error} */ (error).message}`);
         }
       }
     },
@@ -196,9 +238,9 @@ const commands = {
     },
   },
   dev: {
-    usage: `dev <${devTargets.join('|')}> [--device <id>]`,
+    usage: `dev <${devTargets.join('|')}> [--device <id>] [--host[=<address>]]`,
     summary:
-      'Reload a web or phone app on source changes, or build and open the desktop app.',
+      'Reload a web or phone app on source changes, or build and open the desktop app. --host serves the web dev server to the network, so a TV or phone can open it.',
     run(args, flags, ctx) {
       arity(args, 1, 1, this);
       const target = resolveTarget(args[0], 'build');
@@ -207,33 +249,51 @@ const commands = {
           `${target.name} has no dev session. Targets with dev: ${devTargets.join(', ')}. Use \`solid-platform build ${target.name}\`.`,
           2,
         );
+      const address = host(flags);
+      if (address !== undefined && target.name !== 'web')
+        throw new CliError(
+          `--host serves the dev server of web; dev ${target.name} takes no --host`,
+        );
       configured(ctx, target);
       return target.build(ctx, {
         ...buildFlags(flags),
         dev: true,
         device: flags.device,
+        ...(address !== undefined && { host: address }),
       });
     },
   },
   run: {
-    usage: 'run <target> [--device <id>] [--no-build] [--port <n>]',
+    usage:
+      'run <target> [--device <id>] [--no-build] [--port <n>] [--host[=<address>]] [--backend webgl|canvas] [--legacy]',
     summary:
-      'Build, then start: web is served on localhost; roku is sideloaded and launched; android and android-tv are installed with adb and started; ios and apple-tv start in a simulator; desktop opens. --device is required when more than one Android device is attached.',
+      "Build, then start: web, vizio and ps4 are served on localhost, or with --host to the network; tizen and webos are packaged, installed with the vendor's CLI and launched; roku is sideloaded and launched; android and android-tv are installed with adb and started; ios and apple-tv start in a simulator; desktop opens. --device is required when more than one device is connected.",
     run(args, flags, ctx) {
       arity(args, 1, 1, this);
       const target = resolveTarget(args[0], 'run');
+      const options = browserBuildOnly(target, flags);
+      const address = host(flags);
+      if (
+        (address !== undefined || flags.port !== undefined) &&
+        !servedTargets.includes(target.name)
+      )
+        throw new CliError(
+          `--host and --port serve the build of ${servedTargets.join(', ')}; run ${target.name} takes neither`,
+        );
       configured(ctx, target);
       return target.run?.(ctx, {
+        ...options,
         device: flags.device,
         build: !flags['no-build'],
         port: integer(flags.port, 'port'),
+        ...(address !== undefined && { host: address }),
       });
     },
   },
   logs: {
     usage: 'logs <target> [--device <id>] [--timeout <seconds>]',
     summary:
-      'Stream logs until interrupted: the Roku developer console, or adb logcat for the running Android app.',
+      "Stream logs until interrupted: the Roku developer console, adb logcat for the running Android app, or the console of the Tizen or webOS app through the TV's web inspector (Tizen restarts the app in debug mode).",
     run(args, flags, ctx) {
       arity(args, 1, 1, this);
       const target = resolveTarget(args[0], 'logs');
@@ -247,7 +307,8 @@ const commands = {
   },
   screenshot: {
     usage: 'screenshot <target> <file> [--device <id>]',
-    summary: 'Save a PNG of what the Roku or Android device shows.',
+    summary:
+      "Save a PNG of what the Roku or Android device shows, or of the Tizen or webOS app's page through the TV's web inspector.",
     run(args, flags, ctx) {
       arity(args, 2, 2, this);
       const target = resolveTarget(args[0], 'screenshot');
@@ -413,7 +474,8 @@ export async function runCli(argv, overrides = {}) {
   const ctx = createContext(overrides);
   try {
     const { values, positionals } = parseArgs({
-      args: argv,
+      // `--host` without a value is every network.
+      args: argv.map((arg) => (arg === '--host' ? '--host=0.0.0.0' : arg)),
       allowPositionals: true,
       options,
     });
