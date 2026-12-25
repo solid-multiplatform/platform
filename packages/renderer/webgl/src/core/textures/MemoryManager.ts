@@ -18,6 +18,31 @@ import {
 export const GRACE_PERIOD = 2000;
 
 /**
+ * The most decoded bytes waiting for upload before the loader starts no
+ * more loads, unless the critical threshold's quarter is lower (the
+ * `textureMemory.decodedBacklogBytes` default).
+ */
+export const DECODED_BACKLOG_BYTES = 32e6;
+
+/**
+ * The decoded backlog cap for `criticalThreshold`: `decodedBacklogBytes`
+ * when above 0, else min(32 MB, a quarter of the threshold), or 32 MB with
+ * the thresholds off (0).
+ */
+export function decodedBacklogLimit(
+  criticalThreshold: number,
+  decodedBacklogBytes: number | undefined,
+): number {
+  if (decodedBacklogBytes !== undefined && decodedBacklogBytes > 0) {
+    return decodedBacklogBytes;
+  }
+  const quarter = criticalThreshold / 4;
+  return criticalThreshold > 0 && quarter < DECODED_BACKLOG_BYTES
+    ? quarter
+    : DECODED_BACKLOG_BYTES;
+}
+
+/**
  * setTimeout's longest delay, 2^31 - 1 ms: it fires a longer one, an
  * infinite one or NaN at once.
  */
@@ -40,6 +65,11 @@ const MAX_TIMEOUT = 0x7fffffff;
  * critical cleanup after an upload and no idle cleanup (an out-of-memory
  * still asks for one critical cleanup, which frees nothing), and
  * `cleanup()` frees only with `full`.
+ *
+ * Decoded images waiting for upload count in `memUsed` (they hold native
+ * memory as large as their texture will), and their total caps the loads
+ * the loader starts (TextureStore.decodedBacklogLimit). `trim` is the
+ * scene contract's trimMemory: the full cleanup without the grace period.
  */
 export class MemoryManager {
   criticalThreshold = 0;
@@ -104,9 +134,15 @@ export class MemoryManager {
     this.updateSettings(settings);
   }
 
-  /** Bytes in use: the baseline (a 1080p context) plus every uploaded texture. */
+  /**
+   * Bytes in use: the baseline (a 1080p context), every uploaded texture
+   * and every decoded image waiting for upload.
+   */
   get memUsed(): number {
-    return this.baselineMemoryAllocation + this.store.loadedBytes;
+    const store = this.store;
+    return (
+      this.baselineMemoryAllocation + store.loadedBytes + store.decodedBytes
+    );
   }
 
   updateSettings(settings: TextureMemorySettings): void {
@@ -123,6 +159,10 @@ export class MemoryManager {
     this.cleanupInterval = settings.cleanupInterval;
     this.doNotExceedCriticalThreshold = settings.doNotExceedCriticalThreshold;
     this.debugLogging = settings.debugLogging;
+    this.store.decodedBacklogLimit = decodedBacklogLimit(
+      this.criticalThreshold,
+      settings.decodedBacklogBytes,
+    );
     // Turned off while uploads waited for room: they go on now.
     if (
       held === true &&
@@ -183,7 +223,7 @@ export class MemoryManager {
       this.criticalCleanupRequested === true ||
       (above === true && wait <= 0)
     ) {
-      this.clean(false, now);
+      this.clean(false, now, false);
       return;
     }
     this.evictOrphans(now);
@@ -204,7 +244,20 @@ export class MemoryManager {
    * criticalThreshold is 0), then remove orphans.
    */
   cleanup(full = false): void {
-    this.clean(full, this.store.now());
+    this.clean(full, this.store.now(), false);
+  }
+
+  /**
+   * The scene contract's trimMemory: free every uploaded texture no node
+   * wants now (the LRU: never a wanted or preventCleanup one), ignoring the
+   * grace period, then remove orphans past theirs. `critical` first closes
+   * the decoded images nobody wants any more.
+   */
+  trim(critical: boolean): void {
+    if (critical === true) {
+      this.store.releaseUnwantedDecoded();
+    }
+    this.clean(true, this.store.now(), true);
   }
 
   /**
@@ -213,7 +266,7 @@ export class MemoryManager {
    * reads no clock.
    */
   cleanupAt(time: number): void {
-    this.clean(false, time);
+    this.clean(false, time, false);
   }
 
   /**
@@ -242,16 +295,18 @@ export class MemoryManager {
       renderableTexturesLoaded: store.wantedCount,
       loadedTextures: store.loadedCount,
       baselineMemoryAllocation: this.baselineMemoryAllocation,
+      decodedBytes: store.decodedBytes,
       pending: store.pending,
     };
   }
 
   /**
-   * cleanup at `now`. Still critical, it runs after every drawn frame (as
-   * in 1.10), so its events are queued only for a listener: no payload is
-   * built when nobody listens.
+   * cleanup at `now`; `trim` frees records within their grace period too.
+   * Still critical, it runs after every drawn frame (as in 1.10), so its
+   * events are queued only for a listener: no payload is built when nobody
+   * listens.
    */
-  private clean(full: boolean, now: number): void {
+  private clean(full: boolean, now: number, trim: boolean): void {
     const target = this.target;
     const critical = this.criticalCleanupRequested;
     this.lastCleanup = now;
@@ -261,7 +316,8 @@ export class MemoryManager {
         criticalThreshold: this.criticalThreshold,
       });
     }
-    this.freeUnwanted(full, now);
+    // A trim reads every record as past its grace period.
+    this.freeUnwanted(full, trim === true ? Infinity : now);
     this.evictOrphans(now);
     if (this.criticalThreshold > 0 && this.memUsed >= this.criticalThreshold) {
       if (target.hasListener('criticalCleanupFailed') === true) {

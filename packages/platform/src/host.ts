@@ -39,6 +39,8 @@ import {
   type ScenePointerOptions,
 } from './sdk/input.js';
 import { attachSemantics, type SemanticsSink } from './sdk/semantics.js';
+import { imageMemoryBudget, trimImageMemory } from './sdk/images.js';
+import { peekService } from './sdk/registry.js';
 import type {
   TitleBarMode,
   WindowChrome,
@@ -171,7 +173,8 @@ export function mountApp(
   options: AppOptions = {},
 ): Disposer {
   const fonts = options.fonts ? loadFonts(options.fonts) : undefined;
-  const { render } = createRenderer(options.renderer ?? Config.rendererOptions);
+  const settings = options.renderer ?? Config.rendererOptions;
+  const { render, renderer } = createRenderer(settings);
   // A missing font must not stop the app; text falls back when it can.
   fonts?.catch((error: unknown) => console.error('Font load failed', error));
   const before = rootNode.children.slice();
@@ -181,6 +184,21 @@ export function mountApp(
   const releaseAll = () => {
     while (release.length > 0) release.pop()!();
   };
+  // On a backend that takes them: the device's image budget, unless the app
+  // chose its own, and image memory freed when the system asks (an OS
+  // event: nothing while idle). Another backend never loads the service.
+  const scene = renderer as SceneRenderer;
+  if (
+    (settings as { textureMemory?: unknown } | undefined)?.textureMemory ===
+    undefined
+  )
+    applyImageMemoryBudget(scene);
+  if (scene.trimMemory !== undefined) {
+    const stop = peekService('memory')?.subscribe?.((level) =>
+      trimImageMemory(level),
+    );
+    if (stop !== undefined) release.push(stop);
+  }
   let dispose: Disposer;
   try {
     dispose = render(() => {
@@ -236,6 +254,23 @@ export function mountApp(
       if (isElementNode(child)) child.destroy();
     }
   };
+}
+
+/**
+ * The device's texture budget (`imageMemoryBudget`), set once on a backend
+ * that takes one, never above the budget it already has (a host may have set
+ * a lower one; 0, thresholds off, stays off).
+ */
+function applyImageMemoryBudget(renderer: SceneRenderer): void {
+  if (
+    renderer.setImageMemoryBudget === undefined ||
+    renderer.memoryInfo === undefined
+  )
+    return;
+  const budget = imageMemoryBudget();
+  if (budget === undefined) return;
+  const current = renderer.memoryInfo().criticalThreshold;
+  if (current > 0) renderer.setImageMemoryBudget(Math.min(current, budget));
 }
 
 /**

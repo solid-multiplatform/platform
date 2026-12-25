@@ -134,7 +134,12 @@ Each backend reads the settings it knows. The WebGL backend reads, among others:
 - `targetFPS`: frame cap. `0` or less (the default) is uncapped.
 - `boundsMargin`: preload ring around the viewport in logical pixels. One number
   or `[top, right, bottom, left]`.
-- `textureMemory`: texture memory thresholds.
+- `textureMemory`: texture memory thresholds (`criticalThreshold`, the budget,
+  default 200 MB) and `decodedBacklogBytes`. See
+  [Images: memory and frame budget](/essentials/images.md#memory-and-frame-budget).
+  When you leave it out, `mountApp` lowers the budget to the device's.
+- `textureProcessingTimeLimit`, `busyUploadPixels`: how much texture upload a
+  frame takes. See the same section.
 - `fpsUpdateInterval`: sample interval in ms for the `fpsUpdate` and
   `renderUpdate` events. `0` (the default) samples nothing.
 - `inspector`: the DOM inspector from `@solid-multiplatform/renderer/inspector`,

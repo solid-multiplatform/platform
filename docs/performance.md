@@ -26,6 +26,12 @@ These tests run in Chromium and Node. They do not measure a device.
 - Animate through `transition` or `animate()`. The backend runs the animation and stops asking for frames when it ends.
 - Load a service when you first need it. Installing providers costs nothing; the first use constructs the provider.
 
+## Image uploads
+
+On WebGL a texture upload (`texImage2D`) runs on the UI thread after a frame is drawn. A frame in which something moves, a renderer animation or a node a write moved (a finger drag), uploads at most `busyUploadPixels` pixels (default 262144; its first upload may be twice that, and a larger image waits up to 8 such frames, then goes alone). A frame in which nothing moves uploads for at most `textureProcessingTimeLimit` ms and three quarters of a frame. Decoded images waiting for upload hold new loads back once they pass `textureMemory.decodedBacklogBytes`, and no decode falls back to an `<img>` on the UI thread. The numbers and the memory budget are in [Images: memory and frame budget](/essentials/images.md#memory-and-frame-budget).
+
+What enforces it: `packages/renderer/tests/uploader.test.mjs` (the budgets with a fake GL and clock), `packages/platform/tests/webgl/upload-budget.test.tsx` (40 posters arriving during a drag: no moving frame uploads more than twice the budget), `image-decode-thread.test.tsx` and `image-memory.test.tsx`. The 262144 default was not tuned on a device: the TV device check that measures a 1920 x 1080 upload decides whether a large image needs banded uploads.
+
 ## Measure in the browser: the bench
 
 `packages/platform/bench` drives scenarios in headless Chromium under CPU throttling and reports time, allocations, profile self time and counts per operation.

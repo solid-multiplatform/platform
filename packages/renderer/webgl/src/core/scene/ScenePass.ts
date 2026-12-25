@@ -219,6 +219,12 @@ export class ScenePass {
    * flush: `emitted` counts them too, once each.
    */
   textEmitted = 0;
+  /**
+   * Nodes whose world transform a walk recomposed since RendererCore's
+   * update() began (it zeroes it once a frame, not per walk): above 0, the
+   * frame moved something, and its uploads go by the busy budget.
+   */
+  movedThisFrame = 0;
   hooks: PassHooks;
   /**
    * Draws and resets the current chunk (RendererCore's flush). The pass
@@ -488,6 +494,7 @@ export class ScenePass {
 
     if ((d & DIRTY_LOCAL) !== 0 || (inherit & INH_TRANSFORM) !== 0) {
       composeWorld(s, id, parent);
+      this.movedThisFrame++;
       state = s.u32[o + I_STATE]!;
       childMask |= INH_TRANSFORM;
       needVis = true;

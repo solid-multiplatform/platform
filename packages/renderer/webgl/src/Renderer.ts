@@ -9,7 +9,7 @@ import { GlBackend } from './core/gl/GlBackend.js';
 import { FrameLoop } from './core/loop.js';
 import { FrameSnapper } from './core/animation/FrameSnapper.js';
 import { Loader } from './core/textures/Loader.js';
-import { Uploader } from './core/textures/Uploader.js';
+import { Uploader, idleUploadTime } from './core/textures/Uploader.js';
 import { MemoryManager } from './core/textures/MemoryManager.js';
 import { AtlasPages, PAGE_SIZE } from './core/textures/AtlasPages.js';
 import { DIRTY_INHERITED } from './core/nodes/NodeFlags.js';
@@ -467,19 +467,18 @@ export class Renderer extends RendererCore {
     // Every draw source raises frameRequested (a store write, requestRender,
     // reprocessUpdates). Without it nothing changed, as in an animation's
     // delay or a frame a decode asked for: no walk, no draw, and the last
-    // frame stays on screen (1.10). Decoded textures still go up: a large
-    // one the animation holds back counts this frame toward its wait
-    // without a draw of its own (an upload marks its nodes, and they draw
-    // it next frame). While critical, the cleanup follows these uploads as
-    // it follows a drawn frame's: one that crossed the threshold here is
-    // not left for the next drawn frame.
+    // frame stays on screen (1.10). Decoded textures still go up, by the
+    // idle budget: nothing moves in a frame that draws nothing (an upload
+    // marks its nodes, and they draw it next frame). While critical, the
+    // cleanup follows these uploads as it follows a drawn frame's: one that
+    // crossed the threshold here is not left for the next drawn frame.
     if (this.frameRequested === false) {
       this.uploadRequested = false;
       events.holding = true;
       if (this.textures.decodedCount > 0) {
         // Timed from here (a drawn frame's from the end of its draw).
         const start = telemetry !== null ? platform.now() : 0;
-        this.upload(animating, telemetry, start);
+        this.upload(false, nominal, telemetry, start);
         if (this.memory.criticalCleanupRequested === true) {
           this.memory.cleanupAt(time);
         }
@@ -552,7 +551,15 @@ export class Renderer extends RendererCore {
         this.animationManager.active.length,
       );
     }
-    this.upload(animating, telemetry, drawEnd);
+    // Busy when something moves: an animation, or a node the walks
+    // re-placed (a drag writes positions, no animation). Its uploads go by
+    // pixels so that the motion keeps its frames.
+    this.upload(
+      animating === true || this.scene.movedThisFrame > 0,
+      nominal,
+      telemetry,
+      drawEnd,
+    );
     // Over the critical threshold: free what nobody wants now (1.10 ran
     // this at the end of drawFrame), at the frame's time: still critical,
     // it runs after every drawn frame, and reads no clock.
@@ -614,23 +621,35 @@ export class Renderer extends RendererCore {
   }
 
   /**
-   * Upload decoded textures within the frame's budget; timed for the
-   * telemetry from `start` (a clock read the caller made) when there are
-   * textures to upload, with one more read at the end (none otherwise).
+   * Upload decoded textures within the frame's budget: busyUploadPixels in
+   * a busy frame, else textureProcessingTimeLimit capped to three quarters
+   * of `period`, the loop's frame. Timed for the telemetry from `start` (a
+   * clock read the caller made) when there are textures to upload, with one
+   * more read at the end (none otherwise). Loads the decoded backlog held
+   * back start once uploads have drained it.
    */
   private upload(
-    animating: boolean,
+    busy: boolean,
+    period: number,
     telemetry: Telemetry | null,
     start: number,
   ): void {
-    const limit = this.settings.textureProcessingTimeLimit;
+    const s = this.settings;
     const queued = this.textures.decodedCount;
-    if (telemetry === null || queued === 0) {
-      this.uploader.run(animating, limit);
+    if (queued === 0) {
       return;
     }
-    const uploaded = this.uploader.run(animating, limit);
-    telemetry.uploaded(queued, uploaded, this.platform.now() - start);
+    const uploaded = this.uploader.run(
+      busy,
+      idleUploadTime(s.textureProcessingTimeLimit, period),
+      s.busyUploadPixels,
+    );
+    if (telemetry !== null) {
+      telemetry.uploaded(queued, uploaded, this.platform.now() - start);
+    }
+    if (uploaded > 0 && this.loader.backlogged === true) {
+      this.loader.dispatch();
+    }
   }
 
   /**
@@ -742,6 +761,39 @@ export class Renderer extends RendererCore {
     this.memory.cleanup(full === true);
     events.holding = held;
     events.flush();
+  }
+
+  /**
+   * The scene contract's trimMemory (R8): free every uploaded texture no
+   * node wants now, ignoring the grace period (`'moderate'`), and with
+   * `'critical'` close the decoded images nobody wants too. A texture a
+   * node wants is never freed. Events as cleanup().
+   */
+  trimMemory(level: 'moderate' | 'critical'): void {
+    if (this.destroyed === true) {
+      return;
+    }
+    const events = this.events;
+    const held = events.holding;
+    events.holding = true;
+    this.memory.trim(level === 'critical');
+    events.holding = held;
+    events.flush();
+  }
+
+  /**
+   * The scene contract's texture budget: `bytes` becomes the critical
+   * threshold (the target stays at its ratio of it, the decoded backlog's
+   * default at a quarter), and a cleanup frees down to it. Kept in the
+   * settings, so a later `setOptions({ textureMemory })` keeps it. A value
+   * that is not a positive finite number is ignored (0 would turn the
+   * thresholds off).
+   */
+  setImageMemoryBudget(bytes: number): void {
+    if (bytes > 0 === false || bytes === Infinity) {
+      return;
+    }
+    this.setOptions({ textureMemory: { criticalThreshold: bytes } });
   }
 
   /** 1.10 alias of requestRender. */
