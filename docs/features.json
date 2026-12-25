@@ -270,7 +270,7 @@
             },
             "ios": {
               "status": "preview",
-              "note": "A hardware keyboard (an iPad's, any Bluetooth one) reaches the scene through the scene controller, the first responder (`hosts/ios/keys.ts`): arrows, Enter, Tab and Shift+Tab, Page Up/Down, Home, End, letters and digits with their modifiers; Escape is Back through the dispatcher; a press no listener consumed goes on to the system. `tests/ios-keys.test.tsx` checks it against UIKit stand-ins. `packages/platform/tests/native-device/apple-probe/KeyboardTests.swift` (test.yml: apple (ios), Check iPad hardware keyboard) drives it with `typeKey` on an iPad simulator but has not run in CI yet."
+              "note": "A hardware keyboard (an iPad's, any Bluetooth one) reaches the scene through the scene controller, the first responder (`hosts/ios/keys.ts`): arrows, Enter, Tab and Shift+Tab, Page Up/Down, Home, End, letters and digits with their modifiers; Escape closes a dialog along the focus path and does not go back; a press no listener consumed goes on to the system. `tests/ios-keys.test.tsx` checks it against UIKit stand-ins. `packages/platform/tests/native-device/apple-probe/KeyboardTests.swift` (test.yml: apple (ios), Check iPad hardware keyboard) drives it with `typeKey` on an iPad simulator but has not run in CI yet."
             },
             "apple-tv": {
               "status": "preview",
@@ -611,9 +611,8 @@
               "evidence": "packages/platform/tests/webgl/conformance-webgl.test.tsx (test.yml: browser; the shared conformance suite checks easing curves at sampled frames, colour, retargeting, pause, stop, restore, loop, repeat, reverse, delays, and that nothing is scheduled once an animation has ended, stopped or paused)"
             },
             "roku": {
-              "status": "device",
-              "evidence": "docs/evidence/2026-11-18-roku-motion.md (TCL 50S435, Roku OS 16.0.4; x/y/alpha run on the SceneGraph render thread; PASS paused, move land, interrupt land, paused alpha, restored, chain, no timers while animating or after settling, native run ended after 5036 ms)",
-              "note": "x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and an easing with no SceneGraph curve near it fall back to the JavaScript clock. Frame pacing is measured on the render thread from a Perfetto trace by `packages/platform/tests/performance/run-pacing.mjs` (docs/performance.md, \"Measure on Roku\": one pass per case on 2026-11-19, 6 to 28 frames in 60 s over 17.67 ms). Since that run the JavaScript clock's `repeat`, `repeatDelay` (the prop rests at the end value), the `delay` before each lap of a loop, `stopMethod`, `restore`, `start()` on a finished animation (it plays again; on the render thread the request now says where from) and easing names were changed to match the other backends, and `ease` maps to `outQuad` on the render thread; those are tested on a fake of the Roku SDK and have not run on a device."
+              "status": "preview",
+              "note": "x, y and alpha, with their easings, springs, delays and loops, play on the render thread as baked curves: one `SolidMotion` component moves every node with SceneGraph `Animation` nodes. Colour, `scale`, size and the other props run on the JavaScript clock. Tested on a fake of the Roku SDK (`packages/renderer/tests/roku-motion-driver.test.mjs`, `roku-motion-model.test.mjs`, `packages/platform/tests/webgl/conformance-roku.test.tsx`); it has not run on a device. The component it replaced passed on one (docs/evidence/2026-11-18-roku-motion.md, TCL 50S435, Roku OS 16.0.4), and the frame pacing in docs/performance.md, \"Measure on Roku\", is that component's."
             }
           }
         },
@@ -630,7 +629,7 @@
             },
             "roku": {
               "status": "preview",
-              "note": "Runs on the JavaScript clock, not on the render thread. Tested on a fake of the Roku SDK only (`packages/platform/tests/webgl/conformance-roku.test.tsx`); it has not run on a device."
+              "note": "On x, y and alpha a spring plays on the render thread, baked into a curve; on the other props it runs on the JavaScript clock. Tested on a fake of the Roku SDK only (`packages/platform/tests/webgl/conformance-roku.test.tsx`); it has not run on a device."
             }
           }
         },
@@ -2365,7 +2364,7 @@
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; a screenshot checks that a playing clip fills the cutout at the `<Video>` node's size and position)"
+              "evidence": "packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; screenshots check that a playing clip fills the cutout at the `<Video>` node's size and position, and that a clipping parent over a transparent scene cuts it off)"
             },
             "android-tv": {
               "status": "device",

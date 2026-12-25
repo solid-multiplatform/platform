@@ -5,12 +5,25 @@ import {
   type Platform,
 } from '../../platform/Platform.js';
 import type { CreateImageBitmapSupport } from './probes.js';
+import { decodeScale, sniffImage, type SniffedImage } from './sniff.js';
 
-/** What a decode produced: the bitmap, and whether WebGL must premultiply it. */
+/**
+ * What a decode produced: the bitmap, whether WebGL must premultiply it,
+ * and the source's size after the crop (`srcW` x `srcH`), which the bitmap
+ * is smaller than when it was decoded at its box.
+ */
 export interface DecodedImage {
   data: ImageBitmap;
   premultiplyAlpha: boolean;
+  srcW: number;
+  srcH: number;
 }
+
+/**
+ * The boxes a record is decoded for, in device pixels, as decodeScale takes
+ * them: [coverW, coverH, containW, containH, maxTextureSize] (TextureStore).
+ */
+export type DecodeBox = [number, number, number, number, number];
 
 type Settle = [(value: DecodedImage) => void, (reason: Error) => void];
 
@@ -21,12 +34,25 @@ type Settle = [(value: DecodedImage) => void, (reason: Error) => void];
  * on upload": where the device ignores the premultiply option
  * (`premultiplyHonored` false) a straight bitmap is asked for instead.
  *
+ * With a `box` (the platform resizes: the startup probe), the image is
+ * decoded at the size decodeScale gives for it, in one call with
+ * `resizeWidth`/`resizeHeight` (quality 'medium': 'high' is slow on TVs)
+ * when its size is known before decoding: the crop's, else `sniffed`, the
+ * header's. When it is not (no header read, or an orientation that may
+ * swap the sides: scene contract R11), the image is decoded at its source
+ * size, that bitmap's size is the source's, and a second createImageBitmap
+ * of the bitmap resizes it, so nothing is distorted whatever the platform
+ * does with EXIF; should that second call fail, the source bitmap is kept.
+ * Without a box the image is decoded at its source size, as before. Its
+ * options never ask for `imageOrientation: 'from-image'`, which old TV
+ * Chromium rejects.
+ *
  * ES5 only (CLAUDE.md: worker source is stringified ES5): the worker gets
  * this function as source text, so it may not reference anything outside
- * itself, and no build may inject helpers into it (see createImageWorker
- * for the function rule that follows). `create` is called with
- * `createThis` as its receiver, so the main thread can pass
- * `platform.createImageBitmap` without binding it.
+ * itself (`scale` is decodeScale, passed in), and no build may inject
+ * helpers into it (see createImageWorker for the function rule that
+ * follows). `create` is called with `createThis` as its receiver, so the
+ * main thread can pass `platform.createImageBitmap` without binding it.
  *
  * No deadline: a decode waits for its turn on the platform's decoder, and
  * a slow device's queue is no failure. A rejection is the decode's
@@ -44,6 +70,9 @@ export function decodeImageBlob(
   supportsOptions: boolean,
   supportsFull: boolean,
   premultiplyHonored: boolean | null,
+  box?: DecodeBox | null,
+  sniffed?: SniffedImage | null,
+  scale?: typeof decodeScale,
 ): Promise<DecodedImage> {
   var withAlphaChannel =
     premultiplyAlpha !== undefined && premultiplyAlpha !== null
@@ -52,18 +81,51 @@ export function decodeImageBlob(
         (blob as Blob).type.indexOf('image/png') !== -1;
   var useGlPremultiply =
     withAlphaChannel === true && premultiplyHonored === false;
-  var options = {
-    premultiplyAlpha:
-      withAlphaChannel === true && useGlPremultiply === false
-        ? 'premultiply'
-        : 'none',
+  var alpha =
+    withAlphaChannel === true && useGlPremultiply === false
+      ? 'premultiply'
+      : 'none';
+  var options: Record<string, unknown> = {
+    premultiplyAlpha: alpha,
     colorSpaceConversion: 'none',
     imageOrientation: 'none',
   };
+  var crop = supportsFull === true && sw !== null && sh !== null;
+  var resize =
+    box !== undefined && box !== null && scale !== undefined && scale !== null;
+  // The size before decoding, when it is known: the crop's, else the
+  // header's unless its orientation may swap the sides.
+  var iw = 0;
+  var ih = 0;
+  if (resize === true) {
+    if (crop === true) {
+      iw = sw!;
+      ih = sh!;
+    } else if (
+      sniffed !== undefined &&
+      sniffed !== null &&
+      sniffed.swaps === false
+    ) {
+      iw = sniffed.w;
+      ih = sniffed.h;
+    }
+  }
+  var tw = 0;
+  var th = 0;
+  if (iw > 0 && ih > 0) {
+    var s = scale!(iw, ih, box![0], box![1], box![2], box![3], box![4]);
+    if (s < 1) {
+      tw = Math.max(1, Math.round(iw * s));
+      th = Math.max(1, Math.round(ih * s));
+      options.resizeWidth = tw;
+      options.resizeHeight = th;
+      options.resizeQuality = 'medium';
+    }
+  }
   return new Promise<DecodedImage>(function (resolve, reject) {
     var pending: Promise<ImageBitmap>;
     try {
-      if (supportsFull === true && sw !== null && sh !== null) {
+      if (crop === true) {
         pending = create.call(
           createThis,
           blob,
@@ -86,17 +148,79 @@ export function decodeImageBlob(
       return;
     }
     pending.then(function (data) {
-      resolve({ data: data, premultiplyAlpha: useGlPremultiply });
+      var w = data.width;
+      var h = data.height;
+      // At its box (the size known before), or at the source's size.
+      if (resize === false || iw > 0) {
+        resolve({
+          data: data,
+          premultiplyAlpha: useGlPremultiply,
+          srcW: tw > 0 ? iw : w,
+          srcH: tw > 0 ? ih : h,
+        });
+        return;
+      }
+      // Decoded at the source's size, whatever it is: resized now.
+      var s2 = scale!(w, h, box![0], box![1], box![2], box![3], box![4]);
+      if (s2 >= 1) {
+        resolve({
+          data: data,
+          premultiplyAlpha: useGlPremultiply,
+          srcW: w,
+          srcH: h,
+        });
+        return;
+      }
+      var resized: Promise<ImageBitmap>;
+      try {
+        resized = create.call(createThis, data, {
+          premultiplyAlpha: alpha,
+          colorSpaceConversion: 'none',
+          imageOrientation: 'none',
+          resizeWidth: Math.max(1, Math.round(w * s2)),
+          resizeHeight: Math.max(1, Math.round(h * s2)),
+          resizeQuality: 'medium',
+        });
+      } catch (error) {
+        resized = Promise.reject(error);
+      }
+      resized.then(
+        function (small) {
+          if (typeof data.close === 'function') {
+            data.close();
+          }
+          resolve({
+            data: small,
+            premultiplyAlpha: useGlPremultiply,
+            srcW: w,
+            srcH: h,
+          });
+        },
+        function () {
+          resolve({
+            data: data,
+            premultiplyAlpha: useGlPremultiply,
+            srcW: w,
+            srcH: h,
+          });
+        },
+      );
     }, reject);
   });
 }
 
 /**
- * The worker's script, run as `(createImageWorker)(decodeImageBlob)`: XHR
- * the image, decode it with the shared decoder, post the bitmap back
- * (transferred). Capability flags and the request timeout arrive once, in
- * an init message, as data: a minifier renames locals, so nothing may be
- * patched into this source. ES5 only, like decodeImageBlob.
+ * The worker's script, run as `(createImageWorker)(decodeImageBlob,
+ * sniffImage, decodeScale)`: XHR the image, decode it with the shared
+ * decoder, post the bitmap back (transferred) with the source's size.
+ * Capability flags and the request timeout arrive once, in an init
+ * message, as data: a minifier renames locals, so nothing may be patched
+ * into this source. ES5 only, like decodeImageBlob.
+ *
+ * A request with a `box` (the platform resizes) is read as an ArrayBuffer,
+ * so that its header gives the size before the decode (sniffImage), and
+ * decoded from a Blob of those bytes (one copy of the encoded image), typed
+ * as the response was; one without is read as a Blob, as before.
  *
  * A failure is posted as `{ id, reason, status, message, name }`, the
  * reason the scene contract's (SceneImageFailure): a status other than 2xx
@@ -111,7 +235,11 @@ export function decodeImageBlob(
  * the worker, so every request would fail and every image fall back to the
  * main thread.
  */
-function createImageWorker(decode: typeof decodeImageBlob): void {
+function createImageWorker(
+  decode: typeof decodeImageBlob,
+  sniff: typeof sniffImage,
+  scale: typeof decodeScale,
+): void {
   var supportsOptions = false;
   var supportsFull = false;
   var premultiplyHonored: boolean | null = false;
@@ -132,12 +260,13 @@ function createImageWorker(decode: typeof decodeImageBlob): void {
     }
     var id = request.id;
     var src = request.src as string;
+    var box = request.box as DecodeBox | null;
     // A request that throws (xhr.open on a URL it cannot parse) fails alone:
     // uncaught, the error would take the worker down for every image.
     try {
       var xhr = new XMLHttpRequest();
       xhr.open('GET', src, true);
-      xhr.responseType = 'blob';
+      xhr.responseType = box !== null ? 'arraybuffer' : 'blob';
       // One that stalls fails rather than hold a loader slot for good.
       xhr.timeout = timeout;
       xhr.onload = function () {
@@ -152,10 +281,24 @@ function createImageWorker(decode: typeof decodeImageBlob): void {
           });
           return;
         }
+        var body = xhr.response as Blob | ArrayBuffer;
+        var sniffed: SniffedImage | null = null;
+        if (box !== null) {
+          sniffed = sniff(new Uint8Array(body as ArrayBuffer));
+          var type = xhr.getResponseHeader('Content-Type');
+          body = new Blob([body], {
+            type:
+              type !== null && type !== ''
+                ? type
+                : sniffed !== null
+                ? sniffed.type
+                : '',
+          });
+        }
         decode(
           createImageBitmap as (...args: unknown[]) => Promise<ImageBitmap>,
           undefined,
-          xhr.response as Blob,
+          body as Blob,
           request.premultiplyAlpha as boolean | null,
           request.sx as number | null,
           request.sy as number | null,
@@ -164,6 +307,9 @@ function createImageWorker(decode: typeof decodeImageBlob): void {
           supportsOptions,
           supportsFull,
           premultiplyHonored,
+          box,
+          sniffed,
+          scale,
         ).then(
           function (result) {
             scope.postMessage({ id: id, data: result }, [result.data]);
@@ -205,7 +351,7 @@ function createImageWorker(decode: typeof decodeImageBlob): void {
 
 /** The worker's source text. */
 export function imageWorkerSource(): string {
-  return `(${createImageWorker.toString()})(${decodeImageBlob.toString()})`.replace(
+  return `(${createImageWorker.toString()})(${decodeImageBlob.toString()},${sniffImage.toString()},${decodeScale.toString()})`.replace(
     '"use strict";',
     '',
   );
@@ -260,7 +406,10 @@ export class ImageWorkerManager {
     });
   }
 
-  /** Fetch and decode `src` in the worker, cropped when sw and sh are set. */
+  /**
+   * Fetch and decode `src` in the worker, cropped when sw and sh are set,
+   * at its `box` when one is given (decodeImageBlob).
+   */
   getImage(
     src: string,
     premultiplyAlpha: boolean | null,
@@ -268,6 +417,7 @@ export class ImageWorkerManager {
     sy: number | null,
     sw: number | null,
     sh: number | null,
+    box: DecodeBox | null,
   ): Promise<DecodedImage> {
     const worker = this.worker;
     if (worker === null) {
@@ -276,7 +426,7 @@ export class ImageWorkerManager {
     return new Promise((resolve, reject) => {
       const id = this.nextId++;
       this.pending.set(id, [resolve, reject]);
-      worker.postMessage({ id, src, premultiplyAlpha, sx, sy, sw, sh });
+      worker.postMessage({ id, src, premultiplyAlpha, sx, sy, sw, sh, box });
     });
   }
 

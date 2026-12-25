@@ -31,7 +31,7 @@ import {
   type PlatformTarget,
 } from './sdk/capabilities.js';
 import type { EditorHost } from './sdk/editor.js';
-import type { KeyEventLike } from './core/focusManager.js';
+import { keyboardDefaults } from './sdk/focus.js';
 import type { BackDispatcher } from './sdk/shortcuts.js';
 import {
   createScenePointer,
@@ -208,7 +208,9 @@ export function mountApp(
     // Before the first layout: text is measured at the user's size.
     release.push(bindPreferences());
     dispose = render(() => {
-      useFocusManager(options.keyMap, host.keys);
+      // A key nothing on the focus path took gets the keyboard's default:
+      // Tab moves focus through the scene's stops, Space presses a button.
+      useFocusManager(options.keyMap, host.keys, keyboardDefaults(rootNode));
       const source = host.pointer;
       if (source !== undefined) {
         const pointer = createScenePointer(
@@ -220,20 +222,6 @@ export function mountApp(
           host.keys,
         );
         release.push(() => pointer.dispose(), source.connect(pointer));
-        // Tab moves focus among the scene's stops (Shift+Tab backwards).
-        // The focus manager's key map has no Tab: it is a keyboard concept,
-        // not a remote one, and `focusNext` already walks the tree and the
-        // active focus trap.
-        const keys = host.keys;
-        if (keys !== undefined) {
-          const onTab = (event: KeyEventLike) => {
-            if (event.key !== 'Tab') return;
-            if (pointer.focusNext(event.shiftKey === true))
-              event.preventDefault?.();
-          };
-          keys.addEventListener('keydown', onTab);
-          release.push(() => keys.removeEventListener('keydown', onTab));
-        }
       }
       if (host.semantics !== undefined) {
         release.push(attachSemantics(rootNode, host.semantics));

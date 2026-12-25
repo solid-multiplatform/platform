@@ -7,7 +7,7 @@
  */
 
 import type { SceneCapabilities } from '../contracts.js';
-import { EFFECT_KINDS, NO_COMPOSITOR_PROPS } from '../common/effects.js';
+import { EFFECT_KINDS } from '../common/effects.js';
 import type { SceneRenderer } from '../contracts.js';
 import { Flight, nowMs } from './motion/flight.js';
 import { MotionSystem } from './motion/channel.js';
@@ -66,14 +66,9 @@ export interface RokuFont {
   timeout?: number;
 }
 
-export interface SceneGraphHost {
+export interface SceneGraphOptions {
+  /** The perf panel and its once-a-second log. */
   debug?: boolean;
-  /**
-   * The app registered the SolidMotionGroup component
-   * (hosts/roku/components): nodes are made as it, and the render thread
-   * plays their x, y and alpha (motion/channel.ts).
-   */
-  nativeMotion?: boolean;
 }
 
 /** Cumulative counters, read without a timer: each call returns a new object. */
@@ -108,8 +103,11 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
    * ends a run whose end report is lost.
    */
   private readonly flight = new Flight(nowMs, () => this.unsettle(), () => this.landed());
-  /** x, y and alpha runs on the render thread; null when the host has no motion component. */
-  readonly nativeMotion: MotionSystem | null;
+  /**
+   * x, y and alpha runs on the render thread: the app's SolidMotion component
+   * (hosts/roku/components) plays them on its own nodes.
+   */
+  readonly motion: MotionSystem;
   animator: Animator;
   stage = this;
   /**
@@ -168,12 +166,20 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
   /** The fonts registered with this renderer. */
   readonly fonts: FontRegistry;
 
-  constructor(settings: any, rootId: object, readonly host: SceneGraphHost = {}) {
+  constructor(settings: any, rootId: object, readonly options: SceneGraphOptions = {}) {
     super();
-    this.nativeMotion = host.nativeMotion
-      ? new MotionSystem({ markDirty: (node) => this.markDirty(node), frameTime: (now) => this.ticker.timeAt(now) }, this.flight)
-      : null;
-    this.animator = new Animator(this.nativeMotion);
+    // The motion driver and the group its Animations live in are the first
+    // children of the root group, which the host inserted into the scene.
+    this.motion = new MotionSystem(
+      {
+        markDirty: (node) => this.markDirty(node),
+        requestFlush: () => this.requestRender(),
+        frameTime: (now) => this.ticker.timeAt(now),
+      },
+      this.flight,
+      rootId,
+    );
+    this.animator = new Animator(this.motion);
     this.settings = settings;
     this.rootId = rootId;
     this.nativeRoot = rootId;
@@ -183,7 +189,7 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
     // scene (usually inside a Scene with a solid background).
     this.root = new RokuNode(this, { w: settings?.appWidth ?? APP_W, h: settings?.appHeight ?? APP_H }, this.nativeRoot || undefined, false);
     this.root.parent = null;
-    if (this.host.debug) {
+    if (this.options.debug) {
       this.perfBox = new RokuNode(this, { w: 330, h: 66, x: 1580, y: 266, zIndex: 10001, color: 0x000000ff }, undefined, false);
       this.perfBox.parent = this.root;
       this.perfLabel = new RokuNode(this, {
@@ -331,7 +337,11 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
   }
 
   private flushDirty() {
-    if (this.dirty.size === 0) return;
+    if (this.dirty.size === 0) {
+      // A node's handle to forget goes out on its own.
+      this.motion.drain();
+      return;
+    }
     // Reuse the array: this runs on every frame, and Array.from allocated a
     // fresh array for each batch.
     const nodes = this.dirtyList;
@@ -363,8 +373,8 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
         console.error('ROKU_FLUSH ' + node.id + ' ' + String((error as any)?.stack || error));
       }
     }
-    // The motion requests of the nodes written, after their writes.
-    this.nativeMotion?.drain();
+    // The motion ops of the nodes written, in one request after their writes.
+    this.motion.drain();
     const elapsed = nowMs() - start;
     this.flushMsSum += elapsed;
     if (elapsed > this.flushMsMax) this.flushMsMax = elapsed;
@@ -403,10 +413,10 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
   /** Effect props (radius, border-*, shadow-*, gradient colors) under a kind name; see effects.ts for how each tier draws them. */
   /**
    * Every effect kind but `cutout` is drawn, by an Effect node or by images: SceneGraph cannot erase what is under a
-   * node. The host says which props its render thread animates.
+   * node. The render thread animates x, y and alpha.
    */
   get capabilities(): SceneCapabilities {
-    return { effects: DRAWN, compositorProps: this.nativeMotion !== null ? NATIVE_MOTION_PROPS : NO_COMPOSITOR_PROPS };
+    return { effects: DRAWN, compositorProps: NATIVE_MOTION_PROPS };
   }
 
   /** Cumulative counters since the renderer was made. Arms nothing. */
@@ -417,7 +427,7 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
       flushMsSum: totals.flushMsSum,
       flushMsMax: totals.flushMsMax,
       nodes: this.liveNodes,
-      nativeRuns: this.nativeMotion !== null ? this.nativeMotion.runs : 0,
+      nativeRuns: this.motion.runs,
       jsRuns: this.animator.runs,
       jsFrames: totals.jsFrames,
       landed: NO_LANDED,
@@ -595,13 +605,13 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
 
   pause() {
     this.animator.paused = true;
-    this.nativeMotion?.suspend();
+    this.motion.suspend();
     this.ticker.stop();
   }
 
   resume() {
     this.animator.paused = false;
-    this.nativeMotion?.resume();
+    this.motion.resume();
     this.requestRender();
   }
 
@@ -618,7 +628,7 @@ export class SceneGraphRenderer extends Events implements SceneRenderer<RokuNode
     this.ticker.stop();
     this.flushTimer = null;
     this.animator.clear();
-    this.nativeMotion?.destroy();
+    this.motion.destroy();
     this.flight.clear();
     try {
       this.root.destroy();

@@ -16,7 +16,7 @@ import {
 } from 'solid-js';
 import type { SceneAnimationController } from '@solid-multiplatform/renderer/contracts';
 import type { ElementNode } from '../elementNode.js';
-import { onAfterLayout } from '../postMutation.js';
+import { markLeaving, onAfterLayout } from '../postMutation.js';
 import { motionPolicy } from './policy.js';
 import {
   awaitingSize,
@@ -300,8 +300,12 @@ export function createPresence(options: PresenceOptions): PresenceValues {
       if (visible) {
         // Mid-exit, or exited on a view the app kept mounted: back from
         // where it is.
-        if (bound.phase === 'exiting' || bound.phase === 'gone') bound.enter();
+        if (bound.phase === 'exiting' || bound.phase === 'gone') {
+          markLeaving(node, false);
+          bound.enter();
+        }
       } else if (bound.phase !== 'exiting' && bound.phase !== 'gone') {
+        markLeaving(node, true);
         bound.exit(exited);
       }
     }),

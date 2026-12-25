@@ -10,6 +10,8 @@ import {
   setActiveElement as setActiveElementSignal,
 } from './activeElement.js';
 import { focusVisibility } from '../sdk/capabilities.js';
+import { leftScene, nearestLiveAncestor } from './leftScene.js';
+import { focusRequested, requestFocus } from './postMutation.js';
 
 let _signalWrapper: (cb: () => void) => void = (cb) => cb();
 
@@ -79,8 +81,8 @@ const keyMapEntries: KeyMapEntries = {
   ArrowUp: 'Up',
   ArrowDown: 'Down',
   Enter: 'Enter',
-  l: 'Last',
   ' ': 'Space',
+  Tab: 'Tab',
   Backspace: 'Back',
   Escape: 'Escape',
 };
@@ -321,11 +323,14 @@ export function pushFocusTrap(root: ElementNode): () => void {
 /** The innermost active focus trap, if any. */
 export function currentFocusTrap(): ElementNode | undefined {
   // A trap whose root was destroyed can no longer release itself: drop it
-  // rather than refuse every focus move for a dialog that is gone.
+  // rather than refuse every focus move for a dialog that is gone. One whose
+  // exit is running holds focus no longer, but may turn round.
   for (let i = focusTraps.length - 1; i >= 0; i--) {
-    if (focusTraps[i]!.destroyed === true) focusTraps.splice(i, 1);
+    const trap = focusTraps[i]!;
+    if (trap.destroyed === true) focusTraps.splice(i, 1);
+    else if (!leftScene(trap)) return trap;
   }
-  return focusTraps[focusTraps.length - 1];
+  return undefined;
 }
 
 const insideFocusTrap = (elm: ElementNode, root: ElementNode): boolean => {
@@ -357,34 +362,34 @@ export const [focusPath, setFocusPath] = createSignal<ElementNode[]>([]);
 /**
  * The nearest live ancestor of `from` that can take focus, focused. Used when
  * the focused element itself is gone: tvOS moves focus to a nearby remaining
- * item rather than leaving the indicator nowhere. Returns false when nothing
- * of the old subtree remains (a screen change owns the next focus).
+ * item rather than leaving the indicator nowhere. An ancestor whose
+ * `forwardFocus` names nothing, or a node that is itself gone, is passed over;
+ * when all of them are, the nearest live ancestor takes focus as it is.
+ * Returns false when nothing of the old subtree remains (a screen change owns
+ * the next focus).
  */
 export function focusNearestLiveAncestor(
   from: ElementNode | undefined,
 ): boolean {
-  let node = from?.parent;
-  let plain: ElementNode | undefined;
-  while (node !== undefined) {
-    if (!node.destroyed) {
-      if (plain === undefined) plain = node;
-      if (
-        node.forwardFocus !== undefined ||
-        node.onFocus !== undefined ||
-        node.onEnter !== undefined ||
-        node[Config.focusStateKey] !== undefined
-      ) {
-        node.setFocus();
-        return true;
-      }
+  const live = from === undefined ? undefined : nearestLiveAncestor(from);
+  if (live === undefined) return false;
+  for (
+    let node: ElementNode | undefined = live;
+    node !== undefined;
+    node = node.parent
+  ) {
+    if (
+      node.forwardFocus !== undefined ||
+      node.onFocus !== undefined ||
+      node.onEnter !== undefined ||
+      node[Config.focusStateKey] !== undefined
+    ) {
+      node.setFocus();
+      if (focusRequested()) return true;
     }
-    node = node.parent;
   }
-  if (plain !== undefined) {
-    plain.setFocus();
-    return true;
-  }
-  return false;
+  requestFocus(live, false);
+  return true;
 }
 
 /**
@@ -465,19 +470,55 @@ export function followFocus(node: ElementNode, mode: FocusFollow): void {
 }
 
 /**
- * tvOS moves focus to one of the remaining items when the focused item
- * disappears during D-pad navigation, so the indicator stays somewhere the
- * viewer can find it. On pointer-first hosts the indicator is simply hidden,
- * as browsers do; nothing moves focus there.
- *
- * Called by the post-mutation delete flush, after removed nodes are destroyed
- * and only when no newer programmatic focus is pending.
+ * A child that left moved the ones after it down an index: the containers
+ * around focus select the child it is in where that child is now, so the next
+ * arrow steps from there. Nothing is reported, as focus has not moved.
  */
-export function restoreFocusAfterRemoval(): void {
-  if (focusVisibility() !== 'always') return;
+const reselectFocused = (): void => {
+  const path = focusPath();
+  for (let i = 1; i < path.length; i++) {
+    const container = path[i]!;
+    if (
+      typeof container.selected !== 'number' ||
+      typeof container.onChildFocused === 'function'
+    )
+      continue;
+    const index = container.children.indexOf(path[i - 1]!);
+    if (index !== -1) container.selected = index;
+  }
+};
+
+/**
+ * Moves focus off the focused element when it has left the scene, so that keys
+ * stop reaching the handlers of a node that is gone. Where the ring is
+ * always drawn, focus goes to one of the remaining items, as tvOS does when
+ * the focused item disappears, so the indicator stays somewhere the viewer
+ * can find it ({@link focusNearestLiveAncestor}). Where it is not, focus goes
+ * to the nearest ancestor still in the scene without a ring, as a browser
+ * blurs a removed element: a following Enter activates nothing that was not
+ * already around the removed node.
+ *
+ * Called by the post-mutation flush after an element left and no newer request
+ * is pending. The focus phase calls it with the node of a request that has
+ * left by then (a dialog's trigger, removed with the dialog): the surroundings
+ * of that node are where focus goes. Focus on a node in the scene stays, as
+ * after `focus()` on a detached element.
+ */
+export function restoreFocusAfterRemoval(
+  from: ElementNode | undefined = activeElement(),
+): void {
+  if (from === undefined) return;
+  reselectFocused();
   const focused = activeElement();
-  if (focused === undefined || !focused.destroyed) return;
-  focusNearestLiveAncestor(focused);
+  if (focused !== undefined && !leftScene(focused)) return;
+  if (focusVisibility() === 'always') {
+    focusNearestLiveAncestor(from);
+    return;
+  }
+  const live = nearestLiveAncestor(from);
+  if (live === undefined) return;
+  hideFocusVisible();
+  requestFocus(live, false);
 }
 
 const updateFocusPath = (
@@ -900,9 +941,25 @@ export const releaseKeySuppression = (
   );
 };
 
-// Returns whether the app consumed the event: a handler took it, or the focus
-// manager dropped it on purpose (a suppressed or non-repeating repeat, a
-// throttled press).
+/**
+ * What a key does when nothing on the focus path took it, as a browser's
+ * default action: Tab moving focus, say. `mapped` is the key map's name for
+ * the key, `up` says whether this is its key-up. Returns whether it acted,
+ * which counts as the app consuming the event.
+ */
+export type KeyDefaultAction = (
+  event: KeyEventLike,
+  mapped: string | undefined,
+  up: boolean,
+) => boolean;
+
+// The mounted focus manager's default action (one focus manager, as with its
+// owner below).
+let defaultAction: KeyDefaultAction | undefined;
+
+// Returns whether the app consumed the event: a handler took it, the default
+// action acted, or the focus manager dropped it on purpose (a suppressed or
+// non-repeating repeat, a throttled press).
 const handleKeyEvents = (
   keydown?: KeyboardEvent,
   keyup?: KeyboardEvent,
@@ -933,7 +990,10 @@ const handleKeyEvents = (
     }
     if (held !== undefined) held.delivered = now;
 
-    return propagateKeyPress(keydown, mapped);
+    return (
+      propagateKeyPress(keydown, mapped) ||
+      (defaultAction !== undefined && defaultAction(keydown, mapped, false))
+    );
   }
   if (keyup) {
     // The key is up: whatever was suppressing its repeats is done. Settle it
@@ -944,10 +1004,10 @@ const handleKeyEvents = (
     releaseHeldKey(name, code);
     liftSuppression(findSuppression(name, code));
 
-    return propagateKeyPress(
-      keyup,
-      mappedEntry(keyup.key, keyup.keyCode),
-      true,
+    const mapped = mappedEntry(keyup.key, keyup.keyCode);
+    return (
+      propagateKeyPress(keyup, mapped, true) ||
+      (defaultAction !== undefined && defaultAction(keyup, mapped, true))
     );
   }
   return false;
@@ -964,6 +1024,9 @@ export interface KeyEventLike {
   readonly repeat: boolean;
   /** Held with the key; optional, as a host's own event objects vary. */
   readonly shiftKey?: boolean;
+  readonly ctrlKey?: boolean;
+  readonly altKey?: boolean;
+  readonly metaKey?: boolean;
   /** The app's own hardware-Back event, not a real key press. */
   readonly synthetic?: boolean;
   /**
@@ -1035,13 +1098,21 @@ export const pressKey = (mapped: string, event: KeyEventLike): boolean => {
   return handled;
 };
 
+/**
+ * Listens for keys on `target` (`document` by default) and sends them along
+ * the focus path, with `userKeyMap` merged over the default key map. A key
+ * no handler took goes to `unhandled`, the scene's default action (`mountApp`
+ * passes Tab and Space there).
+ */
 export const useFocusManager = (
   userKeyMap?: Partial<KeyMap>,
   target?: KeyEventTarget,
+  unhandled?: KeyDefaultAction,
 ) => {
   if (userKeyMap) {
     flattenKeyMap(userKeyMap, keyMapEntries);
   }
+  defaultAction = unhandled;
 
   // Before the target parameter existed the second argument was ignored, and
   // an object that cannot listen (the removed hold options, say) still is.
@@ -1083,5 +1154,6 @@ export const useFocusManager = (
     eventTarget.removeEventListener('keyup', keyUpHandler);
     suppressedKeys.clear();
     heldKeys.clear();
+    if (defaultAction === unhandled) defaultAction = undefined;
   });
 };

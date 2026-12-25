@@ -1,6 +1,6 @@
 import { viewport, updateViewport } from '../src/sdk/viewport.js';
 import * as v from 'vitest';
-import { createSignal } from 'solid-js';
+import { createSignal, Show } from 'solid-js';
 import * as lng from '@solid-multiplatform/platform';
 import {
   Alert,
@@ -131,32 +131,33 @@ v.describe('Modal', () => {
   // The trap is pushed from a microtask. A dialog closed or unmounted before
   // that microtask runs must not leave a trap behind: a dead trap refuses
   // every focus move outside it, app-wide.
-  for (const end of ['close', 'dispose'] as const) {
+  for (const end of ['close', 'unmount'] as const) {
     v.it(
       `a dialog that ends (${end}) before its trap is pushed leaves no trap`,
       async () => {
         const [open, setOpen] = createSignal(false);
+        const [mounted, setMounted] = createSignal(true);
         let outside!: lng.ElementNode;
         let other!: lng.ElementNode;
         const dispose = renderer.render(() => {
           useFocusManager();
           return (
-            <Modal visible={open} label="Gone">
-              <view width={320} height={200} />
-            </Modal>
+            <>
+              <view ref={(node) => (outside = node)} width={100} height={40} />
+              <view
+                ref={(node) => (other = node)}
+                y={50}
+                width={100}
+                height={40}
+              />
+              <Show when={mounted()}>
+                <Modal visible={open} label="Gone">
+                  <view width={320} height={200} />
+                </Modal>
+              </Show>
+            </>
           );
         });
-        const app = renderer.render(() => (
-          <>
-            <view ref={(node) => (outside = node)} width={100} height={40} />
-            <view
-              ref={(node) => (other = node)}
-              y={50}
-              width={100}
-              height={40}
-            />
-          </>
-        ));
         try {
           await waitForUpdate();
           outside.setFocus();
@@ -165,7 +166,7 @@ v.describe('Modal', () => {
 
           setOpen(true);
           if (end === 'close') setOpen(false);
-          else dispose();
+          else setMounted(false);
           await flush();
           await waitForUpdate();
 
@@ -175,7 +176,6 @@ v.describe('Modal', () => {
           v.expect(lng.activeElement()).toBe(other);
         } finally {
           dispose();
-          app();
         }
       },
     );

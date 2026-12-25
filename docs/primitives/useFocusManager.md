@@ -34,20 +34,22 @@ const defaults = {
   ArrowUp: 'Up',
   ArrowDown: 'Down',
   Enter: 'Enter',
-  l: 'Last',
   ' ': 'Space',
-  Backspace: 'Back',
+  Tab: 'Tab',
+  Backspace: 'Back', // on a remote; on a keyboard it is not mapped
   Escape: 'Escape',
 };
 ```
+
+`Last` has no default key.
 
 No numeric key codes are mapped by default. A device that reports keys by
 code, or reports a different `key` on key-down and key-up, needs them added.
 
 Only `Left`, `Right`, `Up`, `Down`, `Enter` and `Last` have typed handler props
 (`onLeft`, `onLeftRelease`, `onCaptureLeft`, …). Handlers for any other name,
-including `Back`, `Space` and `Escape`, work at runtime but are not checked by
-the compiler. Annotate the handler yourself:
+including `Back`, `Space`, `Tab` and `Escape`, work at runtime but are not
+checked by the compiler. Annotate the handler yourself:
 
 ```tsx
 import type { KeyHandler } from '@solid-multiplatform/platform';
@@ -78,6 +80,29 @@ declare const keyBridge: KeyEventTarget;
 
 useFocusManager(undefined, keyBridge);
 ```
+
+## Default actions
+
+The third argument is called with a key that nothing on the focus path took,
+as `(event, mappedName, up)`, for the key-down and the key-up. It returns
+whether it acted, which counts as handled. `startApp` passes these:
+
+- **Tab** and **Shift+Tab** move focus to the next or previous stop in tree
+  order, around at the ends, also on a host without a pointer. A stop is an
+  element a click could focus: it has `onEnter`, `onFocus` or a `$focus` style
+  and is not `ariaDisabled`, hidden or `skipFocus`. An open dialog keeps Tab
+  inside. A [`FocusGroup`](/primitives/forms-and-states.md) sets its own order,
+  and an `onTab` that returns `true` takes the key.
+- **Space** pressed and released on a button, checkbox, radio or switch presses
+  Enter on it, once. An element with `onEnter` and no `role` is a button.
+
+With Ctrl, Alt or Meta held, neither does anything: Alt+Tab and Cmd+Space are
+the system's, and Ctrl+Tab may be a shortcut of yours.
+
+Escape has none. It travels the focus path, where an open dialog, menu or
+sheet closes on it, and an Escape nothing takes does nothing. Only a Back key
+goes back: a remote's Back, the keyboard's own Back key, the mouse's back
+button on the desktop, and Escape on a host that declares no keyboard.
 
 ## Focus path
 
@@ -137,14 +162,14 @@ auto-repeat key-downs (`repeat` is `true`); the focus manager decides which
 reach handlers:
 
 - A repeat of a mapped key whose name is in `Config.repeatingKeys` (default
-  `Up`, `Down`, `Left`, `Right`) travels like a press. Lists keep moving while
-  an arrow is held.
+  `Up`, `Down`, `Left`, `Right`, `Tab`) travels like a press. Lists keep moving
+  while an arrow is held.
 - A repeat of any other mapped key (`Enter`, `Back`, `Space`, `Escape`, a
   media key) is consumed: no handler hears it, and it counts as handled for
   `Config.preventDefaultOnHandledKeys`. Holding OK presses a button once, and
   holding Back goes back once.
 - A repeat of an unmapped key (`PageDown`, a letter) travels.
-- A repeat of an arrow that arrives less than 16 ms after the last key-down
+- A repeat of one of those keys that arrives less than 16 ms after the last key-down
   of that key that reached handlers (the press or a repeat) is dropped: a
   stalled thread replays the press and its queued repeats in one frame, and
   each would move focus again.
@@ -185,8 +210,8 @@ export const Rail = () => <Row throttleInput={500} />;
 - `Config.inferKeyRepeat` (milliseconds, off by default): mark a key-down as a
   repeat when the same key sent a key-down less than this long ago with no
   key-up in between. Use it on devices that never set `repeat`.
-- `Config.repeatingKeys` (default `['Up', 'Down', 'Left', 'Right']`): the
-  mapped names whose repeats reach handlers. See Held keys.
+- `Config.repeatingKeys` (default `['Up', 'Down', 'Left', 'Right', 'Tab']`):
+  the mapped names whose repeats reach handlers. See Held keys.
 - `Config.keyUpReliable` (default `true`): whether every key-down gets its
   key-up. The webOS host sets it to `false`, since LG's OK button can drop its
   key-up; a key then counts as held only once it repeats.

@@ -2,22 +2,16 @@
 // backend and reports each result on the device console, where
 // run-conformance.mjs reads it. Built with the Roku example's toolchain.
 //
-// Two passes, as in tests/webgl/conformance-roku.test.tsx: every animation
-// on the JavaScript clock (no host), then with the host a Roku app builds
-// (createRokuMotionHost), where x, y and alpha run on the render thread in the
-// SolidMotionGroup component as baked curves. A known gap that fails is
-// reported as a gap; one that passes is a failure, so the gap gets removed.
-// The host entry (@solid-multiplatform/platform/roku) registers the
-// SolidMotionGroup component with the package.
+// As in tests/webgl/conformance-roku.test.tsx: x, y and alpha run on the
+// render thread, in the SolidMotion component, as baked curves. A known gap
+// that fails is reported as a gap; one that passes is a failure, so the gap
+// gets removed. The host entry (@solid-multiplatform/platform/roku) registers
+// the SolidMotion component with the package.
 import { createElement, insertNode } from '@roku-sdk/solid';
 import type { SceneNode } from '@solid-multiplatform/renderer/contracts';
 import { sceneConformance } from '@solid-multiplatform/renderer/conformance';
-import {
-  SceneGraphRenderer,
-  type SceneGraphHost,
-} from '@solid-multiplatform/renderer/roku';
+import { SceneGraphRenderer } from '@solid-multiplatform/renderer/roku';
 import { rokuHost } from '@solid-multiplatform/platform/roku';
-import { createRokuMotionHost } from '../../hosts/roku/native-motion';
 
 // Every timer the backend arms while the suite runs, for the idle case.
 let scheduled = 0;
@@ -28,7 +22,7 @@ globalThis.setTimeout = ((handler: () => void, ms?: number) => {
 }) as typeof globalThis.setTimeout;
 
 // renderState ignores clip windows, reads Init for a zero-size node, and the
-// viewport events are not emitted: a gap in both passes.
+// viewport events are not emitted.
 const layoutGaps = {
   'a clip window bounds the renderState of the children': 'layout-overflow-v01',
   'clip margins widen the clip window': 'layout-overflow-v01',
@@ -40,27 +34,9 @@ const layoutGaps = {
   'inViewport and outOfViewport fire once per change': 'layout-overflow-v01',
 };
 
-const passes: {
-  label: string;
-  host: () => SceneGraphHost | undefined;
-  gaps: Record<string, string>;
-}[] = [
-  {
-    label: 'no host',
-    host: () => undefined,
-    gaps: {
-      'a delayed animation schedules no frames while it waits':
-        'roku-renderer-14',
-      'a looping animation sleeps through the delay of every lap':
-        'roku-renderer-14',
-      'a delay longer than a timer can hold schedules nothing':
-        'roku-renderer-14',
-      ...layoutGaps,
-    },
-  },
+const passes: { label: string; gaps: Record<string, string> }[] = [
   {
     label: 'native motion',
-    host: createRokuMotionHost,
     // They watch the calls of a function easing, which a baked curve makes
     // once, when it bakes.
     gaps: {
@@ -83,7 +59,7 @@ async function run(root: object): Promise<void> {
       create() {
         const group = createElement('group');
         insertNode(root as never, group as never);
-        return new SceneGraphRenderer({}, group, pass.host());
+        return new SceneGraphRenderer({}, group);
       },
       settle: () => new Promise((resolve) => timeout(resolve, 50)),
       childrenOf: (node) =>
