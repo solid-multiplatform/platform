@@ -5,13 +5,15 @@
 // Every marker is prefixed MOTION. The app counts timers armed by the backend
 // (not its own sequencing timers) so a fully native animation can be shown to
 // arm none.
+import { createSignal, Show } from 'solid-js';
 import {
   createRenderer,
   setRendererFactory,
 } from '@solid-multiplatform/platform';
 import type { ElementNode } from '@solid-multiplatform/platform';
+import { Row, ScreenTransition } from '@solid-multiplatform/platform/app';
 import { rokuHost } from '@solid-multiplatform/platform/roku';
-import { BG, FADE, MOVE, SCREEN } from './motion-cases.mjs';
+import { BG, FADE, MOVE, SCREEN, U02 } from './motion-cases.mjs';
 
 let armed = 0;
 const testTimeout = globalThis.setTimeout;
@@ -30,7 +32,86 @@ const log = (line: string) => console.log('MOTION ' + line);
 const xOf = (el: ElementNode) =>
   Math.round((el.lng as unknown as { x: number }).x);
 
-async function sequence(move: ElementNode, fade: ElementNode): Promise<void> {
+/** The roku-u02 nodes: made when the u02 cases begin (`enter`), or there from the start. */
+interface U02Nodes {
+  enter: (on: boolean) => void;
+  fade?: ElementNode;
+  slide?: ElementNode;
+  mount?: ElementNode;
+  rtl?: ElementNode;
+  stop?: ElementNode;
+  row?: ElementNode;
+}
+
+const xRead = (el: ElementNode) =>
+  (el.lng as unknown as { x: number }).x.toFixed(2);
+
+/**
+ * roku-u02: a run starts from the value JS wrote in the same turn, x maps
+ * through mount and RTL on the device, a write in the turn of stop() stays,
+ * and a Row reversed inside its scroll comes back. Each state is held long
+ * enough for a screenshot.
+ */
+async function sequenceU02(u: U02Nodes): Promise<void> {
+  // A fade and a slide from hidden, on nodes made in this turn.
+  u.enter(true);
+  await sleep(0);
+  log(
+    `U02_ENTER alpha=${(u.fade?.lng as unknown as { alpha: number })?.alpha.toFixed(3)} y=${(u.slide?.lng as unknown as { y: number })?.y.toFixed(1)}`,
+  );
+  await sleep(5000);
+
+  for (const [name, el, to] of [
+    ['MOUNT', u.mount!, U02.mount.x1],
+    ['RTL', u.rtl!, U02.rtl.x1],
+  ] as const) {
+    const run = el
+      .animate({ x: to }, { duration: U02.mount.duration, easing: 'linear' })
+      .start();
+    await sleep(U02.mount.duration / 2);
+    run.pause();
+    log(`U02_${name}_PAUSED x=${xRead(el)}`);
+    await sleep(4000);
+    run.start();
+    await run.waitUntilStopped();
+    await sleep(300);
+    log(`U02_${name}_DONE x=${xRead(el)} state=${run.state}`);
+    await sleep(3000);
+  }
+
+  // A write in the turn of stop(): the stopped run's report must not undo it.
+  const stopping = u
+    .stop!.animate(
+      { x: U02.stop.x1 },
+      { duration: U02.stop.duration, easing: 'linear' },
+    )
+    .start();
+  await sleep(U02.stop.stopAt);
+  stopping.stop();
+  u.stop!.x = U02.stop.write;
+  log(`U02_STOP_WRITE x=${xRead(u.stop!)}`);
+  await sleep(3000);
+  log(`U02_STOP_WRITE_DONE x=${xRead(u.stop!)}`);
+  await sleep(3000);
+
+  // Right, then Left inside the forward scroll's 180 ms.
+  const row = u.row! as ElementNode & {
+    onRight: (e: unknown) => unknown;
+    onLeft: (e: unknown) => unknown;
+  };
+  row.onRight.call(row, { key: 'ArrowRight', repeat: false });
+  await sleep(60);
+  row.onLeft.call(row, { key: 'ArrowLeft', repeat: false });
+  await sleep(1500);
+  log(`U02_ROW selected=${row.selected} x=${xRead(row)}`);
+  await sleep(3000);
+}
+
+async function sequence(
+  move: ElementNode,
+  fade: ElementNode,
+  u02: U02Nodes,
+): Promise<void> {
   log('START');
   // Start, pause mid-way and resume: the paused position is stable for the
   // screenshot probe (half of the linear run).
@@ -112,6 +193,7 @@ async function sequence(move: ElementNode, fade: ElementNode): Promise<void> {
   log(
     `IDLE during=${during} after=${after} idle=${armed - idleBefore - after} armed=${armed}`,
   );
+  await sequenceU02(u02);
   log('DONE');
 }
 
@@ -124,8 +206,101 @@ export function launch(): void {
     const { render } = createRenderer();
     let move: ElementNode | undefined;
     let fade: ElementNode | undefined;
+    const [entered, setEntered] = createSignal(false);
+    const u02: U02Nodes = { enter: setEntered };
     render(() => (
       <view width={SCREEN.w} height={SCREEN.h} color={BG}>
+        <Show when={entered()}>
+          <ScreenTransition
+            x={U02.fade.x}
+            y={U02.fade.y}
+            width={U02.fade.w}
+            height={U02.fade.h}
+            color={U02.fade.color}
+            motion={{
+              type: 'fade',
+              duration: U02.fade.duration,
+              easing: 'linear',
+            }}
+            onCreate={(el) => {
+              u02.fade = el;
+            }}
+          />
+          <view
+            x={U02.slide.x}
+            y={U02.slide.shown}
+            width={U02.slide.w}
+            height={U02.slide.h}
+            color={U02.slide.color}
+            onCreate={(el) => {
+              u02.slide = el;
+              // Its hidden pose, then the run to where it shows, in the turn it is made.
+              el.setImmediate('y', U02.slide.hidden);
+              el.animate(
+                { y: U02.slide.shown },
+                { duration: U02.slide.duration, easing: 'linear' },
+              ).start();
+            }}
+          />
+        </Show>
+        <view
+          x={U02.mount.x0}
+          y={U02.mount.y}
+          mountX={0.5}
+          width={U02.mount.w}
+          height={U02.mount.h}
+          color={U02.mount.color}
+          onCreate={(el) => {
+            u02.mount = el;
+          }}
+        />
+        <view
+          y={U02.rtl.y}
+          width={SCREEN.w}
+          height={U02.rtl.h}
+          ref={(el) => {
+            // Before it renders: a node takes rtl when it is made.
+            (el.lng as unknown as { rtl: boolean }).rtl = true;
+          }}
+        >
+          <view
+            x={U02.rtl.x0}
+            width={U02.rtl.w}
+            height={U02.rtl.h}
+            color={U02.rtl.color}
+            onCreate={(el) => {
+              u02.rtl = el;
+            }}
+          />
+        </view>
+        <view
+          x={U02.stop.x0}
+          y={U02.stop.y}
+          width={U02.stop.w}
+          height={U02.stop.h}
+          color={U02.stop.color}
+          onCreate={(el) => {
+            u02.stop = el;
+          }}
+        />
+        <Row
+          y={U02.row.y}
+          width={SCREEN.w}
+          height={U02.row.h}
+          gap={U02.row.gap}
+          scroll="always"
+          onCreate={(el) => {
+            u02.row = el;
+          }}
+        >
+          {Array.from({ length: U02.row.count }, (_, i) => (
+            <view
+              width={U02.row.w}
+              height={U02.row.h}
+              color={i === 0 ? U02.row.first : U02.row.color}
+            />
+          ))}
+        </Row>
         <view
           x={MOVE.x0}
           y={MOVE.y}
@@ -153,7 +328,7 @@ export function launch(): void {
     // the runner's side.
     testTimeout(() => {
       if (move && fade)
-        void sequence(move, fade).catch((error) =>
+        void sequence(move, fade, u02).catch((error) =>
           log('ERROR ' + String(error)),
         );
     }, 300);

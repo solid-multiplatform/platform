@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1300 cells: 100 features on 13 targets.
+1326 cells: 102 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 222   |
+| tested      | 225   |
 | device      | 28    |
-| preview     | 560   |
+| preview     | 568   |
 | in progress | 12    |
-| no          | 478   |
+| no          | 493   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 42     | 0      | 35      | 0           | 23  |
-| `tizen`           | 5      | 0      | 61      | 0           | 34  |
-| `webos`           | 6      | 0      | 60      | 0           | 34  |
-| `vizio`           | 5      | 0      | 60      | 0           | 35  |
-| `ps4`             | 6      | 0      | 60      | 0           | 34  |
-| `roku`            | 6      | 17     | 20      | 0           | 57  |
-| `android`         | 43     | 6      | 31      | 0           | 20  |
-| `android-tv`      | 26     | 5      | 33      | 0           | 36  |
-| `ios`             | 30     | 0      | 40      | 0           | 30  |
-| `apple-tv`        | 19     | 0      | 33      | 0           | 48  |
-| `desktop-linux`   | 34     | 0      | 23      | 4           | 39  |
-| `desktop-windows` | 0      | 0      | 52      | 4           | 44  |
-| `desktop-macos`   | 0      | 0      | 52      | 4           | 44  |
+| `web`             | 42     | 0      | 36      | 0           | 24  |
+| `tizen`           | 5      | 0      | 62      | 0           | 35  |
+| `webos`           | 6      | 0      | 61      | 0           | 35  |
+| `vizio`           | 5      | 0      | 61      | 0           | 36  |
+| `ps4`             | 6      | 0      | 61      | 0           | 35  |
+| `roku`            | 7      | 17     | 20      | 0           | 58  |
+| `android`         | 44     | 6      | 32      | 0           | 20  |
+| `android-tv`      | 27     | 5      | 34      | 0           | 36  |
+| `ios`             | 30     | 0      | 41      | 0           | 31  |
+| `apple-tv`        | 19     | 0      | 33      | 0           | 50  |
+| `desktop-linux`   | 34     | 0      | 23      | 4           | 41  |
+| `desktop-windows` | 0      | 0      | 52      | 4           | 46  |
+| `desktop-macos`   | 0      | 0      | 52      | 4           | 46  |
 
 ## Rendering backends
 
@@ -131,7 +131,7 @@ Notes:
 - Framework icons (`IconImage`, `CloseIcon`, `ChevronIcon`), desktop-linux: `tests/cli/projects-smoke.sh` (desktop-runtime.yml: linux) asserts the icons in the desktop bundle; no test draws one in the desktop runtime.
 - Shapes, borders, gradients and shadows, web: Tested through the renderer. `startApp(webHost(...))` registers the default shaders.
 - Shapes, borders, gradients and shadows, roku: Rounded corners, borders, gradients, four-corner colours and shadows; the forced image-fallback tier also passed 26/26.
-- Animation (`animateProp`, transitions), roku: x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and an easing with no SceneGraph curve near it fall back to the JavaScript clock. Frame pacing during animation has not been measured. Since that run the JavaScript clock's `repeat`, `repeatDelay` (the prop rests at the end value), the `delay` before each lap of a loop, `stopMethod`, `restore`, `start()` on a finished animation (it plays again; on the render thread the request now says where from) and easing names were changed to match the other backends, and `ease` maps to `outQuad` on the render thread; those are tested on a fake of the Roku SDK and have not run on a device.
+- Animation (`animateProp`, transitions), roku: x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and an easing with no SceneGraph curve near it fall back to the JavaScript clock. Frame pacing is measured on the render thread from a Perfetto trace by `packages/platform/tests/performance/run-pacing.mjs` (docs/performance.md, "Measure on Roku": one pass per case on 2026-11-19, 6 to 28 frames in 60 s over 17.67 ms). Since that run the JavaScript clock's `repeat`, `repeatDelay` (the prop rests at the end value), the `delay` before each lap of a loop, `stopMethod`, `restore`, `start()` on a finished animation (it plays again; on the render thread the request now says where from) and easing names were changed to match the other backends, and `ease` maps to `outQuad` on the render thread; those are tested on a fake of the Roku SDK and have not run on a device.
 - Spring animations (`spring` in the animation settings), roku: Runs on the JavaScript clock, not on the render thread. Tested on a fake of the Roku SDK only (`packages/platform/tests/webgl/conformance-roku.test.tsx`); it has not run on a device.
 - Reduced motion (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`), web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: Decided in core, in one place, and covered by `packages/platform/tests/contract-reduced-motion.test.tsx` in jsdom; no test turns the preference on on a target.
 - System text size and contrast (`useTextScale`, `useHighContrast` in `src/sdk/i18n.ts`), web, tizen, webos, vizio, ps4, roku, android, android-tv, desktop-linux, desktop-windows, desktop-macos: No host reads the system's text size or contrast setting; an app can call `setTextScale` and `setHighContrast` itself.
@@ -170,7 +170,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlaye
 | `notifications` (`src/sdk/services.ts`)            | preview | preview | preview | preview | preview | no      | tested  | no         | tested  | no       | tested        | no              | no            |
 | `push` (`src/sdk/services.ts`)                     | preview | preview | preview | preview | preview | no      | no      | no         | preview | no       | no            | no              | no            |
 | `jobs` (`src/sdk/services.ts`)                     | preview | preview | preview | preview | preview | no      | tested  | tested     | preview | no       | no            | no              | no            |
-| `request` (`src/sdk/services.ts`)                  | tested  | preview | preview | preview | preview | device  | no      | no         | no      | no       | tested        | preview         | preview       |
+| `request` (`src/sdk/services.ts`)                  | tested  | preview | preview | preview | preview | device  | tested  | tested     | no      | no       | tested        | preview         | preview       |
 | `clipboard` (`src/sdk/device.ts`)                  | tested  | preview | preview | preview | preview | no      | tested  | tested     | tested  | no       | tested        | preview         | preview       |
 | `share` (`src/sdk/device.ts`)                      | preview | preview | preview | preview | preview | no      | tested  | tested     | preview | no       | no            | no              | no            |
 | `haptics` (`src/sdk/device.ts`)                    | preview | no      | no      | no      | no      | no      | tested  | no         | tested  | no       | no            | no              | no            |
@@ -182,6 +182,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlaye
 | `openExternal` (`src/sdk/device.ts`)               | preview | preview | preview | preview | preview | no      | tested  | tested     | tested  | preview  | tested        | preview         | preview       |
 | `orientation` (`src/sdk/device.ts`)                | preview | no      | no      | no      | no      | no      | tested  | no         | preview | no       | no            | no              | no            |
 | `systemBars` (`src/sdk/device.ts`)                 | tested  | no      | no      | no      | no      | no      | tested  | no         | tested  | no       | no            | no              | no            |
+| `softKeyboard` (`src/sdk/keyboard.ts`)             | preview | preview | preview | preview | preview | no      | preview | preview    | preview | no       | no            | no              | no            |
 | `appReview` (`src/sdk/device.ts`)                  | no      | no      | no      | no      | no      | no      | preview | no         | tested  | no       | no            | no              | no            |
 | `locale` (`src/sdk/i18n.ts`)                       | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `colorScheme` (`src/sdk/theme.tsx`)                | tested  | preview | preview | preview | preview | no      | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
@@ -228,7 +229,10 @@ Notes:
 - `jobs` (`src/sdk/services.ts`), tizen, webos, vizio, ps4: Only with the app's own service worker registration, installed through `webAppServices`; whether the TV's browser runs one is unverified.
 - `jobs` (`src/sdk/services.ts`), android, android-tv: Only when the app passes `jobs` to the host (`services: { jobs }`), as the probe does.
 - `jobs` (`src/sdk/services.ts`), ios: The app installs `appleJobs` with its background task identifiers. Not probed on the simulator.
-- `request` (`src/sdk/services.ts`), roku: Since that run, an abort or a `timeoutMs` deadline rejects at once and the firmware's later answer is dropped (the firmware's fetch takes no signal), headers may be a `Headers` object or pairs, and the input may be a `URL` object (sent as its address) or the firmware's own `Request` (sent as is when the call adds nothing to it). An abort while the firmware's fetch was on its way rejected with `AbortError` on the TV (docs/evidence/2026-12-24-roku-host-capabilities.md); the deadline, the input and header forms are unit-tested only.
+- `request` (`src/sdk/services.ts`), web: The deadline, abort, redirect and header rules are also tested on every host's provider with its platform faked: packages/platform/tests/request-conformance.test.ts.
+- `request` (`src/sdk/services.ts`), roku: The firmware's request cannot be cancelled: after a deadline or an abort its answer is dropped. It has no redirect option, so `redirect: 'manual'` and `'error'` reject with TypeError. The input may be a `URL` object or the firmware's own `Request`, sent as is when the call adds nothing to it. An abort also rejected with AbortError in the host suite on the TV (docs/evidence/2026-12-24-roku-host-capabilities.md). Also tested on a faked firmware: packages/platform/tests/request-conformance.test.ts and packages/platform/tests/host-roku/services.test.ts.
+- `request` (`src/sdk/services.ts`), android: HttpURLConnection on NativeScript's pool with the shared HTTP cache (`HttpResponseCache`, 64 MiB). First run on 2026-12-24, on an API 36 phone emulator: TimeoutError after 2008 ms for timeoutMs 2000, AbortError at once after the abort. Also tested with the Java classes faked: packages/platform/tests/request-conformance.test.ts.
+- `request` (`src/sdk/services.ts`), android-tv: HttpURLConnection on NativeScript's pool with the shared HTTP cache (`HttpResponseCache`, 64 MiB). First run on 2026-12-24: TimeoutError after 2004 ms for timeoutMs 2000, AbortError 1 ms after the abort. Run again in review with the body and redirect cases: TimeoutError after 2003 ms, AbortError 0 ms after the abort, 70 000 bytes and non-ASCII text unchanged (before the review's fix the text came back as Latin-1). Also tested with the Java classes faked: packages/platform/tests/request-conformance.test.ts.
 - `clipboard` (`src/sdk/device.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `share` (`src/sdk/device.ts`), web: No automated test: it opens the system share sheet.
 - `share` (`src/sdk/device.ts`), android, android-tv: Only when the app lists it in `services` (solid-platform.config.json), which declares the package query for the share sheet in its manifest (Android 11 and later hide other apps without it); the probe lists every service.
@@ -253,6 +257,9 @@ Notes:
 - `orientation` (`src/sdk/device.ts`), tizen, webos, vizio: Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`).
 - `orientation` (`src/sdk/device.ts`), ios: The probe only warns when the delegate hook is not live, so its check cannot fail.
 - `systemBars` (`src/sdk/device.ts`), tizen, webos, vizio: Phone only: the browser-TV host does not install it (`src/hosts/web.ts`; `tests/host/web-tv-services.test.ts`).
+- `softKeyboard` (`src/sdk/keyboard.ts`), web, tizen, webos, vizio, ps4: `dismissKeyboard()` and a tap on a Screen's empty space blur the focused `input` or `textarea` (the scene's editor), which closes the browser's keyboard. Unit test with jsdom: `tests/contract-keyboard-avoidance.test.tsx`. Not run on a phone browser or a TV.
+- `softKeyboard` (`src/sdk/keyboard.ts`), android, android-tv: `WindowInsetsControllerCompat.hide(ime())` on the foreground activity's window and `clearFocus()` on its focused view, so the native field's blur fires. Fake-AndroidX unit test: `tests/android-services.test.ts`. Not run on a device.
+- `softKeyboard` (`src/sdk/keyboard.ts`), ios: `endEditing(true)` on the scene view's window. Fake-UIKit unit test: `tests/native/ios-viewport.test.mjs`. Not run on a simulator.
 - `appReview` (`src/sdk/device.ts`), android: Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES`): written but not verified on a device; the phone probe reports it unavailable.
 - `locale` (`src/sdk/i18n.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `colorScheme` (`src/sdk/theme.tsx`), apple-tv: The service answers. A simulator appearance change was not reported, so live updates stay unverified on tvOS.
@@ -348,7 +355,7 @@ A command is `tested` for a target when a CI job runs it for that target and che
 | `solid-platform check [target]`                           | tested  | tested  | tested  | tested  | preview | tested  | preview | preview    | preview | preview  | tested        | preview         | preview       |
 | `solid-platform explain <target> <module>`                | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | `solid-platform package desktop`                          | no      | no      | no      | no      | no      | no      | no      | no         | no      | no       | preview       | preview         | preview       |
-| `solid-platform certify roku <metrics.json>`              | no      | no      | no      | no      | no      | preview | no      | no         | no      | no       | no            | no              | no            |
+| `solid-platform certify roku <metrics.json>`              | no      | no      | no      | no      | no      | tested  | no      | no         | no      | no       | no            | no              | no            |
 | `solid-platform add video <release.tgz>`                  | preview | preview | preview | preview | preview | preview | tested  | tested     | tested  | tested   | preview       | preview         | preview       |
 | `solid-platform add desktop [<tarball> \| <url> \| none]` | no      | no      | no      | no      | no      | no      | no      | no         | no      | no       | tested        | preview         | preview       |
 | `solid-platform add target <target>`                      | preview | preview | preview | preview | preview | tested  | preview | preview    | preview | preview  | preview       | preview         | preview       |
@@ -362,19 +369,21 @@ Notes:
 - `solid-platform devices`, web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: Device commands ran against faked tools only; no test lists a real device with this command.
 - `solid-platform explain <target> <module>`, web, tizen, webos, vizio, ps4, roku, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: The resolver has a unit test (tests/cli/variants.test.mjs); the command is not run for a target in CI.
 - `solid-platform package desktop`, desktop-linux, desktop-windows, desktop-macos: The `solid-platform` command is not run in CI; the host's `packageDesktop` is exercised by `packages/host-desktop/tests/package/run.mjs`, and the `Desktop packages` workflow runs only when started by hand.
+- `solid-platform certify roku <metrics.json>`, roku: Collecting the metrics from a device is not automated. The launch and key-response budgets are Roku figures; the scene-switch and package budgets are internal targets (`src/sdk/certification.ts`).
 - `solid-platform add desktop [<tarball> | <url> | none]`, desktop-windows, desktop-macos: Resolution is unit-tested (`tests/cli/unit/add-desktop.test.mjs`); no CI job adds the host to an app on Windows or macOS.
 - `solid-platform add target <target>`, web, tizen, webos, vizio, ps4, android, android-tv, ios, apple-tv, desktop-linux, desktop-windows, desktop-macos: Lists the target in a JSON config and writes the project `init` writes for it (`tests/cli/unit/scaffold.test.mjs`, `dispatch.test.mjs`); no CI job builds this target after adding it.
 
 ## Packaging
 
-| Feature                                         | web     | tizen   | webos  | vizio | ps4 | roku   | android | android-tv | ios    | apple-tv | desktop-linux | desktop-windows | desktop-macos |
-| ----------------------------------------------- | ------- | ------- | ------ | ----- | --- | ------ | ------- | ---------- | ------ | -------- | ------------- | --------------- | ------------- |
-| Web app with service worker and manifest        | preview | no      | no     | no    | no  | no     | no      | no         | no     | no       | no            | no              | no            |
-| Browser TV package (Tizen `.wgt`, webOS `.ipk`) | no      | preview | tested | no    | no  | no     | no      | no         | no     | no       | no            | no              | no            |
-| Roku channel zip                                | no      | no      | no     | no    | no  | tested | no      | no         | no     | no       | no            | no              | no            |
-| Android debug APK                               | no      | no      | no     | no    | no  | no     | tested  | tested     | no     | no       | no            | no              | no            |
-| Apple simulator app                             | no      | no      | no     | no    | no  | no     | no      | no         | tested | tested   | no            | no              | no            |
-| Desktop archive (`.tar.gz` with runtime)        | no      | no      | no     | no    | no  | no     | no      | no         | no     | no       | tested        | no              | no            |
+| Feature                                                     | web     | tizen   | webos  | vizio | ps4 | roku    | android | android-tv | ios    | apple-tv | desktop-linux | desktop-windows | desktop-macos |
+| ----------------------------------------------------------- | ------- | ------- | ------ | ----- | --- | ------- | ------- | ---------- | ------ | -------- | ------------- | --------------- | ------------- |
+| Web app with service worker and manifest                    | preview | no      | no     | no    | no  | no      | no      | no         | no     | no       | no            | no              | no            |
+| Browser TV package (Tizen `.wgt`, webOS `.ipk`)             | no      | preview | tested | no    | no  | no      | no      | no         | no     | no       | no            | no              | no            |
+| Roku channel zip                                            | no      | no      | no     | no    | no  | tested  | no      | no         | no     | no       | no            | no              | no            |
+| Roku signed package (`.pkg`, `solid-platform package roku`) | no      | no      | no     | no    | no  | preview | no      | no         | no     | no       | no            | no              | no            |
+| Android debug APK                                           | no      | no      | no     | no    | no  | no      | tested  | tested     | no     | no       | no            | no              | no            |
+| Apple simulator app                                         | no      | no      | no     | no    | no  | no      | no      | no         | tested | tested   | no            | no              | no            |
+| Desktop archive (`.tar.gz` with runtime)                    | no      | no      | no     | no    | no  | no      | no      | no         | no     | no       | tested        | no              | no            |
 
 Notes:
 
@@ -382,6 +391,8 @@ Notes:
 - Browser TV package (Tizen `.wgt`, webOS `.ipk`), tizen: `package tizen` writes `config.xml`, which `tests/cli/tv-manifest-check.mjs` checks in projects-smoke (ids, internet privilege, access, required_version). The signed `.wgt` is made only with a signing profile, which CI does not have; no Tizen TV or emulator has run a package.
 - Browser TV package (Tizen `.wgt`, webOS `.ipk`), webos: Back with `disableBackHistoryAPI` is not verified on a webOS TV or simulator.
 - Browser TV package (Tizen `.wgt`, webOS `.ipk`), vizio: The build output is a hosted web app; there is no package step.
+- Roku channel zip, roku: The manifest takes `version`, `icons` and `splash` from the app config (`tests/cli/unit/roku-branding.test.mjs`); `build roku` warns when the ZIP is over the 4 MiB package budget, an internal target. A channel branded that way installed and reported its version on a TV (docs/evidence/2026-12-24-roku-branded-channel.md).
+- Roku signed package (`.pkg`, `solid-platform package roku`), roku: Sideloads the build, signs it on the configured Roku and downloads the .pkg; refuses a ZIP over the package budget. Tested against a faked device (`tests/cli/unit/roku-package.test.mjs`) and a local server standing in for the developer web server (`roku-sign.test.mjs`); no package has been signed on a Roku, which needs one keyed with the owner's key.
 - Desktop archive (`.tar.gz` with runtime), desktop-windows, desktop-macos: Windows and macOS app packaging is not implemented; the runtime itself is released for all three (`solid-desktop-linux-x64`, `solid-desktop-darwin-arm64`, `solid-desktop-win32-x64`).
 
 ## Internationalization
@@ -473,8 +484,10 @@ Notes:
 - `notifications` (`src/sdk/services.ts`), desktop-linux: packages/host-desktop/tests/services/run.mjs (desktop-runtime.yml: linux; three notifications through a stand-in on a test session bus, one replacing another by id)
 - `jobs` (`src/sdk/services.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: scheduled an hour out, ran when forced)
 - `jobs` (`src/sdk/services.ts`), android-tv: packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks jobs on an API 36 TV emulator)
-- `request` (`src/sdk/services.ts`), web: packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; a routed GET gives its status, headers and body; a 404 resolves)
-- `request` (`src/sdk/services.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a fetch over the host's request service)
+- `request` (`src/sdk/services.ts`), web: packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; a routed GET gives its status, headers and body; a 404 resolves; a response held 3 s rejects with TimeoutError at timeoutMs 300 and with AbortError at once on abort)
+- `request` (`src/sdk/services.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: TimeoutError at its deadline, AbortError at once, UTF-8 text and JSON and a binary body read back unchanged, a relative redirect followed and given as is with `redirect: 'manual'`, a response kept 600 s reaches the server once for two requests, and a poster once for two renderer loads across a restart)
+- `request` (`src/sdk/services.ts`), android-tv: packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks request on an API 36 TV emulator: TimeoutError at its deadline, AbortError at once, UTF-8 text and JSON and a binary body read back unchanged, a relative redirect followed and given as is with `redirect: 'manual'`, a response kept 600 s reaches the server once for two requests, and a poster once for two renderer loads across a restart)
+- `request` (`src/sdk/services.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a fetch over the host's request service, including its deadline and abort)
 - `clipboard` (`src/sdk/device.ts`), web: packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; text written is read back with the clipboard permissions granted, in Chromium)
 - `clipboard` (`src/sdk/device.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: a round trip)
 - `clipboard` (`src/sdk/device.ts`), android-tv: packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks clipboard on an API 36 TV emulator)
@@ -562,7 +575,7 @@ Notes:
 - Playback adapter (`packages/video`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium and Firefox the browser engine plays a generated VP9 clip and passes the player conformance suite, the idle-timer case included)
 - Playback adapter (`packages/video`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; runs player conformance on Media3 in a generated app, including the idle timer check)
 - Playback adapter (`packages/video`), ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; AVPlayer opens a clip, plays until time advances, pauses and seeks in a simulator, not on a physical device)
-- HLS streaming through the player (master playlists, alternate audio, subtitles, live), web: packages/platform/tests/webgl/video-stream.test.tsx (test.yml: browser; in Chromium and Firefox hls.js plays the repository's HLS fixtures from a local server: the player conformance suite over two audio renditions, subtitles and the idle-timer case, a master whose playlists sit in sibling directories behind a redirect, an extensionless URL by its type, request headers, audio-only HLS and file, and a paused live stream that requests and schedules nothing)
+- HLS streaming through the player (master playlists, alternate audio, subtitles, live), web: packages/platform/tests/webgl/video-stream.test.tsx (test.yml: browser; in Chromium and Firefox hls.js plays the repository's HLS fixtures from a local server: the player conformance suite over two audio renditions, subtitles and the idle-timer case, a master whose playlists sit in sibling directories behind a redirect, an extensionless URL by its type, request headers, audio-only HLS and file, a paused live stream that requests and schedules nothing, a live window that moves with seeks held in it, the live edge and a resume after a pause longer than the window, typed 404, 403 and 503 failures with their status, a segment outage that playback survives or that `retry` recovers from with its audio track, and a load that opens playing)
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; the surface is under the canvas at the node, the scene is cut over it on WebGL and Canvas 2D, and in Chromium and Firefox the page shows the clip through the cut while the position advances)
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; a screenshot checks that a playing clip fills the cutout at the `<Video>` node's size and position)
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium a real click enters picture-in-picture on the engine's element, the browser's own exit reaches the snapshot, and a call outside a gesture is refused as `not-allowed`)
@@ -587,6 +600,7 @@ Notes:
 - `solid-platform plugin new`, ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; the Swift plugin returns its result in a simulator)
 - `solid-platform plugin new`, desktop-linux: packages/platform/tests/cli/projects-smoke.sh (desktop-runtime.yml: linux; with the runtime named, `plugins run desktop` prints the plugin's result)
 - `solid-platform check [target]`, web, tizen, webos, vizio, roku, desktop-linux: packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; `pnpm check` in an app with web, desktop, Roku, Tizen, webOS and Vizio targets)
+- `solid-platform certify roku <metrics.json>`, roku: packages/platform/tests/cli/unit/roku-package.test.mjs (test.yml: unit; `certify roku` on an empty metrics file exits 1 and lists the four metrics as missing, and a file within every budget exits 0; with tests/contract-certification.test.ts for each budget, a string, NaN, null and a negative number)
 - `solid-platform add video <release.tgz>`, android, android-tv: packages/platform/tests/cli/android-smoke.sh (android.yml: android; the Media3 player is asserted inside the APK, for the TV and the phone)
 - `solid-platform add video <release.tgz>`, ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; the added adapter plays a clip in a simulator)
 - `solid-platform add desktop [<tarball> | <url> | none]`, desktop-linux: packages/platform/tests/cli/desktop-smoke.sh (desktop-runtime.yml: linux; `add desktop <tgz>` installs the packed host into a generated app, which then builds and runs)
@@ -617,7 +631,7 @@ Notes:
 - `secureStorage` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; cipher text in the registry, plaintext absent, survives a relaunch; HOST RESULT passed=48 failed=0)
 - `lifecycle` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; active on start and a suspend/resume pair; HOST RESULT passed=48 failed=0)
 - `links` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; launch and running deep links reach the service; HOST RESULT passed=48 failed=0)
-- `request` (`src/sdk/services.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a public HTTPS page returns 200 and a missing host fails; HOST RESULT passed=48 failed=0)
+- `request` (`src/sdk/services.ts`), roku: docs/evidence/2026-12-24-roku-request.md (TCL 50S435, Roku OS 16.1.4; a page returns 200 with its headers read in any case, a 404 resolves, a missing host rejects with TypeError, timeoutMs 2000 rejects with TimeoutError at 1989 ms, an abort rejects with AbortError at once, a redirect is followed)
 - `deviceInfo` (`src/sdk/device.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; platform, model, OS and app version from the device; HOST RESULT passed=48 failed=0)
 - `memory` (`src/sdk/device.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; lowMemory and levels; HOST RESULT passed=48 failed=0)
 - `locale` (`src/sdk/i18n.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a BCP 47 tag from the device; HOST RESULT passed=48 failed=0)

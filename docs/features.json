@@ -591,7 +591,7 @@
             "roku": {
               "status": "device",
               "evidence": "docs/evidence/2026-11-18-roku-motion.md (TCL 50S435, Roku OS 16.0.4; x/y/alpha run on the SceneGraph render thread; PASS paused, move land, interrupt land, paused alpha, restored, chain, no timers while animating or after settling, native run ended after 5036 ms)",
-              "note": "x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and an easing with no SceneGraph curve near it fall back to the JavaScript clock. Frame pacing during animation has not been measured. Since that run the JavaScript clock's `repeat`, `repeatDelay` (the prop rests at the end value), the `delay` before each lap of a loop, `stopMethod`, `restore`, `start()` on a finished animation (it plays again; on the render thread the request now says where from) and easing names were changed to match the other backends, and `ease` maps to `outQuad` on the render thread; those are tested on a fake of the Roku SDK and have not run on a device."
+              "note": "x, y and alpha use SceneGraph `Animation` + `FloatFieldInterpolator`; colour, `scale`, delay, loop and an easing with no SceneGraph curve near it fall back to the JavaScript clock. Frame pacing is measured on the render thread from a Perfetto trace by `packages/platform/tests/performance/run-pacing.mjs` (docs/performance.md, \"Measure on Roku\": one pass per case on 2026-11-19, 6 to 28 frames in 60 s over 17.67 ms). Since that run the JavaScript clock's `repeat`, `repeatDelay` (the prop rests at the end value), the `delay` before each lap of a loop, `stopMethod`, `restore`, `start()` on a finished animation (it plays again; on the render thread the request now says where from) and easing names were changed to match the other backends, and `ease` maps to `outQuad` on the render thread; those are tested on a fake of the Roku SDK and have not run on a device."
             }
           }
         },
@@ -1018,19 +1018,30 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; a routed GET gives its status, headers and body; a 404 resolves)"
+              "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; a routed GET gives its status, headers and body; a 404 resolves; a response held 3 s rejects with TimeoutError at timeoutMs 300 and with AbortError at once on abort)",
+              "note": "The deadline, abort, redirect and header rules are also tested on every host's provider with its platform faked: packages/platform/tests/request-conformance.test.ts."
             },
             "tizen,webos,vizio,ps4,desktop-windows,desktop-macos": {
               "status": "preview"
             },
+            "android": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: TimeoutError at its deadline, AbortError at once, UTF-8 text and JSON and a binary body read back unchanged, a relative redirect followed and given as is with `redirect: 'manual'`, a response kept 600 s reaches the server once for two requests, and a poster once for two renderer loads across a restart)",
+              "note": "HttpURLConnection on NativeScript's pool with the shared HTTP cache (`HttpResponseCache`, 64 MiB). First run on 2026-12-24, on an API 36 phone emulator: TimeoutError after 2008 ms for timeoutMs 2000, AbortError at once after the abort. Also tested with the Java classes faked: packages/platform/tests/request-conformance.test.ts."
+            },
+            "android-tv": {
+              "status": "tested",
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks request on an API 36 TV emulator: TimeoutError at its deadline, AbortError at once, UTF-8 text and JSON and a binary body read back unchanged, a relative redirect followed and given as is with `redirect: 'manual'`, a response kept 600 s reaches the server once for two requests, and a poster once for two renderer loads across a restart)",
+              "note": "HttpURLConnection on NativeScript's pool with the shared HTTP cache (`HttpResponseCache`, 64 MiB). First run on 2026-12-24: TimeoutError after 2004 ms for timeoutMs 2000, AbortError 1 ms after the abort. Run again in review with the body and redirect cases: TimeoutError after 2003 ms, AbortError 0 ms after the abort, 70 000 bytes and non-ASCII text unchanged (before the review's fix the text came back as Latin-1). Also tested with the Java classes faked: packages/platform/tests/request-conformance.test.ts."
+            },
             "roku": {
               "status": "device",
-              "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a public HTTPS page returns 200 and a missing host fails; HOST RESULT passed=48 failed=0)",
-              "note": "Since that run, an abort or a `timeoutMs` deadline rejects at once and the firmware's later answer is dropped (the firmware's fetch takes no signal), headers may be a `Headers` object or pairs, and the input may be a `URL` object (sent as its address) or the firmware's own `Request` (sent as is when the call adds nothing to it). An abort while the firmware's fetch was on its way rejected with `AbortError` on the TV (docs/evidence/2026-12-24-roku-host-capabilities.md); the deadline, the input and header forms are unit-tested only."
+              "evidence": "docs/evidence/2026-12-24-roku-request.md (TCL 50S435, Roku OS 16.1.4; a page returns 200 with its headers read in any case, a 404 resolves, a missing host rejects with TypeError, timeoutMs 2000 rejects with TimeoutError at 1989 ms, an abort rejects with AbortError at once, a redirect is followed)",
+              "note": "The firmware's request cannot be cancelled: after a deadline or an abort its answer is dropped. It has no redirect option, so `redirect: 'manual'` and `'error'` reject with TypeError. The input may be a `URL` object or the firmware's own `Request`, sent as is when the call adds nothing to it. An abort also rejected with AbortError in the host suite on the TV (docs/evidence/2026-12-24-roku-host-capabilities.md). Also tested on a faked firmware: packages/platform/tests/request-conformance.test.ts and packages/platform/tests/host-roku/services.test.ts."
             },
             "desktop-linux": {
               "status": "tested",
-              "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a fetch over the host's request service)"
+              "evidence": "packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a fetch over the host's request service, including its deadline and abort)"
             }
           }
         },
@@ -1400,6 +1411,27 @@
             "ios": {
               "status": "tested",
               "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); generated phone app changed and restored status bar visibility, status bar glyph style and home indicator auto-hide preference on the simulator)"
+            }
+          }
+        },
+        {
+          "id": "service-softKeyboard",
+          "feature": "`softKeyboard` (`src/sdk/keyboard.ts`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "web,tizen,webos,vizio,ps4": {
+              "status": "preview",
+              "note": "`dismissKeyboard()` and a tap on a Screen's empty space blur the focused `input` or `textarea` (the scene's editor), which closes the browser's keyboard. Unit test with jsdom: `tests/contract-keyboard-avoidance.test.tsx`. Not run on a phone browser or a TV."
+            },
+            "android,android-tv": {
+              "status": "preview",
+              "note": "`WindowInsetsControllerCompat.hide(ime())` on the foreground activity's window and `clearFocus()` on its focused view, so the native field's blur fires. Fake-AndroidX unit test: `tests/android-services.test.ts`. Not run on a device."
+            },
+            "ios": {
+              "status": "preview",
+              "note": "`endEditing(true)` on the scene view's window. Fake-UIKit unit test: `tests/native/ios-viewport.test.mjs`. Not run on a simulator."
             }
           }
         },
@@ -2114,7 +2146,7 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/video-stream.test.tsx (test.yml: browser; in Chromium and Firefox hls.js plays the repository's HLS fixtures from a local server: the player conformance suite over two audio renditions, subtitles and the idle-timer case, a master whose playlists sit in sibling directories behind a redirect, an extensionless URL by its type, request headers, audio-only HLS and file, and a paused live stream that requests and schedules nothing)",
+              "evidence": "packages/platform/tests/webgl/video-stream.test.tsx (test.yml: browser; in Chromium and Firefox hls.js plays the repository's HLS fixtures from a local server: the player conformance suite over two audio renditions, subtitles and the idle-timer case, a master whose playlists sit in sibling directories behind a redirect, an extensionless URL by its type, request headers, audio-only HLS and file, a paused live stream that requests and schedules nothing, a live window that moves with seeks held in it, the live edge and a resume after a pause longer than the window, typed 404, 403 and 503 failures with their status, a segment outage that playback survives or that `retry` recovers from with its audio track, and a load that opens playing)",
               "note": "Through hls.js. Safari, iOS, Tizen and webOS use their own HLS, which no test runs here."
             },
             "desktop-linux,desktop-windows,desktop-macos": {
@@ -2387,7 +2419,9 @@
           },
           "cells": {
             "roku": {
-              "status": "preview"
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/unit/roku-package.test.mjs (test.yml: unit; `certify roku` on an empty metrics file exits 1 and lists the four metrics as missing, and a file within every budget exits 0; with tests/contract-certification.test.ts for each budget, a string, NaN, null and a negative number)",
+              "note": "Collecting the metrics from a device is not automated. The launch and key-response budgets are Roku figures; the scene-switch and package budgets are internal targets (`src/sdk/certification.ts`)."
             }
           }
         },
@@ -2488,7 +2522,21 @@
           "cells": {
             "roku": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; opens the zip and asserts its components)"
+              "evidence": "packages/platform/tests/cli/projects-smoke.sh (test.yml: projects; opens the zip and asserts its components)",
+              "note": "The manifest takes `version`, `icons` and `splash` from the app config (`tests/cli/unit/roku-branding.test.mjs`); `build roku` warns when the ZIP is over the 4 MiB package budget, an internal target. A channel branded that way installed and reported its version on a TV (docs/evidence/2026-12-24-roku-branded-channel.md)."
+            }
+          }
+        },
+        {
+          "id": "package-roku-signed",
+          "feature": "Roku signed package (`.pkg`, `solid-platform package roku`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "roku": {
+              "status": "preview",
+              "note": "Sideloads the build, signs it on the configured Roku and downloads the .pkg; refuses a ZIP over the package budget. Tested against a faked device (`tests/cli/unit/roku-package.test.mjs`) and a local server standing in for the developer web server (`roku-sign.test.mjs`); no package has been signed on a Roku, which needs one keyed with the owner's key."
             }
           }
         },

@@ -7,9 +7,16 @@ import {
 import { decodeImageBlob } from './ImageWorker.js';
 import type { LoadedImage, SourceContext } from './sources.js';
 
-/** A URL ending in .svg, with or without a query string (1.10). */
+/**
+ * An SVG: a URL ending in .svg, with or without a query string (1.10), or
+ * an SVG `data:` URL, percent-encoded or base64 (the platform's Svg and
+ * Icon). createImageBitmap takes no SVG: loadSvg rasterizes it.
+ */
 export function isSvgImage(url: string): boolean {
-  return /\.(svg)(\?.*)?$/.test(url);
+  return (
+    url.lastIndexOf('data:image/svg+xml', 0) === 0 ||
+    /\.(svg)(\?.*)?$/.test(url)
+  );
 }
 
 /**

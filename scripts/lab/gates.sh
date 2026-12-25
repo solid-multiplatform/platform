@@ -40,4 +40,8 @@ step() {
 # The development overflow audit is stripped from a production app bundle.
 step prod-strip node scripts/lab/checks/prod-strip.mjs
 
+# Burn-down lists: owners are tracks, findings are ids, one entry per line.
+step burndown-check node packages/platform/tests/verify/burndown.mjs check
+step burndown-test node --test packages/platform/tests/verify/burndown.test.mjs
+
 echo "gates: ok in $(seconds $(($(now_us) - started))) s"
