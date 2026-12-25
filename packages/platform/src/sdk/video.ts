@@ -15,9 +15,9 @@ export interface VideoSurfaceRect {
   height: number;
   /**
    * The part of the rectangle that is seen, in scene coordinates: what the
-   * node's clipping ancestors leave of it. Empty (no width or no height)
-   * when nothing of it is seen, at a world alpha of 0 too. Absent: all of
-   * it is seen.
+   * node's clipping ancestors and the scene's edges leave of it. Empty (no
+   * width or no height) when nothing of it is seen, at a world alpha of 0
+   * too. Absent: all of it is seen.
    */
   clip?: { x: number; y: number; width: number; height: number };
 }

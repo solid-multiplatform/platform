@@ -31,7 +31,7 @@ The host puts a surface **under** the scene and the target's engine fills it. A 
 
 - The node's children, and anything painted after it, draw **over** the video. Controls, captions and a scrim are ordinary scene nodes.
 - Where the renderer supports `cutout`, it erases everything painted before the node. This lets a `<Video>` work over an opaque background.
-- Only what of the node is seen shows: the part its clipping ancestors leave (a scroller's viewport cuts the video off at its edge), and nothing while the node's world alpha is 0 (its own `alpha`, or an ancestor's). A hidden video is not paused: it plays on, sound included, until the app pauses it or unmounts the `<Video>`.
+- Only what of the node is seen shows: the part its clipping ancestors and the scene's own edges leave (a scroller's viewport cuts the video off at its edge, and so does the edge of the scene), and nothing while the node's world alpha is 0 (its own `alpha`, or an ancestor's). A hidden video is not paused: it plays on, sound included, until the app pauses it or unmounts the `<Video>`.
 - The scene does not redraw while the video plays. A playing video costs the scene no frames.
 
 | Prop           | Meaning                                                                                                              |

@@ -242,6 +242,29 @@ v.describe('<Video>', () => {
     },
   );
 
+  v.it("is cut off at the scene's own edges", async () => {
+    const [x, setX] = createSignal(1800);
+    const dispose = renderer.render(() => (
+      <Video x={x()} y={-50} width={320} height={180} src={GOOD} autoplay />
+    ));
+    await settle();
+    const surface = fakes.surfaces[0]!;
+    // Past the right and the top of the 1920x1080 scene: nothing is drawn
+    // there, so only the part inside it is seen.
+    v.expect(surface.placed.at(-1)).toEqual({
+      x: 1800,
+      y: -50,
+      width: 320,
+      height: 180,
+      clip: { x: 1800, y: 0, width: 120, height: 130 },
+    });
+    // All of it off the scene, as a page that slides in starts: hidden.
+    setX(1920);
+    scene.emit('idle');
+    v.expect(surface.placed.at(-1)!.clip).toMatchObject({ width: 0 });
+    dispose();
+  });
+
   v.it('follows a scaled ancestor', async () => {
     const dispose = renderer.render(() => (
       <view x={100} y={100} width={400} height={200} scale={0.5} pivot={0}>

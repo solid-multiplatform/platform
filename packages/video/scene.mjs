@@ -6,8 +6,9 @@
  * children draw over the video.
  *
  * The surface shows only what of the node is seen: the part its clipping
- * ancestors leave (a scroller's viewport), and nothing while the node's world
- * alpha is 0. Hiding does not pause: that is the app's to decide.
+ * ancestors and the scene's own edges leave (a scroller's viewport), and
+ * nothing while the node's world alpha is 0. Hiding does not pause: that is
+ * the app's to decide.
  *
  * Nothing here runs while the scene is idle: the node follows its own
  * rectangle from the renderer's frame events, which only come with a frame.
@@ -51,6 +52,22 @@ function seen(el) {
   return true;
 }
 
+/**
+ * `rect` cut to the scene's root: nothing past its edges is drawn, so
+ * nothing of the video is seen there either (a node sliding in from off
+ * screen, a letterboxed stage).
+ */
+function inScene(rect, root) {
+  const x = Math.max(rect.x, 0);
+  const y = Math.max(rect.y, 0);
+  return {
+    x,
+    y,
+    width: Math.max(0, Math.min(rect.x + rect.width, root.w) - x),
+    height: Math.max(0, Math.min(rect.y + rect.height, root.h) - y),
+  };
+}
+
 const same = (a, b) =>
   a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
@@ -79,7 +96,7 @@ export function Video(props) {
   const follow = () => {
     const box = sceneRect(el);
     const clip = seen(el)
-      ? visibleSceneRect(el, box)
+      ? inScene(visibleSceneRect(el, box), renderer.root)
       : { x: box.x, y: box.y, width: 0, height: 0 };
     if (placed && same(placed, box) && same(placed.clip, clip)) return;
     placed = {

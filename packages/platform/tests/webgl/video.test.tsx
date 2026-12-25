@@ -309,6 +309,70 @@ describe.runIf(plays)('<Video> in a clipping parent', () => {
       root.remove();
     }
   });
+
+  test("nothing of the video is past the scene's edge", async () => {
+    const root = document.createElement('div');
+    root.style.cssText = `position:relative;width:${WIDTH}px;height:${HEIGHT}px;background:#00f`;
+    document.body.appendChild(root);
+    let player: Player | undefined;
+    const errors: unknown[] = [];
+    let removeServices = () => {};
+    const stop = startApp(
+      webHost({ root, semantics: false, pointer: false }),
+      (() => {
+        removeServices = installServices({ videoPlayer: webVideo });
+        // Half of it past the scene's right edge, with no clipping parent:
+        // a page sliding in from the right.
+        return (
+          <view w={WIDTH} h={HEIGHT}>
+            <Video
+              x={WIDTH - BOX.width / 2}
+              y={BOX.y}
+              width={BOX.width}
+              height={BOX.height}
+              src={CLIP}
+              autoplay
+              onPlayer={(created) => {
+                player = created;
+                void created.setMuted(true);
+              }}
+              onError={(error) => errors.push(error)}
+            />
+          </view>
+        );
+      }) as never,
+      {
+        renderer: {
+          appWidth: WIDTH,
+          appHeight: HEIGHT,
+          devicePhysicalPixelRatio: 1,
+        } as never,
+      },
+    );
+    try {
+      await until(() => player !== undefined || errors.length > 0, 'a player');
+      expect(errors).toEqual([]);
+      await until(() => player!.snapshot.state === 'playing', 'playing');
+      const start = player!.snapshot.position;
+      await until(() => player!.snapshot.position > start + 0.3, 'position');
+      for (let i = 0; i < 6; i++) await frame();
+      // The layer ends where the canvas does: the video neither shows
+      // beside the scene nor widens the page.
+      const canvas = root.querySelector('canvas')!.getBoundingClientRect();
+      const layer = root
+        .querySelector('video')!
+        .parentElement!.parentElement!.getBoundingClientRect();
+      expect(layer.left).toBe(canvas.right - BOX.width / 2);
+      expect(layer.right, 'the layer ends at the canvas').toBe(canvas.right);
+      expect(root.scrollWidth, 'nothing overflows the root').toBe(WIDTH);
+      const inside = await shown(root, WIDTH - 30, BOX.y + BOX.height / 2);
+      expect(inside[1], 'green in the scene').toBeGreaterThan(200);
+    } finally {
+      if (typeof stop === 'function') stop();
+      removeServices();
+      root.remove();
+    }
+  });
 });
 
 // Timers and intervals pending in the page, for the suite's idle case.
