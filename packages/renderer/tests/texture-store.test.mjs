@@ -525,3 +525,26 @@ test('a failed upgrade keeps the texture; a record decoded at its source never u
   plain.wantBox(whole, 4000, 6000, 0, 0, 4000, 6000);
   assert.equal(plain.upgrade[whole], UPGRADE_NONE);
 });
+
+test('uploads held for room drop a decoded upgrade: its record draws, and nothing waits on it', () => {
+  const store = new TextureStore(new NodeStore());
+  store.decodeToSize = true;
+  const poster = image(store, 'poster.jpg');
+  store.want(poster, true);
+  store.wantBox(poster, 200, 300, 0, 0, 200, 300);
+  uploadAt(store, poster, 210, 315, 1000, 1500);
+  store.wantBox(poster, 400, 600, 0, 0, 400, 600);
+  assert.equal(store.nextQueued(), poster);
+  store.upgraded(poster, { data: null, w: 410, h: 614, premultiply: false });
+  assert.equal(store.decodedBytes, 410 * 614 * 4, 'counted while it waits');
+  // doNotExceedCriticalThreshold holds the uploads (Uploader.held).
+  assert.equal(store.releaseUnwantedDecoded(), 0, 'nothing left to wait for room');
+  assert.equal(store.upgrade[poster], UPGRADE_NONE);
+  assert.equal(store.decodedBytes, 0);
+  assert.equal(store.pending, 0);
+  assert.equal(store.nextDecoded(), NULL);
+  assert.deepEqual([store.state[poster], store.w[poster]], [TX_UPLOADED, 210]);
+  // The next want or resize asks again.
+  store.wantBox(poster, 400, 600, 0, 0, 400, 600);
+  assert.equal(store.upgrade[poster], UPGRADE_QUEUED);
+});

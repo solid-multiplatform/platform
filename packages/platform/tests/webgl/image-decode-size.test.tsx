@@ -310,7 +310,7 @@ test('(e) on WebGL2 a source decode drawn at under half its size gets mipmaps; a
   }
 });
 
-test('(f) an SVG rasterizes at its box times the live pixel ratio, again when it grows, and at a new ratio after resize', async () => {
+test('(f) an SVG rasterizes at its box times the live pixel ratio, again when it grows, and at a new ratio after resize; a bitmap follows the ratio too', async () => {
   const { renderer, record, size, node, done } = scene({
     appWidth: 200,
     appHeight: 200,
@@ -324,6 +324,12 @@ test('(f) an SVG rasterizes at its box times the live pixel ratio, again when it
     await until(() => loaded.n === 1, 'the SVG');
     const rec = record(red);
     expect(size(rec)).toEqual({ w: 96, h: 96, srcW: 96, srcH: 96 });
+    // A poster in 40 x 60 at ratio 2: cover 80 x 120, 0.08 up to 1.25^-11.
+    const poster = node({ x: 150, w: 40, h: 60, src: POSTER });
+    const posterLoaded = count(poster, 'loaded');
+    await until(() => posterLoaded.n === 1, 'the poster');
+    const posterRec = record(POSTER);
+    expect(size(posterRec)).toEqual({ w: 86, h: 129, srcW: 1000, srcH: 1500 });
     icon.w = 96;
     icon.h = 96;
     await until(() => size(rec).w === 192, 'the SVG rasterizing again');
@@ -331,6 +337,15 @@ test('(f) an SVG rasterizes at its box times the live pixel ratio, again when it
     expect(loaded.n, 'no second loaded').toBe(1);
 
     renderer.resize(200, 200, 3);
+    // The icon drawn already rasterizes again at the new ratio: 96 x 3.
+    await until(() => size(rec).w === 288, 'the SVG at the new ratio');
+    expect(size(rec)).toEqual({ w: 288, h: 288, srcW: 288, srcH: 288 });
+    expect(loaded.n, 'no second loaded').toBe(1);
+    // So does the poster, whose layout size did not change: 120 x 180 at
+    // ratio 3, 0.12 up to 1.25^-9.
+    await until(() => size(posterRec).w === 134, 'the poster at the new ratio');
+    expect(size(posterRec)).toEqual({ w: 134, h: 201, srcW: 1000, srcH: 1500 });
+    expect(posterLoaded.n, 'no second loaded').toBe(1);
     const blue = svg('blue');
     const next = node({ x: 100, w: 48, h: 48, src: blue });
     const nextLoaded = count(next, 'loaded');

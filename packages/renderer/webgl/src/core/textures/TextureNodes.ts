@@ -272,6 +272,22 @@ export class TextureNodes {
   }
 
   /**
+   * The device pixel ratio changed (Renderer.resize): every node that
+   * wants an image gives its box again at the new ratio, so that a higher
+   * one upgrades what it draws (scene contract R10) and a lower one keeps
+   * it. A walk over the nodes, once per ratio change; no layout size
+   * changed, so no resize reaches onResize.
+   */
+  pixelRatioChanged(): void {
+    const s = this.nodes;
+    for (let id = 0; id < s.capacity; id++) {
+      if (s.i32[id * I_STRIDE + I_UID] !== 0) {
+        this.noteBoxes(id);
+      }
+    }
+  }
+
+  /**
    * RendererCore.createTexture made SubTexture record `rec`: on a parent
    * already uploaded, failed or freed, its handle's event is queued now and
    * delivered after the frame's draw or from a zero-delay timer, as 1.10

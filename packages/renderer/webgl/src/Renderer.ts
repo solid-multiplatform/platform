@@ -823,11 +823,14 @@ export class Renderer extends RendererCore {
     s.appWidth = this.view.w = width;
     s.appHeight = this.view.h = height;
     s.devicePhysicalPixelRatio = dpr;
+    const before = this.view.pixelRatio;
     const ratio = this.view.pixelRatio = logical * dpr;
     this.view.canvasH = this.canvas.height;
     this.backend.resize(ratio);
     this.shaders.setPixelRatio(ratio);
     this.loader.setPixelRatio(ratio);
+    // Images decode at their boxes in device pixels: they follow the ratio.
+    if (ratio !== before) this.textureNodes.pixelRatioChanged();
     this.root.w = width;
     this.root.h = height;
     this.nodes.markDirty(this.root.id, DIRTY_INHERITED);

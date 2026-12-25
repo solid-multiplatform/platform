@@ -164,10 +164,10 @@ from a string). Desktop decodes no SVG, and Roku loads no `data:` URL.
 WebGL rasterizes an SVG at the node's size times the current device pixel
 ratio, and again at the larger size when a node grows by more than a quarter.
 An SVG loaded by no node (`createTexture` and `load()`), or for an `autosize`
-node, is rasterized at its own size times that ratio. After
-`renderer.resize(w, h, dpr)` changes the ratio, SVGs loaded from then on use
-the new one; one already rasterized is not redrawn. Its `loaded` size is the
-raster's, in device pixels.
+node, is rasterized at its own size times that ratio. When
+`renderer.resize(w, h, dpr)` raises the ratio, an SVG a node draws is
+rasterized again at the new one (a lower ratio keeps the raster). Its `loaded`
+size is the raster's, in device pixels.
 
 ## When an image loads
 
@@ -229,9 +229,10 @@ the file's pixels.
 - **Whole decodes.** An `autosize` node, `decodeSize: 'source'`, a
   `SubTexture`'s sheet, and an image loaded by no node are decoded at the
   file's size (still within `MAX_TEXTURE_SIZE`).
-- **A node that grows** past its size's step gets a larger decode in the
-  background. The node draws the smaller one until the larger one is on the
-  GPU, then switches in the same texture: no blank frame, no second `loaded`.
+- **A node that grows** past its size's step, or a higher device pixel ratio
+  after `renderer.resize`, gets a larger decode in the background. The node
+  draws the smaller one until the larger one is on the GPU, then switches in
+  the same texture: no blank frame, no second `loaded`.
   A decode never shrinks while the image is in memory; once freed, it is
   decoded for the nodes that want it then.
 - **Mipmaps.** On WebGL2 an image decoded at its file's size and drawn at less

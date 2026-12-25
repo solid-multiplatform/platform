@@ -904,15 +904,18 @@ export class TextureStore {
    * dropped there, and its pixels would stay at the ceiling the setting
    * protects. The ones kept are held (onHeld): a node mid-switch to one
    * lets go of the old image it still shows, which may be the only room a
-   * cleanup can find for it. Returns how many still wait for upload.
+   * cleanup can find for it. An upgrade waiting is dropped: its record
+   * draws without it. Returns how many still wait for upload.
    */
   releaseUnwantedDecoded(): number {
     const queue = this.uploadQueue;
     for (let n = queue.count; n > 0; n--) {
       const rec = queue.shift();
       if (this.upgrade[rec] === UPGRADE_DECODED) {
-        // Wanted (unwant drops it), and its record draws itself: held.
-        queue.push(rec);
+        // Its record draws already, and the larger texture needs the room
+        // that is missing: dropped (its bytes counted no more), not held,
+        // so that nothing waits on it. The next resize or want asks again.
+        this.dropUpgrade(rec);
         continue;
       }
       if (this.state[rec] !== TX_DECODED) {
