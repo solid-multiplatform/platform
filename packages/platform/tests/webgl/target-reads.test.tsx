@@ -10,9 +10,12 @@ import {
   setRendererFactory,
   type ElementNode,
 } from '@solid-multiplatform/platform';
-import { SceneGraphRenderer } from '@solid-multiplatform/renderer/roku';
-import { useCanvas } from '../../src/hosts/canvas';
-import { createElement } from './scenegraph-sdk/nodes';
+import {
+  CanvasRenderer,
+  CanvasTextRenderer,
+  RendererMain as CanvasRendererMain,
+} from '@solid-multiplatform/renderer/canvas';
+import { rokuLikeProduction } from '../verify/backends';
 
 const nextFrame = () =>
   new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -66,7 +69,20 @@ test('WebGL: a node in a transition reads its target at once', async () => {
 
 test('Canvas: a node in a transition reads its target at once', async () => {
   document.body.innerHTML = '<div id="app"></div>';
-  useCanvas({ appWidth: 640, appHeight: 360, numImageWorkers: 0 });
+  // The Canvas 2D renderer, as canvasHost (src/hosts/canvas.ts) builds it.
+  setRendererFactory(
+    (_settings, surface) =>
+      new CanvasRendererMain(
+        {
+          appWidth: 640,
+          appHeight: 360,
+          numImageWorkers: 0,
+          renderEngine: CanvasRenderer,
+          fontEngines: [CanvasTextRenderer],
+        },
+        surface as HTMLElement,
+      ) as never,
+  );
   try {
     await readsTargets('Canvas');
   } finally {
@@ -75,7 +91,9 @@ test('Canvas: a node in a transition reads its target at once', async () => {
 });
 
 test('SceneGraph: a node in a transition reads its target at once', async () => {
-  const scene = new SceneGraphRenderer({}, createElement('group'));
+  // With the production native-motion host: the compositor keeps the start
+  // value on the node while it animates.
+  const scene = rokuLikeProduction();
   setRendererFactory(() => scene);
   try {
     await readsTargets('SceneGraph');
