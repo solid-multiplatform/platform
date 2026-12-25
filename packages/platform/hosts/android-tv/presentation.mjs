@@ -7,7 +7,8 @@
 // the chain wakes the main thread every vsync while the scene is idle. The
 // context's `continuousRenderMode` starts and stops the chain, and this module
 // decides when: on while frames are requested, off a few vsyncs after the
-// renderer goes idle. No NativeScript import: the host passes the two calls.
+// renderer goes idle. The scene surface's frame-rate vote follows the same
+// switch. No NativeScript import: the host passes the calls.
 
 /** Vsyncs between the renderer going idle and the stop: its last frame's swap comes first. */
 export const STOP_AFTER_VSYNCS = 2;
@@ -23,6 +24,10 @@ const DISPOSED = 4;
  *
  * @remarks
  * `setContinuous(on)` writes the context's `continuousRenderMode`.
+ * `vote(on)`, when given, is called with the same value whenever the chain
+ * starts or stops (not for the stop at creation, before anything was
+ * voted): the host asks for the display's rate while the scene draws and
+ * withdraws the request when it stops, once each, never per frame.
  * `postVsync(tick)` runs `tick` once on the next vsync of the main thread
  * (the host posts one reused callback to the thread's native choreographer,
  * which the plugin's chain is on); it is the only scheduling done here, and
@@ -50,11 +55,15 @@ const DISPOSED = 4;
  * The plugin starts the chain with the context; the presentation stops it at
  * once, until the first frame is requested.
  */
-export function createPresentation({ setContinuous, postVsync }) {
+export function createPresentation({ setContinuous, postVsync, vote }) {
   let state = OFF;
   let remaining = 0;
   let posted = false;
   let requested = false;
+  const turn = (on) => {
+    setContinuous(on);
+    if (vote !== undefined) vote(on);
+  };
   const post = () => {
     if (posted) return;
     posted = true;
@@ -69,7 +78,7 @@ export function createPresentation({ setContinuous, postVsync }) {
       return;
     }
     state = OFF;
-    setContinuous(false);
+    turn(false);
   }
   setContinuous(false);
   return {
@@ -79,7 +88,7 @@ export function createPresentation({ setContinuous, postVsync }) {
         state = ON;
       } else if (state === OFF) {
         state = ON;
-        setContinuous(true);
+        turn(true);
       } else if (state === SUSPENDED) {
         requested = true;
       }
@@ -95,7 +104,7 @@ export function createPresentation({ setContinuous, postVsync }) {
       const running = state !== OFF;
       state = SUSPENDED;
       requested = false;
-      if (running) setContinuous(false);
+      if (running) turn(false);
     },
     resume() {
       if (state !== SUSPENDED) return;
@@ -103,14 +112,14 @@ export function createPresentation({ setContinuous, postVsync }) {
       if (requested) {
         requested = false;
         state = ON;
-        setContinuous(true);
+        turn(true);
       }
     },
     dispose() {
       if (state === DISPOSED) return;
       const running = state === ON || state === STOPPING;
       state = DISPOSED;
-      if (running) setContinuous(false);
+      if (running) turn(false);
     },
   };
 }

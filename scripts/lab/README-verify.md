@@ -13,12 +13,12 @@ that crops decoration is doing its job and is not reported. One walk over the
 `ElementNode` tree applies scale and rotation about the pivot, clip margins,
 scroll axes and the safe area. Its rules:
 
-| Rule            | Reported when                                                                                                                                                                                                                       |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cut-off`       | text or a pointer target leaves its clip (the viewport, narrowed by each `clipping` ancestor). Content past a scroll axis is exempt on that axis only, unless the scroller clips its own box (it moves that clip with its content). |
-| `spill`         | content not cut off leaves the nearest panel: a non-clipping ancestor that paints an opaque color, a gradient or a border.                                                                                                          |
-| `unsafe`        | text or a pointer target that is on screen leaves the safe area. Tests only; the development audit skips it.                                                                                                                        |
-| `text-overflow` | a contained text's measured lines run past its `maxWidth`, or past `maxHeight` with `contain="both"`.                                                                                                                               |
+| Rule            | Reported when                                                                                                                                                                                                                                                    |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cut-off`       | text or a pointer target leaves its clip (the viewport, narrowed by each `clipping` ancestor). Content past a scroll axis is exempt on that axis only, unless the scroller clips its own box (it moves that clip with its content).                              |
+| `spill`         | content not cut off leaves the nearest panel: a non-clipping ancestor that paints an opaque color, a gradient or a border.                                                                                                                                       |
+| `unsafe`        | text or a pointer target that is on screen leaves the safe area. A target that crosses the safe area edge to edge (a modal barrier, a drawer or sheet panel, a list row) is judged by the text and targets it holds. Tests only; the development audit skips it. |
+| `text-overflow` | a contained text's measured lines run past its `maxWidth`, or past `maxHeight` with `contain="both"`.                                                                                                                                                            |
 
 Findings print as one line each, with a path through the named ancestors
 (`id`, then `data.testId`, then `componentName`):
@@ -158,11 +158,8 @@ npx vitest run --config=vitest.webgl.config.ts --project=chromium tests/webgl/ve
 Their failures are listed in `packages/platform/tests/verify/burndown/idle.json`
 ("Read and burn down a list" below).
 
-To add a scene, add a `CorpusEntry` to `frameworkCorpus`: an `id` (the key's
-entry part), the `owner` track, `mount(variant)` and, when the state to check
-needs one, `act()` (open the overlay through its props, press keys through the
-entry's own `CorpusKeys`, never `document`). Use only data-URI images
-(`IMAGES`). The three browser files then run it on every backend.
+To add a scene, see "Add a corpus entry" below: the three browser files then
+run it on every backend, and the overflow matrix at every viewport class.
 
 Pitfalls:
 
@@ -281,6 +278,125 @@ Rules:
 - Lists are one entry per line, sorted by key, so two tracks pruning different
   entries merge cleanly. `check` refuses any other format; `prune --write`
   rewrites a list in it.
+
+## Add a corpus entry
+
+The framework corpus, `packages/platform/tests/verify/corpus/framework.tsx`, is
+the one list of framework screens that scene idle, the overflow matrix and the
+fidelity checks walk. The primitives track adds an entry for every primitive
+it adds, in the commit that adds it. An entry (`CorpusEntry` in
+`corpus/index.ts`) has:
+
+- `id`: `<primitive>.<state>` (`menu.open`, `row.images`), the entry part of
+  every key;
+- `owner`: the track a finding in it points at first;
+- `mount(variant)`: the screen, inside `Stage` (the safe area, with its own
+  focus manager). In the `long` variant every label and title is
+  `longWord(tag)` (40 characters with nowhere to break), every message is
+  `longMessage(tag)` (600 characters) and a menu has 50 items;
+- `act()`, when the state to check needs one: open the overlay through its own
+  props, press keys through the entry's `CorpusKeys` (never `document`), fling
+  with a scene pointer;
+- `text: true` when it draws text: the overflow matrix then also runs its
+  `long` variant and text scale 2. An entry without text has no long content.
+
+Write the entry as an app writes the screen, so that what overflows is the
+framework's: content inside `Stage`, sizes taken from `area()` (the safe area)
+and never larger than the room, text in the theme's type sizes
+(`useTheme().typography`, so the OS text scale reaches it), a form or a list
+that can be taller than the screen inside a scroller, only data-URI images
+(`IMAGES`). A literal size larger than the screen is the entry's bug, not a
+finding. Leave the framework's own geometry alone: a Grid that is not clipped
+is a real case (scrollers have no viewport of their own yet).
+
+Then run both runners and read what they report:
+
+```sh
+cd packages/platform
+npx vitest run tests/verify/overflow-matrix tests/verify/scene-idle-dom.test.tsx
+npx vitest run --config=vitest.webgl.config.ts --project=chromium tests/webgl/verify/
+```
+
+A new entry's findings fail as unexpected, each printed with its numbers. Fix
+what is the entry's; accept the rest under the track whose design fixes the
+cause, with its finding id (or a note and a follow-up in the report), and name
+the keys in the unit report.
+
+## The overflow matrix workflow
+
+Every corpus entry is audited at rest at the owner's viewport classes, with
+adversarial content, against `packages/platform/tests/verify/burndown/overflow.json`:
+
+| File (in `packages/platform/tests/`)                         | Runs on                      | Profiles                                     | Scopes                                                             | Test time   |
+| ------------------------------------------------------------ | ---------------------------- | -------------------------------------------- | ------------------------------------------------------------------ | ----------- |
+| `verify/overflow-matrix-phone.test.tsx`                      | jsdom                        | `phone-se`, `phone`; `phone` at text scale 2 | `<entry>@phone`, `@phone-long`, `@phone-x2`, `@phone-long-x2`, ... | about 21 s  |
+| `verify/overflow-matrix-phone-landscape.test.tsx`            | jsdom                        | `phone-landscape`, also at text scale 2      | `<entry>@phone-landscape[-long][-x2]`                              | about 8 s   |
+| `verify/overflow-matrix-tablet-desktop.test.tsx`             | jsdom                        | `tablet`, `desktop-odd`                      | `<entry>@tablet[-long]`, `@desktop-odd[-long]`                     | about 8 s   |
+| `verify/overflow-matrix-tv.test.tsx`                         | jsdom                        | `tv-720`, `tv-1080`, `tv-4k`                 | `<entry>@tv-720[-long]`, ...                                       | about 7 s   |
+| `webgl/verify/overflow-text-matrix-phone.test.tsx`           | WebGL in Chromium, MSDF text | `phone`, `long` variant                      | `<entry>@webgl-phone`                                              | about 5 s   |
+| `webgl/verify/overflow-text-matrix-phone-landscape.test.tsx` | WebGL in Chromium            | `phone-landscape`, `long` variant            | `<entry>@webgl-phone-landscape`                                    | about 3.5 s |
+| `webgl/verify/overflow-text-matrix-tv-1080.test.tsx`         | WebGL in Chromium            | `tv-1080`, `long` variant                    | `<entry>@webgl-tv-1080`                                            | about 2.5 s |
+
+One file per profile family, so vitest runs them in parallel. Most of the
+phone file's time is `row.touch-fling`: a real fling settles in about 2.6 s,
+six times. Each test is one entry: every pass applies the profile with
+animations off (`animations: false`, the motion policy's `'off'`: every ui and
+scroll run lands on its target at once, so the audit sees the rest state and
+its keys never depend on timing; Reduced Motion would not do this, scroll runs
+keep running under it), mounts, settles, acts, settles, audits with
+`auditScreen({ profile })`, unmounts and puts the profile, text scale and
+animations back. The keys of all the entry's passes are checked against
+the list, strict both ways, within the scopes that ran
+(`tests/verify/overflow-matrix.ts`). jsdom gives text a size only where layout
+gives it a box; text past its box or its panel is seen in Chromium.
+
+A key names the entry, the scope, the rule and the named ancestors. Primitives
+do not name their nodes today, so `controls@phone-se:cut-off:target` covers
+every target cut off in that scope; the failure prints each finding with its
+label and numbers.
+
+To burn down a key (the owning track's loop):
+
+1. Reproduce it: run the file of its scope, or audit the one screen:
+
+   ```ts
+   import { formatOverflowFinding } from '@solid-multiplatform/platform';
+   import { corpusEntry } from './verify/corpus/framework.tsx';
+   import { runOverflowMatrix } from './verify/overflow.ts';
+   import { profile } from './verify/profiles.ts';
+
+   const phoneSe = profile('phone-se');
+   const reports = await runOverflowMatrix(corpusEntry('controls'), [phoneSe], {
+     variant: 'long',
+     animations: false,
+   });
+   console.log(reports.get('phone-se')!.findings.map(formatOverflowFinding));
+   ```
+
+   Run it with `--reporter=verbose`: the default reporter does not print a
+   passing test's console in a non-interactive shell.
+
+2. Fix the cause in the framework: never in the corpus entry, never with
+   `data.overflowAuditIgnore` to make it pass.
+3. Run both runners: the keys you fixed now fail as fixed.
+4. `node packages/platform/tests/verify/burndown.mjs prune overflow --write`,
+   and commit the shorter list with the fix.
+
+`accept` is only for keys a landing deliberately introduces (a new corpus
+entry, a new rule), each named in that unit's report. A key that appears after
+an unrelated change is a regression: fix it.
+
+Pitfalls:
+
+- The unit project is `isolate: false`. `runOverflowMatrix` disposes each
+  mount, removes what it left at the root and restores the profile; a test
+  that mounts on its own must do the same.
+- The WebGL tests' renderer is a 1080p canvas that cannot resize: the WebGL
+  files pass `fixedScene: true`, and the content is laid out at the profile's
+  size in the canvas's top-left corner.
+- A text the renderer has not laid out (a row scrolled far out of its clip)
+  has no geometry: a report counts it in `textUnmeasured` and judges it only
+  by its box.
 
 ## What gates.sh runs
 

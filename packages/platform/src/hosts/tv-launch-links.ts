@@ -90,14 +90,14 @@ export function tvLaunchLinks(
   };
   const relaunch = (event: Event) =>
     deliver(link(target, (event as CustomEvent).detail));
-  const locationChange = () => deliver(win.location.href);
+  // Only the vendor's launch events are links. Back and Forward in the app's
+  // own history are the router's traversal (HistorySource), not a link to
+  // open: delivered here too, each would push the route the user just left.
   if (target === 'tizen') win.addEventListener('appcontrol', tizen);
   else {
     win.document.addEventListener('webOSLaunch', launch);
     win.document.addEventListener('webOSRelaunch', relaunch);
   }
-  win.addEventListener('popstate', locationChange);
-  win.addEventListener('hashchange', locationChange);
   const port: LinksPort = {
     initial: () => pending ?? win.location.href,
     subscribe(callback) {
@@ -113,8 +113,6 @@ export function tvLaunchLinks(
       win.removeEventListener('appcontrol', tizen);
       win.document.removeEventListener('webOSLaunch', launch);
       win.document.removeEventListener('webOSRelaunch', relaunch);
-      win.removeEventListener('popstate', locationChange);
-      win.removeEventListener('hashchange', locationChange);
       listeners.clear();
     },
   };
