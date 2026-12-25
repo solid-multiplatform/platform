@@ -64,8 +64,10 @@ target it listens on `document`.
 ## Key handlers
 
 The default key map names these keys: `Left`, `Right`, `Up`, `Down`, `Enter`,
-`Last`, `Space`, `Back` and `Escape`. Each name gives you three props:
-`on<Name>`, `on<Name>Release` and `onCapture<Name>`.
+`Space`, `Tab`, `Back` and `Escape`. Each name gives you three props:
+`on<Name>`, `on<Name>Release` and `onCapture<Name>`. What Tab, Space and Escape
+do when nothing handles them is under
+[default actions](/primitives/useFocusManager.md#default-actions).
 
 ```tsx
 <view
@@ -163,6 +165,29 @@ data arrives later and a `Row` or `Column` must reset its focus.
   <For each={items()}>{(item) => <Tile item={item} />}</For>
 </Column>
 ```
+
+Focus applies after the current update, once the children have rendered. One
+request is pending at a time, and the latest wins: a `setFocus()` in `onMount`
+beats the `autofocus` of the container around it.
+
+## When the focused element goes away
+
+Focus never stays on an element that left the scene: one that was removed, is
+kept alive outside it, or is exiting in a `Presence` or a `ScreenTransition`.
+It moves as the exit starts, not when it has finished, and arrows, Tab and
+the pointer pass an exiting element over.
+
+- Where the ring is always drawn (TVs), focus goes to the nearest container
+  left around the element, and a `Row` or `Column` focuses one of its items.
+- Elsewhere it goes to the nearest element left around it, without a ring. A
+  following Enter does not run the removed element's handler, and Tab goes on
+  from where the element was.
+
+A `Presence` shown again while it exits asks for focus as a new one does: its
+`autofocus` applies again.
+
+A `setFocus()` or `autofocus` made in the same update wins. `setFocus()` on an
+element that is not in the scene does nothing.
 
 ## `forwardFocus`
 

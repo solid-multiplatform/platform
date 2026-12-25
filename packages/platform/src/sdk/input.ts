@@ -19,8 +19,8 @@
  * front of its parent and of the siblings painted before it (higher `zIndex`,
  * then later in the child list). A node is only looked at where its ancestors
  * are: outside an ancestor's box it cannot be hit, which is also what
- * `clipping` shows. `alpha` 0 and `skipFocus` take a node and everything
- * inside it out; nodes that are not targets let the pointer through to what
+ * `clipping` shows. `alpha` 0, `skipFocus` and a running exit take a node and
+ * everything inside it out; nodes that are not targets let the pointer through to what
  * is behind them; a target with `ariaDisabled` stops the pointer and does
  * nothing. While a focus trap is active (a modal), only the trap is searched.
  * The children of a flex container that is still waiting for a text to be
@@ -55,8 +55,6 @@
  * flash after a quick tap. A pointer move allocates nothing.
  */
 import { getOwner, runWithOwner } from 'solid-js';
-import { activeElement } from '../core/activeElement.js';
-
 import { Config } from '../core/config.js';
 import type { ElementNode, ScenePoint } from '../core/elementNode.js';
 import {
@@ -187,11 +185,6 @@ export interface ScenePointerOptions {
 
 export interface ScenePointer extends PointerSink {
   /**
-   * Moves focus to the next node a click could focus, in tree order, and
-   * around at the ends: Tab on a keyboard. False when there is none.
-   */
-  focusNext(reverse?: boolean): boolean;
-  /**
    * Turns focus-on-hover on or off for this scene. A host whose pointer is
    * its only input (the PS4 browser) turns it on when it connects, so that
    * moving the pointer focuses what it is over. Nothing else changes: the
@@ -275,9 +268,12 @@ function stateOwner(node: ElementNode): ElementNode {
 /**
  * Activates `node` the way a remote's OK key does: focuses it, then presses
  * Enter on the focus path (`onEnter`). Nothing is pressed when focus could
- * not go there, as with a node outside a modal's focus trap.
+ * not go there, as with a node outside a modal's focus trap. A part that only
+ * draws its control's states (a button's label) leaves focus to the control.
  */
 export function activateNode(node: ElementNode): void {
+  while (!node.onEnter && !node.onFocus && node.parent?.forwardStates)
+    node = node.parent;
   node.setFocus();
   // setFocus applies in the post-mutation microtask queued before this one.
   queueMicrotask(() => {
@@ -457,7 +453,8 @@ export function createScenePointer(
       !isElementNode(child) ||
       !child.rendered ||
       child.alpha === 0 ||
-      child.skipFocus
+      child.skipFocus ||
+      child._leaving
     )
       return undefined;
     const sx = (child.scaleX ?? child.scale ?? 1) as number;
@@ -1021,43 +1018,6 @@ export function createScenePointer(
       runWithOwner(owner, onContext);
       return result;
     },
-    focusNext(reverse = false) {
-      const stops: ElementNode[] = [];
-      const collect = (node: ElementNode) => {
-        if (
-          (node.onEnter || node.onFocus || node[Config.focusStateKey]) &&
-          node.ariaDisabled !== true
-        ) {
-          stops.push(node);
-        }
-        for (const child of node.children) {
-          if (
-            isElementNode(child) &&
-            child.rendered &&
-            child.alpha !== 0 &&
-            !child.skipFocus
-          ) {
-            collect(child);
-          }
-        }
-      };
-      collect(currentFocusTrap() ?? root);
-      if (stops.length === 0) return false;
-      const path = focusPath();
-      let index = stops.indexOf(activeElement()!);
-      // Focus inside a stop counts as being on it.
-      for (let i = 0; index === -1 && i < path.length; i++) {
-        index = stops.indexOf(path[i]!);
-      }
-      const next =
-        index === -1
-          ? reverse
-            ? stops.length - 1
-            : 0
-          : (index + (reverse ? -1 : 1) + stops.length) % stops.length;
-      stops[next]!.setFocus();
-      return true;
-    },
     setHoverFocus(enabled: boolean) {
       hoverFocus = enabled;
     },
@@ -1101,13 +1061,6 @@ export function createInputScope(options: { hoverFocus?: boolean } = {}) {
     wheel: (point: Point, x: number, y: number) =>
       sink?.wheel(point, x, y) ?? false,
     context: (point: Point) => sink?.context?.(point) ?? false,
-    /** Tab and Shift+Tab move focus through the scene; other keys are the focus manager's. */
-    key(key: string, down: boolean, _repeat = false, shift = false) {
-      if (key !== 'Tab' || !down) return false;
-      return (
-        (sink as Partial<ScenePointer> | undefined)?.focusNext?.(shift) ?? false
-      );
-    },
     dispose() {
       cancelAll();
       sink = undefined;
