@@ -50,4 +50,6 @@ Two services rows: `systemGestures` left a rect at the left edge to the app (0,8
 
 The bar heights in portrait right after a cutout change are SystemUI's and vary between runs: in an earlier run on the same code the status bar was 136 px with `emu01` and 63 px with `waterfall` (three buttons), and the gesture bars were 84 0 84 0 with `double`. The check does not expect a height: it waits until the app and the window manager agree, and in every state of both runs they did. The landscape values and every cutout were the same in both runs.
 
+The three rows were run again the same day by the change's reviewer, on the code merged with the other work of that day: 3 rows, 0 failed, with the same landscape values, cutouts, keyboard and field positions.
+
 The raw output of these runs is not in the repository.
