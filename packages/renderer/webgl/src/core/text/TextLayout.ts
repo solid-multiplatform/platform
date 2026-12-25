@@ -1,9 +1,11 @@
+import { isProductionEnvironment } from '../../common/flags.js';
 import {
   astralOf,
   isInvisible,
   measureRange,
   measureText,
   metricsAt,
+  warnMissingGlyph,
   type GlyphRecord,
   type NormalizedFontMetrics,
   type SdfFont,
@@ -1192,6 +1194,9 @@ export function layoutText(
         glyph = pages[code >> 8]![code & 255]!;
       }
       if (glyph === null) {
+        if (isProductionEnvironment === false) {
+          warnMissingGlyph(font, code);
+        }
         glyph = fallback;
         if (glyph === null) {
           continue;
