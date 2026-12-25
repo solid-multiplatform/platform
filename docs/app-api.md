@@ -42,6 +42,7 @@ Fonts, the design size and the theme come from the `app` section of `solid-platf
 - `fonts`: the fonts to load; the first family is the default. `atlas` names an MSDF atlas in `assets/fonts` without its extension. `file` names a font file in `targets/roku/fonts`, because Roku draws text from font files. When `fonts` is left out, every atlas in `assets/fonts` is loaded (on Roku, every font file in `targets/roku/fonts`), and the family is the file name up to its first hyphen or dot.
 - `designSize`: the coordinate space of the app's TV screens. `Screen` scales it to the device on TV targets (`roku`, `tizen`, `webos`, `vizio`, `android-tv`, `apple-tv`). Phones, desktop windows and the web keep the viewport's own units.
 - `theme`: `system` (the default) follows the device's light or dark appearance; `light` and `dark` fix it.
+- `overscan`: the room kept clear at each edge of a TV picture, which the set may crop. `auto` (the default) is 5% of the screen per edge (96 by 54 at 1920 by 1080) on Roku, Tizen, webOS, Vizio, PS4 and Android TV, and what tvOS measures on Apple TV. A number is that fraction of the screen on every TV, `{ "top", "right", "bottom", "left" }` exact insets in the screen's units, and `0` turns the floor off. Phones, desktop windows and the web ignore it. `Screen`, `SafeArea` and the overlays keep their content inside it (`insets('overscan')`, part of the safe area).
 
 `init` writes `designSize` and `theme`. The CLI rejects an unknown key or a wrong value and names it.
 
@@ -67,7 +68,7 @@ Every target, Roku included, starts the default export through `startApp` on its
 
 The root of a screen. It fills the viewport with the theme's background, keeps its children inside the safe area, lays them out as a column and moves focus between them with up and down. The geometry is computed when the viewport changes, never per frame. The software keyboard does not change it: when the keyboard comes up, the screen moves up with it just enough to keep the focused element in view, in one animation with the keyboard's timing.
 
-- `padding` (default `theme.spacing(8)`): space between the safe area and the content.
+- `padding` (default: `layoutMargin()` on the left and right, none at the top and bottom): space between the safe area and the content. A `padding` you give applies to all four edges. `layoutMargin()` is the platform's horizontal margin: on iOS 16 at compact width and 20 wider, on Android, the web and desktop 16 and 24 (Material's window margins), and 0 on a TV, where the overscan floor is the margin.
 - `gap` (default `theme.spacing(6)`): space between children.
 - `designSize` (default: the config's, on TV targets): lay the children out in this coordinate space and scale it to the viewport.
 - `fit` (default `extend`): what to do when the viewport's aspect ratio differs from the design's.
