@@ -266,7 +266,11 @@
             },
             "ios": {
               "status": "preview",
-              "note": "Keys are injected from JavaScript (`host.keys.tap`); no hardware key path yet (input track)."
+              "note": "A hardware keyboard (an iPad's, any Bluetooth one) reaches the scene through the scene controller, the first responder (`hosts/ios/keys.ts`): arrows, Enter, Tab and Shift+Tab, Page Up/Down, Home, End, letters and digits with their modifiers; Escape is Back through the dispatcher; a press no listener consumed goes on to the system. `tests/ios-keys.test.tsx` checks it against UIKit stand-ins. `packages/platform/tests/native-device/apple-probe/KeyboardTests.swift` (test.yml: apple (ios), Check iPad hardware keyboard) drives it with `typeKey` on an iPad simulator but has not run in CI yet."
+            },
+            "apple-tv": {
+              "status": "preview",
+              "note": "The Siri Remote's buttons are keys on the host's key bridge, and a held arrow repeats; the touch surface moves focus one arrow per step of finger travel and coasts after a flick, decelerating as a `UIScrollView` does (`src/hosts/nativescript/remote.ts`). `tests/apple-remote.test.tsx` checks both against tvOS stand-ins; `TVRemoteTests.swift` (test.yml: apple (apple-tv), Check tvOS remote) presses the buttons in a simulator but has not run in CI yet. XCUIRemote has no touch surface: the glide's step distance and deceleration are untuned and not verified on a Siri Remote."
             },
             "desktop-linux": {
               "status": "tested",
@@ -1599,12 +1603,12 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); `verify --form tv` on an API 36 TV emulator: the same keyEvents checks as the phone's)"
             },
             "ios": {
-              "status": "unavailable",
-              "note": "iOS has no key input until a hardware-keyboard binding exists, so the host installs no `keyEvents` (the services probe requires it absent)."
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the services probe requires the key target to be the host key bridge a hardware keyboard feeds, then a MediaPlayPause tapped on the bridge reaches `bindMediaKeys`, and an ArrowUp and a Command-K reach `createShortcuts` in a simulator)"
             },
             "apple-tv": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the services probe requires the key target to be the host key bridge, then a MediaPlayPause tapped on the bridge reaches `bindMediaKeys` and an ArrowUp reaches `createShortcuts` in a simulator)"
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the services probe requires the key target to be the host key bridge, then a MediaPlayPause tapped on the bridge reaches `bindMediaKeys`, and an ArrowUp and a Command-K reach `createShortcuts` in a simulator)"
             },
             "desktop-linux": {
               "status": "tested",
