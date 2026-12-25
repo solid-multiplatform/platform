@@ -75,6 +75,11 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
   const { adb, shell, tryShell } = emulator;
   const id = app.id;
   const rows = [];
+  /** Adds a finished row to the result and says so at once. */
+  const report = (row) => {
+    rows.push(row);
+    console.error(`${row.status.padEnd(14)} ${row.service}`);
+  };
   const restored = [];
   let restores = [];
   /** Registers how to put back what the running check changes. */
@@ -88,13 +93,9 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
         await undo();
         restored.push(name);
       } catch (error) {
-        rows.push({
-          service: 'restore ' + name,
-          gate: '',
-          status: 'fail',
-          detail: error.message.split('\n')[0],
-          ms: 0,
-        });
+        const row = { service: 'restore ' + name, gate: '', ms: 0 };
+        failed(row, error);
+        report(row);
       }
     }
   };
@@ -111,6 +112,30 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
     row.status = status;
     row.detail = `${error.message.split('\n')[0]} [${inFront(emulator)}]`;
     console.error(`${row.service}: ${row.detail}`);
+  };
+  /**
+   * Runs one check into its row. What it changed is put back whether it
+   * passed or not, and after a failure the probe starts again: whatever
+   * state that left, the next check starts clean.
+   */
+  const run = async (row, check) => {
+    const started = Date.now();
+    const preview = row.gate === 'preview';
+    try {
+      row.detail = await check();
+      row.status = 'pass';
+    } catch (error) {
+      // A default service must be checked; a preview may be left out.
+      if (preview && error instanceof Skipped) {
+        row.status = 'not checked';
+        row.detail = error.message.split('\n')[0];
+      } else failed(row, error, preview ? 'preview failed' : 'fail');
+      await restore();
+      await app.restart().catch(() => {});
+    }
+    await restore();
+    row.ms = Date.now() - started;
+    report(row);
   };
   /** Brings the probe back to the front through its own link channel. */
   const front = () =>
@@ -304,24 +329,20 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
         await front();
         return 'the chooser started its only target: shared';
       }
-      // A Back that arrives while the chooser is still opening can be lost:
-      // pressed again, while the chooser (never the probe) is in front.
+      // The answer comes as the chooser closes. A Back that arrives while it
+      // is still opening can be lost: pressed again until there is one.
       const opened = chooser.split('/')[0];
-      let backs = 0;
-      await until(
-        'chooser dismissed',
+      const answer = await until(
+        'an answer once Back dismissed the chooser',
         () => {
-          if (onTop()) return true;
-          if (topActivity()[1] === opened && backs < 4) {
+          const given = app.read(name);
+          if (!given && topActivity()[1] === opened)
             shell('input keyevent KEYCODE_BACK');
-            backs++;
-          }
-          return false;
+          return given;
         },
         20000,
         1500,
       );
-      const answer = await app.wait(name);
       expect(
         answer.ok && answer.value === 'dismissed',
         'answered ' + JSON.stringify(answer),
@@ -710,18 +731,24 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       const name = await record('connectivity-subscribe');
       await until('callback registered', () => callbacks() > base);
       let detail = 'shared device: wifi and data left alone';
-      const network = tryShell('dumpsys connectivity');
-      const active = /Active default network: (\d+)/.exec(network)?.[1];
-      const ethernet =
-        active &&
-        network
+      /** The system's default network: how it connects, and if to internet. */
+      const defaultNetwork = () => {
+        const dump = tryShell('dumpsys connectivity');
+        const current = /Active default network: (\d+)/.exec(dump)?.[1];
+        const line = dump
           .split('\n')
-          .some(
+          .find(
             (line) =>
-              line.includes('network{' + active + '}') &&
-              line.includes('Ethernet CONNECTED'),
+              line.includes(`network{${current}}`) &&
+              line.includes('Transports: '),
           );
-      if (ethernet) {
+        return {
+          transport: /Transports: (\w+)/.exec(line)?.[1],
+          internet: /\bINTERNET\b/.test(line),
+        };
+      };
+      const before = defaultNetwork().transport;
+      if (before === 'ETHERNET') {
         // The TV emulator has wired Ethernet and no telephony service.
         // Turning off Wi-Fi and mobile data cannot disconnect its eth0.
         expect(
@@ -731,37 +758,33 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
         detail =
           'online on the active Ethernet network; callback registered and removed';
       } else if (!shared) {
-        // The system has a default network with internet again: what
-        // online() reads.
-        const networkBack = () =>
-          until(
-            'a default network with internet after wifi and data came back',
-            () => {
-              const dump = tryShell('dumpsys connectivity');
-              const active = /Active default network: (\d+)/.exec(dump)?.[1];
-              return (
-                active &&
-                dump
-                  .split('\n')
-                  .some(
-                    (line) =>
-                      line.includes(`network{${active}}`) &&
-                      /\bINTERNET\b/.test(line),
-                  )
-              );
-            },
-            45000,
-          );
-        const online = async () => {
-          shell('svc wifi enable');
-          shell('svc data enable');
-          await networkBack();
+        const radios = Object.entries({
+          wifi: 'wifi_on',
+          data: 'mobile_data',
+        }).filter(
+          ([, setting]) =>
+            tryShell(`settings get global ${setting}`).trim() !== '0',
+        );
+        const enable = () => {
+          for (const [radio] of radios) shell(`svc ${radio} enable`);
         };
-        restoring('wifi and data', online);
+        // Mobile data is back within a second or two, wifi several later:
+        // a default network that changes hands is the next checks' too.
+        restoring('wifi and data', async () => {
+          enable();
+          await until(
+            `the default network on ${before} again`,
+            () => {
+              const now = defaultNetwork();
+              return now.internet && now.transport === before;
+            },
+            60000,
+          );
+        });
         shell('svc wifi disable');
         shell('svc data disable');
         await until('offline event', () => events(name).includes(false), 30000);
-        await online();
+        enable();
         await until(
           'online event after offline',
           () => events(name).lastIndexOf(true) > events(name).indexOf(false),
@@ -782,17 +805,10 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
         );
       // The link the system reports for its default network, which can
       // still be settling after the radios came back.
-      const linkOf = () => {
-        const dump = tryShell('dumpsys connectivity');
-        const current = /Active default network: (\d+)/.exec(dump)?.[1];
-        const transport = dump
-          .split('\n')
-          .find((line) => line.includes('network{' + current + '}'))
-          ?.match(/Transports: (\w+)/)?.[1];
-        return { WIFI: 'wifi', ETHERNET: 'ethernet', CELLULAR: 'cellular' }[
-          transport ?? ''
+      const linkOf = () =>
+        ({ WIFI: 'wifi', ETHERNET: 'ethernet', CELLULAR: 'cellular' })[
+          defaultNetwork().transport
         ];
-      };
       const quality = await until(
         "connectionQuality().type is the default network's transport",
         async () => {
@@ -1399,7 +1415,16 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
           ),
         );
       expect(!connected(), 'a sensor connection exists before any watch');
-      if (!shared) adb('emu', 'sensor', 'set', 'acceleration', '1.5:2.5:9');
+      if (!shared) {
+        const before = /= (\S+)/.exec(
+          adb('emu', 'sensor', 'get', 'acceleration'),
+        )?.[1];
+        expect(before, 'the emulator gives no acceleration');
+        restoring('acceleration', () =>
+          adb('emu', 'sensor', 'set', 'acceleration', before),
+        );
+        adb('emu', 'sensor', 'set', 'acceleration', '1.5:2.5:9');
+      }
       const name = app.send('sensor-watch', { type: 'accelerometer' });
       const reading = await until('accelerometer readings', () => {
         const value = app.read(name)?.value;
@@ -1409,7 +1434,6 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       expect(connected(), 'no sensor connection while watching');
       await app.step('unsubscribe', { name: 'sensor' });
       await until('sensor connection closed', () => !connected());
-      if (!shared) adb('emu', 'sensor', 'set', 'acceleration', '0:9.81:0');
       return `${shared ? 'readings' : `x ${reading.x.toFixed(1)} y ${reading.y.toFixed(1)}`}; connection only while watched`;
     },
     async fullscreen() {
@@ -1701,8 +1725,7 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
     for (const service of ANDROID_SERVICES) {
       if (only && !only.includes(service)) continue;
       const gate = preview.has(service) ? 'preview' : 'default';
-      const started = Date.now();
-      const row = { service, gate, status: 'pass', detail: '' };
+      const row = { service, gate, status: '', detail: '', ms: 0 };
       if (!installed.has(service)) {
         row.gate = androidServiceSupported(service, form) ? gate : 'phone only';
         row.status = 'unavailable';
@@ -1723,24 +1746,10 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
             ? 'a default service without a check'
             : 'preview: no check';
       } else {
-        try {
-          row.detail = await checks[service]();
-        } catch (error) {
-          // A default service must be checked; a preview may be left out.
-          if (gate !== 'default' && error instanceof Skipped) {
-            row.status = 'not checked';
-            row.detail = error.message.split('\n')[0];
-          } else
-            failed(row, error, gate === 'default' ? 'fail' : 'preview failed');
-          // Whatever state the failure left, the next check starts clean.
-          await restore();
-          await app.restart().catch(() => {});
-        }
-        await restore();
+        await run(row, checks[service]);
+        continue;
       }
-      row.ms = Date.now() - started;
-      rows.push(row);
-      console.error(`${row.status.padEnd(14)} ${service}`);
+      report(row);
     }
     const mobileScene = async () => {
       shell(`am force-stop ${id}`);
@@ -1790,10 +1799,8 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
     };
     for (const [service, check] of Object.entries(hostChecks)) {
       if (only && !only.includes(service)) continue;
-      const started = Date.now();
-      const row = { service, gate: 'host', status: 'pass' };
-      try {
-        row.detail = await check({
+      await run({ service, gate: 'host' }, () =>
+        check({
           emulator,
           app,
           sdk: boot.sdk,
@@ -1801,31 +1808,13 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
           until,
           expect,
           restoring,
-        });
-      } catch (error) {
-        failed(row, error);
-      }
-      await restore();
-      row.ms = Date.now() - started;
-      rows.push(row);
-      console.error(`${row.status.padEnd(14)} ${service}`);
+        }),
+      );
     }
     // Back is the phone host's, not a service: a row of its own. Android TV
     // delivers Back through its key handler and is not changed by it.
-    if (form === 'phone' && (!only || only.includes('back'))) {
-      const started = Date.now();
-      const row = { service: 'back', gate: 'host', status: 'pass', detail: '' };
-      try {
-        row.detail = await back();
-      } catch (error) {
-        failed(row, error);
-        await app.restart().catch(() => {});
-      }
-      await restore();
-      row.ms = Date.now() - started;
-      rows.push(row);
-      console.error(`${row.status.padEnd(14)} back`);
-    }
+    if (form === 'phone' && (!only || only.includes('back')))
+      await run({ service: 'back', gate: 'host' }, back);
   } finally {
     await restore();
   }

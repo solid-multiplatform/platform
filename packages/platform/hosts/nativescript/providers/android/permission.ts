@@ -33,6 +33,9 @@ function declaredPermissions(app: AndroidApp): Set<string> {
   return declared;
 }
 
+/** The requests waiting for an answer, by their permissions: ports share them. */
+const open = new Map<string, Promise<Permission>>();
+
 const asked = (app: AndroidApp): android.content.SharedPreferences =>
   app.context.getSharedPreferences('solid.permissions', 0);
 
@@ -60,25 +63,26 @@ export function androidPermission(
       ? 'prompt'
       : 'denied';
   };
-  let open: Promise<Permission> | undefined;
   return {
     query,
     request() {
-      open ??= query()
+      const id = names.join();
+      const waiting = open.get(id);
+      if (waiting) return waiting;
+      const next = query()
         .then(async (state) => {
           if (state !== 'prompt') return state;
           const known = declaredPermissions(app);
-          await promptPermissions(
+          const answered = await promptPermissions(
             app,
             names.filter((name) => known.has(name)),
           );
-          asked(app).edit().putBoolean(key, true).apply();
+          if (answered) asked(app).edit().putBoolean(key, true).apply();
           return query();
         })
-        .finally(() => {
-          open = undefined;
-        });
-      return open;
+        .finally(() => open.delete(id));
+      open.set(id, next);
+      return next;
     },
   };
 }

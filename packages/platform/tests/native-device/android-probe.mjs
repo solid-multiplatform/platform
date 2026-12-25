@@ -378,6 +378,10 @@ async function verify(args) {
       shared: args.includes('--shared'),
       only: option('only')?.split(','),
     });
+  } catch (error) {
+    // Outside any row: the probe did not start, or stopped answering.
+    error.message += ` [${inFront(emulator)}]`;
+    throw error;
   } finally {
     emulator.adb('uninstall', id);
   }

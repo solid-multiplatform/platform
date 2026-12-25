@@ -8,10 +8,13 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { androidPermission } from '../../hosts/android/permissions.mjs';
 
 const CAMERA = 'android.permission.CAMERA';
+const MICROPHONE = 'android.permission.RECORD_AUDIO';
 
 const device = vi.hoisted(() => {
   const state = {
     granted: false,
+    /** Something else (a plugin) has the activity's one prompt open. */
+    busy: false,
     /** What `shouldShowRequestPermissionRationale` says. */
     rationale: false,
     prompts: 0,
@@ -22,14 +25,22 @@ const device = vi.hoisted(() => {
   const flags = new Map<string, boolean>();
   const activity = {
     shouldShowRequestPermissionRationale: () => state.rationale,
+    // `Activity.requestPermissions`: one prompt at a time. A request made
+    // while one is open is answered at once, with no results.
     requestPermissions(_names: unknown, requestCode: number) {
-      state.prompts++;
-      state.answer();
-      queueMicrotask(() => {
+      const answered = (grantResults: number[]): void => {
         for (const handler of Array.from(
           handlers.get('activityRequestPermissions') ?? [],
         ))
-          handler({ requestCode });
+          handler({ requestCode, grantResults });
+      };
+      if (state.busy) return answered([]);
+      state.busy = true;
+      state.prompts++;
+      setTimeout(() => {
+        state.busy = false;
+        state.answer();
+        answered([state.granted ? 0 : -1]);
       });
     },
   };
@@ -38,7 +49,9 @@ const device = vi.hoisted(() => {
     context: {
       getPackageName: () => 'app',
       getPackageManager: () => ({
-        getPackageInfo: () => ({ requestedPermissions: [CAMERA] }),
+        getPackageInfo: () => ({
+          requestedPermissions: [CAMERA, MICROPHONE],
+        }),
       }),
       checkSelfPermission: () => (state.granted ? 0 : -1),
       getSharedPreferences: () => ({
@@ -84,6 +97,7 @@ vi.stubGlobal('java', { lang: { String } });
 afterEach(() => {
   Object.assign(device.state, {
     granted: false,
+    busy: false,
     rationale: false,
     prompts: 0,
     answer: () => {},
@@ -122,4 +136,43 @@ test('a permission the manifest does not declare is unavailable', async () => {
   expect(await port.query()).toBe('unavailable');
   expect(await port.request()).toBe('unavailable');
   expect(device.state.prompts).toBe(0);
+});
+
+test('ports for one permission share the open prompt', async () => {
+  device.state.answer = () => {
+    device.state.granted = true;
+  };
+  expect(
+    await Promise.all([
+      androidPermission(CAMERA).request(),
+      androidPermission(CAMERA).request(),
+    ]),
+  ).toEqual(['granted', 'granted']);
+  expect(device.state.prompts).toBe(1);
+});
+
+test('a permission asked for during another prompt gets its own afterwards', async () => {
+  // The first is refused for good, the second allowed.
+  device.state.answer = () => {
+    device.state.granted = device.state.prompts === 2;
+  };
+  expect(
+    await Promise.all([
+      androidPermission(CAMERA).request(),
+      androidPermission(MICROPHONE).request(),
+    ]),
+  ).toEqual(['denied', 'granted']);
+  expect(device.state.prompts).toBe(2);
+});
+
+test('a request the system cancelled without asking is not a refusal', async () => {
+  device.state.busy = true;
+  const port = androidPermission(CAMERA);
+  expect(await port.request()).toBe('prompt');
+  expect(device.state.prompts).toBe(0);
+  device.state.busy = false;
+  device.state.answer = () => {
+    device.state.granted = true;
+  };
+  expect(await port.request()).toBe('granted');
 });
