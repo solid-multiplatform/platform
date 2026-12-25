@@ -1,6 +1,6 @@
-// What a target project holds (cli/scaffold.mjs): the files init wrote for
-// each target before the writer moved out of it, and the dependencies an app
-// that links the workspace gets instead of vendor archives.
+// What a target project holds (cli/scaffold.mjs): the files init writes for
+// each target, and the dependencies an app that links the workspace gets
+// instead of vendor archives.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -86,18 +86,15 @@ const vendorDeps = {
   '@solidjs/router': '0.16.1',
 };
 
-function browser(target, vite, devDependencies) {
-  const values = (file) =>
-    sourceText(`cli/templates/web/${file}`)
-      .replaceAll('__APP_NAME__', 'demo-app')
-      .replaceAll('__TARGET__', target);
+// A browser target is Vite and its public files: every build writes its
+// own Vite config and page into work/ (cli/vite-config.mjs).
+function browser(devDependencies) {
   return {
     'package.json': json({
       name: 'web-host',
       private: true,
       type: 'module',
       packageManager: pnpm,
-      scripts: { build: 'vite build', dev: 'vite' },
       dependencies: vendorDeps,
       devDependencies: {
         vite: '8.0.13',
@@ -106,9 +103,6 @@ function browser(target, vite, devDependencies) {
       },
     }),
     'pnpm-workspace.yaml': 'onlyBuiltDependencies:\n  - esbuild\n',
-    'index.html': values('index.html'),
-    'vite.config.mjs': values(vite),
-    'manifest.webmanifest': values('manifest.webmanifest'),
     'public/icon.png': source('cli/templates/web/icon.png'),
     'public/sw.js': source('cli/templates/web/sw.js'),
   };
@@ -133,13 +127,10 @@ test('a target project is what init wrote for it: web, tizen, roku, android-tv',
     scaffoldTarget(root, target);
   const at = (target) => path.join(root, 'targets', target);
 
-  assertTree(at('web'), browser('web', 'vite.config.mjs', {}));
+  assertTree(at('web'), browser({}));
   assertTree(
     at('tizen'),
-    browser('tizen', 'tv-vite.config.mjs', {
-      '@vitejs/plugin-legacy': '8.2.4',
-      terser: '5.51.2',
-    }),
+    browser({ '@vitejs/plugin-legacy': '8.2.4', terser: '5.51.2' }),
   );
   assertTree(at('roku'), {
     ...example('roku', (pkg) => {

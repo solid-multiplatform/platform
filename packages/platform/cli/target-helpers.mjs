@@ -58,7 +58,7 @@ export function commonChecks(ctx) {
 }
 
 /**
- * Runs the existing build pipeline for one target.
+ * Runs the build pipeline for one target, with the options that were given.
  * @param {TargetContext} ctx
  * @param {string} target
  * @param {import('./types.d.ts').BuildOptions} [options]
@@ -66,21 +66,12 @@ export function commonChecks(ctx) {
 export function buildTarget(ctx, target, options = {}) {
   /** @type {NonNullable<TargetContext['buildProject']>} */
   const pipeline = ctx.buildProject ?? /** @type {any} */ (build);
-  const session =
-    options.device === undefined
-      ? pipeline(
-          ctx.root,
-          target,
-          options.dev ?? false,
-          options.legacy ?? false,
-        )
-      : pipeline(
-          ctx.root,
-          target,
-          options.dev ?? false,
-          options.legacy ?? false,
-          options.device,
-        );
+  /** @type {import('./types.d.ts').BuildOptions} */
+  const given = { dev: options.dev ?? false };
+  if (options.legacy) given.legacy = true;
+  if (options.backend) given.backend = options.backend;
+  if (options.device !== undefined) given.device = options.device;
+  const session = pipeline(ctx.root, target, given);
   if (session instanceof Promise) return session;
 }
 

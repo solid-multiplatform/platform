@@ -1,10 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { validateConfig } from '../../../cli/config.mjs';
 import {
-  buildFloors,
   packageTV,
   tizenConfigXml,
   tizenEngines,
@@ -13,6 +10,11 @@ import {
   tizenRequiredVersion,
   webosAppInfo,
 } from '../../../cli/tv-package.mjs';
+import {
+  defaultFloor,
+  engines,
+  legacyFloor,
+} from '../../../cli/vite-config.mjs';
 import { checkTizenConfig, checkWebosAppInfo } from '../tv-manifest-check.mjs';
 import { config, machine } from './helpers.mjs';
 
@@ -25,7 +27,7 @@ const all = (xml, element, name) =>
   ].map((m) => m[1]);
 
 test('the Tizen ids follow Tizen grammar and come from the app id', () => {
-  const xml = tizenConfigXml(livingRoom, buildFloors.modern);
+  const xml = tizenConfigXml(livingRoom, defaultFloor);
   const id = attribute(xml, 'tizen:application', 'id');
   const packageId = attribute(xml, 'tizen:application', 'package');
   assert.match(id, /^[0-9a-zA-Z]{10}\.[0-9a-zA-Z]{1,52}$/);
@@ -61,7 +63,7 @@ test('the Tizen ids follow Tizen grammar and come from the app id', () => {
 });
 
 test('a Tizen app may reach the network: the internet privilege and an access origin', () => {
-  const xml = tizenConfigXml(livingRoom, buildFloors.modern);
+  const xml = tizenConfigXml(livingRoom, defaultFloor);
   assert.deepEqual(all(xml, 'tizen:privilege', 'name'), [
     'http://tizen.org/privilege/internet',
     'http://tizen.org/privilege/tv.inputdevice',
@@ -82,7 +84,7 @@ test('a Tizen app may reach the network: the internet privilege and an access or
         ],
       },
     },
-    buildFloors.modern,
+    defaultFloor,
   );
   // The configured origins replace the default; `*.` means the subdomains too.
   assert.deepEqual(all(configured, 'access', 'origin'), [
@@ -106,9 +108,9 @@ test('required_version is the oldest Tizen that parses the build', () => {
       'tizen:application',
       'required_version',
     );
-  assert.equal(required(buildFloors.modern), '6.5');
+  assert.equal(required(defaultFloor), '6.5');
   // Chrome 38 syntax: every Chromium-based Tizen; the WebKit 2.x TVs are out.
-  assert.equal(required(buildFloors.legacy), '3.0');
+  assert.equal(required(legacyFloor), '3.0');
   // The table, oldest first, ends at the modern floor.
   assert.deepEqual(
     tizenEngines.map(([, chromium]) => chromium),
@@ -167,15 +169,21 @@ test('every display name the config accepts makes a well-formed config.xml', () 
   assert.throws(() => validateConfig({ ...app, displayName: 'A\u0001B' }));
 });
 
-test('the floors are the ones the TV Vite template builds for', () => {
-  const template = readFileSync(
-    fileURLToPath(
-      new URL('../../../cli/templates/web/tv-vite.config.mjs', import.meta.url),
-    ),
-    'utf8',
-  );
-  assert.match(template, new RegExp(`'chrome${buildFloors.modern}'`));
-  assert.match(template, new RegExp(`'Chrome >= ${buildFloors.legacy}'`));
+test('required_version follows every floor the build can have', () => {
+  const required = (floor) =>
+    attribute(
+      tizenConfigXml(livingRoom, floor),
+      'tizen:application',
+      'required_version',
+    );
+  assert.equal(required(56), '4.0');
+  assert.equal(required(defaultFloor), '6.5');
+  assert.equal(required(legacyFloor), '3.0');
+  // Each tizen.minVersion builds for its engine, which requires it again.
+  for (const [version, chromium] of engines.tizen)
+    assert.equal(required(chromium), version);
+  // A webOS floor (webOS 4: Chromium 53) needs the Tizen whose engine has it.
+  assert.equal(required(53), '4.0');
 });
 
 test('appinfo.json hands Back to the app and carries the vendor', () => {
@@ -326,6 +334,33 @@ test('package tizen writes config.xml and signs only with a profile', () => {
   ]);
   assert.match(signed.m.out[0], /signed \.wgt in targets\/tizen\/dist-legacy/);
   assert.match(signed.m.out[1], /Tizen 3\.0 .*Chromium 38/);
+});
+
+test('the package takes the floor of the build it packs: minVersion, --backend, --legacy', () => {
+  const tizen = packaging({ config: config({ tizen: { minVersion: '4.0' } }) });
+  packageTV(tizen.m.ctx(), 'tizen');
+  assert.match(
+    tizen.written.get('/app/targets/tizen/dist/config.xml'),
+    /required_version="4\.0"/,
+  );
+  assert.equal(
+    tizen.m.out[1],
+    'config.xml requires Tizen 4.0 or later: the bundle needs Chromium 56.',
+  );
+  // The backend does not move the build or its floor; --legacy does both.
+  packageTV(tizen.m.ctx(), 'tizen', { backend: 'canvas' });
+  assert.match(
+    tizen.written.get('/app/targets/tizen/dist/config.xml'),
+    /required_version="4\.0"/,
+  );
+  packageTV(tizen.m.ctx(), 'tizen', { legacy: true });
+  assert.match(
+    tizen.written.get('/app/targets/tizen/dist-legacy/config.xml'),
+    /required_version="3\.0"/,
+  );
+  const webos = packaging({ config: config({ webos: { minVersion: '3' } }) });
+  packageTV(webos.m.ctx(), 'webos');
+  assert.match(webos.m.out[0], /dist-package\. The bundle needs Chromium 38 /);
 });
 
 test('package webos writes appinfo.json and runs ares-package without minifying', () => {

@@ -32,8 +32,9 @@ const good = {
     packageId: 'Ab3dE5gH9k',
     access: ['*', 'https://*.example.com', 'http://192.0.2.1:8080'],
     privileges: ['http://developer.samsung.com/privilege/productinfo'],
+    minVersion: '4.0',
   },
-  webos: { vendor: 'Example Inc.' },
+  webos: { vendor: 'Example Inc.', minVersion: '4' },
 };
 
 // assert.throws matches a pattern against "Error: message"; these patterns
@@ -95,16 +96,57 @@ test('the desktop title bar mode is validated', () => {
     );
   assert.throws(
     () => validateConfig({ ...good, desktop: 'custom' }),
-    /desktop: expected \{ titleBar \}/,
+    /desktop: expected \{ titleBar, window \}/,
   );
   assert.throws(
     () => validateConfig({ ...good, desktop: { titlebar: 'custom' } }),
-    /desktop\.titlebar: unknown key \(known: titleBar\)/,
+    /desktop\.titlebar: unknown key \(known: titleBar, window\)/,
   );
   assert.throws(
     () => validateConfig({ ...good, desktop: { titleBar: 'frameless' } }),
     /desktop\.titleBar: expected one of native, custom, hidden/,
   );
+});
+
+test('the desktop window size is validated, in layout units', () => {
+  const window = { width: 1000, height: 600, minWidth: 640, minHeight: 400 };
+  assert.deepEqual(validateConfig({ ...good, desktop: { window } }).desktop, {
+    titleBar: undefined,
+    window,
+  });
+  // Any part alone: the runtime fills in 1280 x 720 and no minimum.
+  for (const part of [{ width: 800 }, { minHeight: 300 }, {}])
+    assert.deepEqual(
+      validateConfig({ ...good, desktop: { window: part } }).desktop.window,
+      part,
+    );
+  throwsMessage(
+    () => validateConfig({ ...good, desktop: { window: [1000, 600] } }),
+    /^config: desktop\.window: expected \{ width, height, minWidth, minHeight \}/,
+  );
+  throwsMessage(
+    () => validateConfig({ ...good, desktop: { window: { w: 1000 } } }),
+    /^config: desktop\.window\.w: unknown key \(known: width, height, minWidth, minHeight\)/,
+  );
+  for (const [key, value, range] of [
+    ['width', 0, '1 to 65535'],
+    ['height', '600', '1 to 65535'],
+    ['width', 70000, '1 to 65535'],
+    ['minWidth', -1, '0 to 65535'],
+    ['minHeight', Number.NaN, '0 to 65535'],
+  ])
+    throwsMessage(
+      () => validateConfig({ ...good, desktop: { window: { [key]: value } } }),
+      new RegExp(
+        `^config: desktop\\.window\\.${key}: expected a number from ${range}`,
+      ),
+    );
+  // A minimum above the size, given or the default.
+  for (const window of [{ width: 600, minWidth: 640 }, { minHeight: 800 }])
+    throwsMessage(
+      () => validateConfig({ ...good, desktop: { window } }),
+      /^config: desktop\.window: the minimum is larger than the size/,
+    );
 });
 
 test('optional sections get empty defaults', () => {
@@ -125,12 +167,14 @@ test('optional sections get empty defaults', () => {
   // The TV packages' defaults live in tv-package.mjs: the name, every origin,
   // the vendor the webOS packages have always named.
   assert.equal(config.displayName, undefined);
+  // No minimum TV: the build's default floor (cli/vite-config.mjs).
   assert.deepEqual(config.tizen, {
     packageId: undefined,
     access: undefined,
     privileges: [],
+    minVersion: undefined,
   });
-  assert.deepEqual(config.webos, { vendor: undefined });
+  assert.deepEqual(config.webos, { vendor: undefined, minVersion: undefined });
 });
 
 test('with webOS among the targets, the id follows LG rules', () => {
@@ -289,7 +333,7 @@ test('each mistake is reported with the file and the key path', () => {
     ],
     [
       { ...good, tizen: [] },
-      /^app\.json: tizen: expected \{ packageId, access, privileges \}$/,
+      /^app\.json: tizen: expected \{ packageId, access, privileges, minVersion \}$/,
     ],
     [
       { ...good, tizen: { packageId: 'abc' } },
@@ -301,7 +345,7 @@ test('each mistake is reported with the file and the key path', () => {
     ],
     [
       { ...good, tizen: { profile: 'release' } },
-      /^app\.json: tizen\.profile: unknown key \(known: packageId, access, privileges\)$/,
+      /^app\.json: tizen\.profile: unknown key \(known: packageId, access, privileges, minVersion\)$/,
     ],
     [
       { ...good, tizen: { access: '*' } },
@@ -323,14 +367,28 @@ test('each mistake is reported with the file and the key path', () => {
       { ...good, tizen: { privileges: ['internet'] } },
       /^app\.json: tizen\.privileges\[0\]: expected a privilege URI/,
     ],
-    [{ ...good, webos: 'LG' }, /^app\.json: webos: expected \{ vendor \}$/],
+    // A minimum TV is a version of the engine table, as a string.
+    [
+      { ...good, tizen: { minVersion: '2.4' } },
+      /^app\.json: tizen\.minVersion: expected one of "3\.0", "4\.0", "5\.0", "5\.5", "6\.0", "6\.5"$/,
+    ],
+    [{ ...good, tizen: { minVersion: 4 } }, /^app\.json: tizen\.minVersion: /],
+    [
+      { ...good, webos: { minVersion: '2' } },
+      /^app\.json: webos\.minVersion: expected one of "3", "4", "5", "6", "22"$/,
+    ],
+    [{ ...good, webos: { minVersion: 22 } }, /^app\.json: webos\.minVersion: /],
+    [
+      { ...good, webos: 'LG' },
+      /^app\.json: webos: expected \{ vendor, minVersion \}$/,
+    ],
     [
       { ...good, webos: { vendor: '' } },
       /^app\.json: webos\.vendor: expected a non-empty string$/,
     ],
     [
       { ...good, webos: { title: 'x' } },
-      /^app\.json: webos\.title: unknown key \(known: vendor\)$/,
+      /^app\.json: webos\.title: unknown key \(known: vendor, minVersion\)$/,
     ],
     // A control character or an XML noncharacter breaks config.xml.
     ...['A\u0001B', 'Two\nlines', 'Tab\tbed', 'x\uFFFE'].map((name) => [

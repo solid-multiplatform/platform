@@ -152,4 +152,5 @@ pub unsafe fn install(env: napi_env, host: napi_value) {
     define_function(env, system, c"power", power);
     define_function(env, system, c"locales", locales);
     define_function(env, system, c"openURL", open_url);
+    crate::prefs::install(env, system);
 }
