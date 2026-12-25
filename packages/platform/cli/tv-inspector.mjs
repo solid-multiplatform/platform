@@ -7,6 +7,8 @@
 // webOS OSE and Auto profiles, not for webOS TV (their help files in
 // @webos-tools/cli: files/help/ares-log.help, ares-device.help).
 // The page list comes over HTTP; the page itself over Node's WebSocket.
+// Every step is bounded: by `replyTimeout`, and by the caller's signal
+// (Ctrl+C, `--timeout`), which also closes the socket.
 
 const replyTimeout = 10_000;
 
@@ -18,10 +20,10 @@ const replyTimeout = 10_000;
  */
 const runtimeConsole = 55;
 
-/** @param {string} url */
-async function getJson(url) {
+/** @param {string} url @param {AbortSignal} signal */
+async function getJson(url, signal) {
   const response = await fetch(url, {
-    signal: AbortSignal.timeout(replyTimeout),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(replyTimeout)]),
   });
   if (!response.ok) throw new Error(`${url} answered HTTP ${response.status}`);
   return response.json();
@@ -33,21 +35,31 @@ async function getJson(url) {
  * `origin`, the end of the tunnel this machine reaches.
  * @param {string} origin `http://host:port`
  * @param {string} appId
+ * @param {boolean} appOnly the inspector serves this app only
+ * @param {AbortSignal} signal
  */
-export async function pageSocketUrl(origin, appId) {
+export async function pageSocketUrl(origin, appId, appOnly, signal) {
   /** @type {Array<Record<string, string | undefined>>} */
   let pages;
   try {
-    pages = await getJson(origin + '/json/list');
-  } catch {
-    pages = await getJson(origin + '/json');
+    pages = await getJson(origin + '/json/list', signal);
+  } catch (error) {
+    if (signal.aborted) throw error;
+    pages = await getJson(origin + '/json', signal);
   }
   const candidates = pages.filter((p) => (p.type ?? 'page') === 'page');
-  // webOS serves every web app's pages on one inspector; Tizen one app's.
+  // webOS serves every web app's pages on one inspector, each under its
+  // app id, and the app's is the one read, never another app's. Tizen's
+  // debug mode serves the one app it started.
   const page =
     candidates.find((p) => String(p.url ?? '').includes(appId)) ??
-    candidates[0];
-  if (!page) throw new Error(`The inspector at ${origin} lists no page.`);
+    (appOnly && candidates.length === 1 ? candidates[0] : undefined);
+  if (!page)
+    throw new Error(
+      candidates.length
+        ? `The inspector at ${origin} lists no page of ${appId}; is the app still running?`
+        : `The inspector at ${origin} lists no page.`,
+    );
   // Without webSocketDebuggerUrl, an older engine names the socket only in
   // the front end's address (`...inspector.html?ws=host:port/devtools/page/1`).
   const frontEnd = /[?&]wss?=([^&]+)/.exec(page.devtoolsFrontendUrl ?? '')?.[1];
@@ -67,19 +79,42 @@ export async function pageSocketUrl(origin, appId) {
 }
 
 /**
- * One protocol session over a WebSocket.
+ * One protocol session over a WebSocket. It is closed when `signal` aborts,
+ * and given up when it does not open within `replyTimeout`.
  * @param {string} url
+ * @param {AbortSignal} signal
  */
-async function connect(url) {
+async function connect(url, signal) {
+  signal.throwIfAborted();
   const socket = new WebSocket(url);
-  await new Promise((resolve, reject) => {
-    socket.addEventListener('open', resolve, { once: true });
-    socket.addEventListener(
-      'error',
-      () => reject(new Error(`Could not open the inspector at ${url}`)),
-      { once: true },
-    );
-  });
+  const close = () => socket.close();
+  signal.addEventListener('abort', close, { once: true });
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  try {
+    await new Promise((resolve, reject) => {
+      socket.addEventListener('open', resolve, { once: true });
+      socket.addEventListener(
+        'close',
+        () =>
+          reject(
+            signal.aborted
+              ? signal.reason
+              : new Error(`Could not open the inspector at ${url}`),
+          ),
+        { once: true },
+      );
+      timer = setTimeout(() => {
+        reject(new Error(`The inspector at ${url} did not open a session`));
+        close();
+      }, replyTimeout);
+    });
+  } catch (error) {
+    signal.removeEventListener('abort', close);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
   let next = 0;
   /** @type {Map<number, (message: any) => void>} */
   const pending = new Map();
@@ -133,6 +168,7 @@ async function connect(url) {
       });
     },
     close() {
+      signal.removeEventListener('abort', close);
       socket.close();
     },
   };
@@ -170,16 +206,30 @@ const line = (level, parts) => `${String(level).padEnd(7)} ${parts.join(' ')}`;
 
 /**
  * Prints the app page's console (and on current engines its uncaught errors
- * and the engine's own log: failed loads, blocked requests) until `until`
- * settles or the page goes away.
+ * and the engine's own log: failed loads, blocked requests) until `signal`
+ * aborts or the page goes away. An abort while the page is being reached
+ * is a stop too.
  * @type {import('./types.d.ts').TVInspectorModule['logs']}
  */
-export async function logs(origin, { appId, out, until }) {
-  const version = await getJson(origin + '/json/version').catch(() => ({}));
-  const major = Number(
-    /Chrome\/(\d+)/.exec(String(version?.Browser ?? ''))?.[1] ?? 0,
-  );
-  const session = await connect(await pageSocketUrl(origin, appId));
+export async function logs(origin, { appId, appOnly, out, signal }) {
+  /** @type {Awaited<ReturnType<typeof connect>>} */
+  let session;
+  let major;
+  try {
+    const version = await getJson(origin + '/json/version', signal).catch(
+      () => ({}),
+    );
+    major = Number(
+      /Chrome\/(\d+)/.exec(String(version?.Browser ?? ''))?.[1] ?? 0,
+    );
+    session = await connect(
+      await pageSocketUrl(origin, appId, appOnly, signal),
+      signal,
+    );
+  } catch (error) {
+    if (signal.aborted) return 'stopped';
+    throw error;
+  }
   try {
     if (major >= runtimeConsole) {
       session.on('Runtime.consoleAPICalled', ({ type, args = [] }) =>
@@ -204,10 +254,21 @@ export async function logs(origin, { appId, out, until }) {
       );
       await session.send('Console.enable');
     }
-    return await Promise.race([
-      until.then(() => /** @type {const} */ ('stopped')),
-      session.closed,
-    ]);
+    /** @type {Promise<'stopped'>} */
+    const stopped = new Promise((resolve) =>
+      signal.aborted
+        ? resolve('stopped')
+        : signal.addEventListener('abort', () => resolve('stopped'), {
+            once: true,
+          }),
+    );
+    // An abort closes the socket too: the stop is what it reports.
+    return await Promise.race([stopped, session.closed]).then((why) =>
+      signal.aborted ? 'stopped' : why,
+    );
+  } catch (error) {
+    if (signal.aborted) return 'stopped';
+    throw error;
   } finally {
     session.close();
   }
@@ -217,8 +278,11 @@ export async function logs(origin, { appId, out, until }) {
  * A PNG of the app's page.
  * @type {import('./types.d.ts').TVInspectorModule['screenshot']}
  */
-export async function screenshot(origin, { appId }) {
-  const session = await connect(await pageSocketUrl(origin, appId));
+export async function screenshot(origin, { appId, appOnly, signal }) {
+  const session = await connect(
+    await pageSocketUrl(origin, appId, appOnly, signal),
+    signal,
+  );
   try {
     const { data } = await session.send('Page.captureScreenshot');
     const png = Buffer.from(String(data ?? ''), 'base64');

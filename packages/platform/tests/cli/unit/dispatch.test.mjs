@@ -181,6 +181,15 @@ test('--host reaches the web dev server; other dev sessions and non-browser runs
       ['run', 'roku', '--backend', 'canvas'],
       '--legacy and --backend choose a browser build; run roku takes neither',
     ],
+    // Only a served build listens on an address and a port.
+    [
+      ['run', 'tizen', '--host'],
+      '--host and --port serve the build of web, vizio, ps4; run tizen takes neither',
+    ],
+    [
+      ['run', 'android', '--port', '8080'],
+      '--host and --port serve the build of web, vizio, ps4; run android takes neither',
+    ],
   ]) {
     const refused = machine();
     assert.equal(await refused.cli(...argv), 1, argv.join(' '));

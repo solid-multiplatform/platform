@@ -4,6 +4,8 @@
 // range.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
+import net from 'node:net';
 import {
   parseAresDevices,
   parseDebugPort,
@@ -12,6 +14,7 @@ import {
   selectTizenDevice,
   selectWebosDevice,
 } from '../../../cli/tv-tools.mjs';
+import { pageSocketUrl } from '../../../cli/tv-inspector.mjs';
 import { tizenIds } from '../../../cli/tv-package.mjs';
 import { aresBin, aresInstalled, config, machine } from './helpers.mjs';
 
@@ -60,9 +63,7 @@ function webosMachine(extra = {}) {
     texts: aresInstalled,
     files: [ipk],
     exec: (bin, args) =>
-      args[0] === aresBin('ares-setup-device')
-        ? { stdout: aresListing() }
-        : {},
+      args[0] === aresBin('ares-setup-device') ? { stdout: aresListing() } : {},
     ...extra,
   });
 }
@@ -91,14 +92,17 @@ function fakeInspector() {
   return {
     seen,
     module: {
-      async logs(origin, { appId, out, until }) {
-        seen.push(['logs', origin, appId]);
+      async logs(origin, { appId, appOnly, out, signal }) {
+        seen.push(['logs', origin, appId, appOnly]);
         out('log     hello-tv');
-        await until;
+        if (!signal.aborted)
+          await new Promise((resolve) =>
+            signal.addEventListener('abort', resolve, { once: true }),
+          );
         return 'stopped';
       },
-      async screenshot(origin, { appId }) {
-        seen.push(['screenshot', origin, appId]);
+      async screenshot(origin, { appId, appOnly }) {
+        seen.push(['screenshot', origin, appId, appOnly]);
         return png;
       },
     },
@@ -131,8 +135,14 @@ test('sdb devices is read into serial, state, name and kind', () => {
 
 test('a Tizen device is the one named, or the only ready one', () => {
   const devices = parseSdbDevices(sdbListing);
-  assert.equal(selectTizenDevice(devices, 'emulator-26101').name, 'T-samsung-6.5-x86');
-  assert.equal(selectTizenDevice(devices, 'UE55NU7400').serial, '192.0.2.40:26101');
+  assert.equal(
+    selectTizenDevice(devices, 'emulator-26101').name,
+    'T-samsung-6.5-x86',
+  );
+  assert.equal(
+    selectTizenDevice(devices, 'UE55NU7400').serial,
+    '192.0.2.40:26101',
+  );
   assert.throws(
     () => selectTizenDevice(devices),
     /^Error: 2 Tizen devices are connected\. Choose one with --device <serial>/,
@@ -157,7 +167,10 @@ test('ares-setup-device --listfull is read; the emulator is used only by name', 
   const one = parseAresDevices(aresListing());
   assert.equal(selectWebosDevice(one).name, 'tv');
   assert.equal(selectWebosDevice(one, 'emulator').name, 'emulator');
-  assert.throws(() => selectWebosDevice(one, 'den'), /No webOS device is named den/);
+  assert.throws(
+    () => selectWebosDevice(one, 'den'),
+    /No webOS device is named den/,
+  );
   assert.throws(
     () => selectWebosDevice(parseAresDevices(aresListing([]))),
     /^Error: No webOS TV is set up\. .*--device emulator/,
@@ -171,7 +184,10 @@ test('ares-setup-device --listfull is read; the emulator is used only by name', 
     /2 webOS TVs are set up \(den, lounge\)\. Choose one with --device <name>/,
   );
   two[1].default = true;
-  assert.equal(selectWebosDevice(parseAresDevices(aresListing(two))).name, 'lounge');
+  assert.equal(
+    selectWebosDevice(parseAresDevices(aresListing(two))).name,
+    'lounge',
+  );
 });
 
 test('the inspector port and address are read from what the tools print', () => {
@@ -186,7 +202,10 @@ test('the inspector port and address are read from what the tools print', () => 
     ),
     'http://localhost:41234',
   );
-  assert.equal(parseInspectorOrigin('[Info] Set target device : tv'), undefined);
+  assert.equal(
+    parseInspectorOrigin('[Info] Set target device : tv'),
+    undefined,
+  );
 });
 
 test('devices webos and devices tizen print what the vendor tools list, without addresses', async () => {
@@ -225,6 +244,25 @@ test('devices without a target lists Tizen and webOS each with its own tool', as
   assert.equal(await m.cli('devices'), 0);
   assert.ok(m.out.includes('tizen  no device connected'), m.out.join('\n'));
   assert.ok(m.out.includes('webos  tv        tv'), m.out.join('\n'));
+});
+
+test('devices without a target, in an app, lists only the devices of its targets', async () => {
+  const m = machine({
+    files: ['/app/solid-platform.config.json'],
+    config: config({ targets: ['web', 'android'] }),
+    tools: ['corepack', 'adb'],
+    exec: (bin, args) =>
+      bin.endsWith('adb') && args[0] === 'devices'
+        ? { stdout: 'List of devices attached\n' }
+        : undefined,
+  });
+  assert.equal(await m.cli('devices'), 0);
+  // No line about Tizen Studio, LG's CLI, a Roku or a simulator.
+  assert.deepEqual(m.err, []);
+  assert.deepEqual(m.out, [
+    'android  no device attached',
+    'android  avd       emulator tool not found',
+  ]);
 });
 
 test('missing Tizen Studio tools are one line naming Tizen Studio', async () => {
@@ -277,7 +315,14 @@ test('run webos --no-build --legacy installs the legacy package on the device na
   const legacy = ipk.replace('dist-package', 'dist-legacy-package');
   const m = webosMachine({ files: [legacy] });
   assert.equal(
-    await m.cli('run', 'webos', '--no-build', '--legacy', '--device', 'emulator'),
+    await m.cli(
+      'run',
+      'webos',
+      '--no-build',
+      '--legacy',
+      '--device',
+      'emulator',
+    ),
     0,
   );
   assert.deepEqual(m.calls.at(-2).slice(1), [
@@ -295,8 +340,7 @@ test('run webos before the first build installs LG CLI first, then chooses the T
   let installed = false;
   const m = machine({
     files: [ipk],
-    readFile: (file) =>
-      installed ? (aresInstalled[file] ?? '') : '',
+    readFile: (file) => (installed ? (aresInstalled[file] ?? '') : ''),
     buildProject: (_root, target) => {
       installed = true;
       m.calls.push(['build', target]);
@@ -310,14 +354,20 @@ test('run webos before the first build installs LG CLI first, then chooses the T
   installed = false;
   const later = machine({ files: [ipk] });
   assert.equal(await later.cli('run', 'webos', '--no-build'), 1);
-  assert.match(later.err[0], /ares-setup-device is not installed in targets\/webos/);
+  assert.match(
+    later.err[0],
+    /ares-setup-device is not installed in targets\/webos/,
+  );
 });
 
 test('run tizen without a signing profile stops before any tool or build', async () => {
   const m = tizenMachine(sdbListing, { config: config() });
   assert.equal(await m.cli('run', 'tizen'), 1);
   assert.equal(m.err.length, 1);
-  assert.match(m.err[0], /^run tizen installs a signed \.wgt: set signing\.tizen\.profile/);
+  assert.match(
+    m.err[0],
+    /^run tizen installs a signed \.wgt: set signing\.tizen\.profile/,
+  );
   assert.deepEqual(m.calls, []);
 });
 
@@ -355,6 +405,40 @@ test('run tizen packages a signed .wgt, then installs and runs it on the device'
   );
 });
 
+test('run tizen reads no failure into the paths and ids it gave the Tizen CLI', async () => {
+  const root = '/work/fail-safe';
+  const dist = root + '/targets/tizen/dist';
+  const m = tizenMachine(sdbListing, {
+    root,
+    config: config({
+      name: 'failover',
+      signing: { tizen: { profile: 'release' } },
+    }),
+    dirs: { [dist]: ['index.html', 'failover.wgt'] },
+    exec: (bin, args) => {
+      if (args[0] === 'devices') return { stdout: sdbListing };
+      // What Tizen Studio's CLI prints for an install that worked.
+      if (args[0] === 'install')
+        return {
+          stdout: [
+            'Transferring the package...',
+            `Transferred the package: ${dist}/failover.wgt -> /home/owner/share/tmp/sdk_tools/tmp`,
+            'Installing the package...',
+            `app_id[${tizenIds(config({ name: 'failover' })).applicationId}] install completed`,
+            'Tizen application is successfully installed.',
+          ].join('\n'),
+        };
+      return {};
+    },
+  });
+  assert.equal(
+    await m.cli('run', 'tizen', '--no-build', '--device', '192.0.2.40:26101'),
+    0,
+    m.err.join('\n'),
+  );
+  assert.match(m.out.at(-1), /^Installed failover\.wgt and started /);
+});
+
 test('run tizen reports a failure the Tizen CLI prints with exit code 0', async () => {
   const m = tizenMachine(sdbListing, {
     exec: (bin, args) => {
@@ -390,7 +474,11 @@ test('logs webos tunnels with ares-inspect and reads the console at the address 
       return { exited: new Promise(() => {}), stop: () => stopped++ };
     },
   });
-  assert.equal(await m.cli('logs', 'webos', '--timeout', '0'), 0, m.err.join('\n'));
+  assert.equal(
+    await m.cli('logs', 'webos', '--timeout', '0'),
+    0,
+    m.err.join('\n'),
+  );
   assert.deepEqual(m.calls.at(-1), [
     'spawn',
     process.execPath,
@@ -400,7 +488,9 @@ test('logs webos tunnels with ares-inspect and reads the console at the address 
     '-a',
     webosApp,
   ]);
-  assert.deepEqual(inspector.seen, [['logs', 'http://localhost:41234', webosApp]]);
+  assert.deepEqual(inspector.seen, [
+    ['logs', 'http://localhost:41234', webosApp, false],
+  ]);
   assert.deepEqual(m.out, ['log     hello-tv']);
   assert.equal(stopped, 1);
 });
@@ -423,7 +513,14 @@ test('logs tizen starts the app in debug mode and forwards the emulator port, th
   const inspector = fakeInspector();
   const m = tizenMachine(sdbListing, { tvInspector: inspector.module });
   assert.equal(
-    await m.cli('logs', 'tizen', '--device', 'emulator-26101', '--timeout', '0'),
+    await m.cli(
+      'logs',
+      'tizen',
+      '--device',
+      'emulator-26101',
+      '--timeout',
+      '0',
+    ),
     0,
     m.err.join('\n'),
   );
@@ -435,7 +532,9 @@ test('logs tizen starts the app in debug mode and forwards the emulator port, th
     ['/usr/bin/sdb', ...serial, 'forward', 'tcp:37011', 'tcp:37011'],
     ['/usr/bin/sdb', ...serial, 'forward', '--remove', 'tcp:37011'],
   ]);
-  assert.deepEqual(inspector.seen, [['logs', 'http://127.0.0.1:37011', tizenApp]]);
+  assert.deepEqual(inspector.seen, [
+    ['logs', 'http://127.0.0.1:37011', tizenApp, true],
+  ]);
   assert.deepEqual(m.out, ['log     hello-tv']);
 });
 
@@ -450,7 +549,7 @@ test('screenshot tizen reaches a networked TV at its own address; Tizen 3.0 gets
       if (args[0] === 'devices') return { stdout: sdbListing };
       if (args.includes('debug')) {
         // Tizen 3.0 closes the first call.
-        if (first) return (first = false), { status: 1, stderr: 'closed' };
+        if (first) return ((first = false), { status: 1, stderr: 'closed' });
         return { stdout: 'launched with debug 1 port: 7011\n' };
       }
       return {};
@@ -463,9 +562,20 @@ test('screenshot tizen reaches a networked TV at its own address; Tizen 3.0 gets
   );
   assert.deepEqual(m.calls.slice(1), [
     ['/usr/bin/sdb', '-s', '192.0.2.40:26101', 'shell', '0', 'debug', tizenApp],
-    ['/usr/bin/sdb', '-s', '192.0.2.40:26101', 'shell', '0', 'debug', tizenApp, '300'],
+    [
+      '/usr/bin/sdb',
+      '-s',
+      '192.0.2.40:26101',
+      'shell',
+      '0',
+      'debug',
+      tizenApp,
+      '300',
+    ],
   ]);
-  assert.deepEqual(inspector.seen, [['screenshot', 'http://192.0.2.40:7011', tizenApp]]);
+  assert.deepEqual(inspector.seen, [
+    ['screenshot', 'http://192.0.2.40:7011', tizenApp, true],
+  ]);
   assert.deepEqual(written, [['/app/shot.png', png]]);
   assert.deepEqual(m.out, ['Wrote /app/shot.png']);
 });
@@ -474,7 +584,9 @@ test('screenshot webos writes the page the inspector captures; a broken inspecto
   const inspector = fakeInspector();
   const written = [];
   const tunnel = (bin, args, options) => {
-    options.onLine('Application Debugging - http://localhost:41234/devtools/inspector.html');
+    options.onLine(
+      'Application Debugging - http://localhost:41234/devtools/inspector.html',
+    );
     return { exited: new Promise(() => {}), stop() {} };
   };
   const m = webosMachine({
@@ -482,16 +594,24 @@ test('screenshot webos writes the page the inspector captures; a broken inspecto
     spawned: tunnel,
     writeFile: (file, data) => written.push([file, data]),
   });
-  assert.equal(await m.cli('screenshot', 'webos', 'a.png'), 0, m.err.join('\n'));
+  assert.equal(
+    await m.cli('screenshot', 'webos', 'a.png'),
+    0,
+    m.err.join('\n'),
+  );
   assert.deepEqual(written, [['/app/a.png', png]]);
-  assert.deepEqual(inspector.seen, [['screenshot', 'http://localhost:41234', webosApp]]);
+  assert.deepEqual(inspector.seen, [
+    ['screenshot', 'http://localhost:41234', webosApp, false],
+  ]);
 
   const refused = webosMachine({
     spawned: tunnel,
     tvInspector: {
       ...inspector.module,
       screenshot: async () => {
-        throw new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } });
+        throw new TypeError('fetch failed', {
+          cause: { code: 'ECONNREFUSED' },
+        });
       },
     },
   });
@@ -509,4 +629,138 @@ test('vizio and ps4 have run but no device tool: devices, logs and screenshot ex
     assert.equal(await m.cli(verb, ...args), 2, verb);
     assert.match(m.err[0], new RegExp(`Targets with ${verb}: .*tizen, webos`));
   }
+});
+
+/**
+ * Inspectors that never answer, on this machine: one accepts the connection
+ * and says nothing, one lists the page and never opens its socket.
+ * @param {import('node:test').TestContext} t
+ */
+async function silentInspectors(t) {
+  const held = [];
+  const mute = net.createServer((socket) => held.push(socket));
+  const lister = http.createServer((request, response) => {
+    const { port } = /** @type {net.AddressInfo} */ (lister.address());
+    response.end(
+      JSON.stringify([
+        {
+          type: 'page',
+          url: `file:///apps/${webosApp}/index.html`,
+          webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/page/1`,
+        },
+      ]),
+    );
+  });
+  lister.on('upgrade', (request, socket) => held.push(socket));
+  for (const server of [mute, lister])
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    for (const socket of held) socket.destroy();
+    lister.closeAllConnections();
+    mute.close();
+    lister.close();
+  });
+  return [mute, lister].map(
+    (server) =>
+      `http://127.0.0.1:${/** @type {net.AddressInfo} */ (server.address()).port}`,
+  );
+}
+
+/** A machine whose ares-inspect tunnel ends at `origin`; `stopped` counts its stops. */
+function tunnelTo(origin) {
+  const tunnel = { stopped: 0 };
+  const m = webosMachine({
+    spawned: (bin, args, options) => {
+      options.onLine(
+        `Application Debugging - ${origin}/devtools/inspector.html`,
+      );
+      return { exited: new Promise(() => {}), stop: () => tunnel.stopped++ };
+    },
+  });
+  return { m, tunnel };
+}
+
+test('logs --timeout ends the session while a silent inspector is still being reached', async (t) => {
+  for (const origin of await silentInspectors(t)) {
+    const { m, tunnel } = tunnelTo(origin);
+    const start = Date.now();
+    assert.equal(
+      await m.cli('logs', 'webos', '--timeout', '1'),
+      0,
+      m.err.join('\n'),
+    );
+    // The client's own limit per step is 10 s; the session's is 1 s.
+    assert.ok(Date.now() - start < 5000, `${origin}: ${Date.now() - start} ms`);
+    assert.deepEqual(m.err, []);
+    assert.equal(tunnel.stopped, 1);
+  }
+});
+
+test('Ctrl+C ends a screenshot waiting on a silent inspector with exit 130', async (t) => {
+  for (const origin of await silentInspectors(t)) {
+    const { m, tunnel } = tunnelTo(origin);
+    const before = new Set(process.listeners('SIGINT'));
+    const start = Date.now();
+    const exit = m.cli('screenshot', 'webos', 'a.png');
+    // The command's own listener, called as Ctrl+C would, once the client
+    // has started on the page.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const interrupt = process.listeners('SIGINT').find((l) => !before.has(l));
+    assert.ok(interrupt, 'screenshot listens for Ctrl+C');
+    interrupt('SIGINT');
+    assert.equal(await exit, 130);
+    assert.ok(Date.now() - start < 5000, `${origin}: ${Date.now() - start} ms`);
+    assert.deepEqual(m.err, ['Stopped (SIGINT).']);
+    assert.equal(tunnel.stopped, 1);
+    // Nothing of the session is left listening.
+    assert.deepEqual(
+      process.listeners('SIGINT').filter((l) => !before.has(l)),
+      [],
+    );
+  }
+});
+
+test("the app's page is read: on webOS's shared inspector never another app's", async (t) => {
+  let pages = [];
+  const server = http.createServer((request, response) =>
+    response.end(JSON.stringify(pages)),
+  );
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const origin = `http://127.0.0.1:${/** @type {net.AddressInfo} */ (server.address()).port}`;
+  const page = (url, n) => ({
+    type: 'page',
+    url,
+    webSocketDebuggerUrl: `ws://localhost:9998/devtools/page/${n}`,
+  });
+  const signal = new AbortController().signal;
+  const launcher = page(
+    'file:///usr/palm/applications/com.webos.app.home/index.html',
+    1,
+  );
+  const app = page(
+    `file:///media/developer/apps/usr/palm/applications/${webosApp}/index.html`,
+    2,
+  );
+  // The app is not running: the launcher is not taken for it.
+  pages = [launcher];
+  await assert.rejects(pageSocketUrl(origin, webosApp, false, signal), {
+    message: `The inspector at ${origin} lists no page of ${webosApp}; is the app still running?`,
+  });
+  // Among several, the app's; the socket goes through the tunnel's end.
+  pages = [launcher, app, { type: 'service_worker', url: app.url }];
+  assert.equal(
+    await pageSocketUrl(origin, webosApp, false, signal),
+    `${origin.replace('http', 'ws')}/devtools/page/2`,
+  );
+  // Tizen's debug mode serves the app alone, under its package id.
+  pages = [page('file:///opt/usr/apps/AbCdE12345/res/wgt/index.html', 3)];
+  assert.equal(
+    await pageSocketUrl(origin, tizenApp, true, signal),
+    `${origin.replace('http', 'ws')}/devtools/page/3`,
+  );
+  pages = [];
+  await assert.rejects(pageSocketUrl(origin, tizenApp, true, signal), {
+    message: `The inspector at ${origin} lists no page.`,
+  });
 });

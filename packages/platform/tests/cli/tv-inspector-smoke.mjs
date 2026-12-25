@@ -87,24 +87,24 @@ try {
   }
 
   const lines = [];
-  /** @type {() => void} */
-  let seen = () => {};
-  const until = Promise.race([
-    new Promise((resolve) => (seen = () => resolve(undefined))),
-    wait(20_000),
-  ]);
+  // Stopped once both lines have arrived, or after 20 s.
+  const stop = new AbortController();
+  const limit = setTimeout(() => stop.abort('timeout'), 20_000);
+  // As on webOS, the page is found by the app's id.
   const ended = await logs(origin, {
     appId,
+    appOnly: false,
     out(line) {
       lines.push(line);
       if (
         lines.some((l) => /^log +hello-tv/.test(l)) &&
         lines.some((l) => /smoke-error/.test(l))
       )
-        seen();
+        stop.abort('seen');
     },
-    until,
+    signal: stop.signal,
   });
+  clearTimeout(limit);
   assert.equal(ended, 'stopped');
   const hello = lines.find((l) => /^log +hello-tv/.test(l));
   assert.ok(hello, 'no hello-tv line in:\n' + lines.join('\n'));
@@ -116,7 +116,13 @@ try {
   );
   console.log(lines.join('\n'));
 
-  const png = Buffer.from(await screenshot(origin, { appId }));
+  const png = Buffer.from(
+    await screenshot(origin, {
+      appId,
+      appOnly: false,
+      signal: new AbortController().signal,
+    }),
+  );
   assert.equal(
     png.subarray(0, 8).toString('hex'),
     '89504e470d0a1a0a',

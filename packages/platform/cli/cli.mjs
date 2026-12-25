@@ -7,6 +7,7 @@ import { CliError, createContext } from './context.mjs';
 import { configFiles } from './config.mjs';
 import { findTarget, targetNames, targets } from './targets/index.mjs';
 import { devTargets } from './build.mjs';
+import { servedTargets } from './families/browser.mjs';
 
 /** @typedef {import('./types.d.ts').TargetContext} TargetContext */
 /** @typedef {import('./types.d.ts').TargetDefinition} TargetDefinition */
@@ -115,6 +116,19 @@ function integer(value, flag) {
 }
 
 /**
+ * The targets of the app in this directory, or every target outside an app.
+ * @param {TargetContext} ctx
+ * @returns {readonly string[]}
+ */
+function projectTargets(ctx) {
+  return [...configFiles, 'solid-platform.json'].some((file) =>
+    ctx.exists(path.join(ctx.root, file)),
+  )
+    ? ctx.config.targets
+    : targetNames;
+}
+
+/**
  * Runs every check of the chosen targets and prints one line each.
  * @param {TargetContext} ctx
  * @param {string[]} requested targets named on the command line
@@ -127,13 +141,7 @@ export async function doctor(ctx, requested) {
         `Unknown target: ${name}. Targets: ${targetNames.join(', ')}`,
       );
   const explicit = requested.length > 0;
-  const names = explicit
-    ? [...new Set(requested)]
-    : [...configFiles, 'solid-platform.json'].some((file) =>
-          ctx.exists(path.join(ctx.root, file)),
-        )
-      ? ctx.config.targets
-      : targetNames;
+  const names = explicit ? [...new Set(requested)] : projectTargets(ctx);
   /** @type {string[]} */
   const blocked = [];
   const shared = new Set();
@@ -194,10 +202,18 @@ const commands = {
         return;
       }
       // Android and Android TV (and the two Apple targets) share devices.
+      // In an app, only its targets' devices: no line about a TV's tools
+      // the app does not build for.
+      const names = projectTargets(ctx);
       const groups = new Set();
       for (const target of targets) {
         const group = target.deviceGroup ?? target.family;
-        if (!target.devices || groups.has(group)) continue;
+        if (
+          !target.devices ||
+          !names.includes(target.name) ||
+          groups.has(group)
+        )
+          continue;
         groups.add(group);
         try {
           await target.devices(ctx);
@@ -257,6 +273,13 @@ const commands = {
       const target = resolveTarget(args[0], 'run');
       const options = browserBuildOnly(target, flags);
       const address = host(flags);
+      if (
+        (address !== undefined || flags.port !== undefined) &&
+        !servedTargets.includes(target.name)
+      )
+        throw new CliError(
+          `--host and --port serve the build of ${servedTargets.join(', ')}; run ${target.name} takes neither`,
+        );
       configured(ctx, target);
       return target.run?.(ctx, {
         ...options,

@@ -92,18 +92,33 @@ export interface TargetContext {
 export interface TVInspectorModule {
   /**
    * Prints the console of the app's page at `origin` (`http://host:port`)
-   * until `until` settles or the page closes. Resolves with why it stopped.
+   * until `signal` aborts or the page closes. Resolves with why it stopped;
+   * an abort while the page is still being reached is `stopped` too.
    */
   logs(
     origin: string,
-    options: {
-      appId: string;
+    options: TVInspectorPage & {
       out(line: string): void;
-      until: Promise<unknown>;
+      signal: AbortSignal;
     },
   ): Promise<'stopped' | 'closed'>;
-  /** A PNG of the app's page at `origin`. */
-  screenshot(origin: string, options: { appId: string }): Promise<Uint8Array>;
+  /** A PNG of the app's page at `origin`. An abort of `signal` ends every step. */
+  screenshot(
+    origin: string,
+    options: TVInspectorPage & { signal: AbortSignal },
+  ): Promise<Uint8Array>;
+}
+
+/** Which page of an inspector is the app's. */
+export interface TVInspectorPage {
+  /** The page whose address contains this id is the app's. */
+  appId: string;
+  /**
+   * The inspector serves this app only (Tizen's debug mode): its one page
+   * is the app's whatever its address. Otherwise (webOS) another app's page
+   * is never read.
+   */
+  appOnly: boolean;
 }
 
 export interface RokuDeviceModule {

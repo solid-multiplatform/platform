@@ -42,7 +42,7 @@ import {
 /**
  * The TV's web inspector for one app: where this machine reaches it, and
  * what to undo afterwards (a tunnel or a port forward).
- * @typedef {{ appId: string, origin: Promise<string>, close(): void }} Inspector
+ * @typedef {import('../types.d.ts').TVInspectorPage & { origin: Promise<string>, close(): void }} Inspector
  */
 
 const aresTools = [
@@ -53,28 +53,40 @@ const aresTools = [
   'ares-inspect',
 ];
 
-/** How long `screenshot` waits for the TV's inspector to come up. */
+/** The targets whose `run` serves the build; only they take --host and --port. */
+export const servedTargets = ['web', 'vizio', 'ps4'];
+
+/** How long `screenshot` waits for the TV's inspector: to come up, then for the PNG. */
 const inspectorStart = 60_000;
 
 /**
- * Settles with what ended a session: Ctrl+C, SIGTERM or the time limit.
- * While it waits the signals end the session instead of the process, so the
- * tunnel and port forward are undone. `dispose` removes the listeners.
+ * What ends a session: Ctrl+C, SIGTERM or the time limit. While it waits the
+ * signals end the session instead of the process, so the tunnel and port
+ * forward are undone. `signal` aborts with the reason, which ends the
+ * inspector client's every step; `reason` settles with it. `dispose`
+ * removes the listeners and the timer.
  * @param {number | undefined} ms
  */
 function stopWhen(ms) {
-  /** @type {(reason: string) => void} */
-  let settle = () => {};
-  /** @type {Promise<string>} */
-  const reason = new Promise((resolve) => (settle = resolve));
-  const onInterrupt = () => settle('SIGINT');
-  const onTerminate = () => settle('SIGTERM');
+  const controller = new AbortController();
+  const { signal } = controller;
+  /** @type {Promise<'SIGINT' | 'SIGTERM' | 'timeout'>} */
+  const reason = new Promise((resolve) =>
+    signal.addEventListener('abort', () => resolve(signal.reason), {
+      once: true,
+    }),
+  );
+  const onInterrupt = () => controller.abort('SIGINT');
+  const onTerminate = () => controller.abort('SIGTERM');
   process.once('SIGINT', onInterrupt);
   process.once('SIGTERM', onTerminate);
   const timer =
-    ms === undefined ? undefined : setTimeout(() => settle('timeout'), ms);
+    ms === undefined
+      ? undefined
+      : setTimeout(() => controller.abort('timeout'), ms);
   return {
     reason,
+    signal,
     dispose() {
       process.off('SIGINT', onInterrupt);
       process.off('SIGTERM', onTerminate);
@@ -150,6 +162,7 @@ function tizenInspector(ctx, requested) {
   if (host)
     return {
       appId,
+      appOnly: true,
       origin: Promise.resolve(`http://${host}:${port}`),
       close() {},
     };
@@ -164,6 +177,7 @@ function tizenInspector(ctx, requested) {
   ]);
   return {
     appId,
+    appOnly: true,
     origin: Promise.resolve(`http://127.0.0.1:${port}`),
     close: () =>
       void ctx.exec(sdb, ['-s', serial, 'forward', '--remove', forward]),
@@ -204,6 +218,7 @@ function webosInspector(ctx, requested) {
   });
   return {
     appId,
+    appOnly: false,
     origin: Promise.race([printed, ended]),
     close: () => tunnel.stop(),
   };
@@ -234,7 +249,7 @@ function serveRun(name) {
         `Cannot serve on ${host} port ${options.port ?? 0}: ${/** @type {{ code?: string }} */ (error).code ?? /** @type {Error} */ (error).message}`,
       );
     }
-    if (host === '0.0.0.0') {
+    if (host === '0.0.0.0' || host === '::') {
       ctx.out(`Serving ${shown} on every network (Ctrl+C to stop):`);
       for (const address of ctx.networkAddresses())
         ctx.out(`  http://${address}:${server.port}/`);
@@ -280,12 +295,20 @@ function runTizen(ctx, options) {
         : `No .wgt in targets/tizen/${out}. Run \`solid-platform package tizen\`.`,
     );
   const wgt = /** @type {string} */ (packages[0]);
-  const { applicationId } = tizenIds(ctx.config);
-  // A failure the Tizen CLI prints counts, whatever its exit code.
+  const { applicationId, packageId } = tizenIds(ctx.config);
+  // A failure the Tizen CLI prints counts, whatever its exit code. The
+  // paths and ids this command gave it, which the CLI prints back, are not
+  // read: an app in a directory such as `fail-safe` installs.
+  const given = [dist, wgt, applicationId, packageId];
+  /** @param {string} line */
+  const failed = (line) =>
+    /\bfail/i.test(
+      given.reduce((text, value) => text.replaceAll(value, ''), line),
+    );
   /** @param {string} step @param {string[]} args */
   const tizenStep = (step, args) => {
     const said = vendorTool(ctx, 'tizen', step, tizen, args);
-    const failure = said.split(/\r?\n/).find((line) => /\bfail/i.test(line));
+    const failure = said.split(/\r?\n/).find(failed);
     if (failure) throw new CliError(`${step} failed: ${failure.trim()}`);
   };
   tizenStep('tizen install', ['install', '-n', wgt, '-s', serial, '--', dist]);
@@ -365,8 +388,9 @@ function tvDeviceVerbs(name) {
         const ended = await onInspector(() =>
           client.logs(origin, {
             appId: inspector.appId,
+            appOnly: inspector.appOnly,
             out: (line) => ctx.out(line),
-            until: stop.reason,
+            signal: stop.signal,
           }),
         );
         if (ended === 'closed')
@@ -380,21 +404,30 @@ function tvDeviceVerbs(name) {
     async screenshot(ctx, options) {
       const inspector = open(ctx, options.device);
       const limit = stopWhen(inspectorStart);
+      // What ends the command before the PNG is written, as its error.
+      const stopped = limit.reason.then((reason) => {
+        throw reason === 'timeout'
+          ? new CliError(
+              `The TV's web inspector did not answer within ${inspectorStart / 1000} s.`,
+            )
+          : new CliError(
+              `Stopped (${reason}).`,
+              reason === 'SIGINT' ? 130 : 143,
+            );
+      });
       try {
-        const origin = await Promise.race([inspector.origin, limit.reason]);
-        if (origin === 'timeout')
-          throw new CliError(
-            `The TV's web inspector did not come up in ${inspectorStart / 1000} s.`,
-          );
-        if (origin === 'SIGINT' || origin === 'SIGTERM')
-          throw new CliError(
-            `Stopped (${origin}).`,
-            origin === 'SIGINT' ? 130 : 143,
-          );
+        const origin = await Promise.race([inspector.origin, stopped]);
         const client = await inspectorModule(ctx);
-        const png = await onInspector(() =>
-          client.screenshot(origin, { appId: inspector.appId }),
-        );
+        const png = await Promise.race([
+          onInspector(() =>
+            client.screenshot(origin, {
+              appId: inspector.appId,
+              appOnly: inspector.appOnly,
+              signal: limit.signal,
+            }),
+          ),
+          stopped,
+        ]);
         ctx.writeFile(options.file, png);
         ctx.out(`Wrote ${options.file}`);
       } finally {
@@ -464,8 +497,8 @@ export function browserTarget(name, summary) {
     },
   };
 
-  if (name === 'web' || name === 'vizio' || name === 'ps4')
-    target.run = serveRun(name);
+  if (servedTargets.includes(name))
+    target.run = serveRun(/** @type {'web' | 'vizio' | 'ps4'} */ (name));
 
   if (name === 'tizen' || name === 'webos') {
     // Each lists its own devices, with its vendor's tool.
