@@ -15,11 +15,13 @@
  *
  *   pnpm test:webgl
  */
+import { createSignal } from 'solid-js';
 import { describe, expect, test } from 'vitest';
 import { page, server, userEvent } from 'vitest/browser';
 import { startApp } from '@solid-multiplatform/platform/host';
 import { webHost } from '@solid-multiplatform/platform/host/web';
 import { installServices } from '@solid-multiplatform/platform/services';
+import { bindTVViewport } from '../../hosts/web-tv/viewport.mjs';
 import { canvasHost } from '../../src/hosts/canvas';
 import { playerConformance } from '../../../video/conformance.mjs';
 import type { Player } from '../../../video/contract.mjs';
@@ -168,13 +170,19 @@ describe.each(['webgl', 'canvas'] as const)('<Video> on %s', (backend) => {
     const scene = await show(backend);
     try {
       expect(scene.errors).toEqual([]);
+      // The engine's container, in the layer of the part that is seen: here
+      // all of it.
       const surface = scene.root.querySelector('video')!.parentElement!;
+      const layer = surface.parentElement!;
       // Before the canvas in the tree and below it in the stack.
       expect(
-        surface.compareDocumentPosition(scene.canvas) &
+        layer.compareDocumentPosition(scene.canvas) &
           Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
-      expect(getComputedStyle(surface).zIndex).toBe('-1');
+      expect(getComputedStyle(layer).zIndex).toBe('-1');
+      expect(layer.getBoundingClientRect().toJSON()).toEqual(
+        surface.getBoundingClientRect().toJSON(),
+      );
       const at = surface.getBoundingClientRect();
       const origin = scene.canvas.getBoundingClientRect();
       expect({
@@ -227,6 +235,255 @@ describe.each(['webgl', 'canvas'] as const)('<Video> on %s', (backend) => {
       }
     },
   );
+});
+
+describe.runIf(plays)('<Video> in a clipping parent', () => {
+  test('the page shows the video only where the parent leaves it, and none while the parent is at alpha 0', async () => {
+    const root = document.createElement('div');
+    root.style.cssText = `position:relative;width:${WIDTH}px;height:${HEIGHT}px;background:#00f`;
+    document.body.appendChild(root);
+    const [alpha, setAlpha] = createSignal(1);
+    let player: Player | undefined;
+    const errors: unknown[] = [];
+    let removeServices = () => {};
+    const stop = startApp(
+      webHost({ root, semantics: false, pointer: false }),
+      (() => {
+        removeServices = installServices({ videoPlayer: webVideo });
+        // No colour anywhere: where the scene draws nothing, the page under
+        // the canvas shows, so a video outside the parent would be seen.
+        return (
+          <view w={WIDTH} h={HEIGHT}>
+            <view {...BOX} clipping alpha={alpha()}>
+              {/* Scrolled up by half its height: the top half is cut off. */}
+              <Video
+                y={-BOX.height / 2}
+                width={BOX.width}
+                height={BOX.height}
+                src={CLIP}
+                autoplay
+                onPlayer={(created) => {
+                  player = created;
+                  void created.setMuted(true);
+                }}
+                onError={(error) => errors.push(error)}
+              />
+            </view>
+          </view>
+        );
+      }) as never,
+      {
+        renderer: {
+          appWidth: WIDTH,
+          appHeight: HEIGHT,
+          devicePhysicalPixelRatio: 1,
+        } as never,
+      },
+    );
+    try {
+      await until(() => player !== undefined || errors.length > 0, 'a player');
+      expect(errors).toEqual([]);
+      await until(() => player!.snapshot.state === 'playing', 'playing');
+      const start = player!.snapshot.position;
+      await until(() => player!.snapshot.position > start + 0.3, 'position');
+      for (let i = 0; i < 6; i++) await frame();
+      // In the parent: the clip's green.
+      const inside = await shown(root, 240, BOX.y + 30);
+      expect(inside[1], 'green in the parent').toBeGreaterThan(200);
+      expect(inside[2], 'no blue in the parent').toBeLessThan(60);
+      // Above the parent, where the node is but the parent cuts it off: the
+      // page's own blue.
+      const cut = await shown(root, 240, BOX.y - 20);
+      expect(cut[2], 'blue above the parent').toBeGreaterThan(200);
+      expect(cut[1], 'no green above the parent').toBeLessThan(60);
+
+      // The parent faded out: the surface is hidden, and still plays.
+      const layer = root.querySelector('video')!.parentElement!.parentElement!;
+      setAlpha(0);
+      await until(() => getComputedStyle(layer).display === 'none', 'hidden');
+      expect(player!.snapshot.state).toBe('playing');
+      setAlpha(1);
+      await until(() => getComputedStyle(layer).display === 'block', 'shown');
+    } finally {
+      if (typeof stop === 'function') stop();
+      removeServices();
+      root.remove();
+    }
+  });
+
+  test("nothing of the video is past the scene's edge", async () => {
+    const root = document.createElement('div');
+    root.style.cssText = `position:relative;width:${WIDTH}px;height:${HEIGHT}px;background:#00f`;
+    document.body.appendChild(root);
+    let player: Player | undefined;
+    const errors: unknown[] = [];
+    let removeServices = () => {};
+    const stop = startApp(
+      webHost({ root, semantics: false, pointer: false }),
+      (() => {
+        removeServices = installServices({ videoPlayer: webVideo });
+        // Half of it past the scene's right edge, with no clipping parent:
+        // a page sliding in from the right.
+        return (
+          <view w={WIDTH} h={HEIGHT}>
+            <Video
+              x={WIDTH - BOX.width / 2}
+              y={BOX.y}
+              width={BOX.width}
+              height={BOX.height}
+              src={CLIP}
+              autoplay
+              onPlayer={(created) => {
+                player = created;
+                void created.setMuted(true);
+              }}
+              onError={(error) => errors.push(error)}
+            />
+          </view>
+        );
+      }) as never,
+      {
+        renderer: {
+          appWidth: WIDTH,
+          appHeight: HEIGHT,
+          devicePhysicalPixelRatio: 1,
+        } as never,
+      },
+    );
+    try {
+      await until(() => player !== undefined || errors.length > 0, 'a player');
+      expect(errors).toEqual([]);
+      await until(() => player!.snapshot.state === 'playing', 'playing');
+      const start = player!.snapshot.position;
+      await until(() => player!.snapshot.position > start + 0.3, 'position');
+      for (let i = 0; i < 6; i++) await frame();
+      // The layer ends where the canvas does: the video neither shows
+      // beside the scene nor widens the page.
+      const canvas = root.querySelector('canvas')!.getBoundingClientRect();
+      const layer = root
+        .querySelector('video')!
+        .parentElement!.parentElement!.getBoundingClientRect();
+      expect(layer.left).toBe(canvas.right - BOX.width / 2);
+      expect(layer.right, 'the layer ends at the canvas').toBe(canvas.right);
+      expect(root.scrollWidth, 'nothing overflows the root').toBe(WIDTH);
+      const inside = await shown(root, WIDTH - 30, BOX.y + BOX.height / 2);
+      expect(inside[1], 'green in the scene').toBeGreaterThan(200);
+    } finally {
+      if (typeof stop === 'function') stop();
+      removeServices();
+      root.remove();
+    }
+  });
+});
+
+describe('the surface of a <Video>', () => {
+  /** A scene with one `<Video>` at BOX and no source, in a root of its own. */
+  async function still(options: { alpha?: () => number; tv?: boolean } = {}) {
+    const root = document.createElement('div');
+    root.style.cssText = `position:relative;width:${WIDTH}px;height:${HEIGHT}px`;
+    document.body.appendChild(root);
+    let ready = false;
+    let removeServices = () => {};
+    const stop = startApp(
+      webHost({
+        root,
+        semantics: false,
+        pointer: false,
+        ...(options.tv && {
+          viewport: (surface: HTMLElement) =>
+            bindTVViewport(surface, WIDTH, HEIGHT),
+        }),
+      }),
+      (() => {
+        removeServices = installServices({ videoPlayer: webVideo });
+        return (
+          <view
+            w={WIDTH}
+            h={HEIGHT}
+            alpha={options.alpha?.() ?? 1}
+            transition={{ alpha: { duration: 400 } }}
+          >
+            <Video {...BOX} onPlayer={() => (ready = true)} />
+          </view>
+        );
+      }) as never,
+      {
+        renderer: {
+          appWidth: WIDTH,
+          appHeight: HEIGHT,
+          devicePhysicalPixelRatio: 1,
+          resizable: options.tv === true,
+        } as never,
+      },
+    );
+    await until(() => ready, 'a player');
+    const layer = root.querySelector('video')!.parentElement!.parentElement!;
+    await until(() => layer.style.display === 'block', 'placed');
+    return {
+      root,
+      layer,
+      canvas: root.querySelector('canvas')!,
+      stop() {
+        if (typeof stop === 'function') stop();
+        removeServices();
+        root.remove();
+      },
+    };
+  }
+
+  test("stays on the node when a TV's stage is fitted again", async () => {
+    const scene = await still({ tv: true });
+    try {
+      const place = () => {
+        const stage = scene.canvas.getBoundingClientRect();
+        const layer = scene.layer.getBoundingClientRect();
+        const scale = stage.width / WIDTH;
+        return {
+          stage: [stage.left, stage.top, stage.width],
+          x: (layer.left - stage.left) / scale,
+          y: (layer.top - stage.top) / scale,
+          width: layer.width / scale,
+          height: layer.height / scale,
+        };
+      };
+      const [left, top] = place().stage as [number, number];
+      expect(place()).toEqual({ stage: [left, top, WIDTH], ...BOX });
+      // Twice the size, letterboxed above and below.
+      scene.root.style.width = WIDTH * 2 + 'px';
+      scene.root.style.height = HEIGHT * 2 + 100 + 'px';
+      for (let i = 0; i < 4; i++) await frame();
+      expect(place()).toEqual({ stage: [left, top + 50, WIDTH * 2], ...BOX });
+      // Letterboxed at the sides instead: the same size, moved.
+      scene.root.style.width = WIDTH * 2 + 200 + 'px';
+      scene.root.style.height = HEIGHT * 2 + 'px';
+      for (let i = 0; i < 4; i++) await frame();
+      expect(place()).toEqual({ stage: [left + 100, top, WIDTH * 2], ...BOX });
+    } finally {
+      scene.stop();
+    }
+  });
+
+  test('shows while a parent fades out, and hides when it has', async () => {
+    const [alpha, setAlpha] = createSignal(1);
+    const scene = await still({ alpha });
+    const shows = () => scene.layer.style.display === 'block';
+    try {
+      let begun = performance.now();
+      setAlpha(0);
+      await until(() => !shows(), 'hidden');
+      expect(performance.now() - begun, 'not before it ends').toBeGreaterThan(
+        300,
+      );
+      begun = performance.now();
+      setAlpha(1);
+      for (let i = 0; i < 4; i++) await frame();
+      // A machine too slow for four frames in the fade proves nothing here.
+      if (performance.now() - begun < 300)
+        expect(shows(), 'shown as it fades in').toBe(true);
+    } finally {
+      scene.stop();
+    }
+  });
 });
 
 // Timers and intervals pending in the page, for the suite's idle case.

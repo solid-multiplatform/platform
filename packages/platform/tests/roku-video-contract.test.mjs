@@ -1,6 +1,7 @@
 import * as v from 'vitest';
 import { playerConformance } from '../../video/conformance.mjs';
-import { createRokuPlayer } from '../../video/roku.mjs';
+import { rokuVideo } from '../../video/roku.mjs';
+import { rokuVideoSurface } from '../hosts/roku/video-surface.js';
 import { rokuVideoHost } from './roku-video-host.mjs';
 
 // What Roku OS 16.1 reports for a 404 (docs/evidence).
@@ -60,11 +61,15 @@ v.afterAll(() => Object.assign(globalThis, real));
 v.describe('Roku player behind the player contract', () => {
   let host;
   const harness = {
+    // The `videoPlayer` service on a surface of the host's `videoSurface`,
+    // placed over the whole scene, as `<Video>` makes it.
     create() {
       host = rokuVideoHost({
         failures: { 'https://example.test/missing.mp4': NOT_FOUND },
       });
-      return createRokuPlayer({ host });
+      const surface = rokuVideoSurface(host).create();
+      surface.place({ x: 0, y: 0, width: 1920, height: 1080 });
+      return rokuVideo.create(surface);
     },
     source: { src: 'https://example.test/movie.mp4' },
     missing: { src: 'https://example.test/missing.mp4' },
@@ -105,7 +110,8 @@ v.describe('Roku player behind the player contract', () => {
       headers: { Authorization: 'Bearer x' },
       startAt: 3,
     });
-    v.expect(host.commands()).toEqual([
+    // After the surface's placement, one command.
+    v.expect(host.commands().slice(1)).toEqual([
       {
         op: 'open',
         url: 'https://example.test/stream',

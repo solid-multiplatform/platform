@@ -59,7 +59,7 @@ corepack pnpm dev web
 | `packages/platform`     | `@solid-multiplatform/platform`     | Layout, focus, primitives, the service registry, hosts and the `solid-platform` CLI.                        |
 | `packages/host-desktop` | `@solid-multiplatform/host-desktop` | The Rust + Hermes desktop runtime and its host definition.                                                  |
 | `packages/video`        | `@solid-multiplatform/video`        | Optional playback adapters: Media3, AVPlayer, Roku SceneGraph, web (hls.js).                                |
-| `apps/showcase`         | showcase                            | The kitchen-sink app: every primitive and service, and a device probe.                                      |
+| `apps/showreel`         | showreel                            | The reference app and end-to-end test app, built only by the CLI: a streaming app and the framework's Labs. |
 | `apps/gallery`          | gallery                             | One small music library shown as a phone app, a TV app and a desktop app from one source.                   |
 | `docs/`                 | —                                   | The documentation site.                                                                                     |
 
@@ -72,7 +72,7 @@ corepack pnpm lint        # prettier check + oxlint (type-aware)
 corepack pnpm docs:check  # the feature matrix is generated and its evidence exists
 ```
 
-CI additionally runs the showcase and the renderer's browser suites in Chromium and WebKit, the generated-project smoke, the Apple simulators, Android, and the desktop runtime on Linux, macOS and Windows. The documentation is in [docs/](docs/README.md); [docs/targets/](docs/targets/README.md) says how each target is built and tested.
+CI additionally runs the showreel and the renderer's browser suites in Chromium, Firefox and WebKit, the generated-project smoke, the Apple simulators, Android, and the desktop runtime on Linux, macOS and Windows. The documentation is in [docs/](docs/README.md); [docs/targets/](docs/targets/README.md) says how each target is built and tested.
 
 ## Status
 

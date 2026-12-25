@@ -97,7 +97,7 @@ Declared in `src/sdk/services.ts` (`@solid-multiplatform/platform/services`):
 Media and files:
 
 - `mediaSession`, `fullscreen`, `thumbnails`: `src/sdk/media.ts` (`/media`)
-- `videoSurface`: `src/sdk/video.ts` (`/video`). A surface under the scene for a playback engine; `<Video>` of the [video package](/video.md) uses it. The web hosts and the Android, Android TV, iOS and tvOS launchers provide it.
+- `videoSurface`: `src/sdk/video.ts` (`/video`). A surface under the scene for a playback engine; `<Video>` of the [video package](/video.md) uses it. `place` takes the node's rectangle and the part of it that is seen (`clip`). The web hosts, the Android, Android TV, iOS and tvOS launchers and the Roku host provide it.
 - `videoPlayer`: `packages/video/scene.d.mts` (`@solid-multiplatform/video/scene`). The target's playback engine for `<Video>`; an app made with the CLI gets it installed by its generated entry once it depends on the video package (`platform add video`).
 - `audio`: `src/sdk/audio.ts` (`/audio`)
 - `mediaCapabilities`: `src/sdk/drm.ts` (`/drm`)
