@@ -123,6 +123,10 @@ export default defineConfig(() => ({
               './tests/stubs/nativescript.ts',
               import.meta.url,
             ).pathname,
+            '@nativescript/canvas-polyfill': new URL(
+              './tests/stubs/nativescript.ts',
+              import.meta.url,
+            ).pathname,
           },
         },
       },

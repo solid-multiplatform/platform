@@ -116,6 +116,8 @@ for (let i = 0; i < 256; i++) {
  * reads a kerning amount from `kernAmounts` (see GlyphRecord).
  */
 export interface SdfFont {
+  /** The family the font was loaded as first: what a glyph warning names. */
+  readonly name: string;
   readonly data: SdfFontData;
   readonly glyphs: Map<number, SdfGlyph>;
   readonly kernings: KerningTable;
@@ -125,11 +127,17 @@ export interface SdfFont {
   readonly astral: Map<number, GlyphRecord>;
   readonly fallback: GlyphRecord | null;
   readonly kernAmounts: Float64Array;
+  /**
+   * Development builds: the code points without a glyph that a warning
+   * has been given for (warnMissingGlyph). Null in production.
+   */
+  readonly missing: Set<number> | null;
 }
 
 /**
  * The glyph a missing codepoint draws: `?` in development builds, a space
- * in production (1.10).
+ * in production (1.10). A development build also warns, once per font and
+ * code point (warnMissingGlyph).
  */
 export const FALLBACK_GLYPH = isProductionEnvironment === true ? 32 : 63;
 
@@ -298,6 +306,7 @@ export function parseSdfFont(
     }
   }
   return {
+    name,
     data,
     glyphs,
     kernings,
@@ -307,7 +316,37 @@ export function parseSdfFont(
     astral,
     fallback: pages[0]![FALLBACK_GLYPH]!,
     kernAmounts,
+    missing: isProductionEnvironment === true ? null : new Set<number>(),
   };
+}
+
+/**
+ * Development builds: warn, once per font and code point, that the font's
+ * atlas has no glyph for `code`, which then draws as the fallback ('?'
+ * here, a space in production). The measure and layout loops call it
+ * behind `isProductionEnvironment === false`, a build-time constant, so a
+ * production build has neither the call nor the set.
+ */
+export function warnMissingGlyph(font: SdfFont, code: number): void {
+  const missing = font.missing;
+  if (missing === null || missing.has(code) === true) {
+    return;
+  }
+  missing.add(code);
+  const hex = code.toString(16).toUpperCase();
+  const char =
+    code > 0xffff
+      ? String.fromCharCode(
+          0xd800 + ((code - 0x10000) >> 10),
+          0xdc00 + ((code - 0x10000) & 0x3ff),
+        )
+      : String.fromCharCode(code);
+  console.warn(
+    `Font ${font.name} has no glyph for U+${'0000'.slice(hex.length)}${hex} ` +
+      `${JSON.stringify(char)}: it draws as '?', and as a space in production ` +
+      "builds. Add it to the font's MSDF atlas (packages/platform/scripts/" +
+      'sdf-atlas.mjs adds glyphs from a TTF).',
+  );
 }
 
 /** `metrics` in pixels at `fontSize` (1.10 normalizeFontMetrics). */
@@ -410,6 +449,9 @@ export function measureRange(
     }
     let glyph: GlyphRecord | null = pages[code >> 8]![code & 255]!;
     if (glyph === null) {
+      if (isProductionEnvironment === false) {
+        warnMissingGlyph(font, code);
+      }
       glyph = font.fallback;
       if (glyph === null) {
         return 0;
@@ -441,6 +483,9 @@ export function measureRange(
       glyph = pages[code >> 8]![code & 255]!;
     }
     if (glyph === null) {
+      if (isProductionEnvironment === false) {
+        warnMissingGlyph(font, code);
+      }
       glyph = font.fallback;
       if (glyph === null) {
         continue;
