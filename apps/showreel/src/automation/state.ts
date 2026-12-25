@@ -14,6 +14,7 @@ import { useBreakpoint, useViewport } from '@solid-multiplatform/platform/app';
 import type { PlatformTarget } from '@solid-multiplatform/platform/capabilities';
 import type { Breakpoint } from '@solid-multiplatform/platform/responsive';
 import type { Router } from '../shell/router';
+import { pendingOf } from '../routes';
 import { focusIds } from './snapshot';
 import { focusPath } from '@solid-multiplatform/platform/focusManager';
 
@@ -44,6 +45,8 @@ export interface AppState {
     safeArea: Insets;
     theme: 'dark' | 'light';
     reducedMotion: boolean;
+    /** Where the build staged the app's media. */
+    media: string;
   };
   route: {
     path: string;
@@ -63,6 +66,8 @@ export interface AppHandle {
   /** The colour scheme of the theme the app draws with. */
   scheme: () => 'dark' | 'light';
   run?: string;
+  /** The media base (`useMediaBase()`, read where the app is mounted). */
+  media: string;
 }
 
 /**
@@ -118,6 +123,7 @@ export function appState(handle: AppHandle): AppState {
       safeArea: { ...view.safeArea },
       theme: handle.scheme(),
       reducedMotion: view.reducedMotion,
+      media: handle.media,
     },
     route: {
       path: route.path,
@@ -127,7 +133,7 @@ export function appState(handle: AppHandle): AppState {
       status:
         status === 'error'
           ? 'error'
-          : route.def.pending !== undefined
+          : pendingOf(route) !== undefined
             ? 'pending'
             : 'ready',
     },

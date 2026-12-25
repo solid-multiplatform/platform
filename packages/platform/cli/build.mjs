@@ -12,7 +12,13 @@ import {
   videoEngine,
   rokuComponentEntry,
 } from './app-entry.mjs';
-import { iconPlace, stageIcons } from './icons.mjs';
+import {
+  hasMedia,
+  iconPlace,
+  mediaPlace,
+  stageIcons,
+  stageMedia,
+} from './icons.mjs';
 import { buildWithPhoneBranding, pick } from './phone-branding.mjs';
 import { buildProfile, writeViteProject } from './vite-config.mjs';
 import { applyAndroidConfig } from './android-manifest.mjs';
@@ -273,9 +279,18 @@ function buildTarget(root, target, { dev, legacy, backend, device }) {
       );
     // One component, one startApp call: the runtime bundles the entry and
     // runs it.
-    // The icons go beside the script as the fonts do: one more `--assets`.
+    // The icons and the media go beside the script as the fonts do: one
+    // more `--assets` each.
     const icons = stageIcons(root, 'desktop');
-    const settings = appSettings(root, 'desktop', "'./fonts'", icons.base);
+    const media = stageMedia(root, 'desktop');
+    const settings = appSettings(
+      root,
+      'desktop',
+      "'./fonts'",
+      icons.base,
+      undefined,
+      media?.base,
+    );
     write(
       path.join(work, 'entry.tsx'),
       settings.imports +
@@ -293,6 +308,7 @@ function buildTarget(root, target, { dev, legacy, backend, device }) {
         ...(hasFonts ? ['--assets', fonts] : []),
         '--assets',
         icons.dir,
+        ...(media ? ['--assets', media.dir] : []),
         ...(dev === true ? [] : ['--bytecode', '--minify']),
       ],
       work,
@@ -308,6 +324,7 @@ function buildTarget(root, target, { dev, legacy, backend, device }) {
           ...(hasFonts ? ['--assets', fonts] : []),
           '--assets',
           icons.dir,
+          ...(media ? ['--assets', media.dir] : []),
         ],
         work,
       );
@@ -358,10 +375,18 @@ function buildTarget(root, target, { dev, legacy, backend, device }) {
   // Android, Android TV, iOS and tvOS run a component through `startApp` on
   // their `HostDefinition`; Roku installs its renderer and mounts directly.
   const nativeForm = NATIVE_FORMS[target];
-  // Where this target serves the icons: the app's settings carry the base,
-  // as they do the fonts. The files are staged further down.
+  // Where this target serves the icons and the app's media: the app's
+  // settings carry the bases, as they do the fonts. The files are staged
+  // further down.
   const settings = app.component
-    ? appSettings(root, target, fonts, iconPlace(target).base, profile.backend)
+    ? appSettings(
+        root,
+        target,
+        fonts,
+        iconPlace(target).base,
+        profile.backend,
+        hasMedia(root) ? mediaPlace(target).base : undefined,
+      )
     : undefined;
   // Canvas 2D draws text from a font file; without one the TV's sans-serif
   // lays the text out, with other widths than the WebGL build's.
@@ -504,8 +529,9 @@ export function mount(host = { target: '${target}' }) {
       path.join(dir, 'fonts/Lato-OFL.txt'),
       path.join(work, 'assets/fonts/Lato-OFL.txt'),
     );
-  // The framework's icons and the app's own.
+  // The framework's icons and the app's own, and the app's media.
   stageIcons(root, target);
+  stageMedia(root, target);
   if (target === 'apple-tv' || target === 'ios') {
     // What every Apple app needs and the app's config asks for. Info.plist
     // is the app's own file: say what the build put in it.
@@ -546,21 +572,16 @@ export function mount(host = { target: '${target}' }) {
   if (dev === true && (target === 'android' || target === 'ios'))
     return nativeDev(root, target, device, staged);
   if (target === 'apple-tv' || target === 'ios')
-    buildWithPhoneBranding(
-      root,
-      dir,
-      target,
-      [
-        'pnpm',
-        'exec',
-        'ns',
-        'build',
-        target === 'ios' ? 'ios' : 'tvos',
-        '--emulator',
-        '--env.production',
-        '--no-hmr',
-      ],
-    );
+    buildWithPhoneBranding(root, dir, target, [
+      'pnpm',
+      'exec',
+      'ns',
+      'build',
+      target === 'ios' ? 'ios' : 'tvos',
+      '--emulator',
+      '--env.production',
+      '--no-hmr',
+    ]);
   else if (!browser)
     buildWithPhoneBranding(root, dir, target, ['pnpm', dev ? 'dev' : 'build']);
   else {
@@ -570,18 +591,17 @@ export function mount(host = { target: '${target}' }) {
     const icon =
       (target === 'tizen' || target === 'webos') &&
       pick(project(root).icons, target);
-    if (
-      icon &&
-      !(/\.png$/i.test(icon) && existsSync(path.resolve(root, icon)))
-    )
+    if (icon && !(/\.png$/i.test(icon) && existsSync(path.resolve(root, icon))))
       throw new Error(
         `${project(root).source}: icons: the ${target} launcher icon must be a PNG file in the app: ${icon}`,
       );
     // The Vite config and the page are the build's own, in work/; what an
     // older init wrote beside them is not read.
-    const stale = ['vite.config.mjs', 'index.html', 'manifest.webmanifest'].filter(
-      (file) => existsSync(path.join(dir, file)),
-    );
+    const stale = [
+      'vite.config.mjs',
+      'index.html',
+      'manifest.webmanifest',
+    ].filter((file) => existsSync(path.join(dir, file)));
     if (stale.length)
       console.log(
         `targets/${target}: ${stale.join(', ')} ${stale.length > 1 ? 'are' : 'is'} no longer read; each build writes its own into targets/${target}/work. Delete ${stale.length > 1 ? 'them' : 'it'}.`,
@@ -596,7 +616,10 @@ export function mount(host = { target: '${target}' }) {
     });
     command('corepack', ['pnpm', 'exec', 'vite', ...vite], dir);
     if (icon)
-      copy(path.resolve(root, icon), path.join(dir, profile.outDir, 'icon.png'));
+      copy(
+        path.resolve(root, icon),
+        path.join(dir, profile.outDir, 'icon.png'),
+      );
   }
 }
 

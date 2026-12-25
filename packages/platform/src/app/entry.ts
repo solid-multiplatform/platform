@@ -37,6 +37,12 @@ export interface AppSettings extends AppOptions {
    * `./icons` sets it itself.
    */
   icons?: string;
+  /**
+   * Where the target serves the app's media (its assets/media folder, staged
+   * by the build): `./media`, `file:///app/media`, `pkg:/media`. The
+   * generated entry sets it when the app has media.
+   */
+  media?: string;
 }
 
 export function appEntry(
@@ -49,6 +55,7 @@ export function appEntry(
     designSize,
     theme = 'system',
     icons,
+    media,
     ...options
   } = { ...settings, ...overrides };
   // Text without a family draws in the project's first font.
@@ -77,7 +84,7 @@ export function appEntry(
       );
     }
     return createComponent(AppScope.Provider, {
-      value: { plugins, designSize, text, icons },
+      value: { plugins, designSize, text, icons, media },
       get children() {
         return createComponent(ThemeProvider, {
           // A named scheme still follows the high-contrast and text-scale
