@@ -1,8 +1,9 @@
 /**
  * The machine-readable state dump (design 7.4): what is on screen, where
- * focus is and how far each scroller has moved, read on request. Fields
- * arrive with the unit that brings them (audit app-u03, frames app-u04,
- * images app-u05); there are no placeholders.
+ * focus is and whether its ring is drawn, how far each scroller has moved,
+ * and what the last overflow audit found, read on request. Fields arrive
+ * with the unit that brings them (frames app-u04, images app-u05); there are
+ * no placeholders.
  */
 import {
   isElementNode,
@@ -16,7 +17,10 @@ import type { Breakpoint } from '@solid-multiplatform/platform/responsive';
 import type { Router } from '../shell/router';
 import { pendingOf } from '../routes';
 import { focusIds } from './snapshot';
-import { focusPath } from '@solid-multiplatform/platform/focusManager';
+import {
+  focusPath,
+  focusVisible,
+} from '@solid-multiplatform/platform/focusManager';
 
 /** The app's version: solid-platform.config.json's (a test keeps them equal). */
 export const APP_VERSION = '0.1.0';
@@ -55,9 +59,25 @@ export interface AppState {
     depth: number;
     status: 'ready' | 'pending' | 'error';
   };
-  focus: { id?: string; path: string[] };
+  /** `visible`: the focus ring is drawn (the focus-visibility policy). */
+  focus: { id?: string; path: string[]; visible: boolean };
   scroll: { id: string; x: number; y: number }[];
   renderer: { nodes: number };
+  /** The last `audit` command's result; absent until one ran. */
+  audit?: AuditSummary;
+}
+
+/** What the overflow audit found on one route (automation/audit.ts). */
+export interface AuditSummary {
+  /** The path the scene showed when it was audited. */
+  route: string;
+  /** How many findings; `findings` has one line for each. */
+  count: number;
+  findings: string[];
+  /** Bounded texts the backend gave no line geometry for: text not drawn. */
+  textUnmeasured: number;
+  /** Nodes the audit walked. */
+  visited: number;
 }
 
 /** What the dump reads from the running app. */
@@ -68,6 +88,8 @@ export interface AppHandle {
   run?: string;
   /** The media base (`useMediaBase()`, read where the app is mounted). */
   media: string;
+  /** The last `audit` command's result (automation/commands.ts sets it). */
+  audit?: AuditSummary;
 }
 
 /**
@@ -141,8 +163,10 @@ export function appState(handle: AppHandle): AppState {
       ...(typeof focused?.id === 'string' &&
         focused.id !== '' && { id: focused.id }),
       path: focusIds(),
+      visible: focusVisible(),
     },
     scroll: scrollers(rootNode),
     renderer: { nodes: countNodes(rootNode) - 1 },
+    ...(handle.audit !== undefined && { audit: handle.audit }),
   };
 }

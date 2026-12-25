@@ -5,7 +5,7 @@ import {
   serviceAvailable,
   type ServiceName,
 } from '@solid-multiplatform/platform/services';
-import { failed, unverified, type Outcome } from '../probe/result';
+import { failed, unverified, type Outcome } from './result';
 import { serviceNames, serviceTable } from './table';
 
 const message = (error: unknown): string =>

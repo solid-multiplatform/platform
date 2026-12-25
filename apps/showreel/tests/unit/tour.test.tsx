@@ -6,57 +6,13 @@
  * its lines read from the console.
  */
 import * as v from 'vitest';
-import { Showreel } from '../../src/app';
-import { parseLaunch } from '../../src/automation/launch';
-import { readLines } from '../../src/automation/protocol';
 import { routes, pendingOf } from '../../src/routes';
 import { matchPath, useRouter, type Router } from '../../src/shell/router';
 import { ShellFrame } from '../../src/shell/Shell';
 import * as ios from '../../src/shell/Chrome.ios';
 import { check, tours, type Tour } from '../../src/automation/tour';
-import { mount, profile, until } from './harness';
-
-interface Line {
-  kind: string;
-  body: Record<string, unknown>;
-}
-
-/** Mounts the app with `query` as its launch and collects its protocol lines. */
-function launch(query: string) {
-  const lines: string[] = [];
-  const spy = v.vi
-    .spyOn(console, 'log')
-    .mockImplementation((...args: unknown[]) => {
-      if (typeof args[0] === 'string' && args[0].startsWith('APP_'))
-        lines.push(args[0]);
-    });
-  const mounted = mount(() => <Showreel launch={parseLaunch(query)} />, {
-    profile: profile('phone'),
-  });
-  const read = (): Line[] =>
-    readLines(lines).map((line) => {
-      const space = line.indexOf(' ');
-      return {
-        kind: line.slice(0, space),
-        body: JSON.parse(line.slice(space + 1)) as Record<string, unknown>,
-      };
-    });
-  let mountedNow = true;
-  /** Unmounts the app and keeps reading the console. */
-  const unmount = () => {
-    if (mountedNow) mounted.dispose();
-    mountedNow = false;
-  };
-  return {
-    read,
-    done: () => read().find((line) => line.kind === 'APP_DONE'),
-    unmount,
-    dispose() {
-      unmount();
-      spy.mockRestore();
-    },
-  };
-}
+import { smokeCases } from '../../src/automation/tours/smoke';
+import { launch, mount, profile, until } from './harness';
 
 v.test(
   'smoke: every route, one result per step, then the end',
@@ -66,10 +22,26 @@ v.test(
       await until(() => app.done() !== undefined, 2000);
       const lines = app.read();
       const results = lines.filter((line) => line.kind === 'APP_RESULT');
-      const steps = ['go', 'waitIdle', 'snapshot', 'expect', 'mark'];
+      // Every route's sample, then each built lab the samples do not open;
+      // each visit audited.
+      const cases = smokeCases(routes).map((c) => c.name);
+      v.expect(cases).toEqual([
+        ...routes.map((route) => String(route.id)),
+        'lab-services',
+        'lab-input',
+      ]);
+      const steps = [
+        'go',
+        'waitIdle',
+        'snapshot',
+        'expect',
+        'audit',
+        'expect2',
+        'mark',
+      ];
       v.expect(results.map((line) => line.body['step'])).toEqual(
-        routes.flatMap((route) =>
-          steps.map((step) => 'smoke/' + route.id + '/' + step),
+        cases.flatMap((name) =>
+          steps.map((step) => 'smoke/' + name + '/' + step),
         ),
       );
       for (const line of results)
@@ -82,7 +54,17 @@ v.test(
         lines
           .filter((line) => line.kind === 'APP_SHOT')
           .map((l) => l.body['name']),
-      ).toEqual(routes.map((route) => 'smoke-' + route.id));
+      ).toEqual(cases.map((name) => 'smoke-' + name));
+      // Each audit step carries what it walked and found.
+      for (const name of cases) {
+        const audit = results.find(
+          (l) => l.body['step'] === 'smoke/' + name + '/audit',
+        )!;
+        v.expect(audit.body['data'], name).toMatchObject({ count: 0 });
+        v.expect(
+          (audit.body['data'] as { visited: number }).visited,
+        ).toBeGreaterThan(0);
+      }
       // The snapshot step carries the scene; the expect step what it found.
       const labs = results.find((l) => l.body['step'] === 'smoke/labs/expect')!;
       v.expect(labs.body['data']).toMatchObject({

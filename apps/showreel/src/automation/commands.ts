@@ -27,7 +27,11 @@ export type Command =
   | { op: 'snapshot' }
   | { op: 'state' }
   | { op: 'waitIdle'; ms?: number }
-  | { op: 'mark'; name: string };
+  | { op: 'mark'; name: string }
+  /** The overflow audit of the scene as it is (automation/audit.ts). */
+  | { op: 'audit' }
+  /** Every unattended service probe (labs/services/probe.ts). */
+  | { op: 'probe' };
 
 export interface CommandResult {
   ok: boolean;
@@ -99,6 +103,8 @@ export function parseCommand(
     case 'back':
     case 'snapshot':
     case 'state':
+    case 'audit':
+    case 'probe':
       return { op: fields['op'] };
     default:
       return undefined;
@@ -239,6 +245,18 @@ export function createCommands(
         case 'mark':
           protocol.shot(command.name);
           return { ok: true };
+        case 'audit': {
+          // Loaded on first use: a launch that never audits never
+          // evaluates the audit.
+          const { auditScene } = await import('./audit');
+          const summary = auditScene(handle.router.current().path);
+          handle.audit = summary;
+          return { ok: true, data: summary };
+        }
+        case 'probe': {
+          const { probeServices } = await import('../labs/services/probe');
+          return { ok: true, data: await probeServices() };
+        }
       }
     },
   };
