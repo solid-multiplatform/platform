@@ -174,3 +174,68 @@ test('reversing mid-exit turns the same view round, continuously, and nothing ru
     request.mockRestore();
   }
 });
+
+test('a slide sized by its text starts from its full height once the text is measured', async () => {
+  // The panel's height is its text's, and a text is measured in the frame
+  // that first draws it: when the entrance starts, after the first layout,
+  // the panel is 0 high, and 100% of it is nothing.
+  const [open, setOpen] = createSignal(false);
+  let column!: ElementNode;
+  let panel: ElementNode | undefined;
+  const dispose = render(() => (
+    <view
+      ref={column}
+      x={100}
+      y={50}
+      width={400}
+      height={800}
+      display="flex"
+      flexDirection="column"
+      gap={30}
+    >
+      <view width={400} height={80} color={0x2d3e57ff} />
+      <Presence
+        when={open()}
+        motion={slide}
+        ref={(node: ElementNode) => (panel = node)}
+        display="flex"
+        flexDirection="column"
+        width={400}
+        color={PANEL}
+      >
+        <text fontSize={30}>Saved to your library</text>
+      </Presence>
+    </view>
+  ));
+  try {
+    await settle();
+    setOpen(true);
+    // Every frame the panel is seen in: from where it is laid out plus an
+    // offset of its own full height, falling at the run's linear speed.
+    const seen: { h: number; ty: number; alpha: number }[] = [];
+    for (let i = 0; i < 6; i++) {
+      await nextFrame();
+      const p = panel!;
+      if ((p.lng.alpha as number) > 0)
+        seen.push({ h: p.height, ty: p.translateY, alpha: p.lng.alpha });
+      expect(s(p)).toBeCloseTo(110 + p.translateY, 5);
+    }
+    expect(seen.length).toBeGreaterThan(3);
+    const first = seen[0]!;
+    expect(first.h).toBeGreaterThan(20);
+    // Within a few frames of the run's start: not 0, which is a fade.
+    expect(first.ty).toBeGreaterThan(first.h * 0.9);
+    for (const frame of seen) expect(frame.h).toBe(first.h);
+    await vi.waitFor(() => expect(panel!.translateY).toBe(0), {
+      timeout: 3000,
+    });
+    expect([panel!.y, panel!.alpha, s(panel!)]).toEqual([110, 1, 110]);
+  } finally {
+    dispose();
+  }
+
+  /** Where the panel is painted, against the column. */
+  function s(p: ElementNode) {
+    return p.lng.absY - column.lng.absY;
+  }
+});

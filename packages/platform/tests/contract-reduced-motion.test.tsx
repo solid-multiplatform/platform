@@ -52,13 +52,14 @@ v.beforeEach(() => {
       return run;
     });
   const animate = lng.ElementNode.prototype.animate;
-  v.vi
-    .spyOn(lng.ElementNode.prototype, 'animate')
-    .mockImplementation(function (this: lng.ElementNode, ...args) {
-      const run = animate.apply(this, args);
-      started.push(run);
-      return run;
-    });
+  v.vi.spyOn(lng.ElementNode.prototype, 'animate').mockImplementation(function (
+    this: lng.ElementNode,
+    ...args
+  ) {
+    const run = animate.apply(this, args);
+    started.push(run);
+    return run;
+  });
   updateViewport({ ...viewport(), reducedMotion: true });
 });
 v.afterEach(() => {
@@ -238,16 +239,22 @@ v.describe('reduced motion', () => {
     await v.vi.waitFor(() => v.expect(parent.children.length).toBe(1));
     const child = parent.children[0] as lng.ElementNode;
     // A fade, not a jump: alpha starts below 1 and arrives, and the slide's
-    // offset is at rest from the start.
+    // offset stays at rest throughout, in and out.
     v.expect(child.lng.alpha).toBeLessThan(1);
-    await v.vi.waitFor(() => v.expect(child.lng.translateY).toBe(0));
+    v.expect(child.lng.translateY).toBe(0);
+    await Promise.resolve();
+    v.expect(child.lng.translateY).toBe(0);
     v.expect(child.lng.alpha).toBeLessThan(1);
     await v.vi.waitFor(() => v.expect(child.lng.alpha).toBe(1));
     setShown(false);
-    v.expect(child.lng.translateY).toBe(
-      motion().presence['slide-up'].from.translateY,
-    );
-    await v.vi.waitFor(() => v.expect(parent.children.length).toBe(0));
+    v.expect(child.lng.translateY).toBe(0);
+    let fading = false;
+    while (parent.children.length > 0) {
+      if (child.lng.alpha > 0 && child.lng.alpha < 1) fading = true;
+      v.expect(child.lng.translateY).toBe(0);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    v.expect(fading).toBe(true);
     dispose();
   });
 

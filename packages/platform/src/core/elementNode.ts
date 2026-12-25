@@ -211,12 +211,15 @@ let afterLayoutQueue: (() => void)[] = [];
 
 /**
  * Run `fn` once, after the next layout pass and its focus change: in the
- * pass a mutation has queued, or in one queued now. An empty queue costs
- * the pass nothing. Motion starts here from poses resolved against the
- * laid-out size (core/motion/presence.ts).
+ * pass a mutation has queued, or in one queued now. With `wait` it queues
+ * none: it runs in the next pass something else queues (a text's
+ * measurement queues one). An empty queue costs the pass nothing. Motion
+ * starts here from poses resolved against the laid-out size
+ * (core/motion/presence.ts).
  */
-export function onAfterLayout(fn: () => void): void {
-  if (afterLayoutQueue.push(fn) === 1) schedulePostMutation();
+export function onAfterLayout(fn: () => void, wait = false): void {
+  afterLayoutQueue.push(fn);
+  if (!wait) schedulePostMutation();
 }
 
 export function enqueueDelete(node: ElementNode, n: number): void {

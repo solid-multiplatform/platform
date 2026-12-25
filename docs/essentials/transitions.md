@@ -296,7 +296,9 @@ kind from `motion().presence`, or an object of their own. A view enters after
 layout from the kind's `from` pose and exits to its `to` pose (`from` when
 unset). A pose sets `alpha` and `scale` as a fraction of the view's own, and
 `translateX`/`translateY` in scene units or as a percentage of the view's
-size.
+size. A view sized by a text that is not measured yet fades in at once and
+starts its percentage slide when the text is measured, in the frame that
+first draws it.
 
 | Kind         | apple                               | material                                                                                 | tv                                                              | desktop                                                                 |
 | ------------ | ----------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -344,6 +346,9 @@ the user's own input keeps going:
 - `animate()`, and so `chain()`, puts the moving props on their targets at
   `start()` and fades the rest; with nothing to fade the controller is already
   stopped, so `waitUntilStopped()` resolves and a chain goes on.
+- `Presence`, `useTransition` and `ScreenTransition` fade a view in and out
+  where layout puts it: every kind keeps only its poses' `alpha`, so a slide
+  or a scale never jumps to its offset before it fades.
 - An animation that repeats does not play: a `loop` or `stopMethod: 'reverse'`
   moves nothing, a `repeat` lands. `Marquee` does not scroll and shows its
   text ellipsized.

@@ -4,6 +4,7 @@
 // invariant 1). It moves the render offset (`translateX`/`translateY`),
 // which layout never touches, and scales the view's own alpha and scale.
 import type { ElementNode } from '../elementNode.js';
+import { isElementNode, isElementText } from '../utils.js';
 import type { Pose, PoseValue } from './tokens.js';
 
 /** A view at rest: its own alpha and scale, no render offset. */
@@ -30,6 +31,43 @@ function length(value: PoseValue, size: number): number {
   return typeof value === 'number'
     ? value
     : (parseFloat(value) / 100) * (size || 0);
+}
+
+/**
+ * When `pose` takes a percentage of a size `node` does not have yet because
+ * a text it is sized by is not measured: the pose split into what resolves
+ * now and the percentages that wait. Flex sizes a container from its texts
+ * once they are measured, and the text's `loaded` lays it out again.
+ */
+export function awaitingSize(
+  node: ElementNode,
+  pose: Pose,
+): { now: Pose; later: Pose } | undefined {
+  const x = typeof pose.translateX === 'string' && !node.width;
+  const y = typeof pose.translateY === 'string' && !node.height;
+  if (!(x || y) || !measuring(node)) return undefined;
+  return {
+    now: {
+      ...pose,
+      translateX: x ? undefined : pose.translateX,
+      translateY: y ? undefined : pose.translateY,
+    },
+    later: {
+      translateX: x ? pose.translateX : undefined,
+      translateY: y ? pose.translateY : undefined,
+    },
+  };
+}
+
+/** A text with a string and no size in flex container `node`, or in a flex container in it. */
+function measuring(node: ElementNode): boolean {
+  if (node.display !== 'flex') return false;
+  for (const child of node.children) {
+    if (isElementText(child)) {
+      if (child.text && !(child.width || child.height)) return true;
+    } else if (isElementNode(child) && measuring(child)) return true;
+  }
+  return false;
 }
 
 /**

@@ -181,7 +181,7 @@ describe('useTransition', () => {
     }
   });
 
-  test('reduced motion: the slide lands at once and the exit fades', async () => {
+  test('reduced motion: the slide fades where it is, in and out', async () => {
     const previous = viewport();
     updateViewport({ ...previous, reducedMotion: true });
     const view = mountTransition(true, { motion: 'slide-up' });
@@ -189,16 +189,24 @@ describe('useTransition', () => {
       const animate = vi.spyOn(ElementNode.prototype, 'animate');
       view.setWhen(false);
       expect(animate).toHaveBeenCalledTimes(1);
-      // Movement is replaced by a fade (HIG, Reduce Motion): the offset is
-      // there at once, alpha fades out, and the subtree leaves when it has.
-      expect(view.element().translateY).toBe(
-        motion().presence['slide-up'].from.translateY,
-      );
+      // Movement is replaced by a fade (HIG, Reduce Motion): the exit asks
+      // for alpha only, so the view never jumps to the slide's offset; it
+      // fades out where it is, and the subtree leaves when it has.
+      expect(animate.mock.calls[0]?.[0]).toEqual({ alpha: 0 });
+      expect(view.element().translateY).toBe(0);
       expect(view.element().y).toBe(40);
       expect(view.element().alpha).toBeGreaterThan(0);
       expect(view.transition.mounted()).toBe(true);
       await vi.waitFor(() => expect(view.transition.mounted()).toBe(false));
       expect(view.element().alpha).toBe(0);
+      expect(view.element().translateY).toBe(0);
+      // And back in: from alpha 0 where layout put it, no offset at any time.
+      view.setWhen(true);
+      const entering = view.element();
+      expect(entering.alpha).toBe(0);
+      await vi.waitFor(() => expect(entering.alpha).toBeCloseTo(0.8));
+      expect(animate.mock.calls.at(-1)?.[0]).toEqual({ alpha: 0.8 });
+      expect(entering.translateY).toBe(0);
     } finally {
       view.dispose();
       updateViewport(previous);

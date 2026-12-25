@@ -16,7 +16,9 @@ import {
 } from 'solid-js';
 import type { SceneAnimationController } from '@solid-multiplatform/renderer/contracts';
 import { onAfterLayout, type ElementNode } from '../elementNode.js';
+import { motionPolicy } from './policy.js';
 import {
+  awaitingSize,
   resolvePose,
   restOf,
   restProps,
@@ -27,6 +29,7 @@ import {
 import {
   motion,
   type MotionSpec,
+  type Pose,
   type PresenceKind,
   type PresenceMotion,
 } from './tokens.js';
@@ -67,7 +70,7 @@ export class PresenceRuns {
    * enters, and enters it after the next layout.
    */
   enterAfterLayout(): void {
-    const from = this.motion().from;
+    const from = this.spec().from;
     if (from.alpha !== undefined)
       this.node.setImmediate('alpha', from.alpha * this.rest.alpha);
     this.phase = 'pending';
@@ -82,15 +85,22 @@ export class PresenceRuns {
    * where the view is otherwise (a reversal of its exit).
    */
   enter(): void {
-    const m = this.motion();
+    const m = this.spec();
     const node = this.node;
     const fresh = this.phase === 'pending';
     const turn = ++this.turn;
-    if (fresh && node.rendered)
-      writePose(node, resolvePose(node, m.from, this.rest));
+    let from = m.from;
+    if (fresh && node.rendered) {
+      const sized = awaitingSize(node, from);
+      if (sized !== undefined) {
+        from = sized.now;
+        this.slideWhenSized(sized.later, m.enter, turn);
+      }
+      writePose(node, resolvePose(node, from, this.rest));
+    }
     this.phase = 'entering';
     this.play(
-      restProps(this.rest, m.from, fresh ? undefined : m.to),
+      restProps(this.rest, from, fresh ? undefined : m.to),
       m.enter,
       m.fadeEnter,
       turn,
@@ -101,11 +111,29 @@ export class PresenceRuns {
   }
 
   /**
+   * The percentages of a size a text has not given the view yet. The text
+   * is measured once the rising alpha draws it, and the view is laid out in
+   * that same frame (the text's `loaded`): the slide starts then, from its
+   * full offset, before the frame is drawn. It queues nothing while it
+   * waits: it runs in a pass something else queues.
+   */
+  private slideWhenSized(offset: Pose, spec: MotionSpec, turn: number): void {
+    onAfterLayout(() => {
+      if (turn !== this.turn || this.phase !== 'entering') return;
+      const node = this.node;
+      if (awaitingSize(node, offset) !== undefined)
+        return this.slideWhenSized(offset, spec, turn);
+      writePose(node, resolvePose(node, offset, this.rest));
+      run(node, restProps(this.rest, offset), spec, this.runs);
+    }, true);
+  }
+
+  /**
    * Runs from where the view is to its exit pose, then calls `done`. A view
    * that has not entered yet is done at once.
    */
   exit(done: () => void): void {
-    const m = this.motion();
+    const m = this.spec();
     const turn = ++this.turn;
     const finish = () => {
       this.phase = 'gone';
@@ -123,6 +151,21 @@ export class PresenceRuns {
       turn,
       finish,
     );
+  }
+
+  /**
+   * The motion as the policy plays it. Under Reduced Motion a view fades
+   * where it is (HIG, Accessibility: "replacing transitions in x-, y-, and
+   * z-axes with fades"): the poses keep only alpha, so an exit never jumps
+   * to an offset or a scale before it fades.
+   */
+  private spec(): PresenceMotion {
+    const m = this.motion();
+    if (motionPolicy() !== 'reduced') return m;
+    const faded: PresenceMotion = { ...m, from: { alpha: m.from.alpha ?? 0 } };
+    return m.to === undefined
+      ? faded
+      : { ...faded, to: { alpha: m.to.alpha ?? 0 } };
   }
 
   /** Stops the runs: the view stays where it is. */
@@ -252,7 +295,9 @@ export function createPresence(options: PresenceOptions): PresenceValues {
         else if (visible) bound.enterAfterLayout();
       }
       if (visible) {
-        if (bound.phase === 'exiting') bound.enter();
+        // Mid-exit, or exited on a view the app kept mounted: back from
+        // where it is.
+        if (bound.phase === 'exiting' || bound.phase === 'gone') bound.enter();
       } else if (bound.phase !== 'exiting' && bound.phase !== 'gone') {
         bound.exit(exited);
       }

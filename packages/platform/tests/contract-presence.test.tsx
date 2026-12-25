@@ -1,9 +1,13 @@
-import type { ElementNode } from '@solid-multiplatform/platform';
+import { onAfterLayout, type ElementNode } from '@solid-multiplatform/platform';
 import { Presence } from '@solid-multiplatform/platform/app';
 import { createSignal, onCleanup, Show } from 'solid-js';
 import { expect, test, vi } from 'vitest';
 import { motion } from '../src/core/motion/tokens.js';
+import { useTransition } from '../src/sdk/transition.js';
 import { renderer } from './setup.js';
+
+const frame = () =>
+  new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 test('Presence forwards its ref and keeps child state through an interrupted exit', async () => {
   const [open, setOpen] = createSignal(false);
@@ -172,5 +176,161 @@ test('the family kinds: each enters from its pose and exits to its own', () => {
     expect(spec.from.alpha, kind).toBe(0);
     expect(spec.enter, kind).toBeDefined();
     expect(spec.exit, kind).toBeDefined();
+  }
+});
+
+test('toggled rapidly: one view, at rest where layout puts it, and one exit', async () => {
+  const [open, setOpen] = createSignal(false);
+  const onExited = vi.fn();
+  const panels = new Set<ElementNode>();
+  let column!: ElementNode;
+  const dispose = renderer.render(() => (
+    <view ref={column} display="flex" flexDirection="column">
+      <view width={100} height={30} />
+      <Presence
+        when={open()}
+        motion="slide-up"
+        onExited={onExited}
+        ref={(node: ElementNode) => panels.add(node)}
+        width={100}
+        height={40}
+      />
+    </view>
+  ));
+  const shown = () => column.children.filter((c) => panels.has(c));
+  try {
+    // Nine toggles, some in one task, some a microtask or a frame apart.
+    for (let i = 0; i < 9; i++) {
+      setOpen((o) => !o);
+      expect(shown().length).toBeLessThanOrEqual(1);
+      if (i % 3 === 0) await Promise.resolve();
+      if (i % 2 === 0) await frame();
+    }
+    await vi.waitFor(() => {
+      const [panel] = shown() as [ElementNode];
+      expect([panel.alpha, panel.translateY, panel.y]).toEqual([1, 0, 30]);
+    });
+    expect(panels.size).toBe(1);
+    expect(onExited).not.toHaveBeenCalled();
+    setOpen(false);
+    await vi.waitFor(() => expect(shown()).toHaveLength(0));
+    expect(onExited).toHaveBeenCalledTimes(1);
+  } finally {
+    dispose();
+  }
+});
+
+test('closing mid-enter turns the same view round with its speed', async () => {
+  const [when, setWhen] = createSignal(false);
+  let view!: ElementNode;
+  const dispose = renderer.render(() => {
+    const presence = useTransition({
+      when,
+      motion: {
+        from: { translateY: 100 },
+        enter: { duration: 1000, easing: 'linear' },
+        exit: { duration: 1000, easing: 'ease-in-out' },
+      },
+    });
+    return (
+      <Show when={presence.mounted()}>
+        <view
+          ref={(node: ElementNode) => {
+            view = node;
+            presence.ref(node);
+          }}
+          width={100}
+          height={50}
+        />
+      </Show>
+    );
+  });
+  try {
+    setWhen(true);
+    await vi.waitFor(() => {
+      expect(view.translateY).toBeGreaterThan(0);
+      expect(view.translateY).toBeLessThan(80);
+    });
+    const reversed = view.translateY as number;
+    setWhen(false);
+    // Taken over, not stopped: it goes on rising a moment before it falls.
+    await frame();
+    await frame();
+    expect(view.translateY).toBeLessThan(reversed);
+  } finally {
+    dispose();
+  }
+});
+
+test('a view the app keeps mounted comes back after its exit', async () => {
+  const [when, setWhen] = createSignal(true);
+  const onExited = vi.fn();
+  let view!: ElementNode;
+  const dispose = renderer.render(() => {
+    const presence = useTransition({ when, motion: 'slide-up', onExited });
+    return (
+      <view
+        ref={(node: ElementNode) => {
+          view = node;
+          presence.ref(node);
+        }}
+        width={100}
+        height={50}
+      />
+    );
+  });
+  try {
+    setWhen(false);
+    await vi.waitFor(() => expect(onExited).toHaveBeenCalledTimes(1));
+    expect(view.alpha).toBe(0);
+    setWhen(true);
+    await vi.waitFor(() => {
+      expect(view.alpha).toBe(1);
+      expect(view.translateY).toBe(0);
+    });
+  } finally {
+    dispose();
+  }
+});
+
+test('onAfterLayout runs once after layout; a waiting callback queues no pass', async () => {
+  const [above, setAbove] = createSignal(0);
+  let box!: ElementNode;
+  const dispose = renderer.render(() => (
+    <view display="flex" flexDirection="column">
+      <Show when={above() > 0}>
+        <view width={10} height={above()} />
+      </Show>
+      <view ref={box} width={10} height={10} />
+    </view>
+  ));
+  try {
+    await Promise.resolve();
+    const seen: number[] = [];
+    setAbove(30);
+    onAfterLayout(() => seen.push(box.y));
+    expect(seen).toEqual([]);
+    await Promise.resolve();
+    // After the pass the insertion queued: where layout put the box.
+    expect(seen).toEqual([30]);
+
+    // Waiting: no pass of its own, however long; the next one runs it.
+    // (The renderer runs a queued pass again in its next frame: let it.)
+    await frame();
+    await frame();
+    const waited = vi.fn(() => box.y);
+    onAfterLayout(waited, true);
+    await frame();
+    await frame();
+    expect(waited).not.toHaveBeenCalled();
+    setAbove(0);
+    await Promise.resolve();
+    expect(waited).toHaveBeenCalledTimes(1);
+    expect(waited).toHaveReturnedWith(0);
+    setAbove(20);
+    await Promise.resolve();
+    expect(waited).toHaveBeenCalledTimes(1);
+  } finally {
+    dispose();
   }
 });
