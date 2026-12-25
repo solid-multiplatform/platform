@@ -287,11 +287,11 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; the same keys and pointer drive the built showcase in Chromium and WebKit) with packages/platform/tests/focus-visibility.test.tsx (test.yml: unit; a pointer click focuses without the `$focus` state, a key turns it on, and a focused Button follows the policy)"
+              "evidence": "apps/showreel/tests/web.e2e.mjs (test.yml: showreel; the same keys and pointer drive the built showreel's Input lab in Chromium, Firefox and WebKit: no ring before a key, one after it, none after a click) with packages/platform/tests/focus-visibility.test.tsx (test.yml: unit; a pointer click focuses without the `$focus` state, a key turns it on, and a focused Button follows the policy)"
             },
             "desktop-linux": {
               "status": "preview",
-              "note": "The policy is tested in jsdom and in the showcase in a browser; no test in the desktop runtime checks it."
+              "note": "The policy is tested in jsdom and in the showreel in a browser; no test in the desktop runtime checks it."
             },
             "tizen,webos,vizio,roku,android-tv,apple-tv": {
               "status": "preview",
@@ -409,7 +409,7 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase; in Chromium and WebKit a real mouse hovers a control, right-clicks a menu and drives it with ArrowDown and Enter, Escape closes it, the wheel scrolls the virtual list, a drag selects and copies a paragraph, and the scene stays idle for 2 s afterwards) with packages/platform/tests/scene-pointer.test.tsx (test.yml: unit; enter/leave fire once per crossing, the cursor follows `cursorStyle`, a secondary click reaches the nearest `onPointerContext` and is not a click, a disabled control stops it, and Escape cancels a drag; with contract-row-column.test.tsx, contract-tooltip.test.ts and contract-scroll-gestures.test.ts for wheel/page steps, tooltip delay and delta normalisation)"
+              "evidence": "apps/showreel/tests/web.e2e.mjs (test.yml: showreel; in Chromium, Firefox and WebKit a real mouse hovers a control and gets the pointer cursor, right-clicks a menu and drives it with ArrowDown and Enter, Escape closes it, the wheel scrolls the virtual list, a drag selects and copies a paragraph (read back where the browser allows it), and the scene stays idle for 2 s afterwards) with packages/platform/tests/scene-pointer.test.tsx (test.yml: unit; enter/leave fire once per crossing, the cursor follows `cursorStyle`, a secondary click reaches the nearest `onPointerContext` and is not a click, a disabled control stops it, and Escape cancels a drag; with contract-row-column.test.tsx, contract-tooltip.test.ts and contract-scroll-gestures.test.ts for wheel/page steps, tooltip delay and delta normalisation)"
             },
             "desktop-linux": {
               "status": "preview",
@@ -518,7 +518,7 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "apps/showcase/tests/showcase.e2e.mjs (test.yml: showcase (chromium, firefox, webkit); a real keyboard walk checks the ARIA mirror at every step in each engine)"
+              "evidence": "apps/showreel/tests/web.e2e.mjs (test.yml: showreel (chromium, firefox, webkit); a real keyboard walk checks the ARIA mirror at every step in each engine)"
             },
             "android": {
               "status": "device",

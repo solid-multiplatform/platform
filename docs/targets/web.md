@@ -20,7 +20,8 @@ The build needs the define `SOLIDTV_DOM_RENDERING: false` and Solid in universal
 ## How it is tested
 
 - `unit` job: the platform test suite runs on the DOM backend in jsdom. This covers `ElementNode`, flex layout, focus, the primitives and the SDK functions with fake ports. It is not evidence for the WebGL backend.
-- `browser` job: `packages/platform/tests/webgl/*.test.tsx` run in headless Chromium on real WebGL and Canvas: the scene conformance cases, the shared app fixture, borders, flex with text, resize. `tests/visual/run.mjs` then compares Canvas and WebGL pixels. The same job runs `apps/showcase/tests/showcase.e2e.mjs`: a real keyboard and mouse walk the app, the ARIA mirror is checked at every step, `?probe=1` asserts every service against the web manifests, and the scene must request no frame for two seconds once settled.
+- `browser` job: `packages/platform/tests/webgl/*.test.tsx` run in headless Chromium on real WebGL and Canvas: the scene conformance cases, the shared app fixture, borders, flex with text, resize. `tests/visual/run.mjs` then compares Canvas and WebGL pixels.
+- `showreel` job: `apps/showreel/tests/web.e2e.mjs` drives the showreel as the CLI builds it. The smoke tour audits every route for overflow with real MSDF text at the phone, landscape phone, tablet and desktop profiles; a real keyboard and mouse walk the Input lab with the ARIA mirror checked at every step (focus ring, cursor, context menu, wheel, selection and copy); the window is resized from 1280x720 to 390x844 without a reload; and the scene must request no frame for two seconds once settled.
 - `projects` job: `tests/cli/projects-smoke.sh` creates an app with `init`, builds `web`, serves `targets/web/dist` and drives it in Chromium with `tests/cli/browser-smoke.mjs`, including a real pointer and the ARIA button.
 - `tests/host/start-app.test.tsx` runs `startApp` on the DOM host, including service install and teardown.
 
@@ -32,5 +33,5 @@ The web host installs the browser providers listed in [Services](/services.md). 
 
 ## Not verified
 
-- Firefox and WebKit: the showcase runs in both (`showcase` job), but the generated app is only driven in Chromium.
-- Services that need a person or a permission prompt are reported `unverified` by the showcase probe and stay `preview` in the feature matrix. The probe requires them to report `unverified`, so the test does not prove they work.
+- Firefox and WebKit: the showreel runs in both (`showreel` job), but the generated app is only driven in Chromium.
+- Services that need a person or a permission prompt are reported `unverified` by the services probe (`?probe=1`, the showreel's Services lab) and stay `preview` in the feature matrix. The probe is a device check; no web CI job runs it, so it is no evidence for the web cells.

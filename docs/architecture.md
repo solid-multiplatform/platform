@@ -10,7 +10,7 @@ The repository is a pnpm workspace with four packages, versioned together, and t
 - `@solid-multiplatform/platform` (`packages/platform`): everything an app imports. `src/core` has `ElementNode`, flex layout and focus. `src/primitives` has `Row`, `Column`, virtual lists and the router bindings. `src/sdk` has the device services. `src/host.ts` is the host contract; hosts are in `src/hosts` and `hosts/`. `cli/` is the `solid-platform` CLI.
 - `@solid-multiplatform/video` (`packages/video`): optional playback adapters. The renderer and the platform do not depend on it.
 - `@solid-multiplatform/host-desktop` (`packages/host-desktop`): the desktop runtime in Rust embedding Hermes (`native/`), its host definition and services (`src/`), and the build tool the CLI's `desktop` target calls (`cli/`). The package is private: it is versioned and packed with the others and attached to a release.
-- `apps/showcase` and `apps/gallery`: apps built from the packages, used by the tests and as examples. They are not released.
+- `apps/showreel` and `apps/gallery`: apps built from the packages. The showreel is the reference app and the end-to-end test app, built only through the CLI; the gallery remains until its device checks are ported. They are not released.
 
 The layout is mid-restructure. Apart from the desktop host, hosts and the CLI still live inside the platform package.
 

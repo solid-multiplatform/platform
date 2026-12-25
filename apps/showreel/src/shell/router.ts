@@ -59,6 +59,12 @@ export interface Router {
    * then stays on the chrome, as on a TV's rail or tab bar.
    */
   mounted(root: ElementNode): void;
+  /**
+   * Called by the outlet when it goes away with its chrome (the window
+   * crossed into or out of the compact class): the route mounts again in
+   * the new chrome, focused where it was.
+   */
+  unmounted(): void;
 }
 
 export interface RouterOptions {
@@ -300,6 +306,9 @@ function createRouter(options: RouterOptions): Router {
       }
       if (node !== undefined) node.setFocus();
       else root.setFocus();
+    },
+    unmounted() {
+      focusTarget ??= contentFocus;
     },
   };
 }

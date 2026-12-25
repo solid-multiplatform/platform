@@ -5,8 +5,8 @@
  * names every `ServiceName`. The same table on every target replaces the
  * per-target probe apps (test-apps-10).
  *
- * The UI checks the showcase's probe made (keys move focus, a virtual list
- * scrolls, a modal traps focus) are the tours' (`tour=smoke`, `tour=input`).
+ * It checks no UI: keys, lists and menus are the tours' (`tour=smoke`,
+ * `tour=input`).
  * Nothing here schedules anything: each probe runs to its end and the
  * document is returned.
  */

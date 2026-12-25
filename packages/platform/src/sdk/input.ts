@@ -496,7 +496,11 @@ export function createScenePointer(
       setCursor(node.cursorStyle);
     } else {
       setHover(node);
-      setCursor(cursorForElement(node));
+      // A label inside a control that forwards its states (Button's text)
+      // shows the control's cursor, as a label inside a CSS button does.
+      setCursor(
+        cursorForElement(node, cursorForElement(stateOwner(node), 'default')),
+      );
     }
   }
 

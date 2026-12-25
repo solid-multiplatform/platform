@@ -12,7 +12,11 @@ import * as desktop from '../../src/shell/Chrome.desktop';
 import * as tv from '../../src/shell/Chrome.tv';
 import * as appleTv from '../../src/shell/Chrome.apple-tv';
 import type { ChromeVariant } from '../../src/shell/nav';
-import type { Rect, SnapNode } from '../../src/automation/snapshot';
+import {
+  findById,
+  type Rect,
+  type SnapNode,
+} from '../../src/automation/snapshot';
 import {
   applyProfile,
   safeAreaOf,
@@ -313,3 +317,29 @@ v.test.fails('core-engine-v04: a desktop window made smaller', () =>
     profile('desktop'),
   ),
 );
+
+/**
+ * The shared chrome is two trees (a rail beside the route, a tab bar under
+ * it): crossing into the compact class mounts the route again in the other
+ * one, and focus comes back to the control that had it.
+ */
+v.test('web: rail to tab bar keeps the focused control', async () => {
+  const from = { ...profile('desktop'), target: 'web' as const };
+  const mounted = mountShell(shared, {
+    profile: from,
+    initial: '/lab/input',
+  });
+  let restore: (() => void) | undefined;
+  try {
+    await until(() => mounted.node('input.trailer') !== undefined, 200);
+    findById('input.trailer')!.setFocus();
+    await until(() => mounted.node('input.trailer')?.focused === true);
+    v.expect(mounted.node('nav')!.rect[3]).toBe(from.height);
+    restore = applyProfile({ ...profile('phone'), target: 'web' });
+    await until(() => mounted.node('nav')?.rect[2] === 390, 200);
+    await until(() => mounted.node('input.trailer')?.focused === true, 200);
+  } finally {
+    restore?.();
+    mounted.dispose();
+  }
+});
