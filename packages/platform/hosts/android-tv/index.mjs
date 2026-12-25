@@ -6,7 +6,6 @@ import { sceneCanvasFactory } from './surface.mjs';
 import { Application } from '@nativescript/core';
 import { installServices } from '@solid-multiplatform/platform/services';
 import { androidServices } from '../nativescript/providers/android/manifest.ts';
-import { bindAndroidTextScale } from '../nativescript/providers/android/text-scale.ts';
 
 // A layout under the canvas for a playback engine, made on first use.
 const videoSurface = (root, canvas) => () =>
@@ -44,9 +43,6 @@ export function runAndroidTV(loadApp, options = {}) {
         }),
         videoSurface: videoSurface(root, canvas),
       });
-      // The system font size: useTextScale, in place (the activity handles
-      // fontScale changes itself).
-      const stopTextScale = bindAndroidTextScale(Application.android);
       const unbindInput = bindAndroidInput(bridge, canvas.android, {
         form: 'tv',
         history,
@@ -54,7 +50,6 @@ export function runAndroidTV(loadApp, options = {}) {
       });
       return () => {
         unbindInput();
-        stopTextScale();
         stopViewport();
         unbindDisplay();
         removeServices();

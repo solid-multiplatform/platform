@@ -60,11 +60,17 @@ import {
 } from '@solid-multiplatform/platform/media';
 import {
   locale as sceneLocale,
+  useBoldText,
+  useHighContrast,
   useTextScale,
 } from '@solid-multiplatform/platform/i18n';
 import { request } from '@solid-multiplatform/platform/network';
 import { createPermissions } from '@solid-multiplatform/platform/permissions';
-import { SafeArea } from '@solid-multiplatform/platform/primitives';
+import {
+  bindPreferences,
+  wantsReducedMotion,
+} from '@solid-multiplatform/platform/preferences';
+import { Announcer, SafeArea } from '@solid-multiplatform/platform/primitives';
 import {
   sensorAvailable,
   watchSensor,
@@ -532,6 +538,26 @@ export function mount(
     },
     locale: () => peekService('locale')?.current(),
     colorScheme: () => peekService('colorScheme')?.current(),
+    // What the service reads now, and what its binding has applied: the
+    // second follows the system only through the provider's listeners.
+    preferences: () => ({
+      mount,
+      service: peekService('preferences')!.get(),
+      applied: {
+        textScale: useTextScale(),
+        boldText: useBoldText(),
+        highContrast: useHighContrast(),
+        reducedMotion: wantsReducedMotion(),
+      },
+    }),
+    // Through the announcer, as an app speaks; whether a screen reader is on.
+    announce: async (args) => {
+      Announcer.setupTimers();
+      // Functions: strings next to each other are said as one phrase.
+      await Announcer.speak(args.text!.split('|').map((phrase) => () => phrase))
+        .series;
+      return { active: peekService('speech')!.active!() };
+    },
     'colorScheme-subscribe': (_args, id) => {
       const record = recorder(id, {
         current: peekService('colorScheme')?.current(),
@@ -991,6 +1017,9 @@ export function mount(
   scene.on('idle', () =>
     android.util.Log.i('SolidScene', 'idle ' + ++sceneIdles),
   );
+  // The system's text size and motion settings, as `mountApp` binds them
+  // for an app: this probe mounts itself.
+  const unbindPreferences = bindPreferences();
   // The window in one colour, edge to edge, and the safe area in another:
   // the driver finds both in a screenshot. Numbers, not "#rrggbbaa": the
   // generated webpack configuration does not convert colour strings.
@@ -1028,6 +1057,7 @@ export function mount(
     for (const name of Array.from(subscriptions.keys())) stop(name);
     stopSession?.();
     restoreBars?.();
+    unbindPreferences();
     removeServices();
     dispose();
   };

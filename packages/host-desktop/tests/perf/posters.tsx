@@ -4,9 +4,7 @@
 // app measures, and prints one line `POSTERS <json>`:
 //
 // - every decoded image the renderer uploads (texImage2D of a decoded
-//   image): how many and the largest, against the source and the box;
-// - whether the renderer asks for display-size decodes
-//   (capabilities.images.decodeToSize) and its memoryInfo();
+//   image): how many and the largest, and the renderer's memoryInfo();
 // - the frame intervals while the wall scrolls and its posters load, and
 //   the CPU time the JavaScript thread takes a frame meanwhile;
 // - the process's peak and resident memory at the end;
@@ -58,10 +56,7 @@ gl.texImage2D = function (...args: unknown[]): unknown {
 let loaded = 0;
 let failed = 0;
 const [offset, setOffset] = createSignal(0);
-let renderer: {
-  capabilities?: { images?: { decodeToSize?: boolean } };
-  memoryInfo?: () => Record<string, number>;
-};
+let renderer: { memoryInfo?: () => Record<string, number> };
 startDesktop(() => {
   const created = createRenderer();
   renderer = created.renderer as typeof renderer;
@@ -148,7 +143,6 @@ async function run(): Promise<void> {
     posters: COUNT,
     loaded,
     failed,
-    decodeToSize: renderer.capabilities?.images?.decodeToSize === true,
     uploads: { count: uploads.length, largest },
     memoryInfo: renderer.memoryInfo?.(),
     frames: intervals.length + 2,

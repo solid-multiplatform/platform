@@ -13,6 +13,10 @@
 // they skip, unless SOLID_DESKTOP_REQUIRE_DBUS=1 (CI) makes that a failure.
 // Nothing here reaches the user's session: every display and bus is the
 // test's.
+//
+// The motion cases read the setting as an app does, through the `preferences`
+// service that `startApp` binds to `wantsReducedMotion()`.
+// feature-matrix verifies on desktop-linux: preferences
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';

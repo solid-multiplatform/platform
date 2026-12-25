@@ -1,12 +1,15 @@
 // The Android launchers follow the system font size and language in place:
 // the activity handles `fontScale`, `locale` and `layoutDirection` changes
-// itself (hosts/android/AndroidManifest.xml), the host sets `useTextScale`
-// from `Configuration.fontScale` at start and on every change, and the
-// locale service tells its subscribers. Before, no host set the text scale,
-// and either change destroyed and remounted the scene.
+// itself (hosts/android/AndroidManifest.xml), the launcher installs the
+// `preferences` service, whose binding (`bindPreferences`, which `mountApp`
+// runs for every app) sets `useTextScale` from `Configuration.fontScale` at
+// start and on every change, and the locale service tells its subscribers.
+// Before, no host set the text scale, and either change destroyed and
+// remounted the scene.
 //
-// Every reader of configuration changes (text scale, locale, colour scheme)
-// shares one `ComponentCallbacks` registration, made while one listens.
+// Every reader of configuration changes (preferences, locale, colour
+// scheme) shares one `ComponentCallbacks` registration, made while one
+// listens.
 import { afterEach, expect, it, vi } from 'vitest';
 import { runAndroid } from '../../hosts/android/index.mjs';
 import { runAndroidTV } from '../../hosts/android-tv/index.mjs';
@@ -17,6 +20,7 @@ import type {
   AndroidFeatures,
 } from '../../hosts/nativescript/providers/android/manifest.js';
 import { setTextScale, useTextScale } from '../../src/sdk/i18n.js';
+import { bindPreferences } from '../../src/sdk/preferences.js';
 import { resetServices } from '../../src/sdk/services.js';
 
 /** The application's configuration, and the callbacks registered for it. */
@@ -42,6 +46,21 @@ const device = vi.hoisted(() => {
   const app = {
     context: {
       getResources: () => ({ getConfiguration: read }),
+      // What the preferences provider also reads and observes: standard
+      // contrast, animations on.
+      getContentResolver: () => ({
+        registerContentObserver() {},
+        unregisterContentObserver() {},
+      }),
+      getSystemService: () => ({
+        getContrast: () => 0,
+        addContrastChangeListener() {},
+        removeContrastChangeListener() {},
+        isHighContrastTextEnabled: () => false,
+        addHighContrastTextStateChangeListener() {},
+        removeHighContrastTextStateChangeListener() {},
+      }),
+      getMainExecutor: () => ({}),
       registerComponentCallbacks: (callbacks: never) =>
         registered.add(callbacks),
       unregisterComponentCallbacks: (callbacks: never) => {
@@ -139,8 +158,38 @@ function stubAndroid() {
       res: {
         Configuration: { UI_MODE_NIGHT_MASK: 0x30, UI_MODE_NIGHT_YES: 0x20 },
       },
+      Context: { UI_MODE_SERVICE: 'uimode', ACCESSIBILITY_SERVICE: 'a11y' },
     },
-    os: { Build: { VERSION: { SDK_INT: 36 } } },
+    os: {
+      Build: { VERSION: { SDK_INT: 36 } },
+      Handler: class {},
+      Looper: { getMainLooper: () => ({}) },
+    },
+    provider: {
+      Settings: {
+        Global: {
+          ANIMATOR_DURATION_SCALE: 'animator_duration_scale',
+          getFloat: () => 1,
+          getUriFor: () => ({}),
+        },
+        Secure: { getInt: () => 0, getUriFor: () => ({}) },
+      },
+    },
+    view: {
+      accessibility: {
+        AccessibilityManager: { HighContrastTextStateChangeListener: class {} },
+      },
+    },
+    database: { ContentObserver: { extend: () => class {} } },
+    app: {
+      UiModeManager: {
+        ContrastChangeListener: class {
+          constructor(implementation: object) {
+            Object.assign(this, implementation);
+          }
+        },
+      },
+    },
   });
 }
 
@@ -168,6 +217,8 @@ for (const [target, run] of [
     // Configuration.fontScale is a Java float: 1.3f reads as this double.
     device.configuration.fontScale = Math.fround(1.3);
     const stop = run(loadApp, { services: { features } });
+    // What mountApp does as it mounts the app.
+    const unbind = bindPreferences();
     expect(useTextScale()).toBe(1.3);
     expect(device.registered.size).toBe(1);
 
@@ -176,6 +227,7 @@ for (const [target, run] of [
     device.change({ fontScale: 1.5 });
     expect(useTextScale()).toBe(1.5);
 
+    unbind();
     stop();
     expect(device.registered.size).toBe(0);
     device.change({ fontScale: 2 });
@@ -204,10 +256,11 @@ it('the locale service tells its subscribers of a new language or direction', ()
   expect(device.registered.size).toBe(0);
 });
 
-it('text scale, locale and colour scheme share one registration while one listens', () => {
+it('preferences, locale and colour scheme share one registration while one listens', () => {
   stubAndroid();
   const app = device.app as unknown as AndroidApp;
   const stopApp = runAndroid(loadApp, { services: { features } });
+  const unbind = bindPreferences();
   const heardLocale = vi.fn();
   const heardScheme = vi.fn();
   const stopLocale = locale(app).subscribe!(heardLocale);
@@ -219,6 +272,7 @@ it('text scale, locale and colour scheme share one registration while one listen
   expect(heardLocale).toHaveBeenCalledTimes(1);
   expect(useTextScale()).toBe(1.15);
 
+  unbind();
   stopApp();
   stopLocale();
   expect(device.registered.size).toBe(1);

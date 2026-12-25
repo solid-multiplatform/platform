@@ -9,7 +9,7 @@ import * as v from 'vitest';
 import * as lng from '@solid-multiplatform/platform';
 import { withoutTransitions } from '@solid-multiplatform/platform';
 import { renderer } from './setup.js';
-import { updateViewport, viewport } from '../src/sdk/viewport.js';
+import { setSystemReducedMotion } from './fake-preferences.js';
 import {
   motion,
   resetMotion,
@@ -24,7 +24,7 @@ type Policy = 'full' | 'reduced' | 'off';
 
 function setPolicy(policy: Policy) {
   lng.Config.animationsEnabled = policy !== 'off';
-  updateViewport({ ...viewport(), reducedMotion: policy === 'reduced' });
+  setSystemReducedMotion(policy === 'reduced');
 }
 
 let animateProp: v.MockInstance<lng.DOMNode['animateProp']>;

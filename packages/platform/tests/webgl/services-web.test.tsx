@@ -5,8 +5,8 @@
  * with no renderer: no scene is needed), so each service is the provider the
  * web target really installs. The browser is driven from outside the page
  * through the commands of ./service-commands.ts: offline and online, the
- * system colour scheme, a granted permission, a routed request; the keyboard
- * through Vitest's `userEvent`.
+ * system colour scheme, reduced motion and contrast, a granted permission, a
+ * routed request; the keyboard through Vitest's `userEvent`.
  *
  * Each probe throws when the service misbehaves. It runs twice: on the web
  * host's provider, where it must pass, and on a broken twin, a provider of the
@@ -20,11 +20,14 @@
  * from outside), sensors (DevTools' sensor overrides do not reach the test
  * frame's `devicemotion`), haptics and keepAwake (nothing in the page can
  * observe a motor or a screen lock; keepAwake's provider is tested against a
- * fake API in tests/web-keep-awake.test.ts), and the services that need a
- * person: share, openExternal, orientation, notifications, media and files.
+ * fake API in tests/web-keep-awake.test.ts), speech (nothing in the page
+ * hears what the synthesizer says; the announcer drives its provider over a
+ * fake Web Speech API in tests/announcer-speech-errors.spec.ts), and the
+ * services that need a person: share, openExternal, orientation,
+ * notifications, media and files.
  *
  * Every probe below runs with its twin in Chromium:
- * feature-matrix verifies on web: settings, connectivity, colorScheme, keyEvents, systemBars, links, request, clipboard, memory, battery, deviceInfo, locale, mediaCapabilities
+ * feature-matrix verifies on web: settings, connectivity, colorScheme, preferences, keyEvents, systemBars, links, request, clipboard, memory, battery, deviceInfo, locale, mediaCapabilities
  */
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { commands, server, userEvent } from 'vitest/browser';
@@ -36,7 +39,11 @@ import {
   deviceInfo,
   deviceMemory,
 } from '../../src/sdk/device.js';
-import { createI18n } from '../../src/sdk/i18n.js';
+import { createI18n, useHighContrast } from '../../src/sdk/i18n.js';
+import {
+  bindPreferences,
+  wantsReducedMotion,
+} from '../../src/sdk/preferences.js';
 import {
   installServices,
   loadService,
@@ -153,6 +160,43 @@ const probes: { [K in ServiceName]?: Probe<K> } = {
       } finally {
         stop();
         await commands.emulateMedia({ colorScheme: null });
+      }
+    },
+  },
+
+  preferences: {
+    skip: notWebKit("Playwright's reduced-motion emulation"),
+    // Reads the setting, and does not tell of a change.
+    twin: {
+      get: () => ({
+        reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      }),
+      subscribe: () => () => {},
+    },
+    async run(port) {
+      // Through the binding every app gets from `mountApp`: the framework's
+      // own signals follow the system while the page runs.
+      await commands.emulateMedia({ reducedMotion: 'no-preference' });
+      const unbind = bindPreferences();
+      try {
+        expect(port.get().reducedMotion).toBe(false);
+        expect(wantsReducedMotion()).toBe(false);
+        await commands.emulateMedia({ reducedMotion: 'reduce' });
+        await until(() => wantsReducedMotion(), 'reduced motion on');
+        expect(port.get().reducedMotion).toBe(true);
+        await commands.emulateMedia({ reducedMotion: 'no-preference' });
+        await until(() => !wantsReducedMotion(), 'reduced motion off');
+        // A browser does not tell a page the system's text size.
+        expect(port.get().textScale).toBeUndefined();
+        if (engine === 'chromium') {
+          await commands.emulateMedia({ contrast: 'more' });
+          await until(() => useHighContrast(), 'more contrast');
+          await commands.emulateMedia({ contrast: 'no-preference' });
+          await until(() => !useHighContrast(), 'standard contrast');
+        }
+      } finally {
+        unbind();
+        await commands.emulateMedia({ reducedMotion: null, contrast: null });
       }
     },
   },

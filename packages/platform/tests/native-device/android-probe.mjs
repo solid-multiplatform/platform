@@ -40,6 +40,7 @@
 // feature-matrix verifies on android: systemBars, notifications, fullscreen, maps
 // feature-matrix verifies on android: contacts, calendar
 // feature-matrix verifies on android, android-tv: request, softKeyboard
+// feature-matrix verifies on android, android-tv: preferences, speech
 // feature-matrix verifies on android: systemGestures
 import { execFileSync, spawnSync } from 'node:child_process';
 import {

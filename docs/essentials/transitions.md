@@ -364,9 +364,12 @@ the user's own input keeps going:
 - Runs with `role: 'gesture'` (a fling's momentum, a rubber band's return, a
   sheet settling after a drag) run as they would.
 
-You do not check the preference yourself. `viewport().reducedMotion` tells you
-what it is, for a design that should change, not only stop. Give a run the
-role it has:
+The setting comes from the host's `preferences` service and follows the
+device while the app runs ([Accessibility settings and
+speech](/services.md#accessibility-settings-and-speech)). You do not check
+it yourself. `wantsReducedMotion()` from
+`@solid-multiplatform/platform/preferences` tells you what it is, for a design
+that should change, not only stop. Give a run the role it has:
 
 ```ts
 // The scroll position follows a button press: it should not jump.

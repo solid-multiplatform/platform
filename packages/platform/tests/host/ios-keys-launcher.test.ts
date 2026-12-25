@@ -57,9 +57,6 @@ vi.mock('../../hosts/nativescript/touch.mjs', () => ({
 vi.mock('../../hosts/apple/platform.ts', () => ({
   bindAppleCanvas: () => () => {},
 }));
-vi.mock('../../hosts/nativescript/providers/apple/accessibility.ts', () => ({
-  bindAppleTextPreferences: () => () => {},
-}));
 vi.mock('../../hosts/ios/system-bars.mjs', () => ({
   createPhoneRoot: () => ({}),
   phoneSystemBars: () => ({ apply: () => () => {} }),

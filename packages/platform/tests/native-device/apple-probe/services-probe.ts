@@ -18,6 +18,7 @@ import {
   useHighContrast,
   useTextScale,
 } from '@solid-multiplatform/platform/i18n';
+import { bindPreferences } from '@solid-multiplatform/platform/preferences';
 import { createShortcuts } from '@solid-multiplatform/platform/shortcuts';
 import type { EditorHost } from '@solid-multiplatform/platform/editor';
 import { dismissKeyboard } from '@solid-multiplatform/platform/keyboard';
@@ -90,6 +91,9 @@ export async function runServicesProbe(
   form: 'phone' | 'tv',
   host: ServicesProbeHost,
 ): Promise<void> {
+  // The probe is mounted without `mountApp`, which binds the user's text
+  // size and contrast for an app: it binds them itself.
+  bindPreferences();
   const results: Record<string, unknown> = {};
   const file =
     NSSearchPathForDirectoriesInDomains(

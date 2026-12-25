@@ -1,5 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import speak from '../src/primitives/announcer/speech.ts';
+import { speech } from '../src/hosts/web-services/device.sync.ts';
+import { installServices } from '../src/sdk/registry.ts';
 
 // These tests cover the two production crash classes reported from real TV
 // hardware:
@@ -13,6 +15,10 @@ import speak from '../src/primitives/announcer/speech.ts';
 //     failures ("synthesis-failed", "not-allowed", or no code at all). These
 //     must not escape as unhandled rejections, because callers hold
 //     `SeriesResult.series` without awaiting it.
+//
+// The announcer speaks through the host's `speech` service; the browser's is
+// the web host's provider (src/hosts/web-services/device.sync.ts), which the
+// engine cases install over a fake Web Speech API.
 
 const ARIA_PARENT_ID = 'aria-parent';
 
@@ -62,9 +68,12 @@ function installSpeechEngine(
   (globalThis as unknown as Record<string, unknown>).SpeechSynthesisUtterance =
     FakeUtterance;
   (window as unknown as Record<string, unknown>).speechSynthesis = synth;
+  removeSpeech = installServices({ speech });
 
   return spoken;
 }
+
+let removeSpeech: (() => void) | undefined;
 
 function failWith(code: string | undefined) {
   return (utterance: FakeUtterance) => {
@@ -73,6 +82,8 @@ function failWith(code: string | undefined) {
 }
 
 afterEach(() => {
+  removeSpeech?.();
+  removeSpeech = undefined;
   // vitest runs with `isolate: false`, so a leaked global would follow us into
   // every other spec file. Put the environment back to a bare webOS-like one.
   delete (globalThis as unknown as Record<string, unknown>)
@@ -113,8 +124,8 @@ describe('Announcer on a platform without the Web Speech API', () => {
   it('cancels the previous series without throwing into app code', async () => {
     const first = speak(['One'], false);
 
-    // The default export cancels the in-flight series synchronously, which hits
-    // `synth.cancel()` on a `window.speechSynthesis` that does not exist.
+    // The default export cancels the in-flight series synchronously: with no
+    // speech service there is nothing to cancel.
     expect(() => speak(['Two'], false)).not.toThrow();
 
     await expect(first.series).resolves.toBeUndefined();

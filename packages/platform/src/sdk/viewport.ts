@@ -1,4 +1,3 @@
-import { setMotionPreference } from '../core/motionPreference.js';
 import {
   batch,
   createComputed,
@@ -106,6 +105,11 @@ export interface Viewport {
   /** Equal to `keyboard().height` and `insets.ime.bottom`. */
   keyboardInset: number;
   insets: ViewportInsets;
+  /**
+   * @deprecated What the host published as `ViewportInput.reducedMotion`.
+   * Read `wantsReducedMotion()` (`/preferences`), which the host's
+   * `preferences` service sets and the framework's animations follow.
+   */
   reducedMotion: boolean;
 }
 
@@ -122,7 +126,12 @@ export interface ViewportInput {
   height: number;
   /** Device pixels per scene unit. */
   scale: number;
-  reducedMotion: boolean;
+  /**
+   * @deprecated Only `viewport().reducedMotion` repeats it; nothing animates
+   * by it. The user's setting reaches the framework through the host's
+   * `preferences` service (`bindPreferences`).
+   */
+  reducedMotion?: boolean;
   /**
    * The safe area the host measured as one value (iOS `safeAreaInsets`, the
    * web's `env(safe-area-inset-*)`). The kinds widen it per edge.
@@ -210,9 +219,9 @@ export { windowSize };
 export { keyboard };
 
 /**
- * The window as one value: size, every inset and reduced motion. A reader
- * runs again when any of them changes; read `windowSize()`, `insets()` or
- * `keyboard()` for one part.
+ * The window as one value: size, every inset and the deprecated
+ * `reducedMotion`. A reader runs again when any of them changes; read
+ * `windowSize()`, `insets()` or `keyboard()` for one part.
  */
 export { viewport };
 
@@ -277,7 +286,7 @@ function readInput(next: ViewportInput): HostInput {
     width: next.width,
     height: next.height,
     scale: next.scale,
-    reducedMotion: next.reducedMotion,
+    reducedMotion: next.reducedMotion === true,
     fixedScene: next.fixedScene === true,
     safeArea: copy(next.safeArea),
     kinds,
@@ -401,7 +410,6 @@ export function updateViewport(
   )
     return;
   hostInput = input;
-  setMotionPreference(input.reducedMotion);
   applyViewport(input, scene);
 }
 

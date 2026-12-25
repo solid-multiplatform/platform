@@ -25,6 +25,7 @@ import { createSignal, onCleanup, Show } from 'solid-js';
 import { activeElement, type ElementNode } from '@solid-multiplatform/platform';
 import { createScreenHistory, List } from '@solid-multiplatform/platform/app';
 import { startApp, type HostContext } from '@solid-multiplatform/platform/host';
+import { wantsReducedMotion } from '@solid-multiplatform/platform/preferences';
 import { viewport } from '@solid-multiplatform/platform/viewport';
 import {
   desktopHost,
@@ -98,12 +99,15 @@ function Screens() {
   );
 }
 
-/** The motion preference the app read as it was mounted. */
+/**
+ * The motion preference the app read as it was mounted: the host's
+ * `preferences` service, bound by `startApp`.
+ */
 let mountedMotion: boolean | undefined;
 
 function App(host: HostContext<DesktopSurface>) {
   context = host;
-  mountedMotion = viewport().reducedMotion;
+  mountedMotion = wantsReducedMotion();
   onCleanup(() => console.log('DISPOSED'));
   if (mode === 'back') return <Screens />;
   return (
@@ -304,12 +308,11 @@ async function motion(): Promise<void> {
   // What the app's first frame had, then a change only when the system
   // answered after the app had started.
   const seen: boolean[] = [mountedMotion!];
-  const change = (): boolean =>
-    viewport().reducedMotion !== seen[seen.length - 1];
+  const change = (): boolean => wantsReducedMotion() !== seen[seen.length - 1];
   if (await until(change, options.includes('late') ? 3000 : 500)) {
-    seen.push(viewport().reducedMotion);
+    seen.push(wantsReducedMotion());
   }
-  if (viewport().reducedMotion) {
+  if (wantsReducedMotion()) {
     // With the preference on, an animation lands at once and runs no frame.
     const controller = button!.animate({ y: 300 }, { duration: 1000 });
     controller.start();
@@ -322,7 +325,7 @@ async function motion(): Promise<void> {
     await sleep(500);
     __solid.test!.window('focus');
     await until(change, 2000);
-    seen.push(viewport().reducedMotion);
+    seen.push(wantsReducedMotion());
   }
   result.reducedMotion = seen;
   // A slow portal still has the question the window's focus asked to
