@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, test } from 'vitest';
 import { springPhysics } from '../../renderer/common/spring.js';
 import { SceneGraphRenderer } from '@solid-multiplatform/renderer/roku';
-import { createRokuMotionHost } from '../hosts/roku/native-motion.js';
 import { createElement } from './webgl/scenegraph-sdk/nodes.js';
 import {
   MOTION_FAMILIES,
@@ -145,7 +144,6 @@ describe('the tv family runs on the Roku compositor', () => {
       const renderer = new SceneGraphRenderer(
         { flushBudgetMs: Infinity },
         createElement('group'),
-        createRokuMotionHost(),
       );
       const node = renderer.createNode({
         w: 10,
@@ -174,12 +172,10 @@ describe('the tv family runs on the Roku compositor', () => {
 
   test('the props tv tokens move are ones the Roku host runs natively', () => {
     // fade and reducedFade move alpha; scroll moves x and y. The Roku
-    // renderer reports what its render thread runs for the host the anchor
-    // builds.
+    // renderer reports what its render thread runs.
     const renderer = new SceneGraphRenderer(
       { flushBudgetMs: Infinity },
       createElement('group'),
-      createRokuMotionHost(),
     );
     const props = renderer.capabilities.compositorProps;
     renderer.destroy();
@@ -192,7 +188,6 @@ describe('the tv family runs on the Roku compositor', () => {
     const renderer = new SceneGraphRenderer(
       { flushBudgetMs: Infinity },
       createElement('group'),
-      createRokuMotionHost(),
     );
     const node = renderer.createNode({
       x: 0,

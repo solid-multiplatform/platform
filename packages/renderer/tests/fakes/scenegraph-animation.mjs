@@ -12,12 +12,17 @@
 //   has been applied to the run's fraction;
 // - `duration` and `delay` in seconds, `repeat`;
 // - `control` = start, pause, resume, stop; `state` = running, paused, stopped;
+// - a run writes its fields from the first frame after its start on, not in the
+//   pass that starts it: until the render clock moves, a field holds what it had;
 // - `control = "stop"` puts each interpolated field back to `keyValue[0]`;
 // - `fieldToInterp` = "<id>.<field>", resolved by id from the Animation's place
 //   in the tree (its parent, then each ancestor and what is under it);
 // - the firmware quirk (on unless `quirk` is false): an Animation started again
 //   in the same render-thread pass that stopped it never changes its `state`,
-//   so it never reports `stopped` at its end.
+//   so it never reports `stopped` at its end;
+// - an Animation stopped before its first frame says `stopped` and notifies no
+//   observer. The firmware was not checked: this is the case a component must
+//   survive.
 
 const pow = Math.pow;
 const inOut = (t, p) => (t < 0.5 ? pow(2 * t, p) / 2 : 1 - pow(-2 * t + 2, p) / 2);
@@ -206,11 +211,13 @@ export function createAnimations(thread) {
       anim.stoppedInPass = thread.passId();
       if (!anim.run) return;
       disarm(anim);
+      const { startAt } = anim.run;
       anim.run = null;
       live.delete(anim);
       // Stopping puts the field back to the first key value.
       write(anim, 0);
-      thread.assign(anim, 'state', 'stopped');
+      if (now > startAt) thread.assign(anim, 'state', 'stopped');
+      else anim.fields.state = 'stopped';
     }
   }
 
@@ -224,7 +231,7 @@ export function createAnimations(thread) {
     },
     /** The frame: every running Animation writes its fields as of `now`. */
     catchUp(now) {
-      for (const anim of live) if (anim.run && anim.run.pausedAt === undefined) sample(anim, now);
+      for (const anim of live) if (anim.run && anim.run.pausedAt === undefined && now > anim.run.startAt) sample(anim, now);
     },
     /** How many Animations are running or paused. */
     get live() {

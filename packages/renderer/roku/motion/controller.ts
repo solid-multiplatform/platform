@@ -10,7 +10,7 @@
 import { Events } from '../events.js';
 import { restDelta } from '../../common/spring.js';
 import type { RokuNode } from '../node.js';
-import type { FlightRun } from './flight.js';
+import { LOST_REPORT_MARGIN_MS, type FlightRun } from './flight.js';
 import type { Leg, MotionKey, MotionSystem } from './channel.js';
 import { basesAt, totalMs, type Motion } from './curve.js';
 
@@ -193,6 +193,11 @@ export class RokuMotionController extends Events implements FlightRun {
     this.enterFlight();
   }
 
+  /** The flush sent its leg again (it goes on in a new op): its end may now come another way. */
+  fly(): void {
+    this.enterFlight();
+  }
+
   /** The leg's end was reported. */
   legLanded(leg: Leg): void {
     this.system.land(leg);
@@ -204,14 +209,18 @@ export class RokuMotionController extends Events implements FlightRun {
     if (!this.over && leg === this.leg) this.end('stop');
   }
 
-  /** The end report never came: the run ends where its timeline does, and the device is snapped there. */
+  /**
+   * Its end time passed. A leg that ends before the other of its op ends here,
+   * where the device holds it; a leg whose op reports and whose report never
+   * came ends where its timeline does, and the device is set there.
+   */
   expire(): void {
     if (this.over || this.state !== 'running') return;
     this.inFlight = false;
     const leg = this.leg;
     if (leg !== undefined && this.isAttached(leg)) {
-      console.warn('ROKU_MOTION_LOST ' + leg.key);
-      this.system.land(leg, true);
+      if (leg.reports) console.warn('ROKU_MOTION_LOST ' + leg.key);
+      this.system.land(leg, leg.reports);
     }
     this.end('finish');
   }
@@ -234,12 +243,12 @@ export class RokuMotionController extends Events implements FlightRun {
     if (on) {
       if (this.t0 !== undefined) this.heldAt = now;
       this.leaveFlight();
-      this.queue('pause');
+      this.changed();
     } else {
       if (this.t0 !== undefined && this.heldAt !== undefined) this.t0 += now - this.heldAt;
       this.heldAt = undefined;
       if (this.t0 !== undefined) this.enterFlight();
-      this.queue('resume');
+      this.changed();
     }
   }
 
@@ -284,24 +293,21 @@ export class RokuMotionController extends Events implements FlightRun {
     return this.end('finish');
   }
 
-  private queue(action: 'pause' | 'resume'): void {
-    const motion = this.node.motion;
-    const leg = this.leg;
-    if (motion === null || leg === undefined || this.node.destroyed) return;
-    const c = motion[leg.key];
-    // A start that has not gone out stays queued: it goes when the run plays.
-    if (c.leg === leg) this.system.queue(this.node, c, { action });
+  /** It paused or goes on: its field is composed again in the next flush. */
+  private changed(): void {
+    if (this.leg !== undefined) this.system.changed(this.leg);
   }
 
   private isAttached(leg: Leg): boolean {
     return this.node.motion?.[leg.key].leg === leg;
   }
 
+  /** In flight until its end, and while its op's report may still come, the margin after it. */
   private enterFlight(): void {
     const leg = this.leg;
     if (this.t0 === undefined || this.state !== 'running' || this.suspended || leg === undefined) return;
     this.inFlight = true;
-    this.system.flight.add(this, this.system.deadline(this.t0, totalMs(leg.timing)));
+    this.system.flight.add(this, this.t0 + totalMs(leg.timing) + (leg.reports ? LOST_REPORT_MARGIN_MS : 0));
   }
 
   private leaveFlight(): void {

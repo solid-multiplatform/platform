@@ -175,8 +175,14 @@ export abstract class Platform {
    * The options the renderer passes are `premultiplyAlpha`,
    * `colorSpaceConversion: 'none'` and `imageOrientation: 'none'`; it never
    * sends `'from-image'`, an enum value old TV Chromium rejects with a
-   * TypeError. A host decoder that is not createImageBitmap (ImageIO,
-   * BitmapFactory, a native decoder) is implemented here.
+   * TypeError. To decode at the size an image is drawn at, it adds
+   * `resizeWidth`, `resizeHeight` and `resizeQuality: 'medium'` (with the
+   * crop form too: the crop is resized), and resizes a decoded ImageBitmap
+   * the same way, once a startup probe found them honoured (a 2 x 2 PNG
+   * asked for at 1 x 1 comes back 1 px wide); a host that cannot resize
+   * may throw on them, and its images then decode at their source size. A
+   * host decoder that is not createImageBitmap (ImageIO, BitmapFactory, a
+   * native decoder) is implemented here.
    */
   abstract createImageBitmap(
     source: ImageBitmapSource,
