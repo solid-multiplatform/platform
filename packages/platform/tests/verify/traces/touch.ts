@@ -5,7 +5,9 @@
 // touch-action, pointer capture, `pointercancel` and the coalescing of moves
 // into one `pointermove` per frame (`getCoalescedEvents`) are the browser's,
 // not a test's synthetic `PointerEvent`. Arrival is the browser's too: a
-// sample can reach the page later than its time, as a busy device's do.
+// sample can reach the page later than its time, as a busy device's do. The
+// page must be cross-origin isolated, or its event times are too coarse
+// (vitest.webgl.config.ts, ISOLATED).
 //
 // The session is the page's (`cdp()` from vitest/browser: Playwright's
 // Chromium only). The test runs in vitest's tester iframe, scaled into the
@@ -46,46 +48,8 @@ export interface Delivered {
 export interface Played {
   /** The page-clock time of the script's t = 0. */
   start: number;
-  /** The time each sample was stamped with, on the script's clock (`EVENT_TIME_GRID`). */
-  times: number[];
   /** How late each sample was sent after its time, in ms (the transport's lateness, not the browser's). */
   lateness: number[];
-}
-
-/**
- * The resolution of event times in a page that is not cross-origin
- * isolated: Blink clamps `timeStamp` to 100 µs (TimeClamper's coarse
- * resolution). A 120 Hz script's 8.333 ms steps would read 8.3 and 8.4 ms
- * and its constant velocity as up to 1% faster or slower from one sample to
- * the next, which a touch's release velocity carries to where a fling ends.
- * So `play` stamps each sample at its time rounded to this grid, at the
- * finger's position at that time on the script's path: the same finger,
- * sampled where the browser can say when.
- */
-export const EVENT_TIME_GRID = 0.1;
-
-const onGrid = (t: number) => Math.round(t / EVENT_TIME_GRID) * EVENT_TIME_GRID;
-
-/**
- * `sample` moved to time `t` along the script's path: between it and its
- * neighbour on the side `t` lies, within the same touch. A down or a
- * release keeps its place (the finger lands or lifts there).
- */
-function alongPath(
-  samples: readonly ScriptSample[],
-  i: number,
-  t: number,
-): ScriptSample {
-  const x = samples[i]!;
-  if (x.phase !== 'move' || t === x.t) return { ...x, t };
-  const j = t > x.t ? i + 1 : i - 1;
-  const y = samples[j];
-  if (y === undefined || y.t === x.t) return { ...x, t };
-  const k = (t - x.t) / (y.t - x.t);
-  const moved: ScriptSample = { ...x, t, pos: x.pos + (y.pos - x.pos) * k };
-  if (x.cross !== undefined && y.cross !== undefined)
-    moved.cross = x.cross + (y.cross - x.cross) * k;
-  return moved;
 }
 
 export interface TouchSession {
@@ -93,9 +57,8 @@ export interface TouchSession {
   toPage(point: ClientPoint): ClientPoint;
   /**
    * Plays `script`: each sample is sent at `start + t` (paced with timers,
-   * never early) and stamped with that time, `t` on the browser's
-   * `EVENT_TIME_GRID`. `at` places a sample in client coordinates. Resolves
-   * once every event was dispatched.
+   * never early) and stamped with that time. `at` places a sample in client
+   * coordinates. Resolves once every event was dispatched.
    */
   play(
     script: GestureScript,
@@ -131,6 +94,10 @@ const POINTER_TYPES = {
  */
 export async function openTouch(): Promise<TouchSession> {
   if (TOUCH_UNSUPPORTED !== undefined) throw new Error(TOUCH_UNSUPPORTED);
+  if (!window.crossOriginIsolated)
+    throw new Error(
+      'touch traces need a cross-origin isolated page: any other rounds event times to 0.1 ms at random, so the page sees a finger of another speed than the script. vitest.webgl.config.ts sets the headers (ISOLATED)',
+    );
   const session = cdp();
   // A touch screen for the page and its frames: touch events are enabled
   // and `navigator.maxTouchPoints` reports one. The first command also
@@ -156,17 +123,10 @@ export async function openTouch(): Promise<TouchSession> {
   return {
     toPage,
     async play(script, at, o = {}) {
-      const start = onGrid(performance.now() + (o.lead ?? 40));
-      const times: number[] = [];
+      const start = performance.now() + (o.lead ?? 40);
       const lateness: number[] = [];
       const sends: Promise<unknown>[] = [];
-      for (let i = 0; i < script.samples.length; i++) {
-        const sample = alongPath(
-          script.samples,
-          i,
-          onGrid(script.samples[i]!.t),
-        );
-        times.push(sample.t);
+      for (const sample of script.samples) {
         const due = start + sample.t;
         const wait = due - performance.now();
         if (wait > 0.5) await sleep(wait);
@@ -190,7 +150,7 @@ export async function openTouch(): Promise<TouchSession> {
         );
       }
       await Promise.all(sends);
-      return { start, times, lateness };
+      return { start, lateness };
     },
     async close() {
       await session.send('Emulation.setTouchEmulationEnabled', {
@@ -254,12 +214,12 @@ export function arrivalsOf(
   recording: Pick<WorldRecording, 'frameTime'>,
 ): (number | undefined)[] {
   let from = 0;
-  return script.samples.map((sample, index) => {
-    const due = played.start + (played.times[index] ?? sample.t);
+  return script.samples.map((sample) => {
+    const due = played.start + sample.t;
     const type = POINTER_TYPES[sample.phase];
     for (let i = from; i < log.length; i++) {
       const d = log[i]!;
-      // Samples are milliseconds apart; the stamp is within a grid step.
+      // Samples are milliseconds apart; a stamp is within microseconds.
       if (d.type !== type || Math.abs(d.time - due) > 1) continue;
       from = i + 1;
       const frame = recording.frameTime(d.tick);

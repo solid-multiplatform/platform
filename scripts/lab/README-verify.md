@@ -525,29 +525,32 @@ cd packages/platform
 npx vitest run --config=vitest.webgl.config.ts --project=chromium tests/webgl/verify/touch-traces.test.tsx
 ```
 
-`touch-traces.test.tsx` mounts a touch `Column` on the WebGL renderer with
-the web host, plays a script as real touch input and records where a row is
-drawn on every frame (`recordWorld`). `traces/touch.ts` turns on Chromium's
-touch emulation (`Emulation.setTouchEmulationEnabled`) and sends
+`touch-traces.test.tsx` mounts a touch `Column` on the WebGL renderer with the
+web host, plays a script as real touch input and records where a row is drawn
+on every frame (`recordWorld`). `traces/touch.ts` turns on Chromium's touch
+emulation (`Emulation.setTouchEmulationEnabled`) and sends
 `Input.dispatchTouchEvent` over the page's DevTools session (`cdp()` from
 `vitest/browser`), each event at its script time and stamped with it, scene
-coordinates mapped through the canvas and the tester iframe. Blink clamps
-event times to 0.1 ms, so each sample plays at its time on that grid, at the
-finger's place then. The page's pointer events (coalesced moves included)
-are logged with the frame they reached, and the model gets those arrivals
-(`meta.arrivals`) and the scene's touch slop (`meta.slop`): it answers the
-input the browser delivered, when it delivered it. Each script also runs a
-reported comparison (`followFromDown`) that starts the drag where the finger
-went down, which judges UIKit's undecoded pan hysteresis.
+coordinates mapped through the canvas and the tester iframe. Chromium's test
+pages are cross-origin isolated (`ISOLATED` in `vitest.webgl.config.ts`) for
+their 5 µs clock: any other page rounds event times to 0.1 ms at random, and
+the flick would then end up to 4 units away from one run to the next
+(`openTouch` refuses such a page). The page's pointer events (coalesced moves
+included) are logged with the frame they reached, and the model gets those
+arrivals (`meta.arrivals`) and the scene's touch slop (`meta.slop`): it
+answers the input the browser delivered, when it delivered it. Each script
+also runs a reported comparison (`followFromDown`) that starts the drag where
+the finger went down, which judges UIKit's undecoded pan hysteresis.
 
-The scripts: a short flick, a flick held still before lifting, a pull past
-the edge released and one cancelled, a tap during momentum (it stops the
-content and clicks nothing) and a press held 300 ms (no pressed state before
-150 ms). Tolerances are harness B's. A gated failure is a `traces` key,
+The scripts: a short flick, a flick held still before lifting, a pull past the
+edge released and one cancelled, a tap during momentum (it stops the content
+and clicks nothing) and a press held 300 ms (no pressed state before 150 ms:
+the wait is documented, its length is the framework's choice until a trace
+gives UIKit's). Tolerances are harness B's. A gated failure is a `traces` key,
 `<script>@cdp:uikit-scroll:offset`, owned by scroll; the tap is
-`catch-150@cdp:tap:click` and the press `press-delay@cdp:pressed:<early|never>`.
-Firefox and WebKit skip with the reason: Playwright gives them no DevTools
-session.
+`catch-150@cdp:tap:click` and the press
+`press-delay@cdp:pressed:<early|never>`. Firefox and WebKit skip with the
+reason: Playwright gives them no DevTools session.
 
 ### Record a device trace
 

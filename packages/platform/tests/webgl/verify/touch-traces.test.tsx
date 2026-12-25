@@ -41,7 +41,6 @@ import {
 import { toleranceFor } from '../../verify/traces/tolerances.mjs';
 import {
   arrivalsOf,
-  EVENT_TIME_GRID,
   openTouch,
   TOUCH_UNSUPPORTED,
   watchDelivery,
@@ -188,9 +187,6 @@ interface ScriptRun {
   trace: Trace;
   /** The page received every sample, as touch, at its time. */
   delivered: { type: string; pointerType: string; time: number }[];
-  start: number;
-  /** The time each sample was sent stamped with (script clock). */
-  stamped: number[];
 }
 
 const round = (x: number) => Math.round(x * 1000) / 1000;
@@ -244,8 +240,6 @@ async function playScript(scene: Scene, s: GestureScript): Promise<ScriptRun> {
         pointerType: d.pointerType,
         time: d.time - played.start,
       })),
-      start: played.start,
-      stamped: played.times,
     };
   } finally {
     watch.stop();
@@ -304,16 +298,13 @@ touchTest(
       const times = run.delivered.map((d) => d.time);
       expect(times).toEqual([...times].sort((a, b) => a - b));
       expect(times.length).toBe(s.samples.length);
-      // Stamped as sent: the script's time on the browser's 100 µs grid.
+      // Stamped with the script's time: the page's 5 µs clock, and the
+      // rounding of the start and of the protocol's epoch seconds.
       s.samples.forEach((x, i) => {
-        expect(Math.abs(run.stamped[i]! - x.t)).toBeLessThanOrEqual(
-          EVENT_TIME_GRID / 2 + 1e-6,
-        );
-        // The browser's conversion of the stamp may land a grid step off.
         expect(
-          Math.abs(times[i]! - run.stamped[i]!),
-          `sample ${i} sent at ${run.stamped[i]} ms arrived stamped ${times[i]}`,
-        ).toBeLessThanOrEqual(EVENT_TIME_GRID + 0.01);
+          Math.abs(times[i]! - x.t),
+          `sample ${i} of ${x.t} ms arrived stamped ${times[i]}`,
+        ).toBeLessThanOrEqual(0.02);
       });
       expect(run.trace.samples.length).toBeGreaterThan(30);
       await expectBurnDown(

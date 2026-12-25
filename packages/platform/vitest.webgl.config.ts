@@ -28,9 +28,20 @@ function launch(name: 'chromium' | 'firefox' | 'webkit') {
   return {};
 }
 
+// Chromium's pages are cross-origin isolated, which makes their clock 5 µs.
+// Any other page's event times are rounded to 0.1 ms at random (Blink's
+// TimeClamper), up to 0.7% of a finger's speed at 120 Hz: real touches
+// (tests/verify/traces/touch.ts) would fling a different distance every run.
+// `credentialless` still loads cross-origin images.
+const ISOLATED = {
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Embedder-Policy': 'credentialless',
+};
+
 function engine(name: 'chromium' | 'firefox' | 'webkit') {
   return {
     extends: true as const,
+    server: { headers: name === 'chromium' ? ISOLATED : {} },
     test: {
       name,
       browser: {
