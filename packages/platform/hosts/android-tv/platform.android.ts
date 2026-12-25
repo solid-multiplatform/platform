@@ -6,7 +6,7 @@ import { setDefaultPlatform } from '@solid-multiplatform/renderer/platform';
 import type { RendererMainSettings } from '@solid-multiplatform/renderer';
 import { createNativeContext } from './gl-context.mjs';
 import { httpArrayBuffer } from './http-buffer.android';
-import { bindDisplayRefreshRate } from './refresh-rate.mjs';
+import { bindFrameRateVote } from './refresh-rate.mjs';
 import {
   createPresentation,
   offscreenCanvas,
@@ -211,17 +211,60 @@ export class AndroidPlatform extends TvPlatform {
   }
 }
 
-export function bindAndroidCanvas(canvas: Canvas, isTV = false) {
+/**
+ * Calls `exit` when the activity leaves picture-in-picture for its full
+ * window, with `visible()`, which says whether the activity is still at
+ * least started. Closing the small window stops the activity first and
+ * leaves the mode after: that is no return. Returns the unsubscribe; a
+ * no-op where the activity has no such listener (below AndroidX Activity
+ * 1.5, or no activity).
+ */
+function onPictureInPictureExit(
+  exit: (visible: () => boolean) => void,
+): () => void {
+  const app = Application.android as any;
+  const activity = app?.foregroundActivity ?? app?.startActivity;
+  if (typeof activity?.addOnPictureInPictureModeChangedListener !== 'function')
+    return () => {};
+  const androidx = (globalThis as any).androidx;
+  const visible = (): boolean =>
+    activity
+      .getLifecycle()
+      .getCurrentState()
+      .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED);
+  const consumer = new androidx.core.util.Consumer({
+    accept(info: { isInPictureInPictureMode(): boolean }) {
+      if (!info.isInPictureInPictureMode() && visible()) exit(visible);
+    },
+  });
+  activity.addOnPictureInPictureModeChangedListener(consumer);
+  return () => activity.removeOnPictureInPictureModeChangedListener(consumer);
+}
+
+/**
+ * Binds the scene canvas: its GL context, the presentation of its frames,
+ * the frame-rate vote, and the platform the renderer is made with.
+ * `renderer` returns the app's renderer once it exists.
+ */
+export function bindAndroidCanvas(
+  canvas: Canvas,
+  isTV = false,
+  renderer: () => { resume(): void } | undefined = () => undefined,
+) {
   tvSurface = isTV;
   surface = canvas;
   // A canvas keeps its first context: this is the one the renderer gets.
   const selected = createNativeContext(canvas, glOptions);
   webgl2 = selected.webgl2;
   const context: { continuousRenderMode: boolean } = selected.gl.native;
+  // The scene surface asks for the display's highest rate only while it
+  // draws (refresh-rate.mjs).
+  const frameRate = bindFrameRateVote(canvas);
   const own = createPresentation({
     setContinuous: (on: boolean) => {
       context.continuousRenderMode = on;
     },
+    vote: frameRate.vote,
     postVsync: vsyncPoster(),
   });
   presentation = own;
@@ -230,16 +273,29 @@ export function bindAndroidCanvas(canvas: Canvas, isTV = false) {
   const resume = () => own.resume();
   Application.on('suspend', suspend);
   Application.on('resume', resume);
+  // Leaving picture-in-picture gives the window back at full size about
+  // half a second before the activity resumes (API 36 phone emulator), and
+  // the scene has been paused since the activity paused on the way in. It
+  // draws again now, as the lifecycle's resume does (a frame after the
+  // window settles), so the scene comes back with the window; the
+  // activity's resume then finds it running.
+  const stopPip = onPictureInPictureExit((visible) => {
+    const raf = globalThis.requestAnimationFrame;
+    raf(() =>
+      raf(() => {
+        if (!visible()) return;
+        own.resume();
+        renderer()?.resume();
+      }),
+    );
+  });
   setDefaultPlatform(AndroidPlatform);
-  // Ask for the panel's highest mode and follow it until unbound. Without
-  // the request Android keeps the window at the display's default (60 Hz)
-  // mode even on a 120 Hz panel.
-  const unbindDisplay = bindDisplayRefreshRate(canvas);
   return () => {
+    stopPip();
     Application.off('suspend', suspend);
     Application.off('resume', resume);
-    unbindDisplay();
     own.dispose();
+    frameRate.dispose();
     if (presentation === own) presentation = undefined;
   };
 }

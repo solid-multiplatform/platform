@@ -5,6 +5,7 @@
 //
 //   node tests/native-device/android-video.mjs --serial emulator-<port> \
 //     --app <directory> [--form phone|tv] [--build] [--out <directory>]
+//     [--pip-loop <rounds>]
 //
 // `--app` is the generated app; `--build` creates it when it does not exist
 // (pack, init, install, add video) and builds the APK. Without `--build` the
@@ -19,6 +20,10 @@
 // shows the clip and nothing of the scene; `exitPip` brings the scene back
 // with the clip in its hole; and with `setAutoPip`, Home pins the task. The
 // package is uninstalled afterwards. Only emulators are accepted.
+//
+// `--pip-loop <rounds>` runs only picture-in-picture, entered and left
+// through the player that many times; each time the full scene must be on
+// screen within 500 ms of the task leaving the pinned mode.
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   copyFileSync,
@@ -51,6 +56,7 @@ function options(argv) {
   for (let i = 0; i < argv.length; i++) {
     const name = argv[i].replace(/^--/, '');
     if (name === 'build') result.build = true;
+    else if (name === 'pip-loop') result.rounds = Number(argv[++i]);
     else result[name] = argv[++i];
   }
   return result;
@@ -214,17 +220,17 @@ function assert(condition, message) {
   console.log('ok   ' + message);
 }
 
-async function until(read, timeout, what) {
+async function until(read, timeout, what, interval = 500) {
   const end = Date.now() + timeout;
   for (;;) {
     const value = await read();
     if (value) return value;
     if (Date.now() > end) throw new Error('Timed out waiting for ' + what);
-    await sleep(500);
+    await sleep(interval);
   }
 }
 
-async function drive({ serial, app, out, form }) {
+async function drive({ serial, app, out, form, rounds }) {
   const emulator = device(serial);
   const { adb, shell, tryShell } = emulator;
   const id = JSON.parse(
@@ -246,6 +252,11 @@ async function drive({ serial, app, out, form }) {
   };
   try {
     adb(['install', '-r', apkOf(app)]);
+    // `--pip-loop`: the app reads the count when it starts.
+    if (rounds > 0)
+      shell(
+        `run-as ${id} sh -c 'mkdir -p files && echo ${rounds} > files/pip-loop'`,
+      );
     shell('input keyevent KEYCODE_WAKEUP');
     shell('wm dismiss-keyguard');
     shell(`am start -W -n ${id}/com.tns.NativeScriptActivity`);
@@ -282,7 +293,9 @@ async function drive({ serial, app, out, form }) {
             line.includes('mode=pinned'),
         );
     // Android may report leaving PiP before the shrinking window has been
-    // replaced by a full scene frame. Wait for the background at both edges.
+    // replaced by a full scene frame. Wait for the background at both edges,
+    // capturing back to back (one capture takes about 150 ms). Returns the
+    // frame; `waited` is how long it took.
     const fullScene = async (name) => {
       const start = Date.now();
       try {
@@ -298,8 +311,10 @@ async function drive({ serial, app, out, form }) {
           },
           10000,
           'the full-screen scene frame',
+          0,
         );
-        console.log(`     ${name}: full scene after ${Date.now() - start} ms`);
+        frame.waited = Date.now() - start;
+        console.log(`     ${name}: full scene after ${frame.waited} ms`);
         return frame;
       } catch (cause) {
         const mode = pinned()
@@ -354,6 +369,46 @@ async function drive({ serial, app, out, form }) {
       );
       return green;
     };
+
+    if (rounds > 0) {
+      // Only enterPip and exitPip, `rounds` times: the scene must be back
+      // at full size within 500 ms of the task leaving the pinned mode.
+      await until(
+        () => (failure()?.scene ? read() : undefined),
+        60000,
+        'the scene',
+      );
+      await fullScene('scene');
+      const offered = await until(() => failure()?.pip, 30000, 'the loop');
+      assert(offered.available, 'the engine offers picture-in-picture');
+      const waits = [];
+      for (let round = 1; round <= rounds; round++) {
+        go('start-' + round);
+        await step('entered-' + round);
+        await until(pinned, 10000, 'the pinned task');
+        // The window settles after its animation.
+        await sleep(1000);
+        go('entered-' + round);
+        await step('left-' + round);
+        await until(
+          () => !pinned(),
+          10000,
+          'the task to leave the pinned mode',
+          100,
+        );
+        waits.push((await fullScene('back-' + round)).waited);
+      }
+      const slow = waits.filter((ms) => ms > 500).length;
+      writeFileSync(
+        path.join(out, 'android-video-pip-loop.json'),
+        JSON.stringify({ rounds, waits }, null, 2) + '\n',
+      );
+      assert(
+        slow === 0,
+        `the full scene is back within 500 ms in ${rounds - slow} of ${rounds} rounds (ms: ${waits.join(', ')})`,
+      );
+      return;
+    }
 
     // The suite, then the scene: a screenshot while the clip is on screen.
     const playing = await until(
@@ -588,9 +643,15 @@ async function drive({ serial, app, out, form }) {
 
 const given = options(process.argv.slice(2));
 given.form ??= 'phone';
-if (!given.app || !given.serial || !['phone', 'tv'].includes(given.form)) {
+if (
+  !given.app ||
+  !given.serial ||
+  !['phone', 'tv'].includes(given.form) ||
+  (given.rounds !== undefined &&
+    !(Number.isInteger(given.rounds) && given.rounds > 0))
+) {
   console.error(
-    'Usage: android-video.mjs --serial emulator-<port> --app <directory> [--form phone|tv] [--build] [--out <directory>]',
+    'Usage: android-video.mjs --serial emulator-<port> --app <directory> [--form phone|tv] [--build] [--out <directory>] [--pip-loop <rounds>]',
   );
   process.exit(2);
 }
