@@ -18,18 +18,18 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | ----------- | ----- |
 | tested      | 228   |
 | device      | 29    |
-| preview     | 568   |
+| preview     | 570   |
 | in progress | 12    |
-| no          | 502   |
+| no          | 500   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
 | `web`             | 42     | 0      | 36      | 0           | 25  |
 | `tizen`           | 5      | 0      | 62      | 0           | 36  |
-| `webos`           | 6      | 0      | 61      | 0           | 36  |
+| `webos`           | 6      | 0      | 62      | 0           | 35  |
 | `vizio`           | 5      | 0      | 61      | 0           | 37  |
 | `ps4`             | 6      | 0      | 61      | 0           | 36  |
-| `roku`            | 7      | 18     | 20      | 0           | 58  |
+| `roku`            | 7      | 18     | 21      | 0           | 57  |
 | `android`         | 44     | 6      | 32      | 0           | 21  |
 | `android-tv`      | 27     | 5      | 34      | 0           | 37  |
 | `ios`             | 31     | 0      | 41      | 0           | 31  |
@@ -70,7 +70,7 @@ Notes:
 | Pointer and touch input (`src/sdk/input.ts`)                                                                                         | tested  | preview | preview | preview | tested  | no      | preview | no         | preview | no       | tested        | preview         | preview       |
 | Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard)                                                    | preview | no      | no      | no      | no      | no      | tested  | tested     | preview | tested   | no            | no              | no            |
 | Touch scrolling (`scroll="touch"` on Row and Column)                                                                                 | tested  | no      | no      | no      | preview | no      | preview | no         | preview | no       | preview       | preview         | preview       |
-| Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips)                                                            | tested  | no      | no      | no      | preview | no      | preview | no         | preview | no       | preview       | preview         | preview       |
+| Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips)                                                            | tested  | no      | preview | no      | preview | no      | preview | no         | preview | no       | preview       | preview         | preview       |
 | Markdown and agent chat (`Markdown`, `ChatMessage`, `@solid-multiplatform/platform/markdown`)                                        | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Screen history with keyed focus restore (`createScreenHistory`)                                                                      | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | tested        | preview         | preview       |
 | Desktop window chrome (`<TitleBar>`, `desktop.titleBar`)                                                                             | no      | no      | no      | no      | no      | no      | no      | no         | no      | no       | preview       | preview         | preview       |
@@ -93,7 +93,8 @@ Notes:
 - Text selection and copy (`<Text selectable>`), ps4: Pointer-only host: a drag selects with the PS4 browser's mouse; no test drives it on the host.
 - Text selection and copy (`<Text selectable>`), roku: No pointer, and the Roku backend draws no selection highlight yet; `selectable` is a no-op.
 - Text selection and copy (`<Text selectable>`), desktop-linux: The same WebGL backend and pointer sink as web, but no desktop-runtime test drives a selection.
-- Focus and key handling, tizen: `tests/cli/browser-smoke.mjs --tv` (test.yml: projects) presses Enter on the focused row of the generated Tizen build, but in desktop Chromium. No test runs on a Tizen TV or with its remote.
+- Focus and key handling, tizen: `tests/cli/browser-smoke.mjs --tv` (test.yml: projects) presses Enter on the focused row of the generated Tizen build, and `tests/webgl/tv-host.test.tsx` (test.yml: browser) sends remote keys with a keyCode and no `key` (Back 10009, arrows, media, colour, digits) through `tvHost(webHost, { target: 'tizen' })` and registers keys on a simulated `tizen.tvinputdevice`, but in desktop browsers. No test runs on a Tizen TV or with its remote.
+- Focus and key handling, webos: `tests/webgl/tv-host.test.tsx` (test.yml: browser) sends remote keys with a keyCode and no `key`, as webOS 3 does, Back 461 among them, through `tvHost(webHost, { target: 'webos' })` in desktop browsers. No test runs on an LG TV.
 - Focus and key handling, roku: The host test also checks that the keyEvents service raises the key. Held arrows repeat from the host (`tests/host-roku/keys.test.ts`, fake timers); no TV run has checked that yet, as the recorded run predates it.
 - Focus and key handling, android: Hardware keys (keyboard, D-pad, gamepad) reach the scene through the canvas's key listener (`hosts/android-tv/input.mjs`, shared with Android TV), with Android's own repeats and modifiers; the canvas takes view focus with the first navigation key. `tests/native/input.test.mjs` checks it in Node with fakes, and the probe's `keyEvents` row checks on a phone emulator that the keys and their repeats reach the host's key bridge; no test checks focus moving on a phone.
 - Focus and key handling, ios: A hardware keyboard (an iPad's, any Bluetooth one) reaches the scene through the scene controller, the first responder (`hosts/ios/keys.ts`): arrows, Enter, Tab and Shift+Tab, Page Up/Down, Home, End, letters and digits with their modifiers; Escape is Back through the dispatcher; a press no listener consumed goes on to the system. `tests/ios-keys.test.tsx` checks it against UIKit stand-ins. `packages/platform/tests/native-device/apple-probe/KeyboardTests.swift` (test.yml: apple (ios), Check iPad hardware keyboard) drives it with `typeKey` on an iPad simulator but has not run in CI yet.
@@ -101,6 +102,7 @@ Notes:
 - Focus visibility policy (`focusVisibility`), tizen, webos, vizio, roku, android-tv, apple-tv: The policy is `always`: the ring is drawn for every focus, as the existing TV focus tests assert.
 - Focus visibility policy (`focusVisibility`), desktop-linux: The policy is tested in jsdom and in the showcase in a browser; no test in the desktop runtime checks it.
 - Pointer and touch input (`src/sdk/input.ts`), tizen: `tests/cli/browser-smoke.mjs --tv` (test.yml: projects) maps clicks through four viewport sizes on the generated Tizen build, but in desktop Chromium. No test runs on a Tizen TV.
+- Pointer and touch input (`src/sdk/input.ts`), webos: LG's Magic Remote: the pointer focuses what it is over, and when its cursor hides (`cursorStateChange`) the 5-way keys move focus from there. `tests/webgl/tv-host.test.tsx` (test.yml: browser) drives it with mouse and cursor events in desktop browsers; no LG TV run.
 - Pointer and touch input (`src/sdk/input.ts`), android, ios: Touch through `hosts/nativescript/touch.mjs`.
 - Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), web: `src/sdk/browser-viewport.ts` reads `env(safe-area-inset-*)` and `visualViewport`. No test reads an inset in a browser that has one.
 - Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), tizen, webos, vizio, ps4: `bindTVViewport` (`hosts/web-tv/viewport.mjs`) publishes a zero safe area: a TV browser reports no overscan margin.
@@ -110,12 +112,13 @@ Notes:
 - Touch scrolling (`scroll="touch"` on Row and Column), ps4: The PS4 host feeds the same scene pointer and mouse events; no test drives the rail through `ps4Host`.
 - Touch scrolling (`scroll="touch"` on Row and Column), android, ios: Same engine through `hosts/nativescript/touch.mjs`; not yet driven on an emulator.
 - Touch scrolling (`scroll="touch"` on Row and Column), desktop-linux, desktop-windows, desktop-macos: Mouse and touch drag work through `webHost`; desktop wheel and keyboard scrolling keep their native semantics.
-- Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips), tizen, webos, vizio, roku, android-tv, apple-tv: No hover or secondary click on these hosts (a TV pointer remote clicks, it does not hover); the added handlers are opt-in and change none of their focus behaviour.
+- Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips), tizen, vizio, roku, android-tv, apple-tv: No hover or secondary click on these hosts (a TV pointer remote clicks, it does not hover); the added handlers are opt-in and change none of their focus behaviour.
+- Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips), webos: LG's Magic Remote hovers: what the pointer is over takes the hover state and focus, as LG's pointer mode does; when the cursor hides the hover goes and the focus stays for the 5-way keys (`tests/webgl/tv-host.test.tsx`, test.yml: browser, in desktop browsers; no LG TV run). No secondary click.
 - Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips), desktop-linux: The desktop host feeds the same sink; secondary clicks arrive as button 2 and the wheel in layout pixels. The cursor follows `cursorStyle` through the runtime's system cursors (`packages/host-desktop/tests/window/run.mjs`, desktop-runtime.yml: linux: text, pointer and default as the pointer crosses a text node, a button and empty space; SDL called only on a change and never in a settled scene), and hover is checked by `packages/host-desktop/tests/host/run.mjs`. No desktop-runtime test drives a context menu or a tooltip.
 - Markdown and agent chat (`Markdown`, `ChatMessage`, `@solid-multiplatform/platform/markdown`), web: Rendering is asserted by packages/platform/tests/markdown-render.test.tsx (unit job: a heading, strong and inline code, a list, a fenced block, a tool card and a file reference reach the scene) and parsing by tests/markdown-parse.test.ts. No real-browser run yet.
 - Markdown and agent chat (`Markdown`, `ChatMessage`, `@solid-multiplatform/platform/markdown`), tizen, webos, vizio, roku, android-tv, apple-tv: Plain scene nodes; not yet exercised on these targets.
 - Markdown and agent chat (`Markdown`, `ChatMessage`, `@solid-multiplatform/platform/markdown`), android, ios: Plain scene nodes; the mobile demo is the first app to use them. No device run recorded yet.
-- Screen history with keyed focus restore (`createScreenHistory`), tizen, webos, vizio: The browser-TV host delivers its Back key through the same dispatcher and uses the platform exit where it exists; no TV hardware run.
+- Screen history with keyed focus restore (`createScreenHistory`), tizen, webos, vizio: The browser-TV host delivers its Back key through the same dispatcher and leaves the app through the platform exit on Tizen and webOS. Vizio reports exit unavailable: its exit call is in SmartCast's partner-only companion library and is unconfirmed (docs/targets/browser-tv.md). No TV hardware run.
 - Screen history with keyed focus restore (`createScreenHistory`), ps4: The console's Back is delivered through the dispatcher; exit reports unavailable.
 - Screen history with keyed focus restore (`createScreenHistory`), roku: Back goes through the dispatcher and the host's exitApp; no device run of keyed restore yet.
 - Screen history with keyed focus restore (`createScreenHistory`), android: Hardware and gesture Back reach the dispatcher through an androidx `OnBackPressedCallback` with predictive back, enabled only while `back.wants()` is true; at the root the system handles the press (docs/evidence/2026-12-02-android-back-phone-36.md, docs/evidence/2026-12-02-android-back-phone-30.md). No test asserts keyed restore on a device.
@@ -221,6 +224,8 @@ Notes:
 - `lifecycle` (`src/sdk/services.ts`), roku: Only for a channel that opts in to Instant Resume (`instantResume` in the Roku preset, which writes `sdk_instant_resume=1`).
 - `lifecycle` (`src/sdk/services.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `connectivity` (`src/sdk/services.ts`), roku: `online()` is constant true until something subscribes, so the device run proved nothing (services-u04).
+- `links` (`src/sdk/services.ts`), tizen, webos: Only the vendor's launch events are links: Tizen's app-control request and `appcontrol`, webOS's `launchParams`, `webOSLaunch` and `webOSRelaunch` (`tests/host/tv-launch-links.test.ts`, simulated events). Back and Forward in the page history are the router's, not links. No TV run.
+- `links` (`src/sdk/services.ts`), vizio, ps4: The web provider: the page URL and its location changes. Vizio's launch parameters are not read.
 - `links` (`src/sdk/services.ts`), ios: The in-app open arrives. `simctl openurl` delivery was not delivered in the simulator and stays unverified.
 - `links` (`src/sdk/services.ts`), apple-tv: The probe only warns when the delegate hook is not live, so its check cannot fail.
 - `links` (`src/sdk/services.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
@@ -317,7 +322,7 @@ Notes:
 
 | Feature                                                                               | web     | tizen   | webos   | vizio   | ps4     | roku    | android | android-tv | ios     | apple-tv | desktop-linux | desktop-windows | desktop-macos |
 | ------------------------------------------------------------------------------------- | ------- | ------- | ------- | ------- | ------- | ------- | ------- | ---------- | ------- | -------- | ------------- | --------------- | ------------- |
-| Encrypted playback through the player (`Source.drm`)                                  | tested  | no      | no      | no      | no      | no      | preview | preview    | preview | preview  | no            | no              | no            |
+| Encrypted playback through the player (`Source.drm`)                                  | tested  | no      | no      | no      | no      | preview | preview | preview    | preview | preview  | no            | no              | no            |
 | Background audio through the player (`setBackgroundAudio`)                            | preview | no      | no      | no      | no      | no      | device  | preview    | preview | no       | no            | no              | no            |
 | Playback adapter (`packages/video`)                                                   | tested  | preview | preview | preview | preview | device  | tested  | device     | tested  | tested   | in progress   | in progress     | in progress   |
 | HLS streaming through the player (master playlists, alternate audio, subtitles, live) | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | no            | no              | no            |
@@ -326,16 +331,18 @@ Notes:
 
 Notes:
 
+- Encrypted playback through the player (`Source.drm`), roku: `drm.widevine` or `drm.playready` becomes the content's `drmParams` with the licence URL, and the licence headers join the source's `httpHeaders` (`tests/roku-video.test.mjs`). No licence exchange has run on the TV.
 - Encrypted playback through the player (`Source.drm`), android, android-tv: Media3 selects an available key system and forwards the license URL and headers. A real license exchange on Android awaits a device run.
 - Encrypted playback through the player (`Source.drm`), ios, apple-tv: The native AVPlayer bridge accepts FairPlay certificate and license URLs on supported devices. The Apple simulator exercises clear media.
 - Background audio through the player (`setBackgroundAudio`), web: The browser controls playback in a hidden tab. The engine reports background audio as unavailable through the contract. See the manual procedure in docs/video.md.
 - Background audio through the player (`setBackgroundAudio`), android-tv: Shares the Media3 playback service with the phone.
 - Background audio through the player (`setBackgroundAudio`), ios: Opt-in AVPlayer background audio with the playback session category.
 - Playback adapter (`packages/video`), web: Chromium and Firefox. Playwright's WebKit is not asked to decode the clip.
-- Playback adapter (`packages/video`), roku: The adapter owns a SceneGraph Video node beneath the app surface; the player is never stacked above the UI. DRM was not exercised (no licence server); per-player volume is not available (mute only).
+- Playback adapter (`packages/video`), roku: `createRokuPlayer` (`packages/video/roku.mjs`) drives the host's SceneGraph Video layer beneath the app surface, through numbered command batches (`hosts/roku/components/SolidVideo.brs`); `tests/roku-video-contract.test.mjs` runs the conformance suite on a model of that bridge. No rate or volume (mute only). A source starts at the key frame at or before `startAt`.
 - Playback adapter (`packages/video`), android: Rate, volume, audio and text tracks, video quality selection, picture-in-picture, and opt-in background audio.
 - Playback adapter (`packages/video`), desktop-linux, desktop-windows, desktop-macos: PR #154 embeds libmpv in the Rust desktop runtime and plays through `<Video>`. Until it lands the desktop runtime has no playback engine; the old Node mpv adapter is removed.
 - HLS streaming through the player (master playlists, alternate audio, subtitles, live), web: Through hls.js. Safari, iOS, Tizen and webOS use their own HLS, which no test runs here.
+- HLS streaming through the player (master playlists, alternate audio, subtitles, live), roku: The Video node plays it. On the TV, masters with alternate audio and WebVTT subtitles played and switched tracks (docs/evidence/2026-12-24-roku-video.md); a live stream is reported live with no window, and none has run on the TV.
 - HLS streaming through the player (master playlists, alternate audio, subtitles, live), desktop-linux, desktop-windows, desktop-macos: No playback engine in the desktop runtime until PR #154 lands; no HLS stream is tested on its libmpv engine.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), tizen, webos: The generated TV projects play the clip in Chromium, including legacy Canvas 2D on Tizen. TV hardware playback awaits a device run.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), vizio, ps4: The generated entry installs the same browser video engine as web. Device playback awaits a run.
@@ -648,7 +655,7 @@ Notes:
 - `launch` (`src/sdk/launch.ts`), roku: docs/evidence/2026-12-24-roku-launch-beacons.md (TCL 50S435, Roku OS 16.1.4; manual mode timed after the app's content, Duration 3709 ms; AppDialogInitiate and AppDialogComplete before AppLaunchComplete, which carried DialogTime 933 ms; a deep link signalled on the first playing state, not on buffering; the default mode, Duration 2544 ms)
 - `mediaCapabilities` (`src/sdk/drm.ts`), roku: docs/evidence/2026-12-24-roku-host-capabilities.md (TCL 50S435, Roku OS 16.1.4; PlayReady, Widevine, HEVC, VP9, AC-3, E-AC-3 and HDR as roDeviceInfo reports them, no FairPlay, answered in 25 ms)
 - Background audio through the player (`setBackgroundAudio`), android: docs/evidence/2026-12-03-android-video-background-phone.md (API 36 phone emulator; position advances after Home, Media3 provides the foreground service and now-playing metadata, and Home pauses playback when background audio is off)
-- Playback adapter (`packages/video`), roku: docs/evidence/2026-11-19-roku-video.md (TCL 50S435, Roku OS 16.0.4; VIDEO RESULT passed=16 failed=0 -- opens paused at 3 s, plays, pauses/resumes, Fwd seeks, reaches the end, maps a 404 to prepare-failed with the firmware code and message, teardown pending=0; runner packages/platform/tests/roku-device/run-video.mjs, public HTTPS source)
+- Playback adapter (`packages/video`), roku: docs/evidence/2026-12-24-roku-video.md (TCL 50S435, Roku OS 16.1.4; VIDEO RESULT passed=19 failed=0 -- createRokuPlayer on the host's bridge: a paused open is muted and hidden until ready and never reports playing, play and pause through the media session, the end and a restart from 0, a 404 as not-found with status and errorInfo, five loads in a second ending on the last, caption and audio track selection on HLS, dispose with no timer left and nothing drawn while paused)
 - Playback adapter (`packages/video`), android-tv: docs/evidence/2026-12-03-android-video-tv.md (API 36 TV emulator; all 17 player conformance cases pass on Media3)
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), android-tv: docs/evidence/2026-12-03-android-video-tv.md (API 36 TV emulator; the clip fills the cutout, a scene child covers part of it, and the position advances under the SurfaceView scene)
 - `solid-platform dev <web|desktop|android|ios>`, android: docs/evidence/2026-12-03-android-dev-reload.md (API 35 emulator; adding and deleting a target variant each updated the running app during the same dev session)

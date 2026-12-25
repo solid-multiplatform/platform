@@ -223,9 +223,6 @@ importers:
       '@nativescript/core':
         specifier: '>=9.1.0'
         version: 9.1.4
-      '@roku-sdk/solid':
-        specifier: 2.19.0
-        version: 2.19.0
       hls.js:
         specifier: 1.7.3
         version: 1.7.3

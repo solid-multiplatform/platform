@@ -110,9 +110,9 @@ export function createAnchor(
     {
       componentName: 'SolidApp',
       extends: 'Group' as const,
-      // The video adapter talks to the scene's Video layer through these: a
-      // JSON command out and a JSON event back in. Both are inert when the
-      // app does not play video.
+      // The video player talks to the scene's Video layer through these
+      // (components/SolidVideo.brs): a JSON array of commands out, a JSON
+      // array of events back in. Both are inert when the app plays no video.
       inputFields: { videoevent: FieldType.String('') },
       // Set when Back was pressed and nothing in the app handled it. The
       // scene observes it and the channel's main loop closes the screen.
@@ -202,8 +202,9 @@ export function createAnchor(
         removeServices = installServices(
           rokuServices(options.namespace ?? 'app', keys, media, launch),
         );
-        // The video adapter's seam: commands go out through the anchor's
-        // output field, events arrive on its input field.
+        // The video player's seam (packages/video/roku.mjs): its commands go
+        // out through the anchor's output field, the host's events arrive on
+        // its input field.
         const videoHost = {
           send: (command: string) => outputs.videocommand(command),
           subscribe: subscribeVideo,
