@@ -673,13 +673,14 @@
               "note": "Contrast only: `prefers-contrast: more` sets `useHighContrast()` through the `preferences` service (checked in Chromium by `tests/webgl/services-web.test.tsx`). A browser does not tell a page the system's text size or bold text."
             },
             "android": {
-              "status": "preview",
-              "note": "Font scale, bold text (API 31+) and contrast from the `preferences` service (`hosts/nativescript/providers/android/preferences.ts`), applied at launch and on every change. The activity handles `fontScale` changes itself, so the text grows in place; a bold text change recreates it. The probe's `preferences` check passed on the TV emulator and has not been run on a phone yet. No primitive reads `useBoldText()` yet."
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-android-phone-preferences-speech.md (API 36 phone emulator: font scale and high-contrast text reached `useTextScale()` and `useHighContrast()` in the mounted scene; the contrast level and Bold Text reached the app after the activity was recreated)",
+              "note": "From the `preferences` service (`hosts/nativescript/providers/android/preferences.ts`), applied at launch and on every change. The activity handles `fontScale` changes itself, so the text grows in place; a change of Bold Text (API 31+) or of the contrast level (API 34+) recreates it. No primitive reads `useBoldText()` yet."
             },
             "android-tv": {
               "status": "tested",
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv changes the font scale, the contrast level and high-contrast text on an API 36 TV emulator, and `useTextScale()` and `useHighContrast()` follow in the mounted scene)",
-              "note": "The activity handles `fontScale` changes itself. The first run is recorded in docs/evidence/2026-12-24-android-tv-preferences-speech.md. Bold text was not changed on the device (jsdom stand-ins only). No primitive reads `useBoldText()` yet."
+              "note": "The activity handles `fontScale` changes itself. The first run is recorded in docs/evidence/2026-12-24-android-tv-preferences-speech.md. Bold text was changed on a phone emulator only. No primitive reads `useBoldText()` yet."
             },
             "ios": {
               "status": "preview",
@@ -1644,13 +1645,14 @@
               "note": "No provider: the Roku host reads none of these settings."
             },
             "android": {
-              "status": "preview",
-              "note": "Font scale, bold text (API 31+), contrast (the contrast level from API 34, and high-contrast text) and an animator scale of 0 as reduced motion, observed only while bound (`hosts/nativescript/providers/android/preferences.ts`). Tested with stand-ins in jsdom (`tests/contract-preferences.test.ts`); the probe's `preferences` check passed on the TV emulator and has not been run on a phone yet."
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-android-phone-preferences-speech.md (API 36 phone emulator: the probe's `preferences` check passed, 0 failed; the contrast level and Bold Text by hand)",
+              "note": "Font scale, bold text (API 31+), contrast (the contrast level from API 34, and high-contrast text) and an animator scale of 0 as reduced motion, observed only while bound (`hosts/nativescript/providers/android/preferences.ts`). A change of Bold Text or of the contrast level recreates the activity on a phone, and the new mount reads it. The phone job of android.yml runs the check on API 35 and has not run yet."
             },
             "android-tv": {
               "status": "tested",
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv puts each system setting on an API 36 TV emulator, and the bound signals follow in the scene already mounted)",
-              "note": "Font scale, bold text (API 31+), contrast (the contrast level from API 34, and high-contrast text) and an animator scale of 0 as reduced motion, observed only while bound (`hosts/nativescript/providers/android/preferences.ts`). The first run is recorded in docs/evidence/2026-12-24-android-tv-preferences-speech.md; bold text is covered in jsdom only."
+              "note": "Font scale, bold text (API 31+), contrast (the contrast level from API 34, and high-contrast text) and an animator scale of 0 as reduced motion, observed only while bound (`hosts/nativescript/providers/android/preferences.ts`). The first run is recorded in docs/evidence/2026-12-24-android-tv-preferences-speech.md; bold text was changed on a phone emulator only."
             },
             "ios,apple-tv": {
               "status": "preview",
@@ -1687,13 +1689,14 @@
               "note": "No provider yet (`roAudioGuide` through a Task is planned): the announcer stays silent."
             },
             "android": {
-              "status": "preview",
-              "note": "An accessibility announcement (`TYPE_ANNOUNCEMENT`) that TalkBack speaks, silent when no accessibility service is on; `active()` is whether a spoken-feedback service runs (`hosts/nativescript/providers/android/speech.ts`). Tested with stand-ins in jsdom; the probe's `speech` check passed on the TV emulator and has not been run on a phone yet."
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-android-phone-preferences-speech.md (API 36 phone emulator: an accessibility service received the announcer's two phrases in order; with TalkBack on, `active()` was true and it sent them to the speech engine)",
+              "note": "An accessibility announcement (`TYPE_ANNOUNCEMENT`) that TalkBack speaks, silent when no accessibility service is on; `active()` is whether a spoken-feedback service runs (`hosts/nativescript/providers/android/speech.ts`). The spoken words were not checked. The phone job of android.yml runs the probe's `speech` check on API 35 and has not run yet."
             },
             "android-tv": {
               "status": "tested",
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv has the announcer say two phrases on an API 36 TV emulator: an accessibility service receives them in order)",
-              "note": "An accessibility announcement (`TYPE_ANNOUNCEMENT`) that TalkBack speaks, silent when no accessibility service is on; `active()` is whether a spoken-feedback service runs (`hosts/nativescript/providers/android/speech.ts`). The first run is recorded in docs/evidence/2026-12-24-android-tv-preferences-speech.md. No run had TalkBack, so an `active()` of true and the spoken words are not verified."
+              "note": "An accessibility announcement (`TYPE_ANNOUNCEMENT`) that TalkBack speaks, silent when no accessibility service is on; `active()` is whether a spoken-feedback service runs (`hosts/nativescript/providers/android/speech.ts`). The first run is recorded in docs/evidence/2026-12-24-android-tv-preferences-speech.md. The TV image has no TalkBack: `active()` was true on a phone emulator only."
             },
             "ios,apple-tv": {
               "status": "preview",

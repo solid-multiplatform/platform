@@ -36,8 +36,9 @@ const same = (a: Preferences, b: Preferences): boolean =>
  * listener on API 36 and later) and, on API 34 and later, a contrast
  * listener; a listener is called when a value changed. The host's
  * activity handles `fontScale` changes itself, so a text size change
- * reaches the scene in place; a bold text change recreates the activity and
- * the app's next mount reads it.
+ * reaches the scene in place; a bold text change, and on a phone a change of
+ * the contrast level (it changes the system's colours too), recreates the
+ * activity and the app's next mount reads it.
  */
 export function preferences(app: AndroidApp): PreferencesPort {
   const context = app.context;

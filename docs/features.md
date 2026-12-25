@@ -17,8 +17,8 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | Status      | Cells |
 | ----------- | ----- |
 | tested      | 233   |
-| device      | 30    |
-| preview     | 596   |
+| device      | 33    |
+| preview     | 593   |
 | in progress | 12    |
 | no          | 507   |
 
@@ -30,7 +30,7 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `vizio`           | 5      | 0      | 64      | 0           | 37  |
 | `ps4`             | 6      | 0      | 64      | 0           | 36  |
 | `roku`            | 7      | 19     | 21      | 0           | 59  |
-| `android`         | 44     | 6      | 36      | 0           | 20  |
+| `android`         | 44     | 9      | 33      | 0           | 20  |
 | `android-tv`      | 30     | 5      | 34      | 0           | 37  |
 | `ios`             | 31     | 0      | 43      | 0           | 32  |
 | `apple-tv`        | 19     | 0      | 35      | 0           | 52  |
@@ -80,7 +80,7 @@ Notes:
 | Animation (`animateProp`, transitions)                                                                                              | tested  | preview | preview | preview | preview | device  | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Spring animations (`spring` in the animation settings)                                                                              | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `Presence`, `Marquee`; scroll and gesture runs keep moving) | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | tested        | preview         | no            |
-| System text size, bold text and contrast (`useTextScale`, `useBoldText`, `useHighContrast` in `src/sdk/i18n.ts`)                    | preview | preview | preview | preview | preview | no      | preview | tested     | preview | preview  | no            | no              | no            |
+| System text size, bold text and contrast (`useTextScale`, `useBoldText`, `useHighContrast` in `src/sdk/i18n.ts`)                    | preview | preview | preview | preview | preview | no      | device  | tested     | preview | preview  | no            | no              | no            |
 
 Notes:
 
@@ -145,8 +145,8 @@ Notes:
 - Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `Presence`, `Marquee`; scroll and gesture runs keep moving), desktop-macos: The runtime does not read the macOS setting yet; `wantsReducedMotion()` stays false.
 - System text size, bold text and contrast (`useTextScale`, `useBoldText`, `useHighContrast` in `src/sdk/i18n.ts`), web, tizen, webos, vizio, ps4: Contrast only: `prefers-contrast: more` sets `useHighContrast()` through the `preferences` service (checked in Chromium by `tests/webgl/services-web.test.tsx`). A browser does not tell a page the system's text size or bold text.
 - System text size, bold text and contrast (`useTextScale`, `useBoldText`, `useHighContrast` in `src/sdk/i18n.ts`), roku, desktop-linux, desktop-windows, desktop-macos: No host reads the system's text size or contrast setting; an app can call `setTextScale`, `setBoldText` and `setHighContrast` itself.
-- System text size, bold text and contrast (`useTextScale`, `useBoldText`, `useHighContrast` in `src/sdk/i18n.ts`), android: Font scale, bold text (API 31+) and contrast from the `preferences` service (`hosts/nativescript/providers/android/preferences.ts`), applied at launch and on every change. The activity handles `fontScale` changes itself, so the text grows in place; a bold text change recreates it. The probe's `preferences` check passed on the TV emulator and has not been run on a phone yet. No primitive reads `useBoldText()` yet.
-- System text size, bold text and contrast (`useTextScale`, `useBoldText`, `useHighContrast` in `src/sdk/i18n.ts`), android-tv: The activity handles `fontScale` changes itself. The first run is recorded in docs/evidence/2026-12-24-android-tv-preferences-speech.md. Bold text was not changed on the device (jsdom stand-ins only). No primitive reads `useBoldText()` yet.
+- System text size, bold text and contrast (`useTextScale`, `useBoldText`, `useHighContrast` in `src/sdk/i18n.ts`), android: From the `preferences` service (`hosts/nativescript/providers/android/preferences.ts`), applied at launch and on every change. The activity handles `fontScale` changes itself, so the text grows in place; a change of Bold Text (API 31+) or of the contrast level (API 34+) recreates it. No primitive reads `useBoldText()` yet.
+- System text size, bold text and contrast (`useTextScale`, `useBoldText`, `useHighContrast` in `src/sdk/i18n.ts`), android-tv: The activity handles `fontScale` changes itself. The first run is recorded in docs/evidence/2026-12-24-android-tv-preferences-speech.md. Bold text was changed on a phone emulator only. No primitive reads `useBoldText()` yet.
 - System text size, bold text and contrast (`useTextScale`, `useBoldText`, `useHighContrast` in `src/sdk/i18n.ts`), ios: Dynamic Type (UIKit's own scale for body text), Bold Text and Increase Contrast from the `preferences` service, applied at launch and on every change (`hosts/nativescript/providers/apple/preferences.ts`). The services probe's `textScale` and `highContrast` checks (`packages/platform/tests/cli/apple-smoke.sh`) have not run in CI yet. No primitive reads `useBoldText()` yet.
 - System text size, bold text and contrast (`useTextScale`, `useBoldText`, `useHighContrast` in `src/sdk/i18n.ts`), apple-tv: The same provider as iOS. On tvOS the services probe only reports whether the text size and contrast settings are followed (a simulator may not honour them), and fails unless the default text size gives a scale of 1. It has not run in CI yet. No primitive reads `useBoldText()` yet.
 
@@ -199,8 +199,8 @@ One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlaye
 | `appReview` (`src/sdk/device.ts`)                  | no      | no      | no      | no      | no      | no      | preview | no         | tested  | no       | no            | no              | no            |
 | `locale` (`src/sdk/i18n.ts`)                       | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `colorScheme` (`src/sdk/theme.tsx`)                | tested  | preview | preview | preview | preview | no      | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
-| `preferences` (`src/sdk/preferences.ts`)           | tested  | preview | preview | preview | preview | no      | preview | tested     | preview | preview  | tested        | preview         | preview       |
-| `speech` (`src/sdk/a11y.ts`)                       | preview | preview | preview | preview | preview | no      | preview | tested     | preview | preview  | no            | no              | no            |
+| `preferences` (`src/sdk/preferences.ts`)           | tested  | preview | preview | preview | preview | no      | device  | tested     | preview | preview  | tested        | preview         | preview       |
+| `speech` (`src/sdk/a11y.ts`)                       | preview | preview | preview | preview | preview | no      | device  | tested     | preview | preview  | no            | no              | no            |
 | `keyEvents` (`src/sdk/shortcuts.ts`)               | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `launch` (`src/sdk/launch.ts`)                     | no      | no      | no      | no      | no      | device  | no      | no         | no      | no       | no            | no              | no            |
 | `audio` (`src/sdk/audio.ts`)                       | preview | preview | preview | preview | preview | no      | tested  | tested     | no      | no       | no            | no              | no            |
@@ -297,16 +297,16 @@ Notes:
 - `preferences` (`src/sdk/preferences.ts`), web: Reduced motion and contrast from media queries, listened to only while the app is bound; a browser does not tell a page the system's text size or bold text, so those are left to the app.
 - `preferences` (`src/sdk/preferences.ts`), tizen, webos, vizio, ps4: The web provider; a media query the TV's browser does not understand is left out (`tests/contract-preferences.test.ts`). Not run on a TV.
 - `preferences` (`src/sdk/preferences.ts`), roku: No provider: the Roku host reads none of these settings.
-- `preferences` (`src/sdk/preferences.ts`), android: Font scale, bold text (API 31+), contrast (the contrast level from API 34, and high-contrast text) and an animator scale of 0 as reduced motion, observed only while bound (`hosts/nativescript/providers/android/preferences.ts`). Tested with stand-ins in jsdom (`tests/contract-preferences.test.ts`); the probe's `preferences` check passed on the TV emulator and has not been run on a phone yet.
-- `preferences` (`src/sdk/preferences.ts`), android-tv: Font scale, bold text (API 31+), contrast (the contrast level from API 34, and high-contrast text) and an animator scale of 0 as reduced motion, observed only while bound (`hosts/nativescript/providers/android/preferences.ts`). The first run is recorded in docs/evidence/2026-12-24-android-tv-preferences-speech.md; bold text is covered in jsdom only.
+- `preferences` (`src/sdk/preferences.ts`), android: Font scale, bold text (API 31+), contrast (the contrast level from API 34, and high-contrast text) and an animator scale of 0 as reduced motion, observed only while bound (`hosts/nativescript/providers/android/preferences.ts`). A change of Bold Text or of the contrast level recreates the activity on a phone, and the new mount reads it. The phone job of android.yml runs the check on API 35 and has not run yet.
+- `preferences` (`src/sdk/preferences.ts`), android-tv: Font scale, bold text (API 31+), contrast (the contrast level from API 34, and high-contrast text) and an animator scale of 0 as reduced motion, observed only while bound (`hosts/nativescript/providers/android/preferences.ts`). The first run is recorded in docs/evidence/2026-12-24-android-tv-preferences-speech.md; bold text was changed on a phone emulator only.
 - `preferences` (`src/sdk/preferences.ts`), ios, apple-tv: Dynamic Type, Bold Text, Increase Contrast and Reduce Motion, with the four change notifications observed only while bound (`hosts/nativescript/providers/apple/preferences.ts`). Tested with stand-ins in jsdom (`tests/contract-preferences.test.ts`, `tests/apple-signals.test.ts`); the services probe's text size and contrast checks have not run in CI yet.
 - `preferences` (`src/sdk/preferences.ts`), desktop-linux: Reduced motion only: the runtime reads no text size, bold text or contrast setting.
 - `preferences` (`src/sdk/preferences.ts`), desktop-windows: Reduced motion only, from `SPI_GETCLIENTAREAANIMATION`. Built in CI; no job opens a window on Windows.
 - `preferences` (`src/sdk/preferences.ts`), desktop-macos: Installed, but the runtime reads no macOS setting yet: `get()` is empty and the app's own values stand.
 - `speech` (`src/sdk/a11y.ts`), web, tizen, webos, vizio, ps4: Installed only where the Web Speech API's `speechSynthesis` exists. The announcer speaks through it; tested against a stand-in synthesis in jsdom (`tests/contract-preferences.test.ts`, `tests/announcer-speech-errors.spec.ts`): no automated test hears a browser speak.
 - `speech` (`src/sdk/a11y.ts`), roku: No provider yet (`roAudioGuide` through a Task is planned): the announcer stays silent.
-- `speech` (`src/sdk/a11y.ts`), android: An accessibility announcement (`TYPE_ANNOUNCEMENT`) that TalkBack speaks, silent when no accessibility service is on; `active()` is whether a spoken-feedback service runs (`hosts/nativescript/providers/android/speech.ts`). Tested with stand-ins in jsdom; the probe's `speech` check passed on the TV emulator and has not been run on a phone yet.
-- `speech` (`src/sdk/a11y.ts`), android-tv: An accessibility announcement (`TYPE_ANNOUNCEMENT`) that TalkBack speaks, silent when no accessibility service is on; `active()` is whether a spoken-feedback service runs (`hosts/nativescript/providers/android/speech.ts`). The first run is recorded in docs/evidence/2026-12-24-android-tv-preferences-speech.md. No run had TalkBack, so an `active()` of true and the spoken words are not verified.
+- `speech` (`src/sdk/a11y.ts`), android: An accessibility announcement (`TYPE_ANNOUNCEMENT`) that TalkBack speaks, silent when no accessibility service is on; `active()` is whether a spoken-feedback service runs (`hosts/nativescript/providers/android/speech.ts`). The spoken words were not checked. The phone job of android.yml runs the probe's `speech` check on API 35 and has not run yet.
+- `speech` (`src/sdk/a11y.ts`), android-tv: An accessibility announcement (`TYPE_ANNOUNCEMENT`) that TalkBack speaks, silent when no accessibility service is on; `active()` is whether a spoken-feedback service runs (`hosts/nativescript/providers/android/speech.ts`). The first run is recorded in docs/evidence/2026-12-24-android-tv-preferences-speech.md. The TV image has no TalkBack: `active()` was true on a phone emulator only.
 - `speech` (`src/sdk/a11y.ts`), ios, apple-tv: An announcement to VoiceOver, silent when VoiceOver is off (`hosts/nativescript/providers/apple/speech.ts`). Tested with stand-ins in jsdom only.
 - `speech` (`src/sdk/a11y.ts`), desktop-linux, desktop-windows, desktop-macos: No provider: the announcer stays silent.
 - `keyEvents` (`src/sdk/shortcuts.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
@@ -681,6 +681,7 @@ Notes:
 - Accessibility semantics (`src/sdk/semantics.ts`), android: docs/evidence/2026-12-03-android-accessibility-phone.md (API 35 phone emulator; OS accessibility tree and ACTION_CLICK on a generated starter button)
 - Shapes, borders, gradients and shadows, roku: docs/evidence/2026-11-18-roku-visual.md (TCL 50S435, Roku OS 16.0.4; VISUAL DONE tier=device passed=26 failed=0)
 - Animation (`animateProp`, transitions), roku: docs/evidence/2026-11-18-roku-motion.md (TCL 50S435, Roku OS 16.0.4; x/y/alpha run on the SceneGraph render thread; PASS paused, move land, interrupt land, paused alpha, restored, chain, no timers while animating or after settling, native run ended after 5036 ms)
+- System text size, bold text and contrast (`useTextScale`, `useBoldText`, `useHighContrast` in `src/sdk/i18n.ts`), android: docs/evidence/2026-12-24-android-phone-preferences-speech.md (API 36 phone emulator: font scale and high-contrast text reached `useTextScale()` and `useHighContrast()` in the mounted scene; the contrast level and Bold Text reached the app after the activity was recreated)
 - `/app` components the starter uses (`Screen`, `Text`, `Button`), android: docs/evidence/2026-12-03-android-starter-phone.md (generated starter on an API 36 phone emulator; the screen renders and three taps update the button and count)
 - `/app` components the starter uses (`Screen`, `Text`, `Button`), android-tv: docs/evidence/2026-11-18-android-starter-tv.md (generated starter on an API 36 TV emulator: `Pressed 3 times`)
 - Generated starter app (one component), android: docs/evidence/2026-12-03-android-starter-phone.md (generated starter on an API 36 phone emulator; launch, three taps and rotation)
@@ -694,6 +695,8 @@ Notes:
 - `deviceInfo` (`src/sdk/device.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; platform, model, OS and app version from the device; HOST RESULT passed=48 failed=0)
 - `memory` (`src/sdk/device.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; lowMemory and levels; HOST RESULT passed=48 failed=0)
 - `locale` (`src/sdk/i18n.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a BCP 47 tag from the device; HOST RESULT passed=48 failed=0)
+- `preferences` (`src/sdk/preferences.ts`), android: docs/evidence/2026-12-24-android-phone-preferences-speech.md (API 36 phone emulator: the probe's `preferences` check passed, 0 failed; the contrast level and Bold Text by hand)
+- `speech` (`src/sdk/a11y.ts`), android: docs/evidence/2026-12-24-android-phone-preferences-speech.md (API 36 phone emulator: an accessibility service received the announcer's two phrases in order; with TalkBack on, `active()` was true and it sent them to the speech engine)
 - `keyEvents` (`src/sdk/shortcuts.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; the keyEvents service raises ArrowRight on keyup; HOST RESULT passed=48 failed=0)
 - `launch` (`src/sdk/launch.ts`), roku: docs/evidence/2026-12-24-roku-launch-beacons.md (TCL 50S435, Roku OS 16.1.4; manual mode timed after the app's content, Duration 3709 ms; AppDialogInitiate and AppDialogComplete before AppLaunchComplete, which carried DialogTime 933 ms; a deep link signalled on the first playing state, not on buffering, on the video bridge before components/SolidVideo.brs; the default mode, Duration 2544 ms; a boot error, at once)
 - `mediaCapabilities` (`src/sdk/drm.ts`), roku: docs/evidence/2026-12-24-roku-host-capabilities.md (TCL 50S435, Roku OS 16.1.4; PlayReady, Widevine, HEVC, VP9, AC-3, E-AC-3 and HDR as roDeviceInfo reports them, no FairPlay, answered in 25 ms)

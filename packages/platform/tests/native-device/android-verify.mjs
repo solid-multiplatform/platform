@@ -913,10 +913,13 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
       await change('global animator_duration_scale', 0, 'reducedMotion', true);
       await change('global animator_duration_scale', 1, 'reducedMotion', false);
       const { sdk } = boot;
-      // The contrast slider (Android 14 and later), then high-contrast text.
+      // High-contrast text, then the contrast level (Android 14 and later).
+      // On a phone the level also changes the system's colours, for which
+      // Android recreates the activity: only a TV shows it reach the scene
+      // in place.
       for (const contrast of [
-        ...(sdk >= 34 ? ['secure contrast_level'] : []),
         'secure high_text_contrast_enabled',
+        ...(sdk >= 34 && form === 'tv' ? ['secure contrast_level'] : []),
       ]) {
         saved(contrast);
         await change(contrast, 1, 'highContrast', true);

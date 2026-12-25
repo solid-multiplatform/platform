@@ -14,6 +14,6 @@
 
 `speech` says two phrases with the `Announcer` while `uiautomator events` listens. That is an accessibility service without spoken feedback, which prints the events it receives: it printed one `TYPE_ANNOUNCEMENT` for each phrase, with its text.
 
-What these runs do not show: Bold Text was read only at its default (a change recreates the activity). This image has no TalkBack, so no screen reader spoke an announcement and `active()` was never true. The idle run was before the provider took the API 36 listener. The phone form was not run.
+What these runs do not show: Bold Text was read only at its default (a change recreates the activity). This image has no TalkBack, so no screen reader spoke an announcement and `active()` was never true. The idle run was before the provider took the API 36 listener. The phone form has [its own record](2026-12-24-android-phone-preferences-speech.md), with TalkBack and Bold Text.
 
 The raw output of these runs is not in the repository.
