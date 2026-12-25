@@ -626,7 +626,10 @@ export class Renderer extends RendererCore {
    * of `period`, the loop's frame. Timed for the telemetry from `start` (a
    * clock read the caller made) when there are textures to upload, with one
    * more read at the end (none otherwise). Loads the decoded backlog held
-   * back start once uploads have drained it.
+   * back start once it has drained: by uploads, or by images nobody wants
+   * any more, which a run drops without an upload (a node gone, a src
+   * changed): either way nothing else may ask for the frame that starts
+   * them.
    */
   private upload(
     busy: boolean,
@@ -634,20 +637,19 @@ export class Renderer extends RendererCore {
     telemetry: Telemetry | null,
     start: number,
   ): void {
-    const s = this.settings;
     const queued = this.textures.decodedCount;
-    if (queued === 0) {
-      return;
+    if (queued > 0) {
+      const s = this.settings;
+      const uploaded = this.uploader.run(
+        busy,
+        idleUploadTime(s.textureProcessingTimeLimit, period),
+        s.busyUploadPixels,
+      );
+      if (telemetry !== null) {
+        telemetry.uploaded(queued, uploaded, this.platform.now() - start);
+      }
     }
-    const uploaded = this.uploader.run(
-      busy,
-      idleUploadTime(s.textureProcessingTimeLimit, period),
-      s.busyUploadPixels,
-    );
-    if (telemetry !== null) {
-      telemetry.uploaded(queued, uploaded, this.platform.now() - start);
-    }
-    if (uploaded > 0 && this.loader.backlogged === true) {
+    if (this.loader.backlogged === true) {
       this.loader.dispatch();
     }
   }
@@ -779,6 +781,11 @@ export class Renderer extends RendererCore {
     this.memory.trim(level === 'critical');
     events.holding = held;
     events.flush();
+    // A critical trim closes decoded images nobody wants: loads the
+    // backlog held back start (no frame may come to start them).
+    if (this.loader.backlogged === true) {
+      this.loader.dispatch();
+    }
   }
 
   /**

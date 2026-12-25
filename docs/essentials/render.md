@@ -139,7 +139,8 @@ Each backend reads the settings it knows. The WebGL backend reads, among others:
 - `textureMemory`: texture memory thresholds (`criticalThreshold`, the budget,
   default 200 MB) and `decodedBacklogBytes`. See
   [Images: memory and frame budget](/essentials/images.md#memory-and-frame-budget).
-  When you leave it out, `mountApp` lowers the budget to the device's.
+  When you set no `criticalThreshold`, `mountApp` lowers the budget to the
+  device's.
 - `textureProcessingTimeLimit`, `busyUploadPixels`: how much texture upload a
   frame takes. See the same section.
 - `fpsUpdateInterval`: sample interval in ms for the `fpsUpdate` and

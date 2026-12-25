@@ -10,7 +10,7 @@
  */
 import { expect, test } from 'vitest';
 import { RendererMain, type INode } from '@solid-multiplatform/renderer';
-import { GatedPlatform, posterFixture } from './image-fixtures';
+import { GatedPlatform, imageFixtures, posterFixture } from './image-fixtures';
 
 const BUSY_UPLOAD_PIXELS = 262144;
 const POSTERS = 40;
@@ -184,14 +184,77 @@ test('a frame that moves uploads within the pixel budget; the rest go up within 
       idleFrames,
       'frames after the drag until all uploaded',
     ).toBeLessThanOrEqual(10);
-    expect(Math.max(...backlog), 'decoded bytes mid-stream').toBeGreaterThan(
-      0,
-    );
+    expect(Math.max(...backlog), 'decoded bytes mid-stream').toBeGreaterThan(0);
     expect(renderer.memoryInfo().decodedBytes).toBe(0);
     expect(posters).toHaveLength(POSTERS);
   } finally {
     stopDriver = true;
     spy.restore();
+    renderer.destroy();
+    target.remove();
+  }
+});
+
+test('loads the decoded backlog held back start once it drains without an upload (nobody wants the image any more)', async () => {
+  const target = document.body.appendChild(document.createElement('div'));
+  const renderer = new RendererMain(
+    {
+      appWidth: 100,
+      appHeight: 100,
+      deviceLogicalPixelRatio: 1,
+      devicePhysicalPixelRatio: 1,
+      platform: GatedPlatform,
+      // Any decoded image waiting for upload holds new loads back.
+      textureMemory: { decodedBacklogBytes: 1 },
+    },
+    target,
+  );
+  try {
+    // The startup probes run first: the loader is ready once one image has
+    // loaded.
+    const first = renderer.createNode({
+      w: 10,
+      h: 10,
+      color: 0xffffffff,
+      src: imageFixtures.pixel,
+      parent: renderer.root,
+    });
+    let firstLoaded = false;
+    first.on('loaded', () => (firstLoaded = true));
+    await until(() => firstLoaded, 'the first image');
+
+    const poster = renderer.createNode({
+      w: 64,
+      h: 96,
+      color: 0xffffffff,
+      src: posterFixture(500),
+      parent: renderer.root,
+    });
+    let next: INode | null = null;
+    let nextLoaded = false;
+    // The frame the poster's decode lands in, before its upload: the
+    // poster goes (its image is dropped, not uploaded) and another image
+    // is asked for, which the full backlog holds back.
+    const onTick = () => {
+      if (next !== null || renderer.memoryInfo().decodedBytes === 0) return;
+      poster.destroy();
+      next = renderer.createNode({
+        x: 20,
+        w: 64,
+        h: 32,
+        color: 0xffffffff,
+        src: imageFixtures.wide,
+        parent: renderer.root,
+      });
+      next.on('loaded', () => (nextLoaded = true));
+    };
+    renderer.on('frameTick', onTick);
+    await until(() => next !== null, 'the poster decoded');
+    renderer.off('frameTick', onTick);
+    // Nothing else asks for a frame: the drop itself must let it load.
+    await until(() => nextLoaded, 'the image after the dropped one');
+    expect(renderer.memoryInfo().decodedBytes).toBe(0);
+  } finally {
     renderer.destroy();
     target.remove();
   }

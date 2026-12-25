@@ -173,6 +173,15 @@ v.describe('mountApp and image memory', () => {
     } finally {
       app.dispose();
     }
+    // Other textureMemory fields choose no budget: the device's applies.
+    const other = mount(low.port, {
+      textureMemory: { doNotExceedCriticalThreshold: true },
+    });
+    try {
+      v.expect(other.budgets).toEqual([72 * MiB]);
+    } finally {
+      other.dispose();
+    }
   });
 
   v.it(

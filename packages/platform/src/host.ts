@@ -185,14 +185,15 @@ export function mountApp(
     while (release.length > 0) release.pop()!();
   };
   // On a backend that takes them: the device's image budget, unless the app
-  // chose its own, and image memory freed when the system asks (an OS
-  // event: nothing while idle). Another backend never loads the service.
+  // chose its own (textureMemory.criticalThreshold; other textureMemory
+  // fields leave the budget to the device), and image memory freed when the
+  // system asks (an OS event: nothing while idle). Another backend never
+  // loads the service.
   const scene = renderer as SceneRenderer;
-  if (
-    (settings as { textureMemory?: unknown } | undefined)?.textureMemory ===
-    undefined
-  )
-    applyImageMemoryBudget(scene);
+  const memory = (
+    settings as { textureMemory?: { criticalThreshold?: number } } | undefined
+  )?.textureMemory;
+  if (memory?.criticalThreshold === undefined) applyImageMemoryBudget(scene);
   if (scene.trimMemory !== undefined) {
     const stop = peekService('memory')?.subscribe?.((level) =>
       trimImageMemory(level),

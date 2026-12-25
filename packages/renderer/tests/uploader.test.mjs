@@ -10,6 +10,7 @@ import { NodeStore } from '../dist/webgl/src/core/nodes/NodeStore.js';
 import { NULL } from '../dist/webgl/src/core/nodes/NodeFlags.js';
 import {
   KIND_IMAGE,
+  TX_DECODED,
   TX_LOADING,
   TX_QUEUED,
   TextureStore,
@@ -273,4 +274,87 @@ test('the loader starts nothing while the decoded backlog is above its limit, an
   assert.equal(store.decodedBytes, 160);
   assert.equal(store.nextQueued(), NULL);
   loader.destroy();
+});
+
+test('decodedBytes stays the sum of the decoded records over any mix of decodes, wants, uploads, drops, holds and trims', () => {
+  // A seeded generator: the same run every time.
+  let seed = 7;
+  const random = () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  };
+  const clock = { t: 0 };
+  const store = new TextureStore(new NodeStore());
+  store.now = () => clock.t;
+  const gl = sink(clock, 1);
+  // Above 512 px a side: the device refuses it (uploadFailed).
+  gl.maxTextureSize = 512;
+  const mem = memory(store, { criticalThreshold: 4e6 });
+  const uploader = new Uploader(store, gl, () => clock.t, () => {}, mem);
+  const recs = [];
+  for (let i = 0; i < 24; i++) {
+    const src = `fuzz-${i}.png`;
+    recs.push(store.create(KIND_IMAGE, { src }, src));
+  }
+  const expected = () => {
+    let bytes = 0;
+    for (const rec of recs) {
+      if (store.state[rec] === TX_DECODED) bytes += store.w[rec] * store.h[rec] * 4;
+    }
+    return bytes;
+  };
+  // Mostly sizes the device takes; now and then one it refuses (a failure
+  // for good, so rare enough that most records stay in play).
+  const sizes = [
+    [16, 16],
+    [256, 384],
+    [600, 600],
+    [300, 300],
+  ];
+  const size = () =>
+    random() < 0.03 ? [2000, 10] : sizes[Math.floor(random() * sizes.length)];
+  for (let step = 0; step < 4000; step++) {
+    const rec = recs[Math.floor(random() * recs.length)];
+    const op = Math.floor(random() * 9);
+    clock.t += 5;
+    if (op === 0) {
+      store.want(rec, random() < 0.5);
+    } else if (op === 1 && store.wantCount[rec] > 0) {
+      store.unwant(rec);
+    } else if (op === 2) {
+      // The loader takes the next queued record and its decode lands.
+      const next = store.nextQueued();
+      if (next !== NULL) {
+        const [w, h] = size();
+        store.decoded(next, bitmap(w, h), w, h, false);
+      }
+    } else if (op === 3) {
+      const from = gl.uploads.length;
+      uploader.run(true, IDLE, BUSY_UPLOAD_PIXELS);
+      const frame = gl.uploads.slice(from).map((u) => u.pixels);
+      const pixels = frame.reduce((a, b) => a + b, 0);
+      // A busy frame: one upload alone, or several within the budget.
+      assert.equal(
+        frame.length <= 1 || pixels <= BUSY_UPLOAD_PIXELS,
+        true,
+        `busy frame at step ${step}: ${frame.join(' ')}`,
+      );
+    } else if (op === 4) {
+      uploader.run(false, IDLE, BUSY_UPLOAD_PIXELS);
+    } else if (op === 5) {
+      store.releaseUnwantedDecoded();
+    } else if (op === 6) {
+      mem.trim(random() < 0.5);
+    } else if (op === 7) {
+      mem.cleanup(random() < 0.5);
+    } else if (op === 8 && random() < 0.1) {
+      // A load fails: from LOADING only.
+      const next = store.nextQueued();
+      if (next !== NULL) store.failed(next, { reason: 'network' });
+    }
+    assert.equal(store.decodedBytes, expected(), `step ${step}, op ${op}`);
+    assert.equal(mem.memUsed, store.loadedBytes + store.decodedBytes);
+  }
+  uploader.destroy();
+  assert.equal(store.decodedBytes, 0);
 });

@@ -199,9 +199,9 @@ with no `createImageBitmap` at all uses `<img>`.
 
 **The budget follows the device.** `textureMemory.criticalThreshold` is the
 budget (default 200 MB); past it a cleanup frees unwanted images down to
-`targetThresholdLevel` of it. If the app passes no `textureMemory`, `mountApp`
-sets the budget once to `imageMemoryBudget()` from
-`@solid-multiplatform/platform`, when that is lower:
+`targetThresholdLevel` of it. If the app sets no
+`textureMemory.criticalThreshold`, `mountApp` sets the budget once to
+`imageMemoryBudget()` from `@solid-multiplatform/platform`, when that is lower:
 
 - When the host reports the memory the app may use (`appLimitMb`; no host
   reports it yet), 30 % of it, 20 % on a low-memory device, from 48 MiB to

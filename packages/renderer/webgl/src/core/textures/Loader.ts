@@ -109,7 +109,9 @@ export class Loader {
   inFlight = 0;
   /**
    * The last dispatch started nothing because the decoded backlog was
-   * full: the Renderer dispatches again once a frame's uploads drained it.
+   * full: the Renderer dispatches again after every frame's upload step
+   * (uploads, and images nobody wants dropped unuploaded, drain it) and
+   * after a trim, until one starts loads again.
    */
   backlogged = false;
   private readonly platform: Platform;
