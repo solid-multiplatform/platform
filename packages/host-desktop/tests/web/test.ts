@@ -11,6 +11,7 @@ import {
   Event,
   EventTarget,
   Headers,
+  Request,
   Response,
   structuredClone,
   TextDecoder,
@@ -297,6 +298,7 @@ async function fetching(): Promise<void> {
     url: string;
     body?: number[];
     headers: [string, string][];
+    cache: string;
   }[] = [];
   let aborted = 0;
   const body = (text: string): ArrayBuffer =>
@@ -308,6 +310,7 @@ async function fetching(): Promise<void> {
         url: request.url,
         headers: request.headers,
         body: request.body && Array.from(request.body),
+        cache: request.cache,
       });
       const path = new URL(request.url).pathname;
       let cancelled = false;
@@ -372,6 +375,29 @@ async function fetching(): Promise<void> {
     ['POST', 'http://host/data?x=1', [104, 195, 169, 108, 108, 111], true],
   );
   await rejects('a body is read once', 'TypeError', () => response.text());
+  // The cache mode reaches the transport, which has the HTTP cache.
+  equal('fetch: the default cache mode', sent[0]!.cache, 'default');
+  await fetch('http://host/x', { cache: 'only-if-cached' });
+  equal('fetch: a cache mode', sent.at(-1)!.cache, 'only-if-cached');
+  await fetch(new Request('http://host/x', { cache: 'no-store' }) as never);
+  equal("fetch: a request's cache mode", sent.at(-1)!.cache, 'no-store');
+  const reloading = new Request('http://host/x', { cache: 'reload' });
+  equal(
+    'Request.cache, copied and cloned',
+    [
+      new Request('http://host/x').cache,
+      reloading.cache,
+      new Request(reloading).cache,
+      reloading.clone().cache,
+      new Request(reloading, { cache: 'force-cache' }).cache,
+    ],
+    ['default', 'reload', 'reload', 'reload', 'force-cache'],
+  );
+  throws(
+    'Request: an unknown cache mode',
+    'TypeError',
+    () => new Request('http://host/x', { cache: 'sometimes' as never }),
+  );
   equal('fetch: 404', (await fetch('http://host/missing')).status, 404);
   equal(
     'fetch: redirect manual',

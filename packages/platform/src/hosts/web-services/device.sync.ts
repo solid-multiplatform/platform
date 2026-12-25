@@ -9,8 +9,8 @@
  *   (clipboard, share sheet, new tab, notification prompt, orientation and
  *   wake locks). Each method calls its browser API before its first `await`,
  *   so the call happens in the same turn as the app's.
- * - The ones a synchronous SDK function reads (memory, system bars, locale,
- *   colour scheme, key events).
+ * - The ones a synchronous SDK function reads (memory, connectivity, system
+ *   bars, locale, colour scheme, key events).
  */
 import type {
   ClipboardPort,
@@ -23,7 +23,13 @@ import type {
 } from '../../sdk/device.js';
 import type { LocalePort } from '../../sdk/i18n.js';
 import { CapabilityError } from '../../sdk/registry.js';
-import type { NotificationsPort, Permission } from '../../sdk/services.js';
+import type {
+  ConnectionQuality,
+  ConnectionType,
+  ConnectivityPort,
+  NotificationsPort,
+  Permission,
+} from '../../sdk/services.js';
 import type { KeyEventsPort } from '../../sdk/shortcuts.js';
 import type { ColorSchemePort } from '../../sdk/theme.jsx';
 
@@ -288,11 +294,89 @@ export function notificationsThrough(
 
 export const notifications: NotificationsPort = notificationsThrough();
 
+// A browser sends no memory pressure event: no `subscribe`.
 export const memory: MemoryPort = {
   get() {
     // Chromium only; other browsers report no signal.
     const gb = (navigator as { deviceMemory?: number }).deviceMemory;
     return { deviceMemoryGb: gb, lowMemory: false };
+  },
+};
+
+/** The Network Information API (Chromium); `type` on Android and ChromeOS only. */
+interface NetworkInformationLike {
+  type?: string;
+  effectiveType?: string;
+  saveData?: boolean;
+  addEventListener(type: 'change', listener: () => void): void;
+  removeEventListener(type: 'change', listener: () => void): void;
+}
+
+const networkInformation = (): NetworkInformationLike | undefined =>
+  (navigator as { connection?: NetworkInformationLike }).connection;
+
+const connectionTypes: Record<string, ConnectionType> = {
+  wifi: 'wifi',
+  cellular: 'cellular',
+  ethernet: 'ethernet',
+  none: 'none',
+  bluetooth: 'other',
+  wimax: 'other',
+  mixed: 'other',
+  other: 'other',
+};
+
+/** What the Network Information API says; it has no metered flag. */
+function qualityOf(
+  connection: NetworkInformationLike | undefined,
+): ConnectionQuality | undefined {
+  if (!connection) return undefined;
+  const quality: ConnectionQuality = {};
+  if (typeof connection.saveData === 'boolean')
+    quality.saveData = connection.saveData;
+  const effective = connection.effectiveType;
+  if (typeof effective === 'string')
+    quality.constrained = effective === 'slow-2g' || effective === '2g';
+  const type = connection.type && connectionTypes[connection.type];
+  if (type) quality.type = type;
+  return quality;
+}
+
+const sameQuality = (
+  a: ConnectionQuality | undefined,
+  b: ConnectionQuality | undefined,
+): boolean =>
+  a?.saveData === b?.saveData &&
+  a?.constrained === b?.constrained &&
+  a?.type === b?.type;
+
+/**
+ * `navigator.onLine` and the Network Information API. A subscriber holds the
+ * window's `online` and `offline` listeners and the connection's `change`
+ * listener; a `change` reaches it only when the quality reported changes,
+ * not for every new bandwidth estimate.
+ */
+export const connectivity: ConnectivityPort = {
+  online: () => navigator.onLine,
+  quality: () => qualityOf(networkInformation()),
+  subscribe(listener) {
+    const reachability = () => listener(navigator.onLine);
+    window.addEventListener('online', reachability);
+    window.addEventListener('offline', reachability);
+    const connection = networkInformation();
+    let last = qualityOf(connection);
+    const changed = () => {
+      const next = qualityOf(connection);
+      if (sameQuality(next, last)) return;
+      last = next;
+      listener(navigator.onLine);
+    };
+    connection?.addEventListener('change', changed);
+    return () => {
+      window.removeEventListener('online', reachability);
+      window.removeEventListener('offline', reachability);
+      connection?.removeEventListener('change', changed);
+    };
   },
 };
 

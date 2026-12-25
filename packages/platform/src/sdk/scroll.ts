@@ -46,6 +46,12 @@ export interface ScrollPhysics {
   readonly velocityFloor: number;
   /** A pointer that has not moved for longer than this (ms, event time) has stopped: it releases at 0. */
   readonly stoppedAfterMs: number;
+  /**
+   * Milliseconds a touch on the content waits before it shows as pressed:
+   * it may be the start of a scroll. A scroller sets it as its
+   * `pointerPressDelay`.
+   */
+  readonly pressDelayMs: number;
 }
 
 /** UIScrollView's physics. Each value names where it comes from. */
@@ -71,14 +77,11 @@ export const UIKIT_PHYSICS: ScrollPhysics = Object.freeze({
   // AOSP VelocityTracker ASSUME_POINTER_STOPPED_TIME; Compose
   // AssumePointerMoveStoppedMilliseconds.
   stoppedAfterMs: 40,
+  // UIScrollView delaysContentTouches: the behaviour is documented, its
+  // length is not; 150 ms is trace-pending. (Android's TAP_TIMEOUT, 100 ms,
+  // comes with the Android profile.)
+  pressDelayMs: 150,
 });
-
-/**
- * Movement, in scene units, before a nested gesture locks to one axis.
- * Unsourced; the scene pointer's 8-unit slop replaces it with the touch
- * router (scroll design 2.8).
- */
-export const AXIS_LOCK_SLOP = 10;
 
 /**
  * Samples closer than this, in ms on the gesture's clock, are one instant: the
@@ -183,40 +186,6 @@ export function flingDistance(
   const speed = Math.abs(velocity) - floor;
   if (speed <= 0) return 0;
   return (Math.sign(velocity) * speed) / -Math.log(rate);
-}
-
-/**
- * The axis a nested gesture locks to once it has moved `slop` units: `'x'` or
- * `'y'` for the dominant direction, `undefined` below the slop. Ties go to
- * the horizontal axis. Used with {@link lockDragAxis}.
- */
-export function chooseDragAxis(
-  dx: number,
-  dy: number,
-  slop = AXIS_LOCK_SLOP,
-): 'x' | 'y' | undefined {
-  if (dx * dx + dy * dy < slop * slop) return undefined;
-  return Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
-}
-
-/**
- * Pick a scroller for a drag from axis values ordered innermost first. Returns
- * the index of the innermost scroller on the gesture's dominant axis, or `-1`
- * when the gesture has not left the slop or no nested scroller has that axis
- * (the gesture is then swallowed rather than moving a perpendicular view).
- */
-export function lockDragAxis(
-  axes: readonly ('x' | 'y')[],
-  dx: number,
-  dy: number,
-  slop = AXIS_LOCK_SLOP,
-): number {
-  const axis = chooseDragAxis(dx, dy, slop);
-  if (axis === undefined) return -1;
-  for (let i = 0; i < axes.length; i++) {
-    if (axes[i] === axis) return i;
-  }
-  return -1;
 }
 
 /**

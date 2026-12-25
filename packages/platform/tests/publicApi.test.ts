@@ -31,7 +31,7 @@ import * as scroll from '../src/sdk/scroll.js';
 const names = (mod: object) => Object.keys(mod).sort();
 
 v.describe('Exports: runtime export names of every entry point', () => {
-  v.test('@solid-multiplatform/platform (src/index.ts): 309 names', () => {
+  v.test('@solid-multiplatform/platform (src/index.ts): 315 names', () => {
     v.expect(names(main)).toEqual([
       'Config',
       'DOMNode',
@@ -148,6 +148,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'envFlag',
       'envNumber',
       'estimateTextWidth',
+      'excludeSystemGestures',
       'exitFullscreen',
       'fileDirectories',
       'fileExists',
@@ -206,6 +207,9 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'keyExists',
       'keyboard',
       'keyboardAnimation',
+      'launchDialog',
+      'launchReady',
+      'layoutMargin',
       'layoutRect',
       'layoutRichText',
       'lightTheme',
@@ -231,6 +235,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'normalizeWindowBounds',
       'notificationFeedback',
       'onDisplayChange',
+      'onMemoryPressure',
       'openDirections',
       'openExternal',
       'openMap',
@@ -290,6 +295,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'setCursor',
       'setEnvironment',
       'setHighContrast',
+      'setOverscan',
       'setProp',
       'setQueryData',
       'setRendererFactory',
@@ -507,10 +513,11 @@ v.describe('Exports: runtime export names of every entry point', () => {
   // The service registry is how hosts provide device features and how apps
   // reach the ones without a function of their own (settings, lifecycle, …).
   v.test(
-    '@solid-multiplatform/platform/services (src/sdk/services.ts): 9 names',
+    '@solid-multiplatform/platform/services (src/sdk/services.ts): 10 names',
     () => {
       v.expect(names(services)).toEqual([
         'CapabilityError',
+        'connectionQuality',
         'installServices',
         'installedServices',
         'loadService',
@@ -589,18 +596,17 @@ v.describe('Exports: runtime export names of every entry point', () => {
   // scroll-u02: one physics profile and one velocity tracker. `scrollAxis`,
   // `dragToScroll`, `wheelToScroll` and the loose constants
   // `TOUCH_DECELERATION_RATE` and `RUBBER_BAND_COEFFICIENT` (now
-  // `UIKIT_PHYSICS`) were removed on purpose.
+  // `UIKIT_PHYSICS`) were removed on purpose. scroll-u03: the scene pointer
+  // alone routes a drag by its axis; `AXIS_LOCK_SLOP`, `chooseDragAxis` and
+  // `lockDragAxis` were removed on purpose.
   v.test(
-    '@solid-multiplatform/platform/scroll (src/sdk/scroll.ts): 9 names',
+    '@solid-multiplatform/platform/scroll (src/sdk/scroll.ts): 6 names',
     () => {
       v.expect(names(scroll)).toEqual([
-        'AXIS_LOCK_SLOP',
         'UIKIT_PHYSICS',
-        'chooseDragAxis',
         'createScrollEngine',
         'createVelocityTracker',
         'flingDistance',
-        'lockDragAxis',
         'normalizeWheelDelta',
         'rubberBandDistance',
       ]);
@@ -912,6 +918,7 @@ v.describe('package.json exports', () => {
       './menus',
       './window-state',
       './certification',
+      './launch',
       './app',
       './app/entry',
       './host',

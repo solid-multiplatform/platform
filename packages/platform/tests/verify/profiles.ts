@@ -3,9 +3,9 @@
  * test runs at. Select profiles from here by id; do not keep a second list.
  *
  * The owner's eight classes are CORE_PROFILES; the rest are the sizes the
- * reference app's design names. `safe` is where text and pointer targets
- * must stay. A TV's safe area is 0 here: title-safe and overscan are a
- * fidelity rule with its own list, not overflow.
+ * reference app's design names. `safe` is the safe area the host publishes:
+ * 0 on a TV but Apple TV, where the viewport's 5% overscan floor
+ * (`safeAreaOf`) is where text and pointer targets must stay.
  *
  * `applyProfile` is the one seam that puts a profile on the scene. The
  * insets track updates it when the hosts publish per-type insets.
@@ -105,17 +105,30 @@ export function profile(id: ProfileId): Profile {
   return found;
 }
 
+/** The TVs whose overscan the viewport floors at 5% of the screen per edge. */
+const OVERSCAN_FLOOR: readonly PlatformTarget[] = [
+  'roku',
+  'tizen',
+  'webos',
+  'vizio',
+  'ps4',
+  'android-tv',
+];
+
 /**
  * The safe area the viewport publishes for `p` (`insets('safeArea')`): per
- * edge, the largest of its safe area, bars, title bar, cutout and overscan.
+ * edge, the largest of its safe area, bars, title bar, cutout and overscan,
+ * the overscan never less than the TV floor (5% of the screen per edge).
  */
 export function safeAreaOf(p: Profile): Edges {
   const k = p.insets ?? {};
+  const floor = OVERSCAN_FLOOR.includes(p.target) ? 0.05 : 0;
   const all = [
     p.safe,
     { ...NONE, top: p.chromeTop ?? 0 },
     ...[k.statusBars, k.navigationBars, k.captionBar, k.displayCutout],
     k.overscan,
+    edges(p.height * floor, p.width * floor, p.height * floor, p.width * floor),
   ].filter((e): e is Edges => e !== undefined);
   const edge = (side: keyof Edges) => Math.max(...all.map((e) => e[side]));
   return {

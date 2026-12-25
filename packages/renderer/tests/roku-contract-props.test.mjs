@@ -216,6 +216,30 @@ test('srcX/srcY/srcWidth/srcHeight crop a sprite sheet as a SubTexture does', (t
   assert.equal(isExpando(live, 'srcX'), false);
 });
 
+test('clipping as an array is clip margins [top, right, bottom, left] past the box', (t) => {
+  const renderer = scene(t);
+  const node = renderer.createNode({ ...box, parent: renderer.root, clipping: true });
+  renderer.flush();
+  assert.deepEqual(node.dom.props.clippingRect, [0, 0, 64, 32]);
+  node.clipping = [1, 2, 3, 4];
+  renderer.flush();
+  assert.deepEqual(node.dom.props.clippingRect, [-4, -1, 70, 36]);
+  // Under rtl the side margins swap with the layout they make room for.
+  const rtl = renderer.createNode({ ...box, parent: renderer.root, rtl: true, clipping: [1, 2, 3, 5] });
+  renderer.flush();
+  assert.deepEqual(rtl.dom.props.clippingRect, [-2, -1, 71, 36]);
+  // A resize moves the clip with the box.
+  node.w = 100;
+  node.h = 50;
+  renderer.flush();
+  assert.deepEqual(node.dom.props.clippingRect, [-4, -1, 106, 54]);
+  node.clipping = true;
+  renderer.flush();
+  node.w = 80;
+  renderer.flush();
+  assert.deepEqual(node.dom.props.clippingRect, [0, 0, 80, 50]);
+});
+
 test('a loaded crop is drawn by one flush, then the scene settles and schedules nothing', async (t) => {
   const realTimeout = globalThis.setTimeout;
   const sleep = (ms) => new Promise((resolve) => realTimeout(resolve, ms));
