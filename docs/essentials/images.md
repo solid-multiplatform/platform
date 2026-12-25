@@ -21,8 +21,10 @@ dimensions once it loads.
 flex for that. It does nothing on `<text>`.
 
 Keep source images as small as you can. If you draw an image at 200 by 200
-pixels, the file should be that size or smaller. Large textures cost memory and
-upload time on TVs.
+pixels, the file should be that size or smaller. WebGL decodes a large image at
+the size it is drawn (see [Decode size](#decode-size)), but the device still
+downloads and decodes every byte of the file. The other backends keep the whole
+image in memory.
 
 ## `textureOptions`
 
@@ -36,9 +38,11 @@ upload time on TVs.
   - `{ type: 'contain' }` scales to fit without cropping.
 - `keepPrevious` (`boolean`): on a `src` change, keep drawing the old image
   until the new one is ready. See [Changing `src`](#changing-src).
-- `decodeSize` (`'box'` or `'source'`) and `fade` (milliseconds) are part of
-  the contract, but no backend honours them yet (see
-  [Capabilities](#capabilities)).
+- `decodeSize`: `'box'` (the default) decodes the image at the size the node
+  draws it, `'source'` at the file's own size. WebGL honours it where the
+  platform can resize a decode (see [Decode size](#decode-size)).
+- `fade` (milliseconds) is part of the contract, but no backend honours it yet
+  (see [Capabilities](#capabilities)).
 
 ```tsx
 <view
@@ -157,6 +161,15 @@ An SVG document in a `data:image/svg+xml` URL, percent-encoded or base64, is
 drawn like a `.svg` file on WebGL and Canvas (the `Svg` primitive builds one
 from a string). Desktop decodes no SVG, and Roku loads no `data:` URL.
 
+WebGL rasterizes an SVG at the node's size times the current device pixel
+ratio, and again at the larger size when a node grows by more than a quarter.
+The raster keeps the SVG's aspect ratio, so `cover` and `contain` fit it as they
+fit any image, and `loaded` and `autosize` report the SVG's own size (its `width`
+and `height`), not the raster's. An SVG loaded by no node (`createTexture` and
+`load()`), or for an `autosize` node, is rasterized at its own size times that
+ratio. When `renderer.resize(w, h, dpr)` raises the ratio, an SVG drawn at a
+node's size is rasterized again at the new one (a lower ratio keeps the raster).
+
 ## When an image loads
 
 A node requests its image only while it is visible (alpha above 0) and inside
@@ -192,6 +205,46 @@ exceed `textureMemory.decodedBacklogBytes`, no new image load starts. The
 default is a quarter of the budget, at most 32 MB. Loads already decoding
 still finish, so the backlog can pass the limit by up to
 `imageDecodeConcurrency` images (14 by default).
+
+### Decode size
+
+On WebGL an image is decoded at the size it is drawn, not at the size of its
+file, when the platform's `createImageBitmap` can resize (a check when the
+renderer starts; `capabilities.images.decodeToSize` says whether it can). A
+1000 x 1500 poster in a 200 x 300 node takes 0.29 MB of texture memory instead
+of 6.6 MB. What the app sees does not change: `loaded`, `autosize`, `contain`,
+the `srcX`/`srcY`/`srcWidth`/`srcHeight` crop and `SubTexture` regions are in
+the file's pixels.
+
+- **The size.** The node's width and height times the device pixel ratio (not
+  its scale: a focus zoom decodes nothing again). `cover` and no `resizeMode`
+  cover that box, `contain` fits in it. The scale is rounded up to a power of
+  1.25, so that a small size change decodes nothing again. An image is never
+  decoded larger than its file, and never larger than the GPU's
+  `MAX_TEXTURE_SIZE` on either side: a 9000 x 100 strip goes up at 4096 x 46
+  where that is 4096.
+- **The file's size.** The decoder reads it from the PNG, JPEG, WebP or GIF
+  header first and decodes once at the target size. An image whose EXIF data may
+  turn it (a JPEG with orientation 5 to 8, a PNG or WebP with any EXIF), or a
+  format whose header it does not read, is decoded whole and then resized, so it
+  is never distorted.
+- **Whole decodes.** An `autosize` node, a node with no width or no height yet,
+  `decodeSize: 'source'`, a `SubTexture`'s sheet, and an image loaded by no node
+  are decoded at the file's size (still within `MAX_TEXTURE_SIZE`). Give an image
+  its size before it is shown: a decode never shrinks later.
+- **A node that grows** past its size's step, or a higher device pixel ratio
+  after `renderer.resize`, gets a larger decode in the background. The node
+  draws the smaller one until the larger one is on the GPU, then switches in
+  the same texture: no blank frame, no second `loaded`.
+  A decode never shrinks while the image is in memory; once freed, it is
+  decoded for the nodes that want it then.
+- **Mipmaps.** On WebGL2 an image decoded at its file's size and drawn at less
+  than half of it gets mipmaps (a third more memory), so it does not shimmer
+  when it moves. A decode at the drawn size needs none. WebGL1 has no
+  mipmaps for images.
+- **Without resize** (`decodeToSize` false) every image is decoded at its
+  file's size, and one larger than `MAX_TEXTURE_SIZE` fails with
+  `reason: 'unsupported'`.
 
 **Decoding stays off the UI thread.** Images decode in the image worker or
 with the platform's `createImageBitmap`. A decode has no deadline. One that
@@ -267,13 +320,20 @@ holds it to it. Today:
 | `fallbackSrc`     | true  | true   | absent | false       |
 | `placeholderHash` | false | false  | absent | false       |
 | `fade`            | false | false  | absent | false       |
-| `decodeToSize`    | false | false  | absent | false       |
+| `decodeToSize`    | true¹ | false  | absent | false       |
 | `cancel`          | false | false  | absent | false       |
 | `prefetch`        | false | false  | absent | false       |
 | `trim`            | true  | false  | absent | false       |
 
 "Absent" means the backend has no `capabilities.images` yet: treat every flag
 as false.
+
+¹ Where the platform's `createImageBitmap` resizes: checked when the renderer
+starts, so the flag is false until the first image has loaded. Chromium
+resizes (tested), and so does Android TV (checked on an emulator: 48 posters of
+512 x 768 at 140 x 210 took 9 MiB of textures instead of 106). The desktop host
+refuses a resize today and reports false; other hosts report what the check
+finds on the device.
 
 ## For host authors
 
@@ -284,6 +344,13 @@ revalidation, a disk cache). A failed request rejects with an error made by
 `@solid-multiplatform/renderer/platform`. `init.signal` is a
 `LoadSignal`: when the renderer abandons a load it calls `signal.onabort`, and
 the renderer ignores whatever the request does after that.
+
+`Platform.createImageBitmap(source, options)` decodes. To decode at the drawn
+size it must honour `resizeWidth`, `resizeHeight` and `resizeQuality: 'medium'`
+in its options, for a Blob and for an `ImageBitmap` source. The renderer checks
+this once at startup by decoding a 2 x 2 PNG to 1 x 1. A host that cannot
+resize may throw or reject when asked to: images are then decoded at their
+file's size.
 
 ## Tinting
 

@@ -122,7 +122,14 @@ export function loadCompressedTexture(
         }
         data = parseKTX(view);
       }
-      return { data, w: data.w, h: data.h, premultiply: false };
+      return {
+        data,
+        w: data.w,
+        h: data.h,
+        premultiply: false,
+        srcW: data.w,
+        srcH: data.h,
+      };
     },
   );
 }

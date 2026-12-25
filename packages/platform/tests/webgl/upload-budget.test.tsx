@@ -107,6 +107,9 @@ test('a frame that moves uploads within the pixel budget; the rest go up within 
         h: 96,
         color: 0xffffffff,
         src,
+        // Decoded whole (a box decode would be 67 x 101): the budget is
+        // measured in posters of 256 x 384.
+        textureOptions: { decodeSize: 'source' },
         parent: renderer.root,
       });
       node.on('loaded', () => loaded++);

@@ -97,6 +97,7 @@ gl_table! {
         fn activeTexture = glActiveTexture(unit: u32);
         fn bindTexture = glBindTexture(target: u32, texture: u32);
         fn texParameteri = glTexParameteri(target: u32, name: u32, value: i32);
+        fn generateMipmap = glGenerateMipmap(target: u32);
         fn framebufferTexture2D = glFramebufferTexture2D(target: u32, attachment: u32, texture_target: u32, texture: u32, level: i32);
         fn checkFramebufferStatus = glCheckFramebufferStatus(target: u32) -> u32;
 
@@ -150,7 +151,7 @@ gl_table! {
         bindRenderbuffer blendColor blendEquation blendEquationSeparate blendFuncSeparate bufferSubData
         clearDepth clearStencil compressedTexSubImage2D copyTexImage2D copyTexSubImage2D
         createRenderbuffer cullFace deleteRenderbuffer depthFunc depthMask depthRange detachShader
-        disableVertexAttribArray finish flush framebufferRenderbuffer frontFace generateMipmap
+        disableVertexAttribArray finish flush framebufferRenderbuffer frontFace
         getActiveAttrib getActiveUniform getAttachedShaders getBufferParameter getContextAttributes
         getFramebufferAttachmentParameter getRenderbufferParameter getShaderPrecisionFormat getShaderSource
         getSupportedExtensions getTexParameter getUniform getVertexAttrib getVertexAttribOffset hint
