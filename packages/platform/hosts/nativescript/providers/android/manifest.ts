@@ -26,6 +26,7 @@ import type {
 import type { ProviderMap } from '../../../../src/sdk/services.js';
 import type { KeyEventsPort } from '../../../../src/sdk/shortcuts.js';
 import { colorScheme } from './color-scheme.js';
+import { connectivity } from './connectivity.js';
 import { display } from './display.js';
 import { download } from './download.js';
 import { detectAndroidFeatures, type AndroidFeatures } from './features.js';
@@ -147,9 +148,9 @@ function everyService(options: AndroidServicesOptions): Providers {
     map.battery = () => import('./battery.js').then((m) => m.battery(app));
   if (declares('INTERNET'))
     map.request = () => import('./request.js').then((m) => m.request(app));
+  // Read by `connectionQuality()`, which is synchronous.
   if (declares('ACCESS_NETWORK_STATE'))
-    map.connectivity = () =>
-      import('./connectivity.js').then((m) => m.connectivity(app));
+    map.connectivity = () => connectivity(app);
   if (has.share)
     map.share = () => import('./share.js').then((m) => m.share(app));
   if (has.browser)

@@ -14,7 +14,6 @@ import type {
 } from '../../sdk/device.js';
 import {
   subscribeEvent,
-  type ConnectivityPort,
   type JobsPort,
   type LifecyclePort,
   type LinksPort,
@@ -140,11 +139,6 @@ export function settings(namespace: string): Store {
   };
 }
 
-const onWindow = (events: string[], listener: () => void) => {
-  const releases = events.map((type) => subscribeEvent(window, type, listener));
-  return () => releases.forEach((release) => release());
-};
-
 export const lifecycle: LifecyclePort = {
   active: () => !document.hidden,
   subscribe: (listener) =>
@@ -158,12 +152,6 @@ export const links: LinksPort = {
   initial: () => location.href,
   subscribe: (listener) =>
     subscribeLocationMoves(() => listener(location.href)),
-};
-
-export const connectivity: ConnectivityPort = {
-  online: () => navigator.onLine,
-  subscribe: (listener) =>
-    onWindow(['online', 'offline'], () => listener(navigator.onLine)),
 };
 
 export function push(worker: ServiceWorkerRegistration): PushPort {

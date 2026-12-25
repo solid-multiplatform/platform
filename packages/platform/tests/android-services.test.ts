@@ -424,6 +424,7 @@ describe('androidServices', () => {
     // The port objects exist at once; they touch the device when called.
     for (const name of [
       'memory',
+      'connectivity',
       'locale',
       'systemBars',
       'softKeyboard',

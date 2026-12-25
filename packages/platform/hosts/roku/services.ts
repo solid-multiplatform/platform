@@ -8,9 +8,14 @@ import {
   getDeviceInfo,
   getRegistry,
 } from '@roku-sdk/rsg-ts/runtime';
-import type { DeviceInfo } from '@solid-multiplatform/platform/device';
+import type {
+  DeviceInfo,
+  MemoryPressure,
+} from '@solid-multiplatform/platform/device';
 import { boundedFetch } from '@solid-multiplatform/platform/network';
 import type {
+  ConnectionQuality,
+  ConnectionType,
   ProviderMap,
   Store,
 } from '@solid-multiplatform/platform/services';
@@ -278,6 +283,36 @@ async function registryStore(
 
 const same = (value: string): string => value;
 
+/**
+ * A firmware memory level as the SDK's pressure: `LOW` is moderate,
+ * `CRITICAL` critical; `NORMAL`, and a level the firmware does not name,
+ * none.
+ */
+export function memoryPressure(
+  levels: Record<string, unknown>,
+  level: number,
+): MemoryPressure | undefined {
+  const name = Object.keys(levels).find((each) => levels[each] === level);
+  if (name === undefined) return undefined;
+  if (/^low$/i.test(name)) return 'moderate';
+  if (/^critical$/i.test(name)) return 'critical';
+  return undefined;
+}
+
+/** The WorkerTask's `network-info` answer. */
+interface RokuNetworkInfo {
+  online?: unknown;
+  /** `WiFiConnection`, `WiredConnection`, or empty without a link. */
+  connection?: unknown;
+}
+
+function linkType(connection: unknown): ConnectionType | undefined {
+  if (typeof connection !== 'string') return undefined;
+  if (connection === 'WiFiConnection') return 'wifi';
+  if (connection === 'WiredConnection') return 'ethernet';
+  return connection === '' ? 'none' : 'other';
+}
+
 // Text to the bytes the device cipher takes, and its output as registry text.
 function seal(value: string): string {
   const utf8 = unescape(encodeURIComponent(value));
@@ -450,33 +485,66 @@ export function rokuServices(
       current: () =>
         (getDeviceInfo()?.currentLocale || 'en-US').replace(/_/g, '-'),
     }),
-    // The firmware raises an event when the general memory level changes;
-    // from first use on, the last level is kept.
+    // The firmware raises an event when the general memory level changes.
+    // Its handler is set on first use and kept, since `get()` reports the
+    // last level; it runs only when the level changes, and passes a low or
+    // critical level on to subscribers.
     memory: () => {
       let low = false;
+      const listeners = new Set<(pressure: MemoryPressure) => void>();
       const levels = roku().MemoryLevel;
       roku()
         .getRuntimeSingletonSync<DeviceEvents>('DeviceInfo')
         .setLowGeneralMemoryHandler((level) => {
-          low = !Object.keys(levels).some(
-            (name) => levels[name] === level && /^normal$/i.test(name),
-          );
+          const pressure = memoryPressure(levels, level);
+          low = pressure !== undefined;
+          if (pressure)
+            for (const listener of Array.from(listeners)) listener(pressure);
         });
-      return { get: () => ({ lowMemory: low }) };
+      return {
+        get: () => ({ lowMemory: low }),
+        subscribe(listener) {
+          listeners.add(listener);
+          return () => {
+            listeners.delete(listener);
+          };
+        },
+      };
     },
-    // Internet reachability, as the firmware reports changes of it. The
-    // handler is set only while someone is subscribed; there is no way to
-    // ask, so the device counts as online until the firmware says otherwise.
+    // Internet reachability and the link, asked of the device once on the
+    // Task thread when the service is first used, so that a TV that started
+    // offline says so before anything subscribes. Until the answer comes the
+    // device counts as online and the quality is unknown. The firmware's
+    // reachability handler is set only while someone is subscribed.
     connectivity: () => {
       let online = true;
+      let heard = false;
+      let quality: ConnectionQuality | undefined;
       const listeners = new Set<(online: boolean) => void>();
       const events = () =>
         roku().getRuntimeSingletonSync<DeviceEvents>('DeviceInfo');
+      postRokuTask<RokuNetworkInfo | null>(
+        { op: 'network-info' },
+        { timeoutMs: 2500 },
+      ).result.then(
+        (info) => {
+          if (info === null || typeof info !== 'object') return;
+          // A firmware event since the question is newer than its answer.
+          if (!heard && typeof info.online === 'boolean') online = info.online;
+          // Roku has no metered networks or Data Saver to report.
+          quality = { saveData: false, type: linkType(info.connection) };
+          // The quality is new: subscribers hear of it, and of `online`.
+          for (const listener of Array.from(listeners)) listener(online);
+        },
+        (error: unknown) => reportError('ROKU_NETWORK_INFO failed', error),
+      );
       return {
         online: () => online,
+        quality: () => quality,
         subscribe(listener) {
           if (listeners.size === 0)
             events().setInternetStatusHandler((now) => {
+              heard = true;
               online = now;
               listeners.forEach((each) => each(now));
             });
@@ -540,9 +608,13 @@ export function rokuServices(
   (providers as unknown as Record<string, unknown>).mediaSession = () =>
     rokuMediaSession(keys);
   // Suspend and resume exist only for a channel whose manifest opts in to
-  // Instant Resume.
+  // Instant Resume. Without it the app is in front for as long as it runs:
+  // always active, and no event ever comes.
   if (getAppInfo()?.getManifestValue('sdk_instant_resume') !== '1')
-    return providers;
+    return {
+      ...providers,
+      lifecycle: () => ({ active: () => true, subscribe: () => () => {} }),
+    };
   return {
     ...providers,
     lifecycle: async () => {
