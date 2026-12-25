@@ -75,7 +75,8 @@ const reading = readConsole(
     console.log(text);
     return text.startsWith('CONFORMANCE DONE');
   },
-  120_000,
+  // Two passes: no host, then the native motion host.
+  300_000,
 );
 try {
   await new Promise((resolve) => setTimeout(resolve, 1500));

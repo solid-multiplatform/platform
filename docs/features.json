@@ -670,6 +670,10 @@
             "apple-tv": {
               "status": "preview",
               "note": "The same provider as iOS. On tvOS the services probe only reports whether the text size and contrast settings are followed (a simulator may not honour them), and fails unless the default text size gives a scale of 1. It has not run in CI yet. Bold Text is read but has no SDK signal."
+            },
+            "android,android-tv": {
+              "status": "preview",
+              "note": "The system font size (`Configuration.fontScale`), applied at launch and on every change without recreating the activity (`hosts/nativescript/providers/android/text-scale.ts`). The probe's `activityRecreation` check (`packages/platform/tests/native-device/android-viewport.mjs`) sees the scene text grow at font scale 1.3 on phone and TV emulators, but no CI job has run it yet. Contrast is not read."
             }
           }
         }
@@ -1658,8 +1662,8 @@
           "cells": {
             "roku": {
               "status": "device",
-              "evidence": "docs/evidence/2026-12-24-roku-launch-beacons.md (TCL 50S435, Roku OS 16.1.4; manual mode timed after the app's content, Duration 3709 ms; AppDialogInitiate and AppDialogComplete before AppLaunchComplete, which carried DialogTime 933 ms; a deep link signalled on the first playing state, not on buffering; the default mode, Duration 2544 ms)",
-              "note": "The certification beacons: `AppLaunchComplete` once the scene has written the app's first render, or with `rokuHost({ launch: 'manual' })` on the app's `launchReady()` (or on the video's first `playing` state with `after: 'playback'`), and `AppDialogInitiate`/`AppDialogComplete` for `launchDialog()`. The firmware times the beacon to the scene's next render pass, so a screen that does not change as playback starts leaves it pending. Also tested on fakes: `tests/host-roku/launch.test.ts`, `tests/host/roku-launch-anchor.test.tsx` and `tests/host/roku-launch-scene.test.tsx` (the real SceneGraph backend: a looping spinner does not hold the default beacon)."
+              "evidence": "docs/evidence/2026-12-24-roku-launch-beacons.md (TCL 50S435, Roku OS 16.1.4; manual mode timed after the app's content, Duration 3709 ms; AppDialogInitiate and AppDialogComplete before AppLaunchComplete, which carried DialogTime 933 ms; a deep link signalled on the first playing state, not on buffering, on the video bridge before components/SolidVideo.brs; the default mode, Duration 2544 ms; a boot error, at once)",
+              "note": "The certification beacons: `AppLaunchComplete` once the scene has written the app's first render, or with `rokuHost({ launch: 'manual' })` on the app's `launchReady()` (or on the video's first `playing` state with `after: 'playback'`), and `AppDialogInitiate`/`AppDialogComplete` for `launchDialog()`. The firmware times the beacon to the scene's next render pass, so a screen that does not change as playback starts leaves it pending. `after: 'playback'` on the current video bridge (`components/SolidVideo.brs`, which ends an open with `ready`) is tested on fakes only. Also tested on fakes: `tests/host-roku/launch.test.ts`, `tests/host/roku-launch-anchor.test.tsx` (the anchor with what `SolidVideo.brs` writes) and `tests/host/roku-launch-scene.test.tsx` (the real SceneGraph backend: a looping spinner does not hold the default beacon)."
             },
             "android,android-tv": {
               "status": "unavailable",
