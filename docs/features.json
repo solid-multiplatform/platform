@@ -2266,7 +2266,7 @@
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; a screenshot checks that a playing clip fills the cutout at the `<Video>` node's size and position)"
+              "evidence": "packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; screenshots check that a playing clip fills the cutout at the `<Video>` node's size and position, and that a clipping parent over a transparent scene cuts it off)"
             },
             "android-tv": {
               "status": "device",
