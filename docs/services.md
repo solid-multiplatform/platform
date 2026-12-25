@@ -77,7 +77,7 @@ A few SDK functions degrade on purpose instead of throwing. `share()` copies the
 
 - A port that needs the user's consent exposes it. `notifications` has `permission()` and `request()` next to `show()`.
 - `createPermissions(providers)` from `@solid-multiplatform/platform/permissions` groups permission ports under names. `query(name)` never prompts. Concurrent `request(name)` calls share one prompt. An unknown name resolves to `'unavailable'`.
-- `androidPermission(name)` from `@solid-multiplatform/platform/permissions/android` is the Android port for one manifest permission. The app declares the permission in its manifest.
+- `androidPermission(name)` from `@solid-multiplatform/platform/permissions/android` is the Android port for one manifest permission. The app declares the permission in its manifest; one it does not declare is `'unavailable'`. After a refusal it stays `'prompt'` while Android would still ask again, and is `'denied'` once it would not.
 - Request from a user gesture. Browsers allow the clipboard, the share sheet, fullscreen, file pickers, the notification prompt and the camera and microphone prompts only while handling one. The registry keeps the gesture: when a port is already loaded, the SDK function calls it in the same turn as your call, with no tick in between. The web host installs the gesture-bound providers eagerly for that reason.
 
 ## The services
