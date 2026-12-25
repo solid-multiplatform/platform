@@ -848,7 +848,7 @@
             "roku": {
               "status": "device",
               "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; active on start and a suspend/resume pair; HOST RESULT passed=48 failed=0)",
-              "note": "Suspend and resume need a channel that opts in to Instant Resume (`instantResume` in the Roku preset, which writes `sdk_instant_resume=1`); without it the app is always active and no event comes."
+              "note": "Suspend and resume need a channel that opts in to Instant Resume (`instantResume` in the Roku preset, which writes `sdk_instant_resume=1`); without it the app is always active and no event comes (seen on a TV: docs/evidence/2026-12-24-roku-signals.md)."
             },
             "android": {
               "status": "tested",
@@ -893,7 +893,7 @@
             },
             "roku": {
               "status": "preview",
-              "note": "`online()` and the link type are asked of the device once, on the Task thread, when the service is first used, so a TV that started offline says so before anything subscribes (tests/contract-signals.test.ts). Preview until that is seen on a TV."
+              "note": "`online()` and the link type are asked of the device once, on the Task thread, when the service is first used, so a TV that started offline says so before anything subscribes (tests/host-roku/services.test.ts). On a TV the answer came 439 ms after first use with the link type, without a subscriber (docs/evidence/2026-12-24-roku-signals.md); preview until a TV started offline is seen."
             },
             "android": {
               "status": "tested",
@@ -1280,7 +1280,7 @@
             "roku": {
               "status": "device",
               "evidence": "docs/evidence/2026-11-18-roku-host.md (TCL 50S435; lowMemory and levels; HOST RESULT passed=48 failed=0)",
-              "note": "`subscribe` passes the firmware's `LOW` level on as `moderate` and `CRITICAL` as `critical` (tests/contract-signals.test.ts); not yet seen on a device."
+              "note": "`subscribe` passes the firmware's `LOW` level on as `moderate` and `CRITICAL` as `critical` (tests/host-roku/services.test.ts); no pressure event seen on a device yet."
             },
             "android": {
               "status": "tested",
