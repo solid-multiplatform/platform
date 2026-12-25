@@ -477,11 +477,7 @@ function decoded(done) {
       if (error) throw error;
       __solid.decodeImage(
         encoded,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        true,
+        { premultiply: true },
         function (error, image) {
           if (error) throw error;
           requestAnimationFrame(function () {

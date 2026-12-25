@@ -7,6 +7,12 @@
 //   bodies never come hold every request thread; a seventh, aborted while
 //   it waits for one, an eighth that completes once they time out, and a
 //   stored response that does not wait for them at all.
+// - `assets` (no window, 5000,5000,5000,5000,1000): image loads through the
+//   renderer's platform: six whose bodies never come run four at a time
+//   and fail with a timeout after the 1 s an exchange has here; the app's
+//   own request meanwhile is not queued behind them, nor is a trickle that
+//   takes longer than that cut; one cancelled while it waits for a thread
+//   and one cancelled during its body.
 // - `read` (no window, 2000,2000,3000,1000): the limit on one read, the
 //   limit on the whole body, and an upload the server stops reading.
 // - `cache` (a window; the host's HTTP cache): posters through the renderer
@@ -127,6 +133,105 @@ async function stall(): Promise<void> {
     ),
     report.stalls,
   );
+}
+
+/** A cancellation token as the renderer makes one. */
+const loadSignal = (): { aborted: boolean; onabort: (() => void) | null } => ({
+  aborted: false,
+  onabort: null,
+});
+
+/** How a load ended: `loaded`, or its error's reason (else name), and when. */
+const ended = (
+  promise: Promise<unknown>,
+  start: number,
+): Promise<[string, number]> =>
+  promise.then(
+    () => ['loaded', performance.now() - start],
+    (error: Error & { reason?: string }) => [
+      error.reason ?? error.name,
+      performance.now() - start,
+    ],
+  );
+
+async function assets(): Promise<void> {
+  const platform = new DesktopPlatform();
+  const start = performance.now();
+  const stalls = Array.from({ length: 6 }, (_, i) =>
+    ended(platform.fetch(url(`/stall/asset-${i}.png`), 'blob'), start),
+  );
+  // Behind them in the queue, and cancelled there.
+  const waiting = loadSignal();
+  const queued = ended(
+    platform.fetch(url('/seen-asset.png'), 'blob', { signal: waiting }),
+    start,
+  );
+  waiting.onabort!();
+  waiting.aborted = true;
+  const ok = fetch(url('/ok')).then(async (response) => ({
+    status: response.status,
+    text: await response.text(),
+    ms: performance.now() - start,
+  }));
+  // Longer than an image load's limit, and not one.
+  const trickle = text('/trickle/short').then((body) => ({
+    body,
+    ms: performance.now() - start,
+  }));
+  report.ok = await ok;
+  report.queued = await queued;
+  report.stalls = await Promise.all(stalls);
+  report.trickle = await trickle;
+  const { ms, status } = report.ok as { ms: number; status: number };
+  check(
+    "the app's request does not wait for image loads",
+    status === 200 && ms < 800,
+    report.ok,
+  );
+  check(
+    'a cancelled load rejects with an AbortError',
+    (report.queued as [string])[0] === 'AbortError',
+    report.queued,
+  );
+  const stalled = report.stalls as [string, number][];
+  check(
+    'stalled image loads fail with a timeout',
+    stalled.every(([reason]) => reason === 'timeout'),
+    stalled,
+  );
+  const times = stalled.map(([, at]) => at).sort((a, b) => a - b);
+  check(
+    'four at a time',
+    times[3]! < 1800 && times[4]! - times[3]! > 700,
+    times,
+  );
+  check(
+    'a slow body of another request is not cut at the image limit',
+    (report.trickle as { body: string }).body === 'xxxxxx',
+    report.trickle,
+  );
+
+  // Cancelled during its body: the connection closes, before the body ends.
+  const reading = loadSignal();
+  const cancelled = ended(
+    platform.fetch(url('/trickle/asset-long'), 'arraybuffer', {
+      signal: reading,
+    }),
+    start,
+  );
+  await sleep(600);
+  reading.onabort!();
+  reading.aborted = true;
+  report.cancelled = await cancelled;
+  check(
+    'a load cancelled during its body rejects with an AbortError',
+    (report.cancelled as [string])[0] === 'AbortError',
+    report.cancelled,
+  );
+  // The next byte comes within 250 ms; then the thread lets go.
+  await sleep(500);
+  report.cut = await text('/cut?path=/trickle/asset-long');
+  check('the cancelled body is not read on', report.cut === 'yes', report.cut);
 }
 
 async function read(): Promise<void> {
@@ -405,6 +510,7 @@ async function budget(): Promise<void> {
 
 const phases: Record<string, () => Promise<void>> = {
   stall,
+  assets,
   read,
   cache,
   disk,
