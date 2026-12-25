@@ -1124,11 +1124,13 @@ export interface TextLayout {
 export const GLYPH_WORDS = 8;
 
 /**
- * How far a layout's painted ink leaves the box the block was placed in. The
- * ink bounds are the glyph quads' own rectangle (advance overhang and atlas
- * padding included); `boxX`/`boxY` are the block's offset in the box. A
- * tolerance of a pixel keeps ordinary side bearings, which sit a fraction of
- * a pixel past the last advance, from asking for a clip.
+ * Whether a layout's painted ink leaves the box the block was placed in. The
+ * ink bounds are the glyph quads' own rectangle, whose outer half distance
+ * range is the SDF's padding, blank: it does not count. (Counted, a 28 px
+ * title ending in a wide glyph asked for a clip, which keeps it from drawing
+ * in one op with its neighbours.) `boxX`/`boxY` are the block's offset in
+ * the box. A tolerance of a pixel keeps ordinary side bearings, which sit a
+ * fraction of a pixel past the last advance, from asking for a clip.
  */
 export function inkExceedsBox(
   layout: TextLayout,
@@ -1141,11 +1143,12 @@ export function inkExceedsBox(
   if (layout.glyphCount === 0) {
     return false;
   }
+  const slack = tolerance + layout.distanceRange * 0.5;
   return (
-    boxX + layout.inkLeft < -tolerance ||
-    boxY + layout.inkTop < -tolerance ||
-    boxX + layout.inkRight > boxW + tolerance ||
-    boxY + layout.inkBottom > boxH + tolerance
+    boxX + layout.inkLeft < -slack ||
+    boxY + layout.inkTop < -slack ||
+    boxX + layout.inkRight > boxW + slack ||
+    boxY + layout.inkBottom > boxH + slack
   );
 }
 

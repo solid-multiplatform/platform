@@ -574,17 +574,11 @@ export class TextNodes {
       s.u32[id * I_STRIDE + I_STATE] = state;
       raised = DIRTY_LOCAL;
     }
-    // The ink rule: a glyph that paints past the box (its bitmap's padding or
-    // an italic overhang, more than the pixel tolerance) is clipped to it.
+    // The ink rule: a glyph that paints past the box (an italic overhang,
+    // more than the pixel tolerance) is clipped to it.
     // Ordinary side bearings stay under the tolerance, so a text that fits
     // takes no clip record and no pass of its own.
-    const overflows = inkExceedsBox(
-      layout,
-      t.boxX,
-      t.boxY,
-      t.boxW,
-      t.boxH,
-    );
+    const overflows = inkExceedsBox(layout, x, y, boxW, boxH);
     const clipped = (state & ST_TEXT_CLIP) !== 0;
     if (overflows !== clipped) {
       s.u32[id * I_STRIDE + I_STATE] =
