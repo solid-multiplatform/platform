@@ -10,7 +10,8 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 
 const stubs = {
-  '@nativescript/core': 'export class GridLayout {}',
+  '@nativescript/core':
+    'export class GridLayout {} export class AbsoluteLayout { children = []; addChild(child) { this.children.push(child); } }',
   '@solid-multiplatform/platform':
     'export const getRenderer = () => globalThis.videoSurfaceRenderer;',
   '@solid-multiplatform/renderer/webgl/shaders': 'export const Cutout = {};',
@@ -128,6 +129,64 @@ test('an Android TextureView scene hides its canvas view', () => {
   assert.equal(canvas.visibility, 'hidden');
   surface.fullWindow(false);
   assert.equal(canvas.visibility, 'visible');
+});
+
+test('the video is cut off where the node is clipped, and hidden when none of it is seen', () => {
+  // A 1920-unit stage drawn at 960 dp: half a dp per scene unit.
+  globalThis.videoSurfaceRenderer.root = { w: 1920, h: 1080 };
+  const root = {
+    ...fakeRoot(),
+    getActualSize: () => ({ width: 960, height: 540 }),
+  };
+  const surface = nativeVideoSurface(root, { android: {} }).create();
+  const [clip] = root.children;
+  assert.deepEqual(clip.children, [surface.container]);
+  assert.equal(clip.clipToBounds, true);
+  assert.equal(clip.iosIgnoreSafeArea, true);
+  assert.equal(clip.visibility, 'collapse', 'hidden until placed');
+  const at = (view, ...keys) =>
+    Object.fromEntries(keys.map((key) => [key, view[key]]));
+  const box = ['marginLeft', 'marginTop', 'width', 'height', 'visibility'];
+  const inside = ['left', 'top', 'width', 'height'];
+
+  // Scrolled half out of the top of its viewport: the lower half is seen.
+  const node = { x: 100, y: 200, width: 640, height: 360 };
+  surface.place({ ...node, clip: { x: 100, y: 380, width: 640, height: 180 } });
+  assert.deepEqual(at(clip, ...box), {
+    marginLeft: 50,
+    marginTop: 190,
+    width: 320,
+    height: 90,
+    visibility: 'visible',
+  });
+  // The whole video, its top half above the clip's edge.
+  assert.deepEqual(at(surface.container, ...inside), {
+    left: 0,
+    top: -90,
+    width: 320,
+    height: 180,
+  });
+
+  surface.place({ ...node, clip: { x: 100, y: 200, width: 0, height: 0 } });
+  assert.equal(clip.visibility, 'collapse', 'nothing of it is seen');
+
+  surface.place(node);
+  assert.deepEqual(at(clip, ...box), {
+    marginLeft: 50,
+    marginTop: 100,
+    width: 320,
+    height: 180,
+    visibility: 'visible',
+  });
+  assert.deepEqual(at(surface.container, ...inside), {
+    left: 0,
+    top: 0,
+    width: 320,
+    height: 180,
+  });
+
+  surface.release();
+  assert.deepEqual(root.children, []);
 });
 
 test('an Android canvas has no layer to change', () => {

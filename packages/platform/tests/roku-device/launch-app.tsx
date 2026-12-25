@@ -19,7 +19,7 @@ import {
 } from '@solid-multiplatform/platform/launch';
 import { rokuHost } from '@solid-multiplatform/platform/roku';
 import { useService } from '@solid-multiplatform/platform/services';
-import { createRokuPlayer } from '../../../video/roku.mjs';
+import { rokuVideo } from '../../../video/roku.mjs';
 
 const started = Date.now();
 const log = (line: string) =>
@@ -54,7 +54,10 @@ function App(): JSXElement {
     if (content === 'playback') {
       const url = param(link, 'url');
       if (!url) return show('no url');
-      const player = createRokuPlayer();
+      // The host's one video surface, over the whole scene.
+      const surface = useService('videoSurface').create();
+      surface.place({ x: 0, y: 0, width: 1920, height: 1080 });
+      const player = rokuVideo.create(surface);
       // The firmware times AppLaunchComplete to the scene's next render
       // pass: as an app hides its loading screen, this one changes its text
       // when playback starts (`static` in the link leaves it unchanged).

@@ -1,30 +1,9 @@
-import type { Player, SourceMetadata } from './contract.mjs';
-
-/** The host's `mediaSession` port: the remote's transport keys on Roku. */
-export interface RokuMediaSession {
-  setMetadata(metadata: SourceMetadata): void;
-  setPlaybackState(state: 'none' | 'paused' | 'playing'): void;
-  setPositionState?(state: {
-    duration: number;
-    position: number;
-    playbackRate?: number;
-  }): void;
-  setActionHandler(
-    action:
-      | 'play'
-      | 'pause'
-      | 'stop'
-      | 'seekbackward'
-      | 'seekforward'
-      | 'seekto'
-      | 'nexttrack'
-      | 'previoustrack',
-    handler: ((details?: { seekTime: number }) => void) | undefined,
-  ): void;
-}
+import type { Player } from './contract.mjs';
+import type { VideoPlayerPort } from './scene.mjs';
 
 /**
- * The Roku host's video bridge (`hosts/roku/anchor.tsx`): the SolidApp
+ * The Roku host's video bridge: the `container` of a surface of its
+ * `videoSurface` service (`hosts/roku/video-surface.ts`), the SolidApp
  * anchor's `videocommand` and `videoevent` fields, which
  * `components/SolidVideo.brs` serves.
  */
@@ -41,22 +20,17 @@ export interface RokuVideoBridge {
    * `playready`, ...); undefined until they are in.
    */
   features?(): Readonly<Record<string, boolean>> | undefined;
-  mediaSession?: RokuMediaSession;
-}
-
-export interface RokuPlayerOptions {
-  /** The bridge; by default the one the Roku host installs. */
-  host?: RokuVideoBridge;
-  /**
-   * Puts the player in the host's `mediaSession` service, with this title:
-   * the remote's play, pause, stop, rewind and fast-forward keys reach it.
-   * Nothing is wired without it.
-   */
-  mediaSession?: SourceMetadata;
 }
 
 /**
- * A player on the Roku host's `Video` layer, below the app's scene. Throws a
- * `PlayerError` with the code `engine-unavailable` outside the Roku host.
+ * A player on the Roku host's `Video` layer, below the app's scene, over a
+ * surface's bridge. Throws a `PlayerError` with the code
+ * `engine-unavailable` without one.
  */
-export function createRokuPlayer(options?: RokuPlayerOptions): Player;
+export function createRokuPlayer(bridge: RokuVideoBridge): Player;
+
+/**
+ * The SceneGraph engine as the `videoPlayer` service of a Roku app:
+ * `installServices({ videoPlayer: rokuVideo })`.
+ */
+export const rokuVideo: VideoPlayerPort;
