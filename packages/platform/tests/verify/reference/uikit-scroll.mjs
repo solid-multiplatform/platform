@@ -769,10 +769,16 @@ export function simulate(s, o = {}) {
     if (x.phase === 'down') {
       events.push([t, 'down']);
       // A touch-down stops the content where it is drawn: on the frame the
-      // screen shows when the touch arrives.
+      // screen shows when the touch arrives. A flight no frame has drawn yet
+      // (released and caught between two frames) is stopped where the finger
+      // left the content: its first step is the next frame's.
       const shown = shownAt(t);
-      const caught = movingAt(shown);
-      const value = valueAt(caught ? shown : t);
+      const flown = /** @type {Segment} */ (timeline[timeline.length - 1]);
+      const undrawn = 'flight' in flown && shown < flown.t;
+      const caught = undrawn || movingAt(shown);
+      const value = undrawn
+        ? /** @type {{ value: number }} */ (timeline[timeline.length - 2]).value
+        : valueAt(caught ? shown : t);
       if (caught) {
         const edge = value < min ? min : value > max ? max : undefined;
         used.add(edge === undefined ? 'catch' : 'catch-out-of-bounds');

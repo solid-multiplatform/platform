@@ -306,7 +306,7 @@ touchTest(
           `sample ${i} of ${x.t} ms arrived stamped ${times[i]}`,
         ).toBeLessThanOrEqual(0.02);
       });
-      // It flung: the finger alone moves the content 144 units.
+      // It flung: the finger alone moves the content 140 units.
       const offsets = run.trace.samples.map(([, v]) => v);
       expect(offsets.at(-1)! - s.layout.start).toBeGreaterThan(500);
       await expectBurnDown(

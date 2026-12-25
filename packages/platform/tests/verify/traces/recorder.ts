@@ -25,6 +25,22 @@ export interface FrameSource {
   off(event: 'frameTick', listener: FrameTick): void;
 }
 
+/**
+ * A frame's time on the screen's clock, which never goes back. The WebGL loop
+ * runs a wake frame from a timer when the browser's is late
+ * (`wakeFallbackDelay`) and stamps it with the clock; the animation frame
+ * after it can carry an older vsync time. It is drawn after, so no earlier.
+ */
+const onScreen = (time: number, previous: number | undefined) =>
+  previous === undefined ? time : Math.max(time, previous);
+
+/** Adds what a frame drew: of two frames at one time, the last stays on screen. */
+function addSample(samples: [number, number][], time: number, value: number) {
+  const last = samples[samples.length - 1];
+  if (last !== undefined && last[0] === time) last[1] = value;
+  else samples.push([time, value]);
+}
+
 export interface RecordOptions {
   id: string;
   subject: string;
@@ -64,12 +80,12 @@ export function recordProp(
   let waiting = false;
   let anchor: number | undefined;
   const listener: FrameTick = (_target, { time, delta }) => {
-    if (previous !== undefined) samples.push([previous, read()]);
+    if (previous !== undefined) addSample(samples, previous, read());
+    previous = onScreen(time, previous);
     if (waiting) {
       waiting = false;
-      anchor = time - Math.min(delta, o.firstStep?.() ?? 1000 / 60);
+      anchor = previous - Math.min(delta, o.firstStep?.() ?? 1000 / 60);
     }
-    previous = time;
   };
   renderer.on('frameTick', listener);
   return {
@@ -80,7 +96,7 @@ export function recordProp(
     stop() {
       renderer.off('frameTick', listener);
       // A renderer that went idle after the run's last frame ticks no more.
-      if (previous !== undefined) samples.push([previous, read()]);
+      if (previous !== undefined) addSample(samples, previous, read());
       previous = undefined;
       if (anchor === undefined)
         throw new Error(`recordProp ${o.id}: the run never took a frame`);
@@ -174,9 +190,9 @@ export function recordWorld(
   let previous: number | undefined;
   let from: number | undefined;
   const listener: FrameTick = (_target, { time }) => {
-    if (previous !== undefined) samples.push([previous, read()]);
-    times.push(time);
-    previous = time;
+    if (previous !== undefined) addSample(samples, previous, read());
+    previous = onScreen(time, previous);
+    times.push(previous);
   };
   renderer.on('frameTick', listener);
   return {
@@ -190,7 +206,7 @@ export function recordWorld(
       renderer.off('frameTick', listener);
       if (from === undefined)
         throw new Error(`recordWorld ${o.id}: stopped before anchor()`);
-      if (previous !== undefined) samples.push([previous, read()]);
+      if (previous !== undefined) addSample(samples, previous, read());
       previous = undefined;
       const start = from;
       const kept = samples

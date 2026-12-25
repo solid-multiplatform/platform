@@ -173,6 +173,27 @@ describe('uikit-scroll', () => {
   });
 });
 
+describe('uikit-scroll catching', () => {
+  it('stops a fling no frame has drawn where the finger left the content', () => {
+    // The host froze: every sample of the flick, and the touch that catches
+    // it, reached the app in one frame at 606 ms. The finger moved the
+    // content from 1000 for its 14 samples at 120 Hz.
+    // python3 -c 'print(1000 + 2.5 * round(14 * 1000 / 120, 3))'
+    // 1291.6675
+    const s = script('catch-150');
+    const frames = [0, 606, 622, 639];
+    const frozen = uikit.simulate(s, {
+      frames,
+      arrivals: s.samples.map(() => 606),
+    });
+    near(frozen.rest, 1291.6675);
+    near(frozen.valueAt(606), 1291.6675);
+    near(frozen.valueAt(639), 1291.6675);
+    expect(frozen.components).toContain('catch');
+    expect(frozen.gated).toBe(true);
+  });
+});
+
 describe('uikit-scroll paging', () => {
   it('goes to the page nearest the projected end, at most one page from where the touch went down', () => {
     // Pages 1000 long (the viewport), from page 1 (offset 1000).
