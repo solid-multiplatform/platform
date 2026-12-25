@@ -1678,7 +1678,7 @@
             },
             "android,android-tv": {
               "status": "preview",
-              "note": "An accessibility announcement (`TYPE_ANNOUNCEMENT`) that TalkBack speaks, silent when no accessibility service is on; `active()` is whether a spoken-feedback service runs (`hosts/nativescript/providers/android/speech.ts`). Tested with stand-ins in jsdom only."
+              "note": "Offered only with `preview: true` (`ANDROID_PREVIEW_SERVICES` in `providers/android/manifest.ts`): an accessibility announcement (`TYPE_ANNOUNCEMENT`) that TalkBack speaks, silent when no accessibility service is on; `active()` is whether a spoken-feedback service runs (`hosts/nativescript/providers/android/speech.ts`). Tested with stand-ins in jsdom only."
             },
             "ios,apple-tv": {
               "status": "preview",

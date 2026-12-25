@@ -15,6 +15,8 @@ const SERVICES = {
   deviceInfo: {},
   locale: {},
   colorScheme: {},
+  preferences: {},
+  speech: {},
   lifecycle: {},
   connectivity: {},
   memory: {},
