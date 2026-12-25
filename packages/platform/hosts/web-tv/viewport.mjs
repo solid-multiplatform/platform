@@ -26,6 +26,9 @@ export function bindTVViewport(root, width = 1920, height = 1080) {
   };
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let density;
+  // Where the stage is drawn in the root, in CSS pixels: what the host
+  // places over the scene (a text editor) maps through it.
+  const stage = { scale: 1, x: 0, y: 0 };
   // The drawn stage's client box, read at the first pointer event after a
   // fit: a TV page does not scroll, so it moves only when the stage is
   // fitted again.
@@ -39,6 +42,11 @@ export function bindTVViewport(root, width = 1920, height = 1080) {
     if (!w || !h) return;
     const factor = Math.min(w / width, h / height);
     const dpr = window.devicePixelRatio || 1;
+    const frameWidth = Math.round(width * factor * dpr);
+    const frameHeight = Math.round(height * factor * dpr);
+    stage.scale = frameWidth / dpr / width;
+    stage.x = Math.round((w * dpr - frameWidth) / 2) / dpr;
+    stage.y = Math.round((h * dpr - frameHeight) / 2) / dpr;
     updateViewport(
       {
         width,
@@ -53,12 +61,10 @@ export function bindTVViewport(root, width = 1920, height = 1080) {
     if (canvas) {
       const style = canvas.style;
       style.display = 'block';
-      const frameWidth = Math.round(width * factor * dpr);
-      const frameHeight = Math.round(height * factor * dpr);
       style.width = frameWidth / dpr + 'px';
       style.height = frameHeight / dpr + 'px';
-      style.marginLeft = Math.round((w * dpr - frameWidth) / 2) / dpr + 'px';
-      style.marginTop = Math.round((h * dpr - frameHeight) / 2) / dpr + 'px';
+      style.marginLeft = stage.x + 'px';
+      style.marginTop = stage.y + 'px';
     }
   };
   const observer =
@@ -84,6 +90,7 @@ export function bindTVViewport(root, width = 1920, height = 1080) {
       }
       fit();
     },
+    sceneToPage: () => stage,
     point(event) {
       if (!box) box = (canvas || root).getBoundingClientRect();
       point.x = ((event.clientX - box.left) * width) / box.width;
