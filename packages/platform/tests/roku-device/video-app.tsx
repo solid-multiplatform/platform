@@ -1,11 +1,19 @@
-// The device test of the Roku video adapter. run-video.mjs serves a clip over
-// the LAN, installs this app, and drives it with launch parameters and remote
-// keys. It prints:
-//   - READY, then OPENED and every state/position/duration the adapter reports;
-//   - the firmware's error code and message for an unreachable URL;
+// The device test of the Roku video player (packages/video/roku.mjs).
+// run-video.mjs installs this app and drives it with launch parameters and
+// remote keys. One player serves every source the app opens. It prints:
+//   - READY, then OPEN, OPENED (or OPEN_FAILED with the code, the HTTP status
+//     and the firmware's errorCode and errorInfo) and each state the player
+//     reports (STATE);
+//   - every array of commands the player sends (CMD) and of events the host
+//     sends back (EVT); SolidVideo.brs prints each command it runs (VIDEOBS);
+//   - the tracks of the source (TRACKS);
 //   - the pending timer count after teardown.
-// Select draws an opaque bar over the player to prove the Video node is below
-// the app's UI. Options disposes the player and reports the timers left.
+// Launch parameters: `url`, or `urls` (`|` between them) for a zap of five
+// loads within a second; `mode` (`paused` or `play`), `start`, `type`, `live`.
+// Keys: Select covers the player with an opaque bar; Up selects the next
+// caption track (and then none), Left none, Down the next audio track; Play,
+// Rev and Fwd reach the player through the media session; Right disposes it
+// and reports the timers left.
 import {
   createSignal,
   onCleanup,
@@ -15,11 +23,12 @@ import {
 } from 'solid-js';
 import { startApp, type HostContext } from '@solid-multiplatform/platform/host';
 import { rokuHost, type RokuSurface } from '@solid-multiplatform/platform/roku';
+import { useService } from '@solid-multiplatform/platform/services';
+import type { Player, Source } from '../../../video/contract.mjs';
 import {
-  loadService,
-  useService,
-} from '@solid-multiplatform/platform/services';
-import { createRokuPlayer, type RokuPlayer } from '../../../video/roku.mjs';
+  createRokuPlayer,
+  type RokuVideoBridge,
+} from '../../../video/roku.mjs';
 
 const log = (line: string) => console.log('VIDEO ' + line);
 
@@ -51,15 +60,111 @@ globalThis.clearInterval = ((id: number) => {
   return realClearInterval(id);
 }) as typeof clearInterval;
 
+type Message = Record<string, unknown>;
+const brief = (item: Message, keys: string[]) =>
+  keys
+    .filter((key) => item[key] !== undefined && item[key] !== '')
+    .map((key) =>
+      typeof item[key] === 'object'
+        ? `${key}=${JSON.stringify(item[key])}`
+        : `${key}=${String(item[key])}`,
+    )
+    .join(',');
+
+/** The host's bridge, with what crosses it printed. */
+function tracedBridge(): RokuVideoBridge {
+  const bridge = (globalThis as Record<string, unknown>)
+    .__smpRokuVideoHost as RokuVideoBridge;
+  return {
+    ...bridge,
+    send(json) {
+      const commands = JSON.parse(json) as Message[];
+      log(
+        'CMD ' +
+          commands
+            .map((command) =>
+              brief(command, [
+                'seq',
+                'op',
+                'source',
+                'streamFormat',
+                'paused',
+                'mute',
+                'live',
+                'startAt',
+                'seconds',
+                'id',
+                'value',
+              ]),
+            )
+            .join(' | '),
+      );
+      bridge.send(json);
+    },
+    subscribe(listener) {
+      return bridge.subscribe((events) => {
+        log(
+          'EVT ' +
+            (events as Message[])
+              .map((event) =>
+                brief(event, [
+                  'seq',
+                  'source',
+                  'type',
+                  'state',
+                  'position',
+                  'duration',
+                  'audiotrack',
+                  'texttrack',
+                  'captionmode',
+                  'code',
+                ]),
+              )
+              .join(' | '),
+        );
+        listener(events);
+      });
+    },
+  };
+}
+
 function App(context: HostContext<RokuSurface>): JSXElement {
+  void context;
   const [covered, setCovered] = createSignal(false);
   const [line, setLine] = createSignal('waiting');
-  let player: RokuPlayer | undefined;
+  let player: Player | undefined;
 
   const show = (text: string) => {
     setLine(text);
     log(text);
   };
+
+  const watch = (each: Player) => {
+    let tracks = '';
+    each.subscribe((snapshot) => {
+      const error = snapshot.error;
+      show(
+        `STATE ${snapshot.state} position=${snapshot.position.toFixed(2)} duration=${snapshot.duration ?? 'null'}` +
+          (error
+            ? ` error=${error.code} status=${error.status ?? 'none'}`
+            : ''),
+      );
+      const now =
+        `audio=${snapshot.audioTracks.map((item) => item.id).join(',')}` +
+        ` text=${snapshot.textTracks.map((item) => item.id).join(',')}` +
+        ` selected=${snapshot.audioTrack}/${snapshot.textTrack}`;
+      if (now !== tracks) log('TRACKS ' + (tracks = now));
+    });
+  };
+
+  const load = (source: Source, play: boolean, label: string) =>
+    player!.load(source, { play }).then(
+      () => show(`${label} OPENED`),
+      (error: { code?: string; status?: number; cause?: unknown }) =>
+        show(
+          `${label} OPEN_FAILED ${error.code ?? 'unknown'} status=${error.status ?? 'none'} cause=${JSON.stringify(error.cause ?? null)}`,
+        ),
+    );
 
   const open = (link: string | null) => {
     // Roku's Hermes has no URL; the link is a small query string.
@@ -71,71 +176,74 @@ function App(context: HostContext<RokuSurface>): JSXElement {
           pair.slice(at + 1),
         );
     }
-    const url = query.url;
-    const mode = query.mode ?? 'play';
-    const start = Number(query.start ?? 0);
-    if (!url) {
+    const urls = (query.urls ?? query.url ?? '').split('|').filter(Boolean);
+    if (!urls.length) {
       show('README no url');
       return;
     }
-    // Prove the TV can reach the LAN source independently of the Video node.
-    // Prove the TV can reach the source independently of the Video node.
-    void (async () => {
-      const deadline = new Promise<never>((_, reject) =>
-        realSetTimeout(() => reject(new Error('timeout')), 8000),
-      );
-      try {
-        const { fetch: request } = await loadService('request');
-        const response = await Promise.race([request(url), deadline]);
-        const body = await Promise.race([response.text(), deadline]);
-        log(`PROBE status=${response.status} chars=${body.length}`);
-      } catch (error) {
-        log('PROBE failed ' + String(error).slice(0, 100));
-      }
-    })();
-    player?.dispose();
-    player = createRokuPlayer(context.surface, {
-      width: 1920,
-      height: 1080,
-      metadata: { title: 'Roku video test' },
+    const play = query.mode === 'play';
+    const source = (src: string): Source => ({
+      src,
+      ...(query.type && { type: query.type }),
+      ...(query.live === 'true' && { live: true }),
+      ...(Number(query.start) > 0 && { startAt: Number(query.start) }),
     });
-    player.subscribe((snapshot) => {
-      const error = snapshot.error;
-      show(
-        `STATE ${snapshot.state} position=${snapshot.time.positionSeconds.toFixed(2)} duration=${snapshot.time.durationSeconds ?? 'null'}` +
-          (error
-            ? ` error=${error.code} firmware=${JSON.stringify(error.cause)}`
-            : ''),
-      );
-    });
-    // The ready handler is installed; open paused when asked so a frame can
-    // be checked before any playback.
+    if (!player) {
+      player = createRokuPlayer({
+        host: tracedBridge(),
+        mediaSession: { title: 'Roku video test' },
+      });
+      watch(player);
+    }
     show(
-      `OPEN url=http:${/^https?:\/\//.test(url)} mode=${mode} start=${start}`,
+      `OPEN count=${urls.length} mode=${play ? 'play' : 'paused'} start=${query.start ?? 0}`,
     );
-    void player
-      .open({
-        url,
-        kind: 'vod',
-        paused: mode === 'paused',
-        startAtSeconds: start,
-        deliveryFormat: 'mp4',
-      })
-      .then(() => show('OPENED'))
-      .catch((error: { code?: string; message?: string }) =>
-        show(`OPEN_FAILED ${error.code ?? 'unknown'} ${error.message ?? ''}`),
-      );
+    // A zap: five loads within a second, each overtaking the one before.
+    urls.forEach((src, index) =>
+      index === 0
+        ? void load(source(src), play, 'LOAD0')
+        : realSetTimeout(
+            () => void load(source(src), play, 'LOAD' + index),
+            index * 200,
+          ),
+    );
+  };
+
+  // The next item of a list, after the selected one; null after the last.
+  const next = <T,>(ids: T[], current: T | null) => {
+    const at = current === null ? -1 : ids.indexOf(current);
+    return at + 1 < ids.length ? ids[at + 1] : null;
   };
 
   const onKey = (input: Event) => {
     // The host raises keydown events only on the 'keydown' listener.
     const event = input as KeyboardEvent;
-    if (event.key === 'Enter') {
-      const next = !covered();
-      setCovered(next);
-      log('COVER ' + (next ? 'on' : 'off'));
-    } else if (String(event.key).toLowerCase() === 'instantreplay') {
-      player?.dispose();
+    const key = String(event.key);
+    const snapshot = player?.snapshot;
+    if (key === 'Enter') {
+      const on = !covered();
+      setCovered(on);
+      log('COVER ' + (on ? 'on' : 'off'));
+    } else if (key === 'ArrowUp' && player && snapshot) {
+      const id = next(
+        snapshot.textTracks.map((item) => item.id),
+        snapshot.textTrack,
+      );
+      log('SELECT text ' + id);
+      player.selectTextTrack(id).catch((error) => log('SELECT failed ' + error));
+    } else if (key === 'ArrowLeft' && player) {
+      log('SELECT text null');
+      player
+        .selectTextTrack(null)
+        .catch((error) => log('SELECT failed ' + error));
+    } else if (key === 'ArrowDown' && player && snapshot) {
+      const ids = snapshot.audioTracks.map((item) => item.id);
+      const id = next(ids, snapshot.audioTrack) ?? ids[0];
+      if (id === undefined) return;
+      log('SELECT audio ' + id);
+      player.selectAudioTrack(id).catch((error) => log('SELECT failed ' + error));
+    } else if (key === 'ArrowRight') {
+      void player?.dispose();
       player = undefined;
       realSetTimeout(() => show('TEARDOWN pending=' + timers.size), 150);
     }
@@ -150,7 +258,7 @@ function App(context: HostContext<RokuSurface>): JSXElement {
     links.subscribe((link) => open(link));
     onCleanup(() => {
       target.removeEventListener('keydown', onKey);
-      player?.dispose();
+      void player?.dispose();
     });
   });
 

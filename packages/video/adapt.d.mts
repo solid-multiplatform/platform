@@ -6,7 +6,7 @@ import type {
 
 /**
  * A player of the vendored shape: a `NativePlayer` (`createAndroidPlayer`,
- * `createApplePlayer`, `createRokuPlayer`).
+ * `createApplePlayer`).
  */
 export type Engine = Omit<UpstreamPlayer, 'capabilities'> & {
   readonly capabilities: Omit<UpstreamCapabilities, 'platform'> & {

@@ -1,49 +1,48 @@
-// The device test of the Roku video adapter. Installs
-// tests/roku-device/video-app.tsx and drives it with launch parameters and the
-// remote: open paused at a start position, play, pause, resume, seek forward,
-// end, a 404 (error mapping), an opaque bar over the player, and teardown with
-// a timer count. Exits non-zero on a failed probe and restores the app that
-// was active before.
+// The device test of the Roku video player (packages/video/roku.mjs), through
+// the device lab: it builds tests/roku-device/video-app.tsx, installs it in the
+// developer slot, drives it with launch parameters and remote keys, and reads
+// the console: VIDEO lines from the app, VIDEOBS lines from SolidVideo.brs.
+// Exits non-zero on a failed check. Hold the Roku first:
 //
-//   node tests/roku-device/run-video.mjs [--out results/video] [--keep]
+//   export LAB_AGENT=<name>
+//   node scripts/lab/lab.mjs lease acquire roku --ttl 30m
+//   node packages/platform/tests/roku-device/run-video.mjs [--out <dir>]
 //
-// `--out` writes <out>-result.txt and <out>-<step>.jpg.
-import { execFileSync } from 'node:child_process';
+// `--out` writes result.txt, console.txt and the screenshots there.
+//
+// Selecting a caption track turns the TV's caption setting On (docs/video.md);
+// the run reports the setting it found and the one it leaves.
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  activeApp,
-  deviceInfo,
-  keypress,
-  launch,
-  readConsole,
-  rokuDevice,
-  screenshot,
-  sideload,
-} from '../../cli/roku-device.mjs';
-import { decodeImage, imageKind, sample } from './image.mjs';
+import { decodeImage, sample } from './image.mjs';
 
 const project = fileURLToPath(new URL('../../examples/roku/', import.meta.url));
-const out = path.join(project, 'dist-video');
-const zip = path.join(out, 'video.zip');
-const evidence = '/mnt/ALPH/code/solid-multiplatform/handoff/roku-video';
+const lab = fileURLToPath(new URL('../../../../scripts/lab/lab.mjs', import.meta.url));
 const args = process.argv.slice(2);
-const flag = (name) => {
-  const at = args.indexOf(name);
-  return at === -1 ? undefined : args[at + 1];
-};
+const at = args.indexOf('--out');
+const target = at === -1 ? undefined : path.resolve(args[at + 1]);
+const scratch = target ?? path.join('/var/tmp/smp-lab', process.env.LAB_AGENT ?? 'video', 'run-video');
+const build = path.join(scratch, 'build');
+const zip = path.join(scratch, 'video.zip');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// The TV cannot reach this host over the LAN: its own fetch of a local server
-// times out while https://example.com answers 200 (client isolation), so the
-// playback proof uses a public HTTPS MP4. The error case is a 404 on HTTPS.
-const clipUrl = 'https://www.w3schools.com/html/mov_bbb.mp4';
-const unreachableUrl = 'https://example.com/missing.mp4';
+// The TV cannot reach this host over the LAN, so every source is public HTTPS.
+const CLIP = 'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4';
+const ZAP = [
+  CLIP,
+  'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_2MB.mp4',
+  'https://test-videos.co.uk/vids/jellyfish/mp4/h264/360/Jellyfish_360_10s_1MB.mp4',
+  'https://test-videos.co.uk/vids/sintel/mp4/h264/360/Sintel_360_10s_1MB.mp4',
+  'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4',
+];
+// HLS with WebVTT subtitles (English first) and two audio renditions.
+const CAPTIONED = 'https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8';
+// HLS with English and Italian audio.
+const MULTI_AUDIO = 'https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel-multi-lang.ism/.m3u8';
+const MISSING = 'https://example.com/missing.mp4';
 
-// ---- build, install, read the console --------------------------------------
-
-const device = rokuDevice();
 const output = [];
 const results = [];
 const say = (line) => {
@@ -54,305 +53,303 @@ const check = (what, ok, detail = '') => {
   results.push({ what, ok });
   say(`${ok ? 'PASS' : 'FAIL'} ${what}${detail ? ' — ' + detail : ''}`);
 };
+const labRun = (...verb) =>
+  execFileSync('node', [lab, 'roku', ...verb], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
 
-let previous;
-let reading;
+// ---- the console -------------------------------------------------------------
+
+const notes = [];
+const stamped = [];
+const began = Date.now();
+const waiters = [];
+const reader = spawn('node', [lab, 'roku', 'logs', '--follow', '--seconds', '900'], {
+  stdio: ['ignore', 'pipe', 'inherit'],
+});
+let partial = '';
+reader.stdout.setEncoding('utf8');
+reader.stdout.on('data', (chunk) => {
+  const lines = (partial + chunk).split('\n');
+  partial = lines.pop();
+  for (const line of lines) {
+    const from = line.search(/VIDEO |VIDEOBS /);
+    if (from === -1) continue;
+    const text = line.slice(from).trimEnd();
+    notes.push(text);
+    stamped.push(`${((Date.now() - began) / 1000).toFixed(1).padStart(6)} ${text}`);
+    console.log('  ' + text);
+    for (const waiter of waiters.slice())
+      if (waiter.test.test(text)) {
+        waiters.splice(waiters.indexOf(waiter), 1);
+        waiter.resolve(text);
+      }
+  }
+});
+const waitFor = (test, ms = 20_000, from = 0) => {
+  const seen = notes.slice(from).find((note) => test.test(note));
+  if (seen) return Promise.resolve(seen);
+  return new Promise((resolve) => {
+    const waiter = { test, resolve };
+    waiters.push(waiter);
+    setTimeout(() => {
+      const index = waiters.indexOf(waiter);
+      if (index !== -1) waiters.splice(index, 1);
+      resolve(undefined);
+    }, ms);
+  });
+};
+const states = (from = 0, to = notes.length) =>
+  notes
+    .slice(from, to)
+    .map((note) => /^VIDEO STATE (\w+) position=([\d.]+) duration=(\S+)/.exec(note))
+    .filter(Boolean)
+    .map((match) => ({ state: match[1], position: Number(match[2]) }));
+const lines = (test, from = 0, to = notes.length) =>
+  notes.slice(from, to).filter((note) => test.test(note));
+
+async function open(params, wait = /^VIDEO LOAD\d+ (OPENED|OPEN_FAILED)/) {
+  const from = notes.length;
+  labRun(
+    'launch',
+    ...Object.entries({ contentId: 'video', mediaType: 'movie', ...params }).flatMap(
+      ([key, value]) => ['--arg', `${key}=${value}`],
+    ),
+  );
+  const done = await waitFor(wait, 30_000, from);
+  return { from, done };
+}
+
+async function press(name, test, ms = 10_000) {
+  const from = notes.length;
+  labRun('key', name);
+  return { from, seen: test ? await waitFor(test, ms, from) : undefined };
+}
+
+function shot(name) {
+  mkdirSync(scratch, { recursive: true });
+  const file = path.join(scratch, name + '.png');
+  labRun('shot', file);
+  return file;
+}
+
+// Bright pixels in the band where captions are drawn.
+function captionPixels(file) {
+  const image = decodeImage(execFileSync('cat', [file], { maxBuffer: 64 << 20 }));
+  let count = 0;
+  for (let y = 840; y < 970; y += 3)
+    for (let x = 100; x < 1820; x += 3) if (Math.min(...sample(image, x, y)) > 120) count++;
+  return count;
+}
+
 try {
-  const info = await deviceInfo(device);
-  if (!info.developerEnabled)
-    throw new Error('Developer mode is off on this Roku.');
-  say(`Roku ${info.model}, OS ${info.softwareVersion}, ${info.uiResolution}`);
-  previous = await activeApp(device);
-
-  rmSync(out, { recursive: true, force: true });
+  // ---- build and install ------------------------------------------------------
+  rmSync(build, { recursive: true, force: true });
+  mkdirSync(scratch, { recursive: true });
   execFileSync(
     path.join(project, 'node_modules/.bin/rk'),
-    [
-      'build',
-      '--local',
-      '--no-drop-console',
-      '--no-source-map',
-      '--out-dir',
-      out,
-      '--config',
-      'video.roku-config.ts',
-    ],
+    ['build', '--local', '--no-drop-console', '--no-source-map', '--out-dir', build, '--config', 'video.roku-config.ts'],
     { cwd: project, stdio: ['ignore', 'ignore', 'inherit'] },
   );
-  if (!existsSync(path.join(out, 'pkg-dir/manifest')))
+  if (!existsSync(path.join(build, 'pkg-dir/manifest')))
     throw new Error('The Roku build produced no package directory.');
   execFileSync(
     'python3',
     [
+      '-I',
       '-c',
       'import sys,zipfile,pathlib\n' +
         'root=pathlib.Path(sys.argv[1])\n' +
         'with zipfile.ZipFile(sys.argv[2],"w",zipfile.ZIP_DEFLATED) as z:\n' +
         '    [z.write(f,f.relative_to(root)) for f in sorted(root.rglob("*")) if f.is_file()]',
-      path.join(out, 'pkg-dir'),
+      path.join(build, 'pkg-dir'),
       zip,
     ],
     { stdio: 'inherit' },
   );
+  say(labRun('status').split('\n').filter((line) => /^(model|os|uiResolution):/.test(line)).join(', '));
+  await sleep(2000);
+  labRun('install', zip);
 
-  const notes = [];
-  const waiters = [];
-  let fresh = false;
-  reading = readConsole(
-    device,
-    (line) => {
-      // On connecting, the console replays what the last app printed.
-      if (!fresh) return false;
-      const at = line.search(/VIDEO |VIDEOBS |ROKU_VIDEO /);
-      if (at === -1) return false;
-      const text = line.slice(at).replace(/(source_ip_addr=)[^&\s]*/g, '$1x');
-      if (text.startsWith('VIDEOBS ') || text.startsWith('VIDEO '))
-        console.log(text);
-      notes.push(text);
-      for (const waiter of waiters.slice())
-        if (waiter.test.test(text)) {
-          waiters.splice(waiters.indexOf(waiter), 1);
-          waiter.resolve(text);
-        }
-      return false;
-    },
-    240_000,
-  );
-  const waitFor = (test, ms = 20_000, from = 0) => {
-    const seen = notes.slice(from).find((note) => test.test(note));
-    if (seen) return Promise.resolve(seen);
-    return new Promise((resolve) => {
-      const waiter = { test, resolve };
-      waiters.push(waiter);
-      setTimeout(() => {
-        const at = waiters.indexOf(waiter);
-        if (at !== -1) waiters.splice(at, 1);
-        resolve(undefined);
-      }, ms);
-    });
-  };
-  const states = (from = 0) =>
-    notes
-      .slice(from)
-      .map((note) =>
-        /^VIDEO STATE (\w+) position=([\d.]+) duration=(\S+)/.exec(note),
-      )
-      .filter(Boolean)
-      .map((match) => ({
-        state: match[1],
-        position: Number(match[2]),
-        duration: match[3] === 'null' ? null : Number(match[3]),
-      }));
-  const lastState = (from = 0) => states(from).at(-1);
-
-  async function openWith(params) {
-    const from = notes.length;
-    await launch(device, 'dev', {
-      contentId: 'video',
-      mediaType: 'movie',
-      ...params,
-    });
-    const ready = await waitFor(/^VIDEO READY/, 25_000, from);
-    return { from, ready };
-  }
-
-  function writeShot(name, data) {
-    mkdirSync(evidence, { recursive: true });
-    const file = path.join(evidence, name + '.' + imageKind(data));
-    writeFileSync(file, data);
-    return file;
-  }
-
-  // ---- case 1: open paused at a start position ---------------------------
+  // ---- 1. a paused open at a start position -----------------------------------
+  // The firmware starts at the key frame at or before startAt: 30 s is a
+  // segment boundary of this stream.
+  let mark = await open({ url: CAPTIONED, mode: 'paused', start: '30' });
+  check('a paused open resolves', /LOAD0 OPENED/.test(mark.done ?? ''), mark.done ?? 'nothing');
+  const opened = notes.indexOf(mark.done, mark.from);
   await sleep(1500);
-  fresh = true;
-  await sideload(device, zip);
-  await sleep(1000);
-  let mark = await openWith({ url: clipUrl, mode: 'paused', start: '3' });
-  const opened = await waitFor(/^VIDEO OPENED/, 25_000, mark.from);
   check(
-    'app starts and opens the clip',
-    opened !== undefined,
-    opened ?? 'no OPENED',
+    'a paused open never reports playing',
+    states(mark.from).every((item) => item.state !== 'playing') && states(mark.from).at(-1)?.state === 'paused',
+    states(mark.from).map((item) => item.state).join(','),
   );
-  const paused = await waitFor(
-    /^VIDEO STATE paused position=[\d.]+/,
-    15_000,
-    mark.from,
-  );
-  check('opens paused', paused !== undefined, paused ?? 'no paused state');
-  const pausedState = lastState(mark.from);
+  const unseen = lines(/^VIDEOBS (state|ready) /, mark.from, opened);
   check(
-    'opens at the requested start position',
-    pausedState !== undefined && Math.abs(pausedState.position - 3) <= 1.25,
-    JSON.stringify(pausedState),
+    'the node is muted and hidden until ready',
+    unseen.some((line) => line.startsWith('VIDEOBS ready paused')) &&
+      unseen.every((line) => /mute=true visible=false/.test(line)),
+    unseen.join(' ; '),
   );
-  // On this TV an ECP screenshot does not include the video plane; the state
-  // console is the evidence that a frame is available. The screenshot still
-  // proves the app's UI is composited over the player area.
-  const shot = await screenshot(device);
-  const image = decodeImage(shot);
-  let uiPixels = 0;
-  for (let y = 960; y < 1030; y += 2)
-    for (let x = 20; x < 1200; x += 2)
-      if (Math.max(...sample(image, x, y)) > 60) uiPixels++;
-  check(
-    'the app UI is on screen while paused (ECP omits the video plane)',
-    uiPixels > 50,
-    'uiPixels=' + uiPixels,
-  );
-  say('Screenshot: ' + writeShot('2026-11-18-video-paused', shot));
-
-  // ---- case 2: the Video node is below the app's UI ----------------------
-  const order = notes.find((note) => note.startsWith('VIDEOBS order ')) ?? '';
+  const start = states(mark.from).at(-1);
+  check('it opens where it starts', start !== undefined && Math.abs(start.position - 30) <= 1, JSON.stringify(start));
   check(
     'the Video layer is a Scene child under the app surface',
-    /second=videoLayer\/Video/.test(order),
-    order || 'no order line',
+    notes.some((note) => /^VIDEOBS order .*second=videoLayer\/Video/.test(note)),
+    notes.find((note) => note.startsWith('VIDEOBS order')) ?? 'no order line',
   );
-  await keypress(device, 'Select');
-  const covered = await waitFor(/^VIDEO COVER on/, 8000, mark.from);
+  const covered = await press('Select', /^VIDEO COVER on/);
   await sleep(400);
-  const coverShot = await screenshot(device);
-  check(
-    'the app handled Select to cover the player',
-    covered !== undefined,
-    covered ?? 'no COVER on line',
-  );
-  say('Screenshot: ' + writeShot('2026-11-18-video-covered', coverShot));
-  await keypress(device, 'Select');
-  await waitFor(/^VIDEO COVER off/, 8000, mark.from);
+  say('Screenshot: ' + shot('covered'));
+  check('Select covers the player', covered.seen !== undefined, covered.seen ?? 'no COVER on');
+  await press('Select', /^VIDEO COVER off/);
 
-  // ---- case 3: play, then pause and resume ------------------------------
-  let step = notes.length;
-  await keypress(device, 'Play');
-  const playing = await waitFor(/^VIDEO STATE playing/, 12_000, step);
-  check(
-    'play starts the video',
-    playing !== undefined,
-    playing ?? 'no playing state',
-  );
+  // ---- 2. play, pause --------------------------------------------------------
+  let step = await press('Play', /^VIDEO STATE playing/);
   await sleep(2500);
-  const advanced = lastState(step);
+  const moved = states(step.from).at(-1);
+  check('Play plays on from there', moved?.state === 'playing' && moved.position > 30.5 && moved.position < 35, JSON.stringify(moved));
+  step = await press('Play', /^VIDEO STATE paused/);
+  await sleep(1200);
+  const held = states(step.from).at(-1);
+  await sleep(1200);
+  const still = states(step.from).at(-1);
   check(
-    'position advances while playing',
-    advanced !== undefined &&
-      advanced.state === 'playing' &&
-      advanced.position > 0.5,
-    JSON.stringify(advanced),
-  );
-  step = notes.length;
-  await keypress(device, 'Pause');
-  const pausedAgain = await waitFor(/^VIDEO STATE paused/, 8000, step);
-  check(
-    'pause stops playback',
-    pausedAgain !== undefined,
-    pausedAgain ?? 'no paused state',
-  );
-  await sleep(500);
-  const held = lastState(step);
-  const still = await sleep(900).then(() => lastState(step));
-  check(
-    'position holds while paused',
-    held !== undefined &&
-      still !== undefined &&
-      Math.abs(still.position - held.position) < 0.5,
-    `${held?.position} -> ${still?.position}`,
-  );
-  step = notes.length;
-  await keypress(device, 'Play');
-  const resumed = await waitFor(/^VIDEO STATE playing/, 8000, step);
-  check(
-    'resume plays again',
-    resumed !== undefined,
-    resumed ?? 'no playing state',
+    'Play again pauses and the position holds',
+    held?.state === 'paused' && still !== undefined && Math.abs(still.position - held.position) < 0.5,
+    `${JSON.stringify(held)} -> ${JSON.stringify(still)}`,
   );
 
-  // ---- case 4: seek forward with Fwd ------------------------------------
-  step = notes.length;
-  await keypress(device, 'Pause');
-  await waitFor(/^VIDEO STATE paused/, 8000, step);
-  const beforeSeek = lastState(step);
-  const seekFrom = notes.length;
-  await keypress(device, 'Fwd');
-  await sleep(1500);
-  const afterSeek = lastState(seekFrom);
-  check(
-    'Fwd seeks forward',
-    beforeSeek !== undefined &&
-      afterSeek !== undefined &&
-      afterSeek.position > beforeSeek.position + 0.5,
-    `${beforeSeek?.position} -> ${afterSeek?.position}`,
-  );
-
-  // ---- case 5: play to the end ------------------------------------------
-  // The Fwd seek resumes playback; wait for the end, then nudge play once if
-  // the node settled paused instead.
-  const endFrom = notes.length;
-  let ended = await waitFor(/^VIDEO STATE ended/, 12000, endFrom);
-  if (!ended) {
-    await keypress(device, 'Play');
-    ended = await waitFor(/^VIDEO STATE ended/, 12000, endFrom);
-  }
+  // ---- 3. the end, and play after it -----------------------------------------
+  mark = await open({ url: CLIP, mode: 'play' });
+  const ended = await waitFor(/^VIDEO STATE ended/, 20_000, mark.from);
   check('the clip ends', ended !== undefined, ended ?? 'no ended state');
-  const endShot = await screenshot(device);
-  say('Screenshot: ' + writeShot('2026-11-18-video-ended', endShot));
-
-  // ---- case 6: an unreachable URL is mapped to an adapter error ---------
-  mark = await openWith({ url: unreachableUrl, mode: 'paused', start: '0' });
-  const failed = waitFor(/^VIDEO (OPEN_FAILED|STATE error)/, 25_000, mark.from);
-  await failed;
-  const failureLine =
-    notes
-      .slice(mark.from)
-      .find((note) => /^VIDEO (OPEN_FAILED|STATE error)/.test(note)) ?? '';
+  step = await press('Play', /^VIDEO STATE playing/);
+  await sleep(2500);
+  // The core seeks an ended source to 0 and plays: the host keeps the seek
+  // for the restart, which is one `play` from playStart 0.
+  const restarted = states(step.from).filter((item) => item.state !== 'ended');
   check(
-    'an unreachable URL fails with a mapped error',
-    /connection-failed|expired-source|prepare-failed/.test(failureLine),
-    failureLine,
+    'Play after the end starts again from the beginning',
+    ['buffering', 'playing'].includes(restarted[0]?.state) &&
+      restarted[0].position < 1 &&
+      restarted.at(-1).state === 'playing' &&
+      restarted.at(-1).position > 1,
+    restarted.map((item) => `${item.state}@${item.position}`).join(','),
   );
   check(
-    'the error carries the firmware code and message',
-    /firmware=\{"firmwareCode":-?\d+/.test(failureLine) &&
-      /"firmwareMessage":"[^"]+"/.test(failureLine),
-    failureLine,
+    'the restart is one play from 0',
+    lines(/^VIDEOBS restart playStart=\s*0\b/, step.from).length === 1 &&
+      lines(/^VIDEOBS cmd .*op=play/, step.from).length === 1,
+    lines(/^VIDEOBS (cmd|restart) /, step.from).join(' ; '),
   );
 
-  // ---- case 7: teardown leaves no timers --------------------------------
-  mark = await openWith({ url: clipUrl, mode: 'paused', start: '0' });
-  await waitFor(/^VIDEO STATE paused/, 20_000, mark.from);
-  await keypress(device, 'InstantReplay');
-  const teardown = await waitFor(/^VIDEO TEARDOWN pending=/, 10_000, mark.from);
-  const pending = /pending=(\d+)/.exec(teardown ?? '')?.[1];
+  // ---- 4. a 404 -----------------------------------------------------------------
+  mark = await open({ url: MISSING, mode: 'paused' });
   check(
-    'teardown leaves no pending timer',
-    pending === '0',
-    teardown ?? 'no TEARDOWN line',
+    'a 404 fails as not-found with the firmware error',
+    /OPEN_FAILED not-found status=404 cause=\{"errorCode":-?\d+,"errorInfo":\{/.test(mark.done ?? ''),
+    mark.done ?? 'nothing',
   );
+
+  // ---- 5. five opens within a second ---------------------------------------------
+  mark = await open({ urls: ZAP.join('|'), mode: 'play' }, /^VIDEO LOAD4 (OPENED|OPEN_FAILED)/);
+  await sleep(2000);
+  const opens = lines(/^VIDEOBS cmd .*op=open/, mark.from).map((line) => Number(/seq=\s*(\d+)/.exec(line)[1]));
+  const aborted = lines(/^VIDEO LOAD[0-3] OPEN_FAILED aborted/, mark.from);
+  const lastSources = lines(/^VIDEOBS state /, mark.from)
+    .slice(-1)
+    .map((line) => Number(/source=\s*(\d+)/.exec(line)[1]));
+  check(
+    'five quick opens end on the last, none lost',
+    /LOAD4 OPENED/.test(mark.done ?? '') &&
+      opens.length === 5 &&
+      opens.every((seq, index) => index === 0 || seq > opens[index - 1]) &&
+      aborted.length === 4 &&
+      lastSources[0] === opens.at(-1) &&
+      states(mark.from).at(-1)?.state === 'playing',
+    `opens=${opens.join(',')} aborted=${aborted.length} last=${lastSources[0]} ${mark.done ?? ''}`,
+  );
+
+  // ---- 6. captions ---------------------------------------------------------------
+  mark = await open({ url: CAPTIONED, mode: 'play' });
+  await sleep(3000);
+  const found = /captionmode=([^,| ]+(?: [a-z]+)?)/.exec(lines(/captionmode=/, mark.from)[0] ?? '')?.[1];
+  say(`The TV's caption setting at the open: ${found ?? 'unknown'}`);
+  const textIds = /text=(\S*)/.exec(lines(/^VIDEO TRACKS /, mark.from).at(-1) ?? '')?.[1] ?? '';
+  check('the stream lists caption tracks', textIds.length > 0, 'text=' + textIds);
+  const before = shot('captions-default');
+  step = await press('Up', /^VIDEOBS captions /);
+  const chosen = /SELECT text (\S+)/.exec(lines(/^VIDEO SELECT text /, step.from)[0] ?? '')?.[1];
+  await waitFor(/^VIDEO TRACKS .*selected=\S*\/(?!null)/, 5000, step.from);
+  await sleep(4000);
+  const on = shot('captions-on');
+  check(
+    'selecting a track turns captions On',
+    new RegExp(`^VIDEOBS captions mode=On track=${chosen} suppress=false`).test(step.seen ?? '') &&
+      lines(/^VIDEO TRACKS /, step.from).some((line) => line.endsWith('/' + chosen)),
+    `${step.seen} ; ${lines(/^VIDEO TRACKS /, step.from).at(-1)}`,
+  );
+  step = await press('Left', /^VIDEOBS captions /);
+  await waitFor(/^VIDEO TRACKS .*\/null$/, 5000, step.from);
+  await sleep(3000);
+  const off = shot('captions-off');
+  check(
+    'none hides them without an off track',
+    /^VIDEOBS captions mode=On track=\S* suppress=true/.test(step.seen ?? '') &&
+      lines(/^VIDEO TRACKS /, step.from).some((line) => line.endsWith('/null')) &&
+      !lines(/^VIDEO CMD /, step.from).some((line) => /id=off/.test(line)),
+    `${step.seen} ; ${lines(/^VIDEO TRACKS /, step.from).at(-1)}`,
+  );
+  // With the TV's setting On, the default track shows too.
+  const pixels = [before, on, off].map(captionPixels);
+  check(
+    'the screenshot shows caption text with a track and none without',
+    pixels[1] > 200 && pixels[2] < 20 && (found !== 'On' || pixels[0] > 200),
+    `caption pixels default=${pixels[0]} on=${pixels[1]} off=${pixels[2]}`,
+  );
+
+  // ---- 7. another audio track ------------------------------------------------------
+  mark = await open({ url: MULTI_AUDIO, mode: 'play' });
+  await waitFor(/^VIDEO TRACKS audio=[^,\s]+,/, 10_000, mark.from);
+  const audio = /audio=(\S*)/.exec(lines(/^VIDEO TRACKS /, mark.from).at(-1) ?? '')?.[1].split(',') ?? [];
+  step = await press('Down', /^VIDEO TRACKS .*selected=/);
+  const picked = /SELECT audio (\S+)/.exec(lines(/^VIDEO SELECT audio /, step.from)[0] ?? '')?.[1];
+  await waitFor(new RegExp(`^VIDEO TRACKS .*selected=${picked}/`), 8000, step.from);
+  await sleep(2000);
+  check(
+    'an audio track switch reaches the stream',
+    audio.length >= 2 &&
+      lines(/^VIDEOBS cmd .*op=audioTrack/, step.from).length === 1 &&
+      lines(/^VIDEO TRACKS /, step.from).some((line) => line.includes(`selected=${picked}/`)) &&
+      states(step.from).at(-1)?.state !== 'error',
+    `audio=${audio.join(',')} picked=${picked} ${lines(/^VIDEO TRACKS /, step.from).at(-1) ?? ''}`,
+  );
+
+  // ---- 8. teardown -----------------------------------------------------------------
+  mark = await open({ url: CLIP, mode: 'paused' });
+  step = await press('Right', /^VIDEO TEARDOWN pending=/);
+  check(
+    'dispose stops the source and leaves no timer',
+    /pending=0\b/.test(step.seen ?? '') && lines(/^VIDEOBS cmd .*op=stop/, step.from).length === 1,
+    step.seen ?? 'no TEARDOWN line',
+  );
+
+  // The setting the run leaves, as the last open read it.
+  const left = /captionmode=([^,| ]+(?: [a-z]+)?)/.exec(lines(/captionmode=/, mark.from)[0] ?? '')?.[1];
+  say(`The TV's caption setting after the run: ${left ?? 'unknown'}`);
 
   const passed = results.filter((result) => result.ok).length;
   say(`VIDEO RESULT passed=${passed} failed=${results.length - passed}`);
 } catch (error) {
-  say(
-    'VIDEO ERROR ' + (error instanceof Error ? error.message : String(error)),
-  );
+  say('VIDEO ERROR ' + (error instanceof Error ? error.message : String(error)));
   results.push({ what: 'device run', ok: false });
 } finally {
-  reading?.stop();
-  if (!args.includes('--keep')) {
-    if (previous && previous !== 'dev')
-      await launch(device, previous).catch(() => {});
-    else if (!previous)
-      // Nothing was active: leave the TV on its home screen, not the test app.
-      await keypress(device, 'Home').catch(() => {});
-  }
-  const target = flag('--out');
+  reader.kill('SIGINT');
   if (target) {
-    mkdirSync(path.dirname(path.resolve(target)), { recursive: true });
-    writeFileSync(
-      target.replace(/\.txt$/i, '') + '-result.txt',
-      output.join('\n') + '\n',
-    );
+    mkdirSync(target, { recursive: true });
+    writeFileSync(path.join(target, 'result.txt'), output.join('\n') + '\n');
+    writeFileSync(path.join(target, 'console.txt'), stamped.join('\n') + '\n');
   }
   if (results.some((result) => !result.ok)) process.exitCode = 1;
 }
