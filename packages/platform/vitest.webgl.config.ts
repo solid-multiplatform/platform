@@ -6,6 +6,7 @@
 //
 // Needs Playwright's three engines: `npx playwright install chromium firefox webkit`.
 // The default `vitest run` (vitest.config.ts, jsdom) excludes tests/webgl.
+import { availableParallelism } from 'node:os';
 import { defineConfig } from 'vitest/config';
 import { playwright } from '@vitest/browser-playwright';
 import solid from 'vite-plugin-solid';
@@ -38,12 +39,19 @@ const ISOLATED = {
   'Cross-Origin-Embedder-Policy': 'credentialless',
 };
 
+// All pages draw through the browser's one GPU process, in software. With
+// vitest's 12 pages at once they wait on each other for up to a second, and
+// tests that time an animation fail on a busy machine; half as many pages get
+// through the suite as fast.
+const PAGES = Math.max(1, Math.min(6, availableParallelism() - 1));
+
 function engine(name: 'chromium' | 'firefox' | 'webkit') {
   return {
     extends: true as const,
     server: { headers: name === 'chromium' ? ISOLATED : {} },
     test: {
       name,
+      maxWorkers: PAGES,
       browser: {
         enabled: true,
         headless: true,
