@@ -274,8 +274,8 @@ test('the web host reaches the lazily loaded implementations only through import
 });
 test('the browser app services are installed without doing any work', () => {
   expectIdleWebProviders({
-    lazy: ['lifecycle', 'connectivity', 'links', 'request'],
-    eager: ['notifications'],
+    lazy: ['lifecycle', 'links', 'request'],
+    eager: ['notifications', 'connectivity'],
   });
 });
 test('editing preserves selection and composition, with an actual password-manager hint', () => {
