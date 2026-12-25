@@ -899,7 +899,7 @@
             "android": {
               "status": "tested",
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: offline then online events; no callback after dispose)",
-              "note": "`quality()` reports metered, Data Saver and the transport, and subscribers hear of their changes. The probe checks the type against the system's default network and turns Data Saver on and off; seen on the API 36 TV emulator, not yet run on a phone."
+              "note": "`quality()` reports metered, Data Saver and the transport, and subscribers hear of their changes. The probe checks the type against the system's default network and turns Data Saver on and off; on an API 36 phone emulator it read `{metered: true, saveData: false, type: 'cellular'}` and Data Saver on and off reached `saveData` and the subscriber."
             },
             "android-tv": {
               "status": "tested",
@@ -1286,7 +1286,7 @@
             "android": {
               "status": "tested",
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: deviceMemoryGb from MemTotal)",
-              "note": "`subscribe` holds a `ComponentCallbacks2` while subscribed (UI_HIDDEN and BACKGROUND are `moderate`; the RUNNING_ levels, sent below API 34 only, COMPLETE and onLowMemory as in tests/contract-signals.test.ts) and `appLimitMb` is the memory class. The probe checks both (leaving the app, then `am send-trim-memory HIDDEN`); seen on the API 36 TV emulator, not yet run on a phone."
+              "note": "`subscribe` holds a `ComponentCallbacks2` while subscribed (UI_HIDDEN and BACKGROUND are `moderate`; the RUNNING_ levels, sent below API 34 only, COMPLETE and onLowMemory as in tests/contract-signals.test.ts) and `appLimitMb` is the memory class. The probe checks both: on an API 36 phone emulator leaving the app and then `am send-trim-memory HIDDEN` each gave `moderate`, and `appLimitMb` was 192."
             },
             "android-tv": {
               "status": "tested",
