@@ -1,4 +1,4 @@
-import { Show, createSignal, onMount, type JSX } from 'solid-js';
+import { Show, createSignal, onCleanup, onMount, type JSX } from 'solid-js';
 import { useRouter } from './router';
 
 /**
@@ -11,7 +11,9 @@ import { useRouter } from './router';
  * is in the scene; a route mounted before that pass would take the box the
  * outlet had before the chrome took its share (a route's size does not yet
  * follow its parent's: layout:constraints). So the first route mounts after
- * that pass, and every later one into the settled box.
+ * that pass, and every later one into the settled box. An outlet that goes
+ * away with its chrome (Chrome.tsx swaps the rail for the tab bar) tells
+ * the router, so the route comes back focused where it was.
  */
 export function RouteOutlet(props: {
   /** Back from the content, before the screen history sees it. */
@@ -20,6 +22,7 @@ export function RouteOutlet(props: {
   const router = useRouter();
   const [placed, setPlaced] = createSignal(false);
   onMount(() => queueMicrotask(() => setPlaced(true)));
+  onCleanup(() => router.unmounted());
   return (
     <view
       id="outlet"

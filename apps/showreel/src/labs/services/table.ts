@@ -1,9 +1,10 @@
 /**
  * The one table of device services: every name in the registry
  * (`ServiceProviders`), the SDK call that exercises it harmlessly and how the
- * result is judged. The Services screen and probe mode are both generated
- * from it. `Record<ServiceName, …>` makes a service added to the SDK and not
- * to this table a type error.
+ * result is judged. The Services lab and the probe (`probe=1`, `tour=probe`,
+ * the `probe` command) are both generated from it, on every target.
+ * `Record<ServiceName, ...>` makes a service added to the SDK and not to
+ * this table a type error, and tests/unit/labs.test.tsx the same at run time.
  *
  * A probe runs unattended only when it is safe: it opens nothing, prompts for
  * nothing and leaves nothing behind. A service whose only honest exercise
@@ -35,7 +36,10 @@ import {
   type ServiceName,
   type Store,
 } from '@solid-multiplatform/platform/services';
-import { failed, ok, unverified, type Outcome } from '../probe/result';
+// The video package declares the `videoPlayer` port: with its types in the
+// program, `ServiceName` is every service a showreel target can install.
+import type {} from '@solid-multiplatform/video/scene';
+import { failed, ok, unverified, type Outcome } from './result';
 
 export interface ServiceSpec {
   /** The SDK call, as an app author writes it. */
@@ -50,8 +54,8 @@ export interface ServiceSpec {
   activate?: () => Outcome | Promise<Outcome>;
 }
 
-const MARKER = 'showcase-probe-marker';
-const KEY = 'showcase.probe';
+const MARKER = 'showreel-probe-marker';
+const KEY = 'showreel.probe';
 
 const expect = (value: boolean, detail: string, wrong: string): Outcome =>
   value ? ok(detail) : failed(wrong);
@@ -139,7 +143,7 @@ export const serviceTable: Record<ServiceName, ServiceSpec> = {
       if (permission === 'prompt') permission = await port.request();
       if (permission !== 'granted')
         return { status: 'denied', detail: `permission=${permission}` };
-      await port.show({ title: 'Showcase', body: 'Notification probe' });
+      await port.show({ title: 'Showreel', body: 'Notification probe' });
       return unverified('show() resolved; a person must see it');
     },
   },
@@ -154,7 +158,7 @@ export const serviceTable: Record<ServiceName, ServiceSpec> = {
     manual: needsPerson('schedules background work that outlives the probe'),
   },
   request: {
-    call: "loadService('request').fetch('data:text/plain,…')",
+    call: "loadService('request').fetch('data:text/plain,...')",
     judge: 'the body of a data: URL reads back; no network is used',
     probe: async () => {
       const { fetch } = await loadService('request');
@@ -256,6 +260,18 @@ export const serviceTable: Record<ServiceName, ServiceSpec> = {
       return ok('applied and restored');
     },
   },
+  systemGestures: {
+    call: 'excludeSystemGestures(node)',
+    judge: "an edge swipe over the node is the app's, not the system's Back",
+    manual: needsPerson('only an edge swipe on the device shows it'),
+  },
+  launch: {
+    call: 'launchReady()',
+    judge: "the platform's launch timer stops (Roku: AppLaunchComplete)",
+    manual: needsPerson(
+      "completes the app's launch, which the device's console reports",
+    ),
+  },
   appReview: {
     call: 'requestAppReview()',
     judge: 'the store review prompt appears',
@@ -286,6 +302,11 @@ export const serviceTable: Record<ServiceName, ServiceSpec> = {
         `got "${String(scheme)}"`,
       );
     },
+  },
+  softKeyboard: {
+    call: 'dismissKeyboard()',
+    judge: 'an open software keyboard closes and the field it edited blurs',
+    manual: needsPerson('needs a field being edited with the keyboard up'),
   },
   keyEvents: {
     call: "useService('keyEvents').target()",
@@ -340,6 +361,11 @@ export const serviceTable: Record<ServiceName, ServiceSpec> = {
         'the surface was not placed, or outlived its release',
       );
     },
+  },
+  videoPlayer: {
+    call: "loadService('videoPlayer').create(surface)",
+    judge: 'a player on a surface plays a source and reports its state',
+    manual: needsPerson('opens a player and plays a video'),
   },
   mediaCapabilities: {
     call: 'mediaCapabilities()',
@@ -450,7 +476,7 @@ export const serviceTable: Record<ServiceName, ServiceSpec> = {
     manual: needsPerson('replaces the application menu'),
   },
   updateDelivery: {
-    call: 'createUpdateDelivery(…)',
+    call: 'createUpdateDelivery(...)',
     judge: 'an update is downloaded and staged',
     manual: needsPerson('downloads and stages an update'),
   },

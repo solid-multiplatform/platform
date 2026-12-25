@@ -15,7 +15,7 @@ This is a pnpm workspace (Node 24, pnpm via Corepack):
 | `@solid-multiplatform/video`        | `packages/video`        | Optional playback adapters: Media3, AVPlayer, Roku Video node, mpv, web                                                                                                                                                  |
 | `@solid-multiplatform/host-desktop` | `packages/host-desktop` | The desktop runtime in Rust embedding Hermes (`native/`), its host and services (`src/`), and the build tool for the `desktop` target (`cli/`). Private; versioned with the others                                       |
 
-`apps/showcase` and `apps/gallery` are apps built from the packages (the showcase is the end-to-end test app); they are not released.
+`apps/showreel` is the reference app and the end-to-end test app, built only through the CLI (`solid-platform build <target>`). `apps/gallery` remains until wave 2 ports its device checks. Neither is released.
 
 The structure is mid-restructure. The plan and its phase order are in the pull requests titled "Phase N"; hosts and the CLI become their own packages later. Do not add new code to patterns the plan removes: `setXPort` setters, browser-API fallbacks inside `src/sdk`, fake `document`/`window` shims, `.lng` access from primitives.
 
