@@ -31,7 +31,7 @@ import * as scroll from '../src/sdk/scroll.js';
 const names = (mod: object) => Object.keys(mod).sort();
 
 v.describe('Exports: runtime export names of every entry point', () => {
-  v.test('@solid-multiplatform/platform (src/index.ts): 311 names', () => {
+  v.test('@solid-multiplatform/platform (src/index.ts): 318 names', () => {
     v.expect(names(main)).toEqual([
       'Config',
       'DOMNode',
@@ -148,6 +148,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'envFlag',
       'envNumber',
       'estimateTextWidth',
+      'excludeSystemGestures',
       'exitFullscreen',
       'fileDirectories',
       'fileExists',
@@ -180,6 +181,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'highContrastLightTheme',
       'iconDataUrl',
       'iconSvg',
+      'imageMemoryBudget',
       'imageStats',
       'impact',
       'insert',
@@ -208,6 +210,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'keyboardAnimation',
       'launchDialog',
       'launchReady',
+      'layoutMargin',
       'layoutRect',
       'layoutRichText',
       'lightTheme',
@@ -233,6 +236,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'normalizeWindowBounds',
       'notificationFeedback',
       'onDisplayChange',
+      'onMemoryPressure',
       'openDirections',
       'openExternal',
       'openMap',
@@ -292,6 +296,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'setCursor',
       'setEnvironment',
       'setHighContrast',
+      'setOverscan',
       'setProp',
       'setQueryData',
       'setRendererFactory',
@@ -317,6 +322,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'textDirection',
       'themeFor',
       'touchTargetSize',
+      'trimImageMemory',
       'unregisterServiceWorkers',
       'updateSource',
       'use',
@@ -509,10 +515,11 @@ v.describe('Exports: runtime export names of every entry point', () => {
   // The service registry is how hosts provide device features and how apps
   // reach the ones without a function of their own (settings, lifecycle, …).
   v.test(
-    '@solid-multiplatform/platform/services (src/sdk/services.ts): 9 names',
+    '@solid-multiplatform/platform/services (src/sdk/services.ts): 10 names',
     () => {
       v.expect(names(services)).toEqual([
         'CapabilityError',
+        'connectionQuality',
         'installServices',
         'installedServices',
         'loadService',

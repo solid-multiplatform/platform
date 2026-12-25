@@ -109,9 +109,10 @@ function decode(
 const STRAIGHT: ImageBitmapOptions = { premultiplyAlpha: 'none' };
 
 /**
- * The `<img>` the renderer falls back to when a decode fails: an object
- * that loads its `src` and then is an image source itself, with straight
- * alpha as an `<img>` has.
+ * The `<img>` the renderer's element paths (SVG) load: an object that
+ * loads its `src` and then is an image source itself, with straight alpha
+ * as an `<img>` has. The renderer no longer retries a failed
+ * createImageBitmap decode with one.
  */
 class DesktopImage {
   width = 0;

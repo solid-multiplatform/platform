@@ -58,8 +58,11 @@ test('a scrolling MarqueeText runs no frames in the pause before a lap', async (
     expect(lap.repeatDelay).toBe(lap.delay);
     expect(lap.duration).toBeGreaterThan(0);
     expect(lap.duration).toBeLessThan(600);
-    // The first of the two texts that scroll.
+    // The first of the two texts that scroll, where it is drawn: `text.x`
+    // reads where the run lands, not the frame's value (core-engine-04,
+    // flipped in layout-u01).
     const text = tile.children[0] as ElementNode;
+    const drawnX = () => (text.lng as unknown as { x: number }).x;
     // The first lap plays from the hold to the hold + duration; the second
     // waits from there for another hold.
     const pause = started + lap.delay + lap.duration;
@@ -67,7 +70,7 @@ test('a scrolling MarqueeText runs no frames in the pause before a lap', async (
     const opened = performance.now();
     const frames = requested;
     const drawn = frameCount();
-    const x = text.x;
+    const x = drawnX();
     await sleepUntil(pause + lap.delay - MARGIN);
     const closed = performance.now();
     // Taken only where the count fell inside the pause.
@@ -75,9 +78,9 @@ test('a scrolling MarqueeText runs no frames in the pause before a lap', async (
     expect(closed).toBeLessThan(pause + lap.delay);
     expect(requested - frames).toBeLessThanOrEqual(2);
     expect(frameCount() - drawn).toBeLessThanOrEqual(2);
-    expect(text.x).toBe(x);
+    expect(drawnX()).toBe(x);
     // The second lap plays after it.
-    await expect.poll(() => text.x, { timeout: 2 * lap.delay }).not.toBe(x);
+    await expect.poll(drawnX, { timeout: 2 * lap.delay }).not.toBe(x);
   } finally {
     ElementNode.prototype.animate = animate;
     dispose();

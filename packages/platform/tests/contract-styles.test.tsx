@@ -500,6 +500,10 @@ v.describe('contract: transition', () => {
   v.beforeEach(() => {
     animate = v.vi.spyOn(lng.DOMNode.prototype, 'animateProp');
   });
+  // A node reads the target it was given at once (core-engine-04); the
+  // backend node is where the animation has got to.
+  const live = (node: lng.ElementNode) =>
+    node.lng as unknown as Record<string, number>;
 
   v.it(
     'no transition, or transition={false}: a write lands at once and nothing animates',
@@ -530,8 +534,12 @@ v.describe('contract: transition', () => {
       ));
       node.x = 100;
       node.alpha = 0.5;
-      // The write goes through an animation, so it is not there yet.
-      v.expect(node.x).toBe(0);
+      // The write goes through an animation: the node reads its target, the
+      // backend is not there yet.
+      v.expect(node.x).toBe(100);
+      v.expect(node.alpha).toBe(0.5);
+      v.expect(live(node).x).toBe(0);
+      v.expect(live(node).alpha).toBe(1);
       v.expect(animate).toHaveBeenCalledTimes(2);
       v.expect(animate.mock.calls[0]!.slice(0, 2)).toEqual(['x', 100]);
       v.expect(animate.mock.calls[1]!.slice(0, 2)).toEqual(['alpha', 0.5]);
@@ -539,8 +547,8 @@ v.describe('contract: transition', () => {
       // platform's standard motion token.
       v.expect(animate.mock.calls[0]![2]).toBe(motion().standard);
       await settle(() => {
-        v.expect(node.x).toBe(100);
-        v.expect(node.alpha).toBe(0.5);
+        v.expect(live(node).x).toBe(100);
+        v.expect(live(node).alpha).toBe(0.5);
       });
       dispose();
     },
@@ -556,11 +564,13 @@ v.describe('contract: transition', () => {
       node.x = 50;
       node.y = 80;
       v.expect(node.x).toBe(50);
-      v.expect(node.y).toBe(0);
+      v.expect(live(node).x).toBe(50);
+      v.expect(node.y).toBe(80);
+      v.expect(live(node).y).toBe(0);
       v.expect(animate).toHaveBeenCalledTimes(1);
       v.expect(animate.mock.calls[0]!.slice(0, 2)).toEqual(['y', 80]);
       v.expect(animate.mock.calls[0]![2]).toBe(motion().standard);
-      await settle(() => v.expect(node.y).toBe(80));
+      await settle(() => v.expect(live(node).y).toBe(80));
       dispose();
     },
   );
@@ -574,10 +584,11 @@ v.describe('contract: transition', () => {
         <view ref={node} x={0} transition={{ x: settings }} />
       ));
       node.x = 100;
-      v.expect(node.x).toBe(0);
+      v.expect(node.x).toBe(100);
+      v.expect(live(node).x).toBe(0);
       v.expect(animate).toHaveBeenCalledTimes(1);
       v.expect(animate.mock.calls[0]).toEqual(['x', 100, settings]);
-      await settle(() => v.expect(node.x).toBe(100));
+      await settle(() => v.expect(live(node).x).toBe(100));
       dispose();
     },
   );
@@ -594,10 +605,12 @@ v.describe('contract: transition', () => {
     ));
     node.width = 300;
     node.height = 50;
-    v.expect(node.width).toBe(100);
+    v.expect(node.width).toBe(300);
+    v.expect(live(node).w).toBe(100);
     v.expect(node.height).toBe(50);
+    v.expect(live(node).h).toBe(50);
     v.expect(animate).toHaveBeenCalledTimes(1);
-    await settle(() => v.expect(node.width).toBe(300));
+    await settle(() => v.expect(live(node).w).toBe(300));
     dispose();
   });
 
@@ -607,9 +620,10 @@ v.describe('contract: transition', () => {
       <view ref={node} style={{ x: 0, transition: { x: { duration: 10 } } }} />
     ));
     node.x = 100;
-    v.expect(node.x).toBe(0);
+    v.expect(node.x).toBe(100);
+    v.expect(live(node).x).toBe(0);
     v.expect(animate).toHaveBeenCalledTimes(1);
-    await settle(() => v.expect(node.x).toBe(100));
+    await settle(() => v.expect(live(node).x).toBe(100));
     dispose();
   });
 
@@ -669,14 +683,16 @@ v.describe('contract: transition', () => {
         />
       ));
       node.states.add('$focus');
-      v.expect(node.scale).toBe(1);
+      v.expect(node.scale).toBe(1.1);
+      v.expect(live(node).scale).toBe(1);
       v.expect(animate.mock.calls[0]).toEqual(['scale', 1.1, settings]);
-      await settle(() => v.expect(node.scale).toBe(1.1));
+      await settle(() => v.expect(live(node).scale).toBe(1.1));
 
       node.states.remove('$focus');
-      v.expect(node.scale).toBe(1.1);
+      v.expect(node.scale).toBe(1);
+      v.expect(live(node).scale).toBe(1.1);
       v.expect(animate.mock.calls[1]).toEqual(['scale', 1, settings]);
-      await settle(() => v.expect(node.scale).toBe(1));
+      await settle(() => v.expect(live(node).scale).toBe(1));
       dispose();
     },
   );
@@ -696,10 +712,11 @@ v.describe('contract: transition', () => {
         />
       ));
       node.states.add('$focus');
-      v.expect(node.scale).toBe(1);
+      v.expect(node.scale).toBe(1.2);
+      v.expect(live(node).scale).toBe(1);
       v.expect(animate.mock.calls[0]).toEqual(['scale', 1.2, settings]);
       v.expect(node.transition).toEqual({ scale: settings });
-      await settle(() => v.expect(node.scale).toBe(1.2));
+      await settle(() => v.expect(live(node).scale).toBe(1.2));
       dispose();
     },
   );
@@ -723,14 +740,15 @@ v.describe('contract: transition', () => {
         />
       ));
       node.states.add('$focus');
-      await settle(() => v.expect(node.scale).toBe(1.2));
+      await settle(() => v.expect(live(node).scale).toBe(1.2));
 
       node.states.remove('$focus');
-      v.expect(node.scale).toBe(1.2);
+      v.expect(node.scale).toBe(1);
+      v.expect(live(node).scale).toBe(1.2);
       v.expect(animate).toHaveBeenCalledTimes(2);
       v.expect(animate.mock.calls[1]).toEqual(['scale', 1, settings]);
       v.expect(node.transition).toBeUndefined();
-      await settle(() => v.expect(node.scale).toBe(1));
+      await settle(() => v.expect(live(node).scale).toBe(1));
       dispose();
     },
   );

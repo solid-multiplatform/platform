@@ -620,12 +620,16 @@ v.describe('overflow audit: geometry', () => {
         overflowKeys('wide-button', scope, report),
       );
       // 1000 wide: cut off below 1000. Across the landscape notch insets it
-      // spans the safe area edge to edge, which `unsafe` leaves to its content.
+      // spans the safe area edge to edge, which `unsafe` leaves to its content;
+      // at x 0 it starts inside a TV's overscan floor.
       v.expect(keys).toEqual([
         'wide-button@phone-se:cut-off:target',
         'wide-button@phone:cut-off:target',
         'wide-button@phone-landscape:cut-off:target',
         'wide-button@tablet:cut-off:target',
+        'wide-button@tv-720:unsafe:target',
+        'wide-button@tv-1080:unsafe:target',
+        'wide-button@tv-4k:unsafe:target',
       ]);
       v.expect(rootNode.children.length).toBe(before);
     },
@@ -635,12 +639,16 @@ v.describe('overflow audit: geometry', () => {
     'runOverflowMatrix with animations off audits a scroll run at its target, then turns animations back on',
     async () => {
       // A scroll-role run keeps running under Reduced Motion: only the
-      // policy's 'off' lands it, so the audit never depends on timing.
+      // policy's 'off' lands it, so the drawn scene matches what the audit
+      // judges and never depends on timing.
       const [x, setX] = createSignal(0);
+      let node!: ElementNode;
+      let drawnX = NaN;
       const entry = {
         id: 'scroll-run',
         mount: () => (
           <view
+            ref={node}
             x={x()}
             y={100}
             width={100}
@@ -651,17 +659,24 @@ v.describe('overflow audit: geometry', () => {
         ),
         async act() {
           setX(5000);
+          await flush();
+          drawnX = (node.lng as unknown as { x: number }).x;
         },
       };
       const phone = [profile('phone')];
       const keys = (reports: Map<string, OverflowReport>) =>
         overflowKeys('scroll-run', 'phone', reports.get('phone')!);
-      // With animations on, the audit sees the run where it is: near 0.
-      v.expect(keys(await runOverflowMatrix(entry, phone))).toEqual([]);
+      // The audit reads layout targets (core-engine-04), so it judges the run
+      // where it lands while the backend still draws it near 0.
+      v.expect(keys(await runOverflowMatrix(entry, phone))).toEqual([
+        'scroll-run@phone:cut-off:target',
+      ]);
+      v.expect(drawnX).toBeLessThan(5000);
       setX(0);
       v.expect(
         keys(await runOverflowMatrix(entry, phone, { animations: false })),
       ).toEqual(['scroll-run@phone:cut-off:target']);
+      v.expect(drawnX).toBe(5000);
       v.expect(Config.animationsEnabled).toBe(true);
     },
   );

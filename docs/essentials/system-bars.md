@@ -20,13 +20,14 @@ export function App() {
 
 ## The style
 
-`statusBar` and `navigationBar` take the same three fields. A field left out is left as it is.
+`statusBar` and `navigationBar` take the same fields. A field left out is left as it is.
 
-| Field     | Values                | Meaning                                                                                                                                                                              |
-| --------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `content` | `'light'` or `'dark'` | The colour of what the bar draws over the app: its icons and text. `'light'` is light glyphs, for a dark background. `'dark'` is dark glyphs, for a light background.                |
-| `color`   | a scene colour        | The bar's own background, `0xRRGGBBAA` as everywhere else. Only where the host paints the bar (see the table below). Elsewhere the bar is transparent and the scene shows behind it. |
-| `hidden`  | `true` or `false`     | Hide the bar. The system shows it again for a moment when the user swipes from that edge.                                                                                            |
+| Field     | Values                | Meaning                                                                                                                                                                               |
+| --------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `content` | `'light'` or `'dark'` | The colour of what the bar draws over the app: its icons and text. `'light'` is light glyphs, for a dark background. `'dark'` is dark glyphs, for a light background.                 |
+| `color`   | a scene colour        | The bar's own background, `0xRRGGBBAA` as everywhere else. Only where the host paints the bar (see the table below). Elsewhere the bar is transparent and the scene shows behind it.  |
+| `hidden`  | `true` or `false`     | Hide the bar. The system shows it again for a moment when the user swipes from that edge.                                                                                             |
+| `scrim`   | `true` or `false`     | `navigationBar` only. `false` removes the translucent scrim Android 10 and later draw behind three-button navigation, so the scene shows through the bar as under the gesture handle. |
 
 `content` names the glyphs, not the bar. Android's own flag is named for the bar (`APPEARANCE_LIGHT_STATUS_BARS` means dark glyphs); the host translates.
 
@@ -46,6 +47,8 @@ function Player() {
 A target with no bars to style does nothing and returns a function that does nothing, so the call needs no guard. `serviceAvailable('systemBars')` says whether there is anything to style.
 
 `systemBarStyle()` returns what the app asks of the bars at this moment: every applied style, merged.
+
+On Android `enterFullscreen()` is one of these styles (both bars `hidden`) and `exitFullscreen()` withdraws it, so a bar another style hides stays hidden when fullscreen ends. A bar that two styles in a row both hide is never shown in between.
 
 ## What each target does
 
@@ -113,5 +116,31 @@ Three things to know:
 | iOS           | UIKit's safe area                                        | derived from the safe area and the status bar | the keyboard          |
 | Web           | `env(safe-area-inset-*)`                                 | not separated: zero                           | from `visualViewport` |
 | Desktop       | the scene's own title bar, at the top                    | the same, at the top                          | none                  |
+
+## Margins and TV overscan
+
+`<Screen>` keeps its content inside the safe area and, by default, `layoutMargin()` from the left and right edges: the platform's horizontal margin (iOS 16 at compact width and 20 wider, as UIKit's system minimum layout margins; Android, the web and desktop 16 and 24, as Material's window margins). There is no top or bottom margin: content starts right under the status bar. A TV has no margin of its own: its safe area is the margin.
+
+A TV may crop the edges of the picture (overscan). On Roku, Tizen, webOS, Vizio, PS4 and Android TV, `insets('overscan')` is never less than 5% of the screen on each edge (96 by 54 at 1920 by 1080, the action-safe zone Roku and Android TV ask for), whatever the host measures; Apple TV keeps the safe area tvOS reports (60 by 80). The floor is part of `safeArea`, so `<Screen>`, `<SafeArea>` and the overlays keep content inside it, and a background drawn edge to edge still fills the screen. `app.overscan` in `solid-platform.config.json`, or `setOverscan`, changes it: a fraction, exact insets, or `0` for none.
+
+## Edge swipes: `excludeSystemGestures`
+
+With gesture navigation, Android takes a swipe in from the left or right edge as Back. A control dragged sideways at the edge (a slider, a carousel flush with the screen) asks for that part of the edge:
+
+```tsx
+import { onCleanup } from 'solid-js';
+import {
+  excludeSystemGestures,
+  windowSize,
+} from '@solid-multiplatform/platform';
+
+function Scrubber() {
+  let bar;
+  onCleanup(excludeSystemGestures(() => bar));
+  return <view ref={bar} width={windowSize().width} height={48} />;
+}
+```
+
+The rect sent is where the node is drawn, updated when the scene settles after a change and only when it moved. Android honours at most 200 dp along each side edge (the lowest 200 dp when more is asked), and the home swipe at the bottom (`insets('mandatorySystemGestures')`) is never the app's. Ask for the control, not the whole screen. It does nothing on iOS, where an app cannot take the home swipe, and on the web, TVs and desktop.
 
 Which of these is tested where is in the [feature matrix](/features.md).
