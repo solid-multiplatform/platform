@@ -7,10 +7,11 @@ let suspended = 0;
 
 /**
  * Runs `fn` with every transition off: a prop it writes, on any node, takes
- * its value at once, as UIKit's `performWithoutAnimation`. Screen-history
+ * its value at once, and an `animate()` it makes lands at `start()`, whatever
+ * its motion role, as UIKit's `performWithoutAnimation`. Screen-history
  * restore puts a returning screen's lists in place with it, before their first
- * frame. An animation already running on a prop continues; `animate()` calls
- * are not affected. Returns what `fn` returns.
+ * frame. An animation already running on a prop continues. Returns what `fn`
+ * returns.
  */
 export function withoutTransitions<T>(fn: () => T): T {
   suspended++;
@@ -21,7 +22,10 @@ export function withoutTransitions<T>(fn: () => T): T {
   }
 }
 
-/** Whether a write now takes its value at once (inside withoutTransitions). */
+/**
+ * Whether a write or an `animate()` now lands at once (inside
+ * withoutTransitions); the motion policy reads it.
+ */
 export function transitionsSuspended(): boolean {
   return suspended > 0;
 }

@@ -6,9 +6,8 @@ import type { SceneAnimationController } from '@solid-multiplatform/renderer/con
 import { createEffect, untrack, type Accessor } from 'solid-js';
 import { activeElement } from '../core/activeElement.js';
 import type { ElementNode } from '../core/elementNode.js';
-import type { AnimationSettings } from '../core/intrinsicTypes.js';
 import { layoutRect } from '../core/utils.js';
-import { motionDefaults } from './motion.js';
+import { motion } from '../core/motion/tokens.js';
 import { withService } from './registry.js';
 import {
   insets,
@@ -144,7 +143,7 @@ export function avoidKeyboard(options: AvoidKeyboardOptions): void {
       applied = offset;
       const settings =
         keyboardAnimation() ??
-        (focusMoved && target !== previous ? focusMotion() : undefined);
+        (focusMoved && target !== previous ? motion().scroll : undefined);
       const y = 0 - offset;
       if (settings !== undefined) {
         // Takes `y` over from a run still under way, at its speed.
@@ -162,18 +161,4 @@ function within(ancestor: ElementNode, node: ElementNode): boolean {
   for (let n: ElementNode | undefined = node; n; n = n.parent)
     if (n === ancestor) return true;
   return false;
-}
-
-/**
- * The move for a focus change while the keyboard is up. Under Reduce Motion
- * `animate` lands it at once.
- * TODO(motion-u02): `motion().scroll` with `role: 'scroll'`.
- */
-function focusMotion(): AnimationSettings {
-  const { duration, easing, spring } = motionDefaults();
-  return {
-    duration: duration ?? 220,
-    easing: easing ?? 'ease-out',
-    ...(spring && { spring }),
-  };
 }
