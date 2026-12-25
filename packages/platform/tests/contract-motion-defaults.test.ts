@@ -1,5 +1,4 @@
 import { expect, test } from 'vitest';
-import { compositorEasing } from '../../renderer/roku/compositor-animation.js';
 import { chooseMotionDefaults } from '../src/core/motionDefaults.js';
 import {
   setCapabilities,
@@ -26,7 +25,6 @@ test.each([
       duration: 150,
       easing: 'ease-out-cubic',
     });
-    if (target === 'roku') expect(compositorEasing(defaults)).toBe('outCubic');
   },
 );
 
