@@ -21,6 +21,7 @@ import * as core from '../src/core/utils.js';
 import { softKeyboard } from '../src/hosts/web-services/viewport.js';
 import { webServices } from '../src/hosts/web-services/index.js';
 import { setCapabilities } from '../src/sdk/capabilities.js';
+import { motion } from '../src/core/motion/tokens.js';
 import { createInputScope, createScenePointer } from '../src/sdk/input.js';
 import { installServices, resetServices } from '../src/sdk/registry.js';
 import * as viewport from '../src/sdk/viewport.js';
@@ -302,8 +303,10 @@ v.describe('Screen', () => {
       const moves = animationsOf(animate, column.parent!);
       v.expect(moves).toHaveLength(1);
       v.expect(moves[0]![0]).toEqual({ y: -offset });
-      // The motion defaults, not the keyboard's (it has finished).
-      v.expect(moves[0]![1]!.duration).toBeGreaterThan(0);
+      // A focus-driven scroll, not the keyboard's motion (it has finished):
+      // it keeps moving under Reduced Motion.
+      v.expect(moves[0]![1]).toEqual(motion().scroll);
+      v.expect(moves[0]![1]!.role).toBe('scroll');
       dispose!();
 
       await form({ avoidKeyboard: false });

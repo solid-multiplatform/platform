@@ -30,10 +30,22 @@ export interface WindowChrome {
   minimize(): boolean;
   toggleMaximized(): boolean;
   setFullscreen(fullscreen: boolean): boolean;
-  /** The same path closing the window takes: dispose, then exit. */
+  /**
+   * The same path closing the window takes: the close listeners are asked,
+   * then the app is disposed of and the process exits.
+   */
   requestClose(): void;
   /** The title-bar menu at a point in scene units, where the system has one. */
   showSystemMenu(x: number, y: number): boolean;
+  /**
+   * Hears every request to close the window (its close button, the window
+   * manager, `requestClose`) before the app ends; a listener that returns
+   * `false` keeps the window open, to ask about unsaved work, say. The
+   * system ending the app (a signal, the session ending) does not ask.
+   * Returns the function that removes the listener. Absent where the host
+   * cannot keep a window open.
+   */
+  onCloseRequest?(listener: () => boolean | void): () => void;
 }
 
 /** One measured region of the scene, in scene units. */

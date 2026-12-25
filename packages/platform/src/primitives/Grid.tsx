@@ -17,6 +17,7 @@ import {
   isElementNode,
 } from '@solid-multiplatform/platform';
 import { activeElement } from '../core/activeElement.js';
+import { motion } from '../core/motion/tokens.js';
 import type { ForwardFocusHandler } from '../core/focusKeyTypes.js';
 import { focusPath, followingFocus } from '../core/focusManager.js';
 import { viewport } from '../sdk/viewport.js';
@@ -313,7 +314,7 @@ export function Grid<T>(props: GridProps<T>): JSX.Element {
       selected={/* @once */ props.selected ?? 0}
       forwardFocus={enter}
       onChildFocused={/* @once */ onChildFocused}
-      transition={/* @once */ { y: true }}
+      transition={/* @once */ { y: motion().scroll }}
       height={totalHeight() * rows()}
       scrollToIndex={/* @once */ scrollToIndex}
       onUp={chainFunctions(rest.onUp, (e: KeyboardEvent) => {

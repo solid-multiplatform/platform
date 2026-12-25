@@ -19,11 +19,15 @@ import {
   setRendererFactory,
 } from '@solid-multiplatform/platform';
 import { createElement } from '@roku-sdk/solid';
-import type { RendererMain as CanvasRendererMain } from '@solid-multiplatform/renderer/canvas';
+import {
+  CanvasRenderer,
+  CanvasTextRenderer,
+  RendererMain as CanvasRendererMain,
+} from '@solid-multiplatform/renderer/canvas';
 import * as canvasShaders from '@solid-multiplatform/renderer/canvas/shaders';
 import { SceneGraphRenderer } from '@solid-multiplatform/renderer/roku';
 import { createRokuMotionHost } from '../../hosts/roku/native-motion.ts';
-import { useCanvas } from '../../src/hosts/canvas.ts';
+import { defaultFontSettings } from '../../src/core/config.ts';
 import { setCapabilities } from '../../src/sdk/capabilities.ts';
 
 /**
@@ -71,7 +75,23 @@ export function startCanvas(): void {
   const root = document.createElement('div');
   root.id = 'app';
   document.body.appendChild(root);
-  useCanvas({ appWidth: 1920, appHeight: 1080, numImageWorkers: 0 });
+  // As canvasHost (src/hosts/canvas.ts) starts it: the engine's system face
+  // unless a family was chosen, and the Canvas 2D renderer.
+  if (Config.fontSettings === defaultFontSettings)
+    Config.fontSettings = { ...defaultFontSettings, fontFamily: 'sans-serif' };
+  setRendererFactory(
+    (_settings, surface) =>
+      new CanvasRendererMain(
+        {
+          appWidth: 1920,
+          appHeight: 1080,
+          numImageWorkers: 0,
+          renderEngine: CanvasRenderer,
+          fontEngines: [CanvasTextRenderer],
+        },
+        surface as HTMLElement,
+      ) as never,
+  );
   const scene = createRenderer(undefined, root)
     .renderer as unknown as CanvasRendererMain;
   const manager = scene.stage.shManager;
