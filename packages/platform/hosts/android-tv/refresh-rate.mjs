@@ -1,158 +1,165 @@
+// The scene surface's frame-rate vote on Android.
 import { Application } from '@nativescript/core';
-import { display } from '../nativescript/providers/android/display.ts';
+import { highestRefreshRate } from '../nativescript/providers/android/display.ts';
+import { sceneSurfaceView } from './surface.mjs';
 
-/** `Surface.FRAME_RATE_COMPATIBILITY_DEFAULT`: no restriction, the system may choose. */
-const FRAME_RATE_COMPATIBILITY_DEFAULT = 0;
+/** `Surface.FRAME_RATE_COMPATIBILITY_DEFAULT`: what Android names for anything that is not video. */
+const COMPATIBILITY_DEFAULT = 0;
 /**
  * `Surface.FRAME_RATE_COMPATIBILITY_AT_LEAST` (API 36): the surface renders at
  * least this fast. Android's docs name it for "UIs, animations, scrolling and
- * fling"; before it, DEFAULT is the value they name for anything that is not
- * video.
+ * fling".
  */
-const FRAME_RATE_COMPATIBILITY_AT_LEAST = 2;
-/** `Surface.CHANGE_FRAME_RATE_ALWAYS` (API 31): switch even if not seamless. */
-const CHANGE_FRAME_RATE_ALWAYS = 1;
-/** API 36 added AT_LEAST; older systems take DEFAULT for the same content. */
+const COMPATIBILITY_AT_LEAST = 2;
+/**
+ * `Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS` (API 31): the display switches
+ * modes for the vote only when the switch shows nothing (no blank screen, no
+ * HDMI resync). The two-argument call of API 30 behaves the same.
+ */
+export const CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS = 0;
 const AT_LEAST_API = 36;
 /** API 31 added the three-argument `setFrameRate` with a switch strategy. */
 const STRATEGY_API = 31;
-
-const log = (line) => {
-  try {
-    android.util.Log.d('SolidRefresh', line);
-  } catch {
-    // A log that cannot be written must not break start-up.
-  }
-};
-
-const compatibility = () =>
-  android.os.Build.VERSION.SDK_INT >= AT_LEAST_API
-    ? FRAME_RATE_COMPATIBILITY_AT_LEAST
-    : FRAME_RATE_COMPATIBILITY_DEFAULT;
+/** API 30 added `Surface.setFrameRate`. */
+const VOTE_API = 30;
 
 /**
- * The canvas's SurfaceView surface, or undefined until it is created.
+ * The scene surface's vote for the display's highest refresh rate, held only
+ * while the scene draws.
  *
- * A SurfaceView's Surface does not exist when the view is built: it arrives in
- * `surfaceCreated` and can be recreated after a resume. A request made before
- * then has nothing to apply to, which is why the caller re-applies on the
- * canvas's surface events rather than only at start-up.
+ * Android runs a display in a mode its policy picks from the votes of the
+ * visible surfaces; a 120 Hz phone panel otherwise idles at 60 Hz, and
+ * `vote(true)` asks for the highest rate the display has. The vote is
+ * `ONLY_IF_SEAMLESS`: a mode switch the viewer would see (a TV blanking for
+ * an HDMI resync) is never made for it. `vote(false)` withdraws it
+ * (`setFrameRate(0, ...)`), so an idle scene lets the panel drop to its idle
+ * rate. The presentation calls `vote` when the vsync chain starts and stops,
+ * never per frame: each call is a transaction to SurfaceFlinger.
+ *
+ * A SurfaceView's Surface exists only between `surfaceCreated` and
+ * `surfaceDestroyed`, and a new one carries no vote: the host calls
+ * `surfaceCreated()` and a vote held then is cast again.
+ *
+ * - `sdk`: `Build.VERSION.SDK_INT`.
+ * - `surface()`: the scene's Surface while it is valid; `undefined` before
+ *   it is created; `null` when the scene draws into a TextureView, which has
+ *   no Surface of its own to vote with.
+ * - `rate()`: the display's highest refresh rate in Hz at the resolution it
+ *   shows (a mode at another one is never a seamless switch), 0 when
+ *   unknown. Read once per Surface.
+ * - `log(line)`: each distinct line is logged once.
  */
-function canvasSurface(canvas) {
-  try {
-    const surface = canvas?.android
-      ?.getSurfaceView?.()
-      ?.getHolder?.()
-      ?.getSurface?.();
-    if (surface && surface.isValid?.() === true) return surface;
-  } catch {
-    // The view is gone or has no holder yet.
-  }
-  return undefined;
-}
-
-/** Applies the rate to the surface; returns whether it took. */
-function requestSurface(surface, rate) {
-  if (surface === undefined) return false;
-  if (android.os.Build.VERSION.SDK_INT < 30) return false;
-  try {
-    if (
-      android.os.Build.VERSION.SDK_INT >= STRATEGY_API &&
-      typeof surface.setFrameRate === 'function'
-    ) {
-      surface.setFrameRate(rate, compatibility(), CHANGE_FRAME_RATE_ALWAYS);
-    } else if (typeof surface.setFrameRate === 'function') {
-      surface.setFrameRate(rate, compatibility());
-    } else {
-      return false;
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Ask Android to run the app at the display's highest refresh rate, and keep
- * asking after a mode change and whenever the SurfaceView (re)creates its
- * surface.
- *
- * A renderer that draws on every vsync draws at the rate the system gives it,
- * but Android keeps a window in the display's default mode (usually 60 Hz)
- * until the app votes for another: `WindowManager.LayoutParams
- * .preferredRefreshRate`/`preferredDisplayModeId` (the window request in the
- * display provider) and `Surface.setFrameRate` (the per-surface vote the
- * system counts). On a panel whose only mode is 60 Hz (every Android TV
- * measured) nothing is requested, so that behaviour is unchanged.
- *
- * The Surface is the part that must be re-applied: it is created after the
- * view is attached, and recreated on resume. On a Pixel 7 Pro a request made
- * only at start-up leaves the app at 60 Hz while the panel itself still
- * boosts to 120 for touches — which looks exactly like a 60 fps app on a
- * 120 Hz screen.
- *
- * Called from `bindAndroidCanvas`; returns the unsubscribe for the display
- * listener and the canvas events.
- */
-export function bindDisplayRefreshRate(canvas) {
-  const app = Application.android;
-  if (!app) return () => {};
-  const port = display(app);
-  /** The rate the app asked for; 0 until the display reports a faster mode. */
-  let target = 0;
-  /** The last line logged, so a repeated apply with the same result is quiet. */
-  let logged = '';
-
-  const apply = (reason) => {
-    let info;
-    try {
-      info = port.get();
-    } catch {
-      return;
-    }
-    const highest = Math.max(
-      info.refreshRate,
-      ...(info.supportedRefreshRates ?? []),
-    );
-    if (!(highest > 60)) {
-      // A display that has not reported its modes yet reads as 60 Hz. A later
-      // surface or display event retries; nothing is lost by returning here.
-      const line = `${reason}: no faster mode yet (current ${info.refreshRate}, modes [${(info.supportedRefreshRates ?? []).join(',')}])`;
-      if (line !== logged) log((logged = line));
-      return;
-    }
-    target = highest;
-    let window = 'asked';
-    try {
-      port.prefer?.('highest');
-    } catch {
-      window = 'no window';
-    }
-    const surface = canvasSurface(canvas);
-    const surfaceSet = requestSurface(surface, target);
-    const line = `${reason}: ${target} Hz (display ${info.refreshRate}, modes [${(info.supportedRefreshRates ?? []).join(',')}]) window ${window}, surface ${surfaceSet ? 'set' : surface ? 'failed' : 'not created'}`;
-    if (line !== logged) log((logged = line));
+export function createFrameRateVote({ sdk, surface, rate, log }) {
+  const compatibility =
+    sdk >= AT_LEAST_API ? COMPATIBILITY_AT_LEAST : COMPATIBILITY_DEFAULT;
+  const logged = new Set();
+  const once = (line) => {
+    if (logged.has(line)) return;
+    logged.add(line);
+    log(line);
   };
-
-  apply('start-up');
-  const onSurface = () => apply('surface');
-  const events = ['surfaceCreated', 'surfaceResize'];
-  try {
-    for (const event of events) canvas?.on?.(event, onSurface);
-  } catch {
-    // A canvas without events still gets the start-up request.
-  }
-  const stop =
-    port.subscribe?.(() => {
-      // A mode switch may land on 60 Hz; ask for the highest again.
-      apply('display changed');
-    }) ?? (() => {});
-  return () => {
+  let armed = false;
+  /** The current Surface holds the vote. */
+  let held = false;
+  let target = 0;
+  const set = (on, current, hz) => {
+    held = false;
     try {
-      for (const event of events) canvas?.off?.(event, onSurface);
-    } catch {
-      // Disposed already.
+      if (sdk >= STRATEGY_API)
+        current.setFrameRate(
+          hz,
+          compatibility,
+          CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS,
+        );
+      else current.setFrameRate(hz, compatibility);
+      held = on;
+      once(
+        on
+          ? `vote ${hz} Hz on the scene surface (ONLY_IF_SEAMLESS, compatibility ${compatibility === COMPATIBILITY_AT_LEAST ? 'AT_LEAST' : 'DEFAULT'})`
+          : 'clear the scene surface vote (setFrameRate 0)',
+      );
+    } catch (error) {
+      once(`setFrameRate(${hz}) failed: ${error?.message ?? error}`);
     }
-    stop();
+  };
+  const cast = () => {
+    if (sdk < VOTE_API) {
+      once(`API ${sdk}: no per-surface frame-rate vote before API 30`);
+      return;
+    }
+    const current = surface();
+    if (current === null) {
+      once(
+        'the scene is a TextureView: no surface vote; only the window request (preferDisplayRefreshRate) applies',
+      );
+      return;
+    }
+    // Not created yet: surfaceCreated casts it.
+    if (current === undefined || held) return;
+    if (!(target > 0)) target = rate();
+    if (!(target > 0)) {
+      once('no refresh rate from the display yet');
+      return;
+    }
+    set(true, current, target);
+  };
+  return {
+    vote(on) {
+      armed = on;
+      if (on) {
+        cast();
+        return;
+      }
+      if (!held) return;
+      held = false;
+      const current = surface();
+      // A Surface that is gone took its vote with it.
+      if (current) set(false, current, 0);
+    },
+    surfaceCreated() {
+      held = false;
+      target = 0;
+      if (armed) cast();
+    },
+  };
+}
+
+/**
+ * The scene canvas's frame-rate vote: `vote(on)` for the presentation, and
+ * `dispose()`. Listens to the canvas's `surfaceCreated` and nothing else.
+ */
+export function bindFrameRateVote(canvas) {
+  const app = Application.android;
+  const view = sceneSurfaceView(canvas);
+  const voter = createFrameRateVote({
+    sdk: android.os.Build.VERSION.SDK_INT,
+    surface() {
+      if (view === undefined) return null;
+      const current = view.getHolder().getSurface();
+      return current?.isValid() ? current : undefined;
+    },
+    rate() {
+      try {
+        return app ? highestRefreshRate(app) : 0;
+      } catch {
+        return 0;
+      }
+    },
+    log(line) {
+      try {
+        android.util.Log.d('SolidRefresh', line);
+      } catch {
+        // A log that cannot be written must not stop the scene.
+      }
+    },
+  });
+  const created = () => voter.surfaceCreated();
+  canvas.on('surfaceCreated', created);
+  return {
+    vote: voter.vote,
+    dispose() {
+      canvas.off('surfaceCreated', created);
+      voter.vote(false);
+    },
   };
 }
