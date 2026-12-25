@@ -56,12 +56,42 @@ it('keeps a webOS launch until a consumer listens and delivers each relaunch', (
   service.dispose();
 });
 
-it('preserves browser navigation when no native launch parameters exist', () => {
+it('starts from the page URL when no native launch parameters exist', () => {
   const service = tvLaunchLinks('webos');
   expect(service.port.initial()).toBe(location.href);
-  const changed = vi.fn();
-  service.port.subscribe(changed);
-  window.dispatchEvent(new Event('popstate'));
-  expect(changed).toHaveBeenCalledWith(location.href);
   service.dispose();
 });
+
+// History traversal is the router's (HistorySource). Delivered as links, a
+// hash Back would fire popstate and hashchange and push the route the user
+// just left twice.
+it.each(['tizen', 'webos'] as const)(
+  '%s: Back and Forward in the page history are not links',
+  (target) => {
+    vi.stubGlobal('tizen', {
+      application: {
+        getCurrentApplication: () => ({
+          getRequestedAppControl: () => ({
+            appControl: { uri: 'sona://watch/24' },
+          }),
+        }),
+      },
+    });
+    const service = tvLaunchLinks(target);
+    const changed = vi.fn();
+    service.port.subscribe(changed);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    expect(changed).not.toHaveBeenCalled();
+    // The vendor's own launch event still is.
+    if (target === 'tizen') window.dispatchEvent(new Event('appcontrol'));
+    else
+      document.dispatchEvent(
+        new CustomEvent('webOSRelaunch', {
+          detail: { url: 'sona://watch/24' },
+        }),
+      );
+    expect(changed.mock.calls).toEqual([['sona://watch/24']]);
+    service.dispose();
+  },
+);

@@ -156,6 +156,31 @@ test('dispose stops for good', () => {
   assert.deepEqual(writes, [false]);
 });
 
+test('the vote follows every start and stop but the one at creation', () => {
+  const writes = [];
+  const votes = [];
+  const queued = [];
+  const presentation = createPresentation({
+    setContinuous: (on) => writes.push(on),
+    postVsync: (tick) => queued.push(tick),
+    vote: (on) => votes.push(on),
+  });
+  assert.deepEqual(votes, [], 'nothing was voted before the first start');
+  for (let frame = 0; frame < 100; frame++) presentation.frameRequested();
+  presentation.idle();
+  presentation.frameRequested();
+  presentation.idle();
+  queued.splice(0).forEach((tick) => tick());
+  queued.splice(0).forEach((tick) => tick());
+  presentation.frameRequested();
+  presentation.suspend();
+  presentation.frameRequested();
+  presentation.resume();
+  presentation.dispose();
+  assert.deepEqual(writes, [false, true, false, true, false, true, false]);
+  assert.deepEqual(votes, writes.slice(1));
+});
+
 test('a whole animation and idle cycle uses no timer', () => {
   const calls = withoutTimers(() => {
     const { presentation, vsync } = fake();

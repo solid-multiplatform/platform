@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { available, validateName } from './files.mjs';
 import { engines } from './vite-config.mjs';
+import { tizenOptionalKeys } from '../hosts/web-tv/keys.mjs';
 
 export const configFiles = [
   'solid-platform.config.mjs',
@@ -32,7 +33,13 @@ const known = new Set([
   'webos',
 ]);
 const appKeys = ['fonts', 'designSize', 'theme'];
-const tizenKeys = ['packageId', 'access', 'privileges', 'minVersion'];
+const tizenKeys = [
+  'packageId',
+  'access',
+  'privileges',
+  'minVersion',
+  'remoteKeys',
+];
 const webosKeys = ['vendor', 'minVersion'];
 // A Tizen access origin: scheme://host[:port], where `*.` before the host
 // adds its subdomains. The host is a DNS name, an IPv4 address or a single
@@ -312,6 +319,14 @@ export function validateConfig(raw, source = 'config', allowed = available) {
         'expected a privilege URI such as http://developer.samsung.com/privilege/productinfo',
       );
   });
+  const remoteKeys = strings('tizen.remoteKeys', tizen.remoteKeys);
+  remoteKeys.forEach((value, i) => {
+    if (!tizenOptionalKeys.includes(value))
+      fail(
+        `tizen.remoteKeys[${i}]`,
+        `expected one of ${tizenOptionalKeys.map((k) => JSON.stringify(k)).join(', ')} (the media keys are always registered)`,
+      );
+  });
   const webos = config.webos ?? {};
   if (!isObject(webos))
     fail('webos', 'expected { ' + webosKeys.join(', ') + ' }');
@@ -395,6 +410,9 @@ export function validateConfig(raw, source = 'config', allowed = available) {
       access: tizen.access === undefined ? undefined : access,
       privileges,
       minVersion: tizen.minVersion,
+      remoteKeys: /** @type {import('./config.d.ts').TizenRemoteKey[]} */ ([
+        ...new Set(remoteKeys),
+      ]),
     },
     webos: { vendor: webos.vendor, minVersion: webos.minVersion },
     source,
