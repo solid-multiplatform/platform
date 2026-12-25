@@ -119,6 +119,7 @@ App shell:
 - `locale`: `src/sdk/i18n.ts` (`/i18n`)
 - `colorScheme`: `src/sdk/theme.tsx` (`/theme`)
 - `keyEvents`: `src/sdk/shortcuts.ts` (`/shortcuts`)
+- `launch`: `src/sdk/launch.ts` (`/launch`). `launchReady()` says the launch is complete: the home screen, or the screen a deep link opened, has its content and takes input; `launchReady({ after: 'playback' })` says it is complete once the video plays. `launchDialog('start' | 'end')` marks a dialog the user answers before home (sign-in, profile choice). Both do nothing where `launch` is `unavailable`, so shared app code calls them on every target. Only Roku provides it, as its certification beacons ([Roku](/targets/roku.md#launch-beacons)).
 - `menus`: `src/sdk/menus.ts` (`/menus`)
 - `updateDelivery`, `updateSource`: `src/sdk/update.ts` (`/update`)
 
@@ -204,7 +205,7 @@ Each other host's launcher installs its own providers when it starts; nothing in
 - Android and Android TV: `androidServices({ form, app })` from `@solid-multiplatform/platform/services/android`, installed by `runAndroid` and `runAndroidTV`. The services without device evidence need `preview: true` (`ANDROID_PREVIEW_SERVICES`), and background jobs need the app's `jobs`, both passed in the launcher's `services` option. A service that needs a manifest permission or package query (notifications on Android 13 and later, haptics, geolocation, contacts, calendar, biometrics, share, openExternal, maps, filePicker, camera) is there only when the app lists it in `services` of `solid-platform.config.json`, which writes those declarations.
 - iOS and tvOS: `appleServices({ form })` (`hosts/nativescript/providers/apple/manifest.ts`), installed by `runIOS` and `runAppleTV`. `keyEvents` listens on the host's key bridge, which the Siri Remote feeds on tvOS and a hardware keyboard on iOS. Biometrics and geolocation are there only when the app's Info.plist has their usage description (`NSFaceIDUsageDescription`, `NSLocationWhenInUseUsageDescription`), the sentence iOS shows when it asks; the build fails when `services` of `solid-platform.config.json` lists one of them without it, and writes the background modes the listed services need.
 - Desktop: `desktopServices` (`packages/host-desktop/src/services/manifest.ts`), installed by the desktop host.
-- Roku: `rokuServices(namespace, keys)` from `@solid-multiplatform/platform/services/roku`, installed by the Roku host. `lifecycle` needs a channel that opts in to Instant Resume (`instantResume`).
+- Roku: `rokuServices(namespace, keys)` from `@solid-multiplatform/platform/services/roku`, installed by the Roku host. `lifecycle` needs a channel that opts in to Instant Resume (`instantResume`). `launch` is always there; whether the app or the first frame completes the launch is `rokuHost({ launch })`.
 - `mobileServices(namespace, extensions)` from `@solid-multiplatform/platform/services/native` for Android and Apple targets.
 
 Which service is tested on which target is in the [feature matrix](/features.md). `tests/host/contract-matrix-providers.test.ts` runs every launcher with the device faked and fails when the matrix and what they install disagree.
