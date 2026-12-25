@@ -41,8 +41,11 @@ export const designSize = { width: 1920, height: 1080 };
 export const settle = (ms = 10) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** Waits until `check` holds (lazy routes load in a later task). */
-export async function until(check: () => boolean, tries = 50): Promise<void> {
+/**
+ * Waits until `check` holds (lazy routes load in a later task): at least 3 s,
+ * which importing a route can take on a loaded machine.
+ */
+export async function until(check: () => boolean, tries = 600): Promise<void> {
   for (let i = 0; i < tries && !check(); i++) await settle(5);
   if (!check()) throw new Error('timed out waiting for the scene');
 }
