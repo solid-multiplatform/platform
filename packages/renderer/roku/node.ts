@@ -62,10 +62,6 @@ export interface RokuNodeProps extends Partial<SceneTextProps<RokuNode>> {
   fontWeight?: number | string;
   placeholder?: string;
   fallback?: string;
-  marginLeft?: number;
-  marginTop?: number;
-  marginRight?: number;
-  marginBottom?: number;
 }
 
 export class RokuNode extends Events {
@@ -121,7 +117,6 @@ export class RokuNode extends Events {
   private _zIndex = 0;
   private _rtl: boolean | null = null;
   private _clipping: boolean | ClipRect = false;
-  private _margins: number[] = [0, 0, 0, 0];
   private _layout: TextLayoutResult | null = null;
   private _destroyed = false;
 
@@ -294,10 +289,6 @@ export class RokuNode extends Events {
         case 'clipping':
           this._clipping = value === true || Array.isArray(value) ? value : false;
           break;
-        case 'marginLeft': this._margins[0] = num(value, 0); break;
-        case 'marginTop': this._margins[1] = num(value, 0); break;
-        case 'marginRight': this._margins[2] = num(value, 0); break;
-        case 'marginBottom': this._margins[3] = num(value, 0); break;
         case 'src': this.src = value; break;
         case 'texture': this.setTexture(value); break;
         case 'srcX': this._srcX = value; this.updateCrop(); break;
@@ -544,9 +535,9 @@ export class RokuNode extends Events {
   get clippingRect() {
     const x = this.absX;
     const y = this.absY;
-    if (this._clipping === true) return { valid: true, x, y, w: this.boxW, h: this.boxH };
-    if (Array.isArray(this._clipping)) return { valid: true, x: x + this._clipping[0], y: y + this._clipping[1], w: this._clipping[2], h: this._clipping[3] };
-    return { valid: false, x: 0, y: 0, w: 0, h: 0 };
+    if (!this._clipping) return { valid: false, x: 0, y: 0, w: 0, h: 0 };
+    const [left, top, right, bottom] = this.clipMargins();
+    return { valid: true, x: x - left, y: y - top, w: this.boxW + left + right, h: this.boxH + top + bottom };
   }
 
   private updateWorld() {
@@ -1016,13 +1007,21 @@ export class RokuNode extends Events {
       (globalThis as any).__rokuClipRotateGap = true;
       console.warn('ROKU_CLIP_GAP rotated clipping uses the unrotated rect');
     }
-    const rect = Array.isArray(this._clipping) ? this._clipping : [0, 0, this.boxW, this.boxH];
-    this.writeGroupIf('clippingRect', [
-      rect[0] - this._margins[0],
-      rect[1] - this._margins[1],
-      rect[2] + this._margins[0] + this._margins[2],
-      rect[3] + this._margins[1] + this._margins[3],
-    ]);
+    const [left, top, right, bottom] = this.clipMargins();
+    // 0 - m, not -m: no -0 for a side without a margin.
+    this.writeGroupIf('clippingRect', [0 - left, 0 - top, this.boxW + left + right, this.boxH + top + bottom]);
+  }
+
+  /**
+   * The clip margins as [left, top, right, bottom]: `clipping` as an array
+   * is [top, right, bottom, left] grown past the box (the scene contract),
+   * its sides swapped under rtl.
+   */
+  private clipMargins(): ClipRect {
+    const c = this._clipping;
+    if (!Array.isArray(c)) return [0, 0, 0, 0];
+    const rtl = this.rtlResolved;
+    return [num(rtl ? c[1] : c[3], 0), num(c[0], 0), num(rtl ? c[3] : c[1], 0), num(c[2], 0)];
   }
 
   /** Writes the node's own drawing: the visual, its Effect, the shadow and the fill layers. */
@@ -1336,6 +1335,10 @@ export class RokuNode extends Events {
     if (this._transformDirty) {
       this._transformDirty = false;
       this.writeTransform();
+      // The clip rect is the box (and its margins, sides swapped under rtl):
+      // a resize or a direction change moves it. writeGroupIf drops a rect
+      // that did not change.
+      if (this._clipping || this._forceClip) this._clipDirty = true;
     }
     if (this._clipDirty) {
       this._clipDirty = false;

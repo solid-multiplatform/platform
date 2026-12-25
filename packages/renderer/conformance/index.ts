@@ -10,6 +10,7 @@
  */
 import {
   RenderState,
+  type RenderStateValue,
   type SceneAnimationController,
   type SceneEffectKind,
   type SceneNode,
@@ -61,6 +62,11 @@ function fail(message: string): never {
 function equal(actual: unknown, expected: unknown, what: string): void {
   if (actual !== expected)
     fail(`${what}: expected ${String(expected)}, got ${String(actual)}`);
+}
+/** `renderState` is not InViewport: InBounds or OutOfBounds, by the margin. */
+function notShown(node: SceneNode, what: string): void {
+  if (node.renderState === RenderState.InViewport)
+    fail(`${what}: renderState is InViewport`);
 }
 function order(
   h: ConformanceHarness,
@@ -425,6 +431,244 @@ export function sceneConformance(h: ConformanceHarness): ConformanceCase[] {
     const values: number[] = Object.values(RenderState);
     if (values.indexOf(node.renderState) === -1)
       fail('renderState ' + node.renderState + ' is not a RenderState value');
+  });
+
+  // Visibility (contracts.ts, SceneNode.renderState). The root is 1920 x
+  // 1080. A node expected out of the window is only asserted not to be
+  // InViewport: whether it is InBounds depends on each backend's margin.
+  const block = (
+    r: SceneRenderer,
+    parent: SceneNode,
+    x: number,
+    y: number,
+    w = 100,
+    h = 100,
+  ) => r.createNode({ x, y, w, h, color: 0xffffffff, parent });
+
+  add('a clip window bounds the renderState of the children', async (r) => {
+    const clip = r.createNode({
+      x: 100,
+      y: 100,
+      w: 400,
+      h: 300,
+      clipping: true,
+      parent: r.root,
+    });
+    const inside = block(r, clip, 20, 20);
+    const edge = block(r, clip, 250, 20);
+    // On screen, past the clip's right edge.
+    const past = block(r, clip, 1000, 20);
+    await h.settle();
+    equal(clip.renderState, RenderState.InViewport, 'the clipping node');
+    equal(inside.renderState, RenderState.InViewport, 'a child inside');
+    equal(edge.renderState, RenderState.InViewport, 'a child inside, right');
+    notShown(past, 'a child on screen past the clip');
+    clip.w = 150;
+    await h.settle();
+    notShown(edge, 'a child past the edge of the clip made narrower');
+    equal(inside.renderState, RenderState.InViewport, 'a child still inside');
+    clip.clipping = false;
+    await h.settle();
+    equal(past.renderState, RenderState.InViewport, 'once the parent stops');
+    clip.clipping = true;
+    clip.x = -10000;
+    await h.settle();
+    notShown(clip, 'the clipping node moved off screen');
+    notShown(inside, 'a child of the clipping node moved off screen');
+  });
+
+  add('clip margins widen the clip window', async (r) => {
+    // [top, right, bottom, left]: 150 more on the left, nothing elsewhere.
+    const clip = r.createNode({
+      x: 400,
+      y: 300,
+      w: 200,
+      h: 200,
+      clipping: [0, 0, 0, 150],
+      parent: r.root,
+    });
+    // x 300 to 350: left of the box, inside the margin.
+    const bleed = block(r, clip, -100, 50, 50, 50);
+    // x 0 to 50: on screen, left of the margin.
+    const left = block(r, clip, -400, 50, 50, 50);
+    // x 650 to 700: right of the box, which has no margin there.
+    const right = block(r, clip, 250, 50, 50, 50);
+    await h.settle();
+    equal(bleed.renderState, RenderState.InViewport, 'a child in the margin');
+    notShown(left, 'a child past the margin');
+    notShown(right, 'a child past the side without a margin');
+  });
+
+  add('nested clip windows intersect', async (r) => {
+    const outer = r.createNode({
+      x: 100,
+      y: 100,
+      w: 500,
+      h: 400,
+      clipping: true,
+      parent: r.root,
+    });
+    // x 400 to 1000, clipped by the outer window to 400 to 600.
+    const inner = r.createNode({
+      x: 300,
+      y: 0,
+      w: 600,
+      h: 400,
+      clipping: true,
+      parent: outer,
+    });
+    const shown = block(r, inner, 20, 20, 50, 50);
+    // x 800 to 850: inside the inner box, outside the outer one.
+    const hidden = block(r, inner, 400, 20, 50, 50);
+    await h.settle();
+    equal(inner.renderState, RenderState.InViewport, 'the inner clip');
+    equal(shown.renderState, RenderState.InViewport, 'a child in both');
+    notShown(hidden, 'a child in the inner window only');
+  });
+
+  add('nothing is in the viewport through an empty clip window', async (r) => {
+    // Its window, x -3000 to -1000, has left the viewport.
+    const gone = r.createNode({
+      x: -3000,
+      y: 100,
+      w: 2000,
+      h: 300,
+      clipping: true,
+      parent: r.root,
+    });
+    // x -1500 to 500: its box crosses the viewport's left edge.
+    const across = block(r, gone, 1500, 20, 2000, 100);
+    // Nested windows that do not meet: an empty intersection.
+    const outer = r.createNode({
+      x: 400,
+      y: 400,
+      w: 400,
+      h: 300,
+      clipping: true,
+      parent: r.root,
+    });
+    const inner = r.createNode({
+      x: 3000,
+      y: 0,
+      w: 400,
+      h: 300,
+      clipping: true,
+      parent: outer,
+    });
+    // Back at the screen's origin, where the box of the inner window is not.
+    const origin = block(r, inner, -3400, -400, 100, 100);
+    await h.settle();
+    await h.settle();
+    notShown(across, 'a child of a window that left the viewport');
+    notShown(origin, 'a child of an empty nested window, at the origin');
+  });
+
+  add('clip margins past the bounds margin keep their children', async (r) => {
+    // Its box, x -900 to -700, is out of bounds; its right margin reaches
+    // x 400, into the viewport.
+    const clip = r.createNode({
+      x: -900,
+      y: 300,
+      w: 200,
+      h: 200,
+      clipping: [0, 1100, 0, 0],
+      parent: r.root,
+    });
+    // x 100 to 200: in the margin and in the viewport.
+    const bleed = block(r, clip, 1000, 50);
+    await h.settle();
+    await h.settle();
+    notShown(clip, 'the clipping node');
+    equal(bleed.renderState, RenderState.InViewport, 'a child in the margin');
+    // The window leaves with the node; the child goes with it.
+    clip.x = -20000;
+    await h.settle();
+    await h.settle();
+    notShown(bleed, 'the child once the window has left');
+    clip.x = -900;
+    await h.settle();
+    await h.settle();
+    equal(bleed.renderState, RenderState.InViewport, 'the child back');
+  });
+
+  add(
+    'a child is classified by its own box when its non-clipping parent is out',
+    async (r) => {
+      // A scroller's content moved far past the window: the parent's own
+      // box is off screen, its child is painted back on screen.
+      const parent = r.createNode({
+        x: -10000,
+        y: 100,
+        w: 300,
+        h: 300,
+        parent: r.root,
+      });
+      const child = block(r, parent, 10100, 0);
+      await h.settle();
+      notShown(parent, 'the parent');
+      equal(child.renderState, RenderState.InViewport, 'its child on screen');
+      parent.x = -20000;
+      await h.settle();
+      notShown(child, 'the child moved off screen with its parent');
+      parent.x = -10050;
+      await h.settle();
+      equal(child.renderState, RenderState.InViewport, 'the child back');
+    },
+  );
+
+  add(
+    'a node of zero size out of the window has its parent state',
+    async (r) => {
+      const parent = block(r, r.root, 100, 100, 200, 200);
+      // Far past the window, whichever way the parent moves.
+      const anchor = r.createNode({ x: 20000, y: 0, w: 0, h: 0, parent });
+      await h.settle();
+      equal(parent.renderState, RenderState.InViewport, 'the parent');
+      equal(anchor.renderState, RenderState.InViewport, 'the zero-size child');
+      parent.x = -50000;
+      await h.settle();
+      notShown(parent, 'the parent moved off screen');
+      equal(
+        anchor.renderState,
+        parent.renderState,
+        "the zero-size child of the parent off screen: its parent's state",
+      );
+    },
+  );
+
+  add('inViewport and outOfViewport fire once per change', async (r) => {
+    const node = block(r, r.root, 100, 100);
+    const seen: string[] = [];
+    // Attached at creation, as the platform does: the first classification
+    // is a change from Init.
+    type Change = { previous: RenderStateValue; current: RenderStateValue };
+    node.on('inViewport', (_target, data: Change) => {
+      equal(data.current, RenderState.InViewport, 'inViewport current');
+      seen.push('in from ' + String(data.previous));
+    });
+    node.on('outOfViewport', (_target, data: Change) => {
+      equal(data.previous, RenderState.InViewport, 'outOfViewport previous');
+      if (data.current === RenderState.InViewport)
+        fail('outOfViewport current is InViewport');
+      seen.push('out');
+    });
+    await h.settle();
+    await h.settle();
+    equal(seen.join(', '), 'in from ' + RenderState.Init, 'after creation');
+    node.x = 50000;
+    await h.settle();
+    await h.settle();
+    equal(seen.join(', '), 'in from 0, out', 'after a move off screen');
+    node.x = 600;
+    await h.settle();
+    node.x = 700;
+    await h.settle();
+    await h.settle();
+    equal(
+      seen.join(', '),
+      'in from 0, out, in from ' + String(RenderState.OutOfBounds),
+      'after a move back and one inside the viewport',
+    );
   });
 
   add('animate returns a controller that runs to its target', async (r) => {

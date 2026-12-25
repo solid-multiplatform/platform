@@ -1,4 +1,4 @@
-// Minimal @roku-sdk/solid stand-in for exercising the Roku video adapter.
+// Minimal @roku-sdk/solid stand-in for the Roku host's modules in unit tests.
 export const created = [];
 
 export function createElement(type) {
@@ -13,12 +13,6 @@ export function setProp(node, key, value) {
     return;
   }
   node.props[key] = value;
-  // The firmware reports buffering readiness for `prebuffer`; the adapter's
-  // prepare resolves on it. Tests raise every later state by hand.
-  if (key === 'control' && value === 'prebuffer')
-    queueMicrotask(() => node.props.onState?.('paused'));
-  if (key === 'control' && value === 'play')
-    queueMicrotask(() => node.props.onState?.('playing'));
 }
 
 export function insertNode(parent, node, anchor) {

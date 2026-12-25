@@ -74,7 +74,7 @@ the modules behind them tree-shake away.
 | `__DEV__`                      | `false`                    | Sets `isProductionEnvironment`, the fallback for `__enableInspector__` |
 | `__enableCompressedTextures__` | `false`                    | Compressed texture load and upload paths (PVR / KTX / ASTC)            |
 | `__enableInspector__`          | `!isProductionEnvironment` | DOM inspector hooks in `RendererMain`                                  |
-| `__emitBoundsEvents__`         | `false`                    | `CoreNode` bounds event emission                                       |
+| `__emitBoundsEvents__`         | `false`                    | `CoreNode`'s `renderable` event                                        |
 | `__renderTextBatching__`       | `true`                     | Deferred SDF text render-op batching                                   |
 
 `__renderTextBatching__` is a performance feature that defaults on. Define it as

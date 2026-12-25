@@ -19,6 +19,7 @@ import { EFFECT_KINDS, NO_COMPOSITOR_PROPS } from '../common/effects.js';
 import type {
   SceneCapabilities,
   SceneFailedPayload,
+  SceneListener,
   SceneLoadedPayload,
 } from '../contracts.js';
 import { Config } from './config.js';
@@ -637,8 +638,8 @@ function buildTransformCSS(props: IRendererNodeProps): string {
 
 /**
  * Fast path for transform-only updates (x, y, rotation, scale, mount).
- * Skips full style rebuild but still re-evaluates viewport bounds for nodes
- * with a texture source to drive lazy image load/unload during scroll.
+ * Skips full style rebuild but still re-evaluates the render state of a node
+ * that needs it eagerly (refreshRenderState).
  */
 function updateTransformOnly(node: DOMNode | DOMText): void {
   const transform = buildTransformCSS(node.props);
@@ -653,22 +654,45 @@ function updateTransformOnly(node: DOMNode | DOMText): void {
   updateRenderStateIfNeeded(node);
 }
 
-/**
- * Recomputes the viewport bounds state for a node with a texture source and,
- * if changed, triggers lazy image load or unload via updateRenderState.
- */
+/** Re-derives the node's render state after a write moved it. */
 function updateRenderStateIfNeeded(node: DOMNode | DOMText): void {
   if (!(node instanceof DOMNode) || node === node.stage.root) return;
-  const hasTextureSrc = nodeHasTextureSource(node);
-  if (hasTextureSrc && node.boundsDirty) {
-    const next = computeRenderStateForNode(node);
-    if (next != null) {
-      node.updateRenderState(next);
-    }
+  if (node.boundsDirty) {
     node.boundsDirty = false;
-  } else if (!hasTextureSrc) {
-    node.boundsDirty = false;
+    refreshRenderState(node);
   }
+}
+
+/**
+ * Derives the render state of a node that needs it eagerly: one with an
+ * image source (lazy load and unload: updateRenderState) or a viewport
+ * listener (the events: updateViewport). Any other node's is derived only
+ * when `renderState` is read.
+ */
+function refreshRenderState(node: DOMNode): void {
+  const textured = nodeHasTextureSource(node);
+  if (!textured && !node.watchesViewport) return;
+  const next = computeRenderStateForNode(node);
+  if (textured) node.updateRenderState(next);
+  if (node.watchesViewport) node.updateViewport(next);
+}
+
+/**
+ * Advanced once per task that creates nodes (by a microtask the first
+ * creation queues). A node made in the current task has not been
+ * classified yet: the other backends classify it in their next frame.
+ */
+let creationTick = 0;
+let creationTickQueued = false;
+function currentCreationTick(): number {
+  if (!creationTickQueued) {
+    creationTickQueued = true;
+    void Promise.resolve().then(() => {
+      creationTickQueued = false;
+      creationTick++;
+    });
+  }
+  return creationTick;
 }
 
 function applyLegacyObjectFit(
@@ -704,7 +728,12 @@ function updateNodeStyles(node: DOMNode | DOMText) {
 
   if (props.alpha !== 1) style += `opacity: ${props.alpha};`;
 
-  if (props.clipping) {
+  if (Array.isArray(props.clipping)) {
+    // Clip margins [top, right, bottom, left] grow the window past the box.
+    const [top, right, bottom, left] = props.clipping;
+    const inset = `inset(${-top}px ${-right}px ${-bottom}px ${-left}px)`;
+    style += `-webkit-clip-path: ${inset}; clip-path: ${inset};`;
+  } else if (props.clipping) {
     style += `overflow: hidden;`;
   }
 
@@ -1730,7 +1759,22 @@ export class DOMNode extends EventEmitter implements IRendererNode {
 
   id = ++lastNodeId;
 
-  renderState: lng.CoreNodeRenderState = 0 /* Init */;
+  /** The render state the image path last acted on (updateRenderState). */
+  lastRenderState: lng.CoreNodeRenderState = 0 /* Init */;
+  /** The render state the viewport events last reported (updateViewport). */
+  viewportState: lng.CoreNodeRenderState = 0 /* Init */;
+  /** An `inViewport` or `outOfViewport` listener is registered. */
+  watchesViewport = false;
+  /** The creation tick of the task that made the node. */
+  private readonly bornTick = currentCreationTick();
+
+  /**
+   * The scene contract's render state, derived from the current geometry
+   * when read: this backend has no frame to wait for.
+   */
+  get renderState(): lng.CoreNodeRenderState {
+    return computeRenderStateForNode(this);
+  }
 
   preventCleanup = true;
 
@@ -1801,22 +1845,53 @@ export class DOMNode extends EventEmitter implements IRendererNode {
     updateNodeParent(this);
   }
 
+  /**
+   * The subtree's geometry or clip windows changed: re-derives the render
+   * state of every descendant that needs it eagerly.
+   */
   public markChildrenBoundsDirty() {
     for (const child of this.children) {
-      child.boundsDirty = true;
-
-      if (child !== child.stage.root) {
-        if (nodeHasTextureSource(child)) {
-          const nextState = computeRenderStateForNode(child);
-
-          if (nextState != null) {
-            child.updateRenderState(nextState);
-          }
-        }
-        child.boundsDirty = false;
-      }
-
+      child.boundsDirty = false;
+      refreshRenderState(child);
       child.markChildrenBoundsDirty();
+    }
+  }
+
+  override on(event: string, listener: SceneListener) {
+    super.on(event, listener);
+    if (
+      !this.watchesViewport &&
+      (event === 'inViewport' || event === 'outOfViewport')
+    ) {
+      this.watchesViewport = true;
+      this.watchViewport();
+    }
+  }
+
+  override off(event: string, listener?: SceneListener) {
+    super.off(event, listener);
+    if (event === 'inViewport' || event === 'outOfViewport') {
+      this.watchesViewport =
+        this.hasListener('inViewport') || this.hasListener('outOfViewport');
+    }
+  }
+
+  /**
+   * The viewport events start for a node nobody listened to. One made in
+   * this task is classified once the task is over, and reports its first
+   * state from Init, as the first frame of the other backends does; an
+   * older node's state is taken as it is.
+   */
+  private watchViewport() {
+    if (this.bornTick === creationTick && creationTickQueued) {
+      this.viewportState = 0;
+      void Promise.resolve().then(() => {
+        if (!this.destroyed && this.watchesViewport) {
+          this.updateViewport(computeRenderStateForNode(this));
+        }
+      });
+    } else {
+      this.viewportState = computeRenderStateForNode(this);
     }
   }
 
@@ -1855,24 +1930,32 @@ export class DOMNode extends EventEmitter implements IRendererNode {
     this.div.insertBefore(child.div!, before ? before.div! : null);
   }
 
+  /** Lazy image load as the render state of a node with a source changes. */
   updateRenderState(renderState: lng.CoreNodeRenderState) {
-    if (renderState === this.renderState) return;
-    const previous = this.renderState;
-    this.renderState = renderState;
+    if (renderState === this.lastRenderState) return;
+    this.lastRenderState = renderState;
     if (isRenderStateInBounds(renderState)) {
       this.applyPendingImageSrc();
     }
-    // Viewport entry/exit is the whole observable surface, matching CoreNode.
-    // `inBounds` stays internal: it only exists so textures preload ahead of a
-    // node scrolling on screen. Exit fires for InViewport -> InBounds and
-    // InViewport -> OutOfBounds alike.
+    if (this.imgEl) {
+      this.imgEl.dataset.state = CoreNodeRenderStateMap.get(renderState);
+    }
+  }
+
+  /**
+   * The viewport events: `inViewport` when the state becomes InViewport,
+   * `outOfViewport` when it stops being it, once per change. `InBounds`
+   * stays internal: it only exists so images preload ahead of a node
+   * scrolling on screen.
+   */
+  updateViewport(renderState: lng.CoreNodeRenderState) {
+    const previous = this.viewportState;
+    if (renderState === previous) return;
+    this.viewportState = renderState;
     if (renderState === 8 /* InViewport */) {
       this.emit('inViewport', { previous, current: renderState });
     } else if (previous === 8 /* InViewport */) {
       this.emit('outOfViewport', { previous, current: renderState });
-    }
-    if (this.imgEl) {
-      this.imgEl.dataset.state = CoreNodeRenderStateMap.get(renderState);
     }
   }
 
@@ -1992,8 +2075,11 @@ export class DOMNode extends EventEmitter implements IRendererNode {
     return this.props.clipping;
   }
   set clipping(v) {
+    if (this.props.clipping === v) return;
     this.props.clipping = v;
     updateNodeStyles(this);
+    // Every descendant's window changed.
+    this.markChildrenBoundsDirty();
   }
   get color() {
     return this.props.color;

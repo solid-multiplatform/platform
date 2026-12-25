@@ -413,7 +413,9 @@ export class NodeStore {
    * DIRTY_CHILD is advisory: the walk stops at the first ancestor that
    * already has it, and the scene pass keeps it on culled nodes while
    * clearing it on visible ones, so an ancestor of a dirty node may lack
-   * it. Never use it to skip visiting or updating a subtree.
+   * it. Never use it to skip visiting or updating a subtree. (The scene
+   * pass culls a node that closes no window only without it, so a write
+   * below such a node always reaches it: ScenePass.visit, `sealed`.)
    */
   markDirty(id: number, bits: number): void {
     if (id === NULL) {
