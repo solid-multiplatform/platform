@@ -357,6 +357,18 @@ v.describe('Android connectivity quality', () => {
         state.capabilities = next;
         callbacks.forEach((each) => each.onCapabilitiesChanged(network, next));
       },
+      lost() {
+        state.capabilities = null;
+        callbacks.forEach((each) => each.onLost());
+      },
+      /** A default network arrives: available, then its capabilities. */
+      available(next: android.net.NetworkCapabilities) {
+        state.capabilities = next;
+        callbacks.forEach((each) => {
+          each.onAvailable();
+          each.onCapabilitiesChanged(network, next);
+        });
+      },
       dataSaver(on: boolean) {
         state.restrict = on ? 3 : 1;
         receivers.forEach((action, each) => {
@@ -443,6 +455,14 @@ v.describe('Android connectivity quality', () => {
       v.expect(seen).toEqual([
         [true, { metered: true, saveData: false, type: 'wifi' }],
         [true, { metered: true, saveData: true, type: 'wifi' }],
+      ]);
+      // Offline and back: one call each, the quality with it.
+      seen.length = 0;
+      phone.lost();
+      phone.available(wifi);
+      v.expect(seen).toEqual([
+        [false, { saveData: true, type: 'none' }],
+        [true, { metered: false, saveData: true, type: 'wifi' }],
       ]);
       stop();
       v.expect(phone.live()).toEqual({ callbacks: 1, receivers: 1 });

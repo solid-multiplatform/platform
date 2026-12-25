@@ -95,13 +95,13 @@ export function connectivity(app: AndroidApp): ConnectivityPort {
         lastCapabilities = capabilities();
         lastRestrict = restrictBackground();
         lastQuality = qualityOf(lastCapabilities, lastRestrict);
+        // A network gained or lost: the quality goes with it, in the same
+        // call. The new network's capabilities follow and change nothing.
         changed = (next) => {
           if (next === last) return;
           last = next;
-          if (!next) {
-            lastCapabilities = null;
-            lastQuality = qualityOf(null, lastRestrict);
-          }
+          lastCapabilities = next ? capabilities() : null;
+          lastQuality = qualityOf(lastCapabilities, lastRestrict);
           emit(next);
         };
         // Before Android 7 the callback covers every network: the active
