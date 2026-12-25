@@ -18,9 +18,9 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | ----------- | ----- |
 | tested      | 228   |
 | device      | 28    |
-| preview     | 570   |
+| preview     | 573   |
 | in progress | 12    |
-| no          | 488   |
+| no          | 485   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
@@ -29,7 +29,7 @@ A cell says `tested` only when an automated test in this repository runs that fe
 | `webos`           | 6      | 0      | 62      | 0           | 34  |
 | `vizio`           | 5      | 0      | 61      | 0           | 36  |
 | `ps4`             | 6      | 0      | 61      | 0           | 35  |
-| `roku`            | 7      | 17     | 21      | 0           | 57  |
+| `roku`            | 7      | 17     | 24      | 0           | 54  |
 | `android`         | 44     | 6      | 32      | 0           | 20  |
 | `android-tv`      | 27     | 5      | 34      | 0           | 36  |
 | `ios`             | 31     | 0      | 41      | 0           | 30  |
@@ -198,8 +198,8 @@ One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlaye
 | `mediaSession` (`src/sdk/media.ts`)                | preview | preview | preview | preview | preview | preview | tested  | tested     | tested  | tested   | no            | no              | no            |
 | `fullscreen` (`src/sdk/media.ts`)                  | preview | preview | preview | preview | preview | no      | tested  | no         | no      | no       | no            | no              | no            |
 | `thumbnails` (`src/sdk/media.ts`)                  | preview | preview | preview | preview | preview | no      | no      | no         | no      | no       | no            | no              | no            |
-| `videoSurface` (`src/sdk/video.ts`)                | preview | preview | preview | preview | preview | no      | preview | preview    | preview | preview  | in progress   | in progress     | in progress   |
-| `videoPlayer` (`@solid-multiplatform/video/scene`) | preview | preview | preview | preview | preview | no      | preview | preview    | preview | preview  | in progress   | in progress     | in progress   |
+| `videoSurface` (`src/sdk/video.ts`)                | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | in progress   | in progress     | in progress   |
+| `videoPlayer` (`@solid-multiplatform/video/scene`) | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | in progress   | in progress     | in progress   |
 | `mediaCapabilities` (`src/sdk/drm.ts`)             | tested  | preview | preview | preview | preview | device  | tested  | tested     | no      | no       | no            | no              | no            |
 | `camera` (`src/sdk/capture.ts`)                    | preview | preview | preview | preview | preview | no      | preview | preview    | no      | no       | no            | no              | no            |
 | `microphone` (`src/sdk/capture.ts`)                | preview | preview | preview | preview | preview | no      | no      | no         | no      | no       | no            | no              | no            |
@@ -281,11 +281,11 @@ Notes:
 - `fullscreen` (`src/sdk/media.ts`), android-tv: Phone only (`providers/android/manifest.ts`).
 - `thumbnails` (`src/sdk/media.ts`), web: No automated test: it needs a video to decode.
 - `videoSurface` (`src/sdk/video.ts`), web, tizen, webos, vizio, ps4: `webHost` installs it. `<Video>` uses it: its tests are the Video group's `video-scene` row.
-- `videoSurface` (`src/sdk/video.ts`), roku: The Roku adapter (`packages/video/roku.mjs`) drives a SceneGraph Video node of its own; `<Video>` of `/scene` does not run there.
+- `videoSurface` (`src/sdk/video.ts`), roku: The host installs it over the scene's one SceneGraph Video layer (`hosts/roku/video-surface.ts`): `place` moves and sizes the node; a second surface throws `CapabilityError('videoSurface')`. Its tests are the Video group's `video-scene` row.
 - `videoSurface` (`src/sdk/video.ts`), android, android-tv, ios, apple-tv: The host's launcher installs it. `<Video>` uses it: its tests are the Video group's `video-scene` row.
 - `videoSurface` (`src/sdk/video.ts`), desktop-linux, desktop-windows, desktop-macos: PR #154 embeds libmpv in the desktop runtime and plays through `<Video>`.
 - `videoPlayer` (`@solid-multiplatform/video/scene`), web, tizen, webos, vizio, ps4, android, android-tv, ios, apple-tv: The generated entry installs the target's engine when the app depends on the video package (`platform add video`). `<Video>` uses it: its tests are the Video group's rows.
-- `videoPlayer` (`@solid-multiplatform/video/scene`), roku: The Roku adapter (`packages/video/roku.mjs`) drives a SceneGraph Video node of its own; `<Video>` of `/scene` does not run there.
+- `videoPlayer` (`@solid-multiplatform/video/scene`), roku: `rokuVideo` (`packages/video/roku.mjs`): the generated entry installs it when the app depends on the video package (`platform add video`). `<Video>` uses it: its tests are the Video group's rows.
 - `videoPlayer` (`@solid-multiplatform/video/scene`), desktop-linux, desktop-windows, desktop-macos: PR #154 embeds libmpv in the desktop runtime and plays through `<Video>`.
 - `mediaCapabilities` (`src/sdk/drm.ts`), roku: `rokuServices` installs it (`packages/platform/hosts/roku/services.ts`). The first `get()` asks `roDeviceInfo` once on the Task thread (`CanDecodeVideo`, `CanDecodeAudio`, `GetDrmInfoEx`, `GetDisplayProperties`); when that fails it reports the documented baseline (PlayReady, Widevine, H.264, AAC, no HEVC, no HDR). It never reports FairPlay.
 - `camera` (`src/sdk/capture.ts`), web: No automated test: it asks for the camera.
@@ -323,7 +323,7 @@ Notes:
 | Background audio through the player (`setBackgroundAudio`)                            | preview | no      | no      | no      | no      | no      | device  | preview    | preview | no       | no            | no              | no            |
 | Playback adapter (`packages/video`)                                                   | tested  | preview | preview | preview | preview | device  | tested  | device     | tested  | tested   | in progress   | in progress     | in progress   |
 | HLS streaming through the player (master playlists, alternate audio, subtitles, live) | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | no            | no              | no            |
-| `<Video>` scene component (`@solid-multiplatform/video/scene`)                        | tested  | preview | preview | preview | preview | no      | tested  | device     | preview | preview  | in progress   | in progress     | in progress   |
+| `<Video>` scene component (`@solid-multiplatform/video/scene`)                        | tested  | preview | preview | preview | preview | preview | tested  | device     | preview | preview  | in progress   | in progress     | in progress   |
 | Picture-in-picture through the player (`enterPip`, `snapshot.pip`)                    | tested  | no      | no      | no      | no      | no      | tested  | no         | preview | no       | no            | no              | no            |
 
 Notes:
@@ -335,7 +335,7 @@ Notes:
 - Background audio through the player (`setBackgroundAudio`), android-tv: Shares the Media3 playback service with the phone.
 - Background audio through the player (`setBackgroundAudio`), ios: Opt-in AVPlayer background audio with the playback session category.
 - Playback adapter (`packages/video`), web: Chromium and Firefox. Playwright's WebKit is not asked to decode the clip.
-- Playback adapter (`packages/video`), roku: `createRokuPlayer` (`packages/video/roku.mjs`) drives the host's SceneGraph Video layer beneath the app surface, through numbered command batches (`hosts/roku/components/SolidVideo.brs`); `tests/roku-video-contract.test.mjs` runs the conformance suite on a model of that bridge. No rate or volume (mute only). A source starts at the key frame at or before `startAt`.
+- Playback adapter (`packages/video`), roku: `rokuVideo` and `createRokuPlayer` (`packages/video/roku.mjs`) drive the host's SceneGraph Video layer beneath the app surface, through numbered command batches (`hosts/roku/components/SolidVideo.brs`) over the bridge of the host's `videoSurface`; `tests/roku-video-contract.test.mjs` runs the conformance suite on a model of that bridge. No rate or volume (mute only). A source starts at the key frame at or before `startAt`.
 - Playback adapter (`packages/video`), android: Rate, volume, audio and text tracks, video quality selection, picture-in-picture, and opt-in background audio.
 - Playback adapter (`packages/video`), desktop-linux, desktop-windows, desktop-macos: PR #154 embeds libmpv in the Rust desktop runtime and plays through `<Video>`. Until it lands the desktop runtime has no playback engine; the old Node mpv adapter is removed.
 - HLS streaming through the player (master playlists, alternate audio, subtitles, live), web: Through hls.js. Safari, iOS, Tizen and webOS use their own HLS, which no test runs here.
@@ -343,6 +343,7 @@ Notes:
 - HLS streaming through the player (master playlists, alternate audio, subtitles, live), desktop-linux, desktop-windows, desktop-macos: No playback engine in the desktop runtime until PR #154 lands; no HLS stream is tested on its libmpv engine.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), tizen, webos: The generated TV projects play the clip in Chromium, including legacy Canvas 2D on Tizen. TV hardware playback awaits a device run.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), vizio, ps4: The generated entry installs the same browser video engine as web. Device playback awaits a run.
+- `<Video>` scene component (`@solid-multiplatform/video/scene`), roku: The host's Video layer is moved and sized to the element (`tests/video-scene.test.tsx` and `tests/roku-video.test.mjs` on a model of `SolidVideo.brs`). SceneGraph cannot cut the scene open: the scene must be transparent over the `<Video>`. The video plane is not clipped: it shows whole while any of the element is seen.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), ios, apple-tv: The host places an AVPlayerLayer under the scene.
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), desktop-linux, desktop-windows, desktop-macos: PR #154 renders the embedded libmpv into a scene texture under `<Video>`.
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), web: Chromium. Firefox has no picture-in-picture a page can ask for, and the engine reports the capability as absent there, which the same test checks.
@@ -589,7 +590,7 @@ Notes:
 - Playback adapter (`packages/video`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; runs player conformance on Media3 in a generated app, including the idle timer check)
 - Playback adapter (`packages/video`), ios, apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple; AVPlayer opens a clip, plays until time advances, pauses and seeks in a simulator, not on a physical device)
 - HLS streaming through the player (master playlists, alternate audio, subtitles, live), web: packages/platform/tests/webgl/video-stream.test.tsx (test.yml: browser; in Chromium and Firefox hls.js plays the repository's HLS fixtures from a local server: the player conformance suite over two audio renditions, subtitles and the idle-timer case, a master whose playlists sit in sibling directories behind a redirect, an extensionless URL by its type, request headers, audio-only HLS and file, a paused live stream that requests and schedules nothing, a live window that moves with seeks held in it, the live edge and a resume after a pause longer than the window, typed 404, 403 and 503 failures with their status, a segment outage that playback survives or that `retry` recovers from with its audio track, and a load that opens playing)
-- `<Video>` scene component (`@solid-multiplatform/video/scene`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; the surface is under the canvas at the node, the scene is cut over it on WebGL and Canvas 2D, and in Chromium and Firefox the page shows the clip through the cut while the position advances)
+- `<Video>` scene component (`@solid-multiplatform/video/scene`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; the surface is under the canvas at the node, the scene is cut over it on WebGL and Canvas 2D, and in Chromium and Firefox the page shows the clip through the cut while the position advances, and only the part a clipping parent leaves, none while that parent is at alpha 0)
 - `<Video>` scene component (`@solid-multiplatform/video/scene`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; a screenshot checks that a playing clip fills the cutout at the `<Video>` node's size and position)
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), web: packages/platform/tests/webgl/video.test.tsx (test.yml: browser; in Chromium a real click enters picture-in-picture on the engine's element, the browser's own exit reaches the snapshot, and a call outside a gesture is refused as `not-allowed`)
 - Picture-in-picture through the player (`enterPip`, `snapshot.pip`), android: packages/platform/tests/native-device/android-video.mjs (android.yml: android-services; API 35 phone emulator; checks `enterPip`, `exitPip`, and auto-entry on Home using the pinned task and screenshots)

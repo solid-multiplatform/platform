@@ -5,6 +5,10 @@
  * open over it, so the video is seen through the node and the node's
  * children draw over the video.
  *
+ * The surface shows only what of the node is seen: the part its clipping
+ * ancestors leave (a scroller's viewport), and nothing while the node's world
+ * alpha is 0. Hiding does not pause: that is the app's to decide.
+ *
  * Nothing here runs while the scene is idle: the node follows its own
  * rectangle from the renderer's frame events, which only come with a frame.
  */
@@ -18,7 +22,9 @@ import {
 import {
   createElement,
   getRenderer,
+  sceneRect,
   spread,
+  visibleSceneRect,
 } from '@solid-multiplatform/platform';
 import { loadService } from '@solid-multiplatform/platform/services';
 import { bindMediaSession } from './media-session.mjs';
@@ -35,6 +41,18 @@ const OWN = [
   'color',
   'shader',
 ];
+
+/** Whether the node's world alpha is above 0: no ancestor that counts is at 0. */
+function seen(el) {
+  for (let node = el; node; node = node.parent) {
+    if (node.alpha === 0) return false;
+    if (node.ignoreParentAlpha) return true;
+  }
+  return true;
+}
+
+const same = (a, b) =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 export function Video(props) {
   const [own, node] = splitProps(props, OWN);
@@ -54,23 +72,18 @@ export function Video(props) {
     own.onError(error);
   };
 
-  // The surface goes where the node is. Read on the frames the renderer
-  // runs, and once more when it goes idle: `frameTick` comes before a
-  // frame's own updates.
+  // The surface goes where the node is drawn (scaled with its ancestors),
+  // clipped to what of it is seen. Read on the frames the renderer runs, and
+  // once more when it goes idle: `frameTick` comes before a frame's own
+  // updates.
   const follow = () => {
-    const x = el.absX || 0;
-    const y = el.absY || 0;
-    const width = el.width || 0;
-    const height = el.height || 0;
-    if (
-      placed &&
-      placed.x === x &&
-      placed.y === y &&
-      placed.width === width &&
-      placed.height === height
-    )
-      return;
-    placed = { x, y, width, height };
+    const { x, y, width, height } = sceneRect(el);
+    const rect = { x, y, width, height };
+    const clip = seen(el)
+      ? visibleSceneRect(el, rect)
+      : { x, y, width: 0, height: 0 };
+    if (placed && same(placed, rect) && same(placed.clip, clip)) return;
+    placed = { ...rect, clip };
     surface.place(placed);
   };
 

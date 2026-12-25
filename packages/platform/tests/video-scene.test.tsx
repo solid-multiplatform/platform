@@ -3,16 +3,19 @@
 // the surface, and that nothing of it is left after it unmounts. The real
 // surface, shader and engine are in tests/webgl/video.test.tsx.
 import * as v from 'vitest';
-import { createSignal } from 'solid-js';
+import { createSignal, Show } from 'solid-js';
 import * as lng from '@solid-multiplatform/platform';
 import { createFakePlayer } from '../../video/fake.mjs';
+import { rokuVideo } from '../../video/roku.mjs';
 import { Video } from '../../video/scene.mjs';
+import { rokuVideoSurface } from '../hosts/roku/video-surface.js';
 import {
   CapabilityError,
   installServices,
   resetServices,
 } from '../src/sdk/registry.js';
 import { webServices } from '../src/hosts/web-services/index.js';
+import { rokuVideoHost } from './roku-video-host.mjs';
 import { renderer } from './setup.js';
 
 const GOOD = 'https://media.test/film.webm';
@@ -28,7 +31,11 @@ const settle = async () => {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 };
 
-type Rect = { x: number; y: number; width: number; height: number };
+type Box = { x: number; y: number; width: number; height: number };
+type Rect = Box & { clip?: Box };
+
+/** A placement whose whole rectangle is seen. */
+const whole = (box: Box): Rect => ({ ...box, clip: box });
 
 function host() {
   const surfaces: { placed: Rect[]; released: boolean }[] = [];
@@ -93,9 +100,10 @@ v.describe('<Video>', () => {
       v.expect(fakes.players[0]!.snapshot.state).toBe('playing');
       v.expect(node.color).not.toBe(0xffffffff);
       v.expect(node.lng.shader?.shaderType).not.toBe('cutout');
-      // The surface is where the node is, in scene coordinates.
+      // The surface is where the node is, in scene coordinates, and all of
+      // it is seen.
       v.expect(fakes.surfaces[0]!.placed).toEqual([
-        { x: 120, y: 60, width: 640, height: 360 },
+        whole({ x: 120, y: 60, width: 640, height: 360 }),
       ]);
       dispose();
     },
@@ -151,12 +159,99 @@ v.describe('<Video>', () => {
     setX(200);
     v.expect(surface.placed).toHaveLength(1);
     scene.emit('frameTick', {});
-    v.expect(surface.placed.at(-1)).toEqual({
-      x: 200,
-      y: 0,
-      width: 320,
-      height: 180,
-    });
+    v.expect(surface.placed.at(-1)).toEqual(
+      whole({ x: 200, y: 0, width: 320, height: 180 }),
+    );
+    dispose();
+  });
+
+  v.it(
+    'shows only what its clipping ancestors leave, and nothing at a world alpha of 0',
+    async () => {
+      const frames = listening('frameTick');
+      const idles = listening('idle');
+      const [y, setY] = createSignal(0);
+      const [alpha, setAlpha] = createSignal(1);
+      const dispose = renderer.render(() => (
+        // A scroller: a clipping viewport, its content moved by `y`, and a
+        // card in it that fades.
+        <view x={100} y={50} width={400} height={300} clipping>
+          <view y={y()}>
+            <view alpha={alpha()}>
+              <Video x={20} width={320} height={180} src={GOOD} autoplay />
+            </view>
+          </view>
+        </view>
+      ));
+      await settle();
+      const surface = fakes.surfaces[0]!;
+      v.expect(surface.placed.at(-1)).toEqual(
+        whole({ x: 120, y: 50, width: 320, height: 180 }),
+      );
+      const frame = () => scene.emit('frameTick', {});
+
+      // Scrolled up by half the node: only its lower half is in the viewport.
+      setY(-90);
+      frame();
+      v.expect(surface.placed.at(-1)).toEqual({
+        x: 120,
+        y: -40,
+        width: 320,
+        height: 180,
+        clip: { x: 120, y: 50, width: 320, height: 90 },
+      });
+      // Out of the viewport: nothing of it is seen.
+      setY(-200);
+      frame();
+      const gone = surface.placed.at(-1)!;
+      v.expect(gone).toMatchObject({ x: 120, y: -150, width: 320 });
+      v.expect(gone.clip!.height).toBe(0);
+      // Back in.
+      setY(0);
+      frame();
+      v.expect(surface.placed.at(-1)).toEqual(
+        whole({ x: 120, y: 50, width: 320, height: 180 }),
+      );
+
+      // An ancestor faded out hides it, where it is; faded in, it is back.
+      setAlpha(0);
+      scene.emit('idle');
+      v.expect(surface.placed.at(-1)).toEqual({
+        x: 120,
+        y: 50,
+        width: 320,
+        height: 180,
+        clip: { x: 120, y: 50, width: 0, height: 0 },
+      });
+      // Hidden, not paused: pausing is the app's to decide.
+      v.expect(fakes.players[0]!.snapshot.state).toBe('playing');
+      setAlpha(1);
+      scene.emit('idle');
+      v.expect(surface.placed.at(-1)).toEqual(
+        whole({ x: 120, y: 50, width: 320, height: 180 }),
+      );
+      // Nothing moved: nothing is placed again.
+      const placements = surface.placed.length;
+      frame();
+      scene.emit('idle');
+      v.expect(surface.placed).toHaveLength(placements);
+
+      dispose();
+      v.expect(listening('frameTick')).toBe(frames);
+      v.expect(listening('idle')).toBe(idles);
+    },
+  );
+
+  v.it('follows a scaled ancestor', async () => {
+    const dispose = renderer.render(() => (
+      <view x={100} y={100} width={400} height={200} scale={0.5} pivot={0}>
+        <Video x={40} y={20} width={320} height={180} />
+      </view>
+    ));
+    await settle();
+    v.expect(fakes.surfaces[0]!.placed.at(-1)).toEqual(
+      whole({ x: 120, y: 110, width: 160, height: 90 }),
+    );
     dispose();
   });
 
@@ -341,4 +436,105 @@ v.describe('<Video>', () => {
     dispose();
     installServices(webServices);
   });
+});
+
+v.describe('<Video> on Roku', () => {
+  // The model of the host's Video layer answers a turn later, through two
+  // fields: let it.
+  const turns = async () => {
+    for (let i = 0; i < 4; i++)
+      await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+
+  v.it(
+    "puts the host's Video node at the element, gives it the remote, and has one",
+    async () => {
+      const bridge = rokuVideoHost();
+      const handlers = new Map<string, () => void>();
+      const remove = installServices({
+        videoSurface: rokuVideoSurface(bridge),
+        videoPlayer: rokuVideo,
+        // The Roku host's port: the remote's transport keys.
+        mediaSession: {
+          setMetadata() {},
+          setPlaybackState() {},
+          setPositionState() {},
+          setActionHandler(action, handler) {
+            if (handler) handlers.set(action, handler as never);
+            else handlers.delete(action);
+          },
+        },
+      } as never);
+      const [second, setSecond] = createSignal(false);
+      const errors: unknown[] = [];
+      const dispose = renderer.render(() => (
+        <view>
+          <Video
+            x={100}
+            y={100}
+            width={640}
+            height={360}
+            src="https://example.test/a.mp4"
+            autoplay
+            mediaSession={{ title: 'A film' }}
+          />
+          <Show when={second()}>
+            <Video
+              width={320}
+              height={180}
+              onError={(error) => errors.push(error)}
+            />
+          </Show>
+        </view>
+      ));
+      try {
+        await settle();
+        await turns();
+        // One bounds command, before the open: the node where the element
+        // is, in the scene's units, which are the UI's.
+        v.expect(bridge.commands().map((command) => command.op)).toEqual([
+          'bounds',
+          'open',
+        ]);
+        v.expect(bridge.commands()[0]).toEqual({
+          op: 'bounds',
+          x: 100,
+          y: 100,
+          width: 640,
+          height: 360,
+          shown: true,
+        });
+        v.expect(bridge.video).toMatchObject({
+          translation: [100, 100],
+          width: 640,
+          height: 360,
+          visible: true,
+          state: 'playing',
+        });
+
+        // The media session is <Video>'s, as on every host.
+        handlers.get('pause')!();
+        await turns();
+        v.expect(bridge.video.state).toBe('paused');
+
+        // The firmware has one Video node.
+        setSecond(true);
+        await settle();
+        v.expect(errors).toHaveLength(1);
+        v.expect(errors[0]).toMatchObject({
+          name: 'CapabilityError',
+          capability: 'videoSurface',
+        });
+      } finally {
+        dispose();
+        remove();
+      }
+      await turns();
+      v.expect(bridge.video).toMatchObject({
+        visible: false,
+        state: 'stopped',
+      });
+      v.expect(handlers.size).toBe(0);
+    },
+  );
 });

@@ -277,13 +277,19 @@ beforeAll(() => {
   for (const target of ['web', 'tizen', 'webos', 'vizio', 'ps4'] as const)
     web(target);
 
-  // Roku: a channel opts in to Instant Resume in its preset.
+  // Roku: a channel opts in to Instant Resume in its preset. The anchor
+  // gives the map its video fields.
   const keys = { addEventListener() {}, removeEventListener() {} };
+  const video = { send() {}, subscribe: () => () => {}, features() {} };
   device.rokuManifest = {};
-  const roku = Object.keys(rokuServices('app', keys as never));
+  const roku = Object.keys(
+    rokuServices('app', keys as never, undefined, video as never),
+  );
   device.rokuManifest = { sdk_instant_resume: '1' };
   record('roku', roku, {
-    '`instantResume`': Object.keys(rokuServices('app', keys as never)),
+    '`instantResume`': Object.keys(
+      rokuServices('app', keys as never, undefined, video as never),
+    ),
   });
 
   // Android: a generated app's manifest, then the opt-ins: the services the

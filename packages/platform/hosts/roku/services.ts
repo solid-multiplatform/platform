@@ -21,6 +21,7 @@ import {
   type RokuMediaAnswers,
 } from './media-capabilities';
 import { reportError } from './report';
+import { rokuVideoSurface, type RokuVideoBridge } from './video-surface';
 import { postRokuTask } from './worker-task';
 
 export {
@@ -416,10 +417,15 @@ function rokuMediaSession(keys: RokuKeySource): RokuMediaSessionPort {
   };
 }
 
+/**
+ * `video` is the anchor's bridge to the scene's Video layer: with it, the
+ * map has the `videoSurface` `<Video>` takes.
+ */
 export function rokuServices(
   namespace: string,
   keys: RokuKeySource,
   media: RokuMediaQuery = createRokuMediaQuery(),
+  video?: RokuVideoBridge,
 ): ProviderMap {
   const linkListeners = new Set<(link: string) => void>();
   const emitLink = (params: Params | undefined) => {
@@ -533,6 +539,7 @@ export function rokuServices(
     mediaCapabilities: () => ({
       get: () => media.answers().then(rokuMediaCapabilities),
     }),
+    ...(video && { videoSurface: () => rokuVideoSurface(video) }),
   };
   // `mediaSession` is a port `src/sdk/media.ts` also declares. It is added
   // here rather than in the literal because this host build must not pull that

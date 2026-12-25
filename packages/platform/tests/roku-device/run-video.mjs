@@ -1,7 +1,8 @@
-// The device test of the Roku video player (packages/video/roku.mjs), through
-// the device lab: it builds tests/roku-device/video-app.tsx, installs it in the
-// developer slot, drives it with launch parameters and remote keys, and reads
-// the console: VIDEO lines from the app, VIDEOBS lines from SolidVideo.brs.
+// The device test of the Roku video player (packages/video/roku.mjs) behind
+// `<Video>` on the host's video surface, through the device lab: it builds
+// tests/roku-device/video-app.tsx, installs it in the developer slot, drives
+// it with launch parameters and remote keys, and reads the console: VIDEO
+// lines from the app, VIDEOBS lines from SolidVideo.brs.
 // Exits non-zero on a failed check. Hold the Roku first:
 //
 //   export LAB_AGENT=<name>
@@ -326,7 +327,43 @@ try {
     `audio=${audio.join(',')} picked=${picked} ${lines(/^VIDEO TRACKS /, step.from).at(-1) ?? ''}`,
   );
 
-  // ---- 8. teardown -----------------------------------------------------------------
+  // ---- 8. at the element, and a second <Video> --------------------------------------
+  // An inset `<Video>` over a transparent scene: the host moves and sizes its
+  // Video node to the element. ECP screenshots leave the video plane out, so
+  // the console is the evidence of where the node is.
+  mark = await open({ url: CAPTIONED, mode: 'play', rect: '100,100,640,360', second: '1' });
+  await sleep(4000);
+  const placedAt = lines(/^VIDEOBS bounds /, mark.from).at(-1) ?? '';
+  check(
+    'the Video node is at the element, in UI coordinates',
+    /translation=\s*100\s*,\s*100\s+width=\s*640\s+height=\s*360\s+shown=true\s+visible=true/.test(placedAt),
+    placedAt || 'no bounds line',
+  );
+  const there = states(mark.from).filter((item) => item.state === 'playing');
+  check(
+    'it plays there: the position advances',
+    /LOAD0 OPENED/.test(mark.done ?? '') && there.length >= 2 && there.at(-1).position > there[0].position + 1,
+    there.map((item) => item.position).join(','),
+  );
+  const refused = await waitFor(/^VIDEO SECOND /, 5000, mark.from);
+  check(
+    'a second <Video> reports the capability error',
+    /^VIDEO SECOND CapabilityError videoSurface .*one video plane/.test(refused ?? ''),
+    refused ?? 'no SECOND line',
+  );
+  const barOn = await press('Select', /^VIDEO COVER on/);
+  await sleep(600);
+  const barShot = shot('element-bar');
+  // The bar is over the lower part of the element: 100 + 360 * 0.6 to 0.8.
+  const bar = sample(decodeImage(execFileSync('cat', [barShot], { maxBuffer: 64 << 20 })), 420, 352, 3);
+  check(
+    'an opaque bar over the video stays visible',
+    barOn.seen !== undefined && bar[0] > 200 && bar[1] < 60 && bar[2] < 60,
+    `bar pixel ${bar.map(Math.round).join(',')}`,
+  );
+  await press('Select', /^VIDEO COVER off/);
+
+  // ---- 9. teardown -----------------------------------------------------------------
   mark = await open({ url: CLIP, mode: 'paused' });
   step = await press('Right', /^VIDEO TEARDOWN pending=/);
   check(

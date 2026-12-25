@@ -15,6 +15,7 @@
  *
  *   pnpm test:webgl
  */
+import { createSignal } from 'solid-js';
 import { describe, expect, test } from 'vitest';
 import { page, server, userEvent } from 'vitest/browser';
 import { startApp } from '@solid-multiplatform/platform/host';
@@ -168,13 +169,19 @@ describe.each(['webgl', 'canvas'] as const)('<Video> on %s', (backend) => {
     const scene = await show(backend);
     try {
       expect(scene.errors).toEqual([]);
+      // The engine's container, in the layer of the part that is seen: here
+      // all of it.
       const surface = scene.root.querySelector('video')!.parentElement!;
+      const layer = surface.parentElement!;
       // Before the canvas in the tree and below it in the stack.
       expect(
-        surface.compareDocumentPosition(scene.canvas) &
+        layer.compareDocumentPosition(scene.canvas) &
           Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
-      expect(getComputedStyle(surface).zIndex).toBe('-1');
+      expect(getComputedStyle(layer).zIndex).toBe('-1');
+      expect(layer.getBoundingClientRect().toJSON()).toEqual(
+        surface.getBoundingClientRect().toJSON(),
+      );
       const at = surface.getBoundingClientRect();
       const origin = scene.canvas.getBoundingClientRect();
       expect({
@@ -227,6 +234,81 @@ describe.each(['webgl', 'canvas'] as const)('<Video> on %s', (backend) => {
       }
     },
   );
+});
+
+describe.runIf(plays)('<Video> in a clipping parent', () => {
+  test('the page shows the video only where the parent leaves it, and none while the parent is at alpha 0', async () => {
+    const root = document.createElement('div');
+    root.style.cssText = `position:relative;width:${WIDTH}px;height:${HEIGHT}px;background:#00f`;
+    document.body.appendChild(root);
+    const [alpha, setAlpha] = createSignal(1);
+    let player: Player | undefined;
+    const errors: unknown[] = [];
+    let removeServices = () => {};
+    const stop = startApp(
+      webHost({ root, semantics: false, pointer: false }),
+      (() => {
+        removeServices = installServices({ videoPlayer: webVideo });
+        // No colour anywhere: where the scene draws nothing, the page under
+        // the canvas shows, so a video outside the parent would be seen.
+        return (
+          <view w={WIDTH} h={HEIGHT}>
+            <view {...BOX} clipping alpha={alpha()}>
+              {/* Scrolled up by half its height: the top half is cut off. */}
+              <Video
+                y={-BOX.height / 2}
+                width={BOX.width}
+                height={BOX.height}
+                src={CLIP}
+                autoplay
+                onPlayer={(created) => {
+                  player = created;
+                  void created.setMuted(true);
+                }}
+                onError={(error) => errors.push(error)}
+              />
+            </view>
+          </view>
+        );
+      }) as never,
+      {
+        renderer: {
+          appWidth: WIDTH,
+          appHeight: HEIGHT,
+          devicePhysicalPixelRatio: 1,
+        } as never,
+      },
+    );
+    try {
+      await until(() => player !== undefined || errors.length > 0, 'a player');
+      expect(errors).toEqual([]);
+      await until(() => player!.snapshot.state === 'playing', 'playing');
+      const start = player!.snapshot.position;
+      await until(() => player!.snapshot.position > start + 0.3, 'position');
+      for (let i = 0; i < 6; i++) await frame();
+      // In the parent: the clip's green.
+      const inside = await shown(root, 240, BOX.y + 30);
+      expect(inside[1], 'green in the parent').toBeGreaterThan(200);
+      expect(inside[2], 'no blue in the parent').toBeLessThan(60);
+      // Above the parent, where the node is but the parent cuts it off: the
+      // page's own blue.
+      const cut = await shown(root, 240, BOX.y - 20);
+      expect(cut[2], 'blue above the parent').toBeGreaterThan(200);
+      expect(cut[1], 'no green above the parent').toBeLessThan(60);
+
+      // The parent faded out: the surface is hidden, and still plays.
+      const layer = root.querySelector('video')!.parentElement!.parentElement!;
+      setAlpha(0);
+      await until(() => getComputedStyle(layer).display === 'none', 'hidden');
+      expect(player!.snapshot.state).toBe('playing');
+      setAlpha(1);
+      await until(() => getComputedStyle(layer).display === 'block', 'shown');
+    } finally {
+      if (typeof stop === 'function') stop();
+      removeServices();
+      root.remove();
+    }
+  });
 });
 
 // Timers and intervals pending in the page, for the suite's idle case.
