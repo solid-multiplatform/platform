@@ -1,305 +1,652 @@
 import * as v from 'vitest';
-import {
-  createRokuPlayer,
-  rokuMediaCapabilities,
-  rokuPlaybackCapabilities,
-  rokuStreamFormat,
-} from '../../video/roku.mjs';
+import { createRokuPlayer } from '../../video/roku.mjs';
+import { rokuVideoHost } from './roku-video-host.mjs';
 
-const root = () => ({ type: 'group', children: [], props: {} });
+// Lets the bridge, the host and the firmware run.
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function fakeHost(features) {
-  const listeners = new Set();
-  const sent = [];
-  let unsubscribed = false;
-  return {
-    sent,
-    mediaSession: undefined,
-    send(command) {
-      sent.push(JSON.parse(command));
-    },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        unsubscribed = true;
-        listeners.delete(listener);
-      };
-    },
-    emit(event) {
-      for (const listener of Array.from(listeners)) listener(event);
-    },
-    features: () => features,
-    get unsubscribed() {
-      return unsubscribed;
-    },
-  };
-}
+const failure = async (promise) => {
+  try {
+    await promise;
+  } catch (error) {
+    return error;
+  }
+  throw new Error('resolved');
+};
 
 v.afterEach(() => {
   delete globalThis.__smpRokuVideoHost;
 });
 
-v.describe('Roku video adapter', () => {
+v.describe('Roku video bridge', () => {
   v.it(
-    'creates its own Video layer under the scene tree, never above it',
+    'sends the commands of one turn as one array, in order, with counters that only grow',
     async () => {
-      const scene = root();
-      const ui = { type: 'group', children: [], props: {} };
-      scene.children.push(ui);
-      const player = createRokuPlayer(scene, { width: 1280, height: 720 });
-      v.expect(player.capabilities.canSelectAudioTrack).toBe(true);
-      v.expect(player.capabilities.canSelectTextTrack).toBe(true);
-      v.expect(player.capabilities.directNative).toBe('supported');
-
-      await player.open({
-        url: 'https://example.test/movie.m3u8',
-        kind: 'vod',
-        paused: true,
-      });
-      // The Video is the first child, before the renderer's UI tree.
-      v.expect(scene.children).toHaveLength(2);
-      const video = scene.children[0];
-      v.expect(video.type).toBe('video');
-      v.expect(scene.children[1]).toBe(ui);
-      v.expect(video.props.width).toBe(1280);
-      v.expect(video.props.height).toBe(720);
-      v.expect(video.props.enableUI).toBe(false);
-      v.expect(video.props.notificationInterval).toBe(1);
-      v.expect(video.props.control).toBe('pause');
-      v.expect(player.snapshot.state).toBe('paused');
-
-      player.dispose();
-      v.expect(scene.children).toEqual([ui]);
-    },
-  );
-
-  v.it(
-    'tracks state, position, duration, tracks, seeking and errors',
-    async () => {
-      const scene = root();
-      const player = createRokuPlayer(scene);
-      await player.open({
-        url: 'https://example.test/movie.m3u8',
-        kind: 'vod',
-      });
-      const video = scene.children[0];
-
-      video.props.onState('playing');
-      v.expect(player.snapshot.state).toBe('playing');
-      video.props.onPosition(3.5);
-      video.props.onDuration(42);
-      v.expect(player.snapshot.time).toMatchObject({
-        positionSeconds: 3.5,
-        durationSeconds: 42,
-      });
-
-      video.props.onAvailableAudioTracks([
-        { Track: 'a1', Description: 'English', Language: 'en' },
+      const host = rokuVideoHost();
+      const player = createRokuPlayer({ host });
+      await player.load({ src: 'https://example.test/a.mp4' });
+      const before = host.writes.length;
+      // One turn: an app selects audio and captions together.
+      void player.selectAudioTrack('a2');
+      void player.selectTextTrack('eia608/1');
+      await settle();
+      v.expect(host.writes.length).toBe(before + 1);
+      const write = host.writes[before];
+      v.expect(write.map((command) => command.op)).toEqual([
+        'audioTrack',
+        'textTrack',
       ]);
-      video.props.onAvailableSubtitleTracks([
-        { TrackName: 't1', Description: 'English CC', Language: 'en' },
-      ]);
-      v.expect(player.snapshot.tracks.audio[0]).toMatchObject({
-        id: 'a1',
-        label: 'English',
+      v.expect(write[1].seq).toBeGreaterThan(write[0].seq);
+      // Both reached the node.
+      v.expect(host.video.audioTrack).toBe('a2');
+      v.expect(host.video.subtitleTrack).toBe('eia608/1');
+      v.expect(player.snapshot).toMatchObject({
+        audioTrack: 'a2',
+        textTrack: 'eia608/1',
       });
-      v.expect(player.snapshot.tracks.text[0]).toMatchObject({
-        id: 't1',
-        label: 'English CC',
-      });
-      await player.selectAudioTrack('a1');
-      await player.selectTextTrack('t1');
-      v.expect(video.props.audioTrack).toBe('a1');
-      v.expect(video.props.subtitleTrack).toBe('t1');
-      await player.selectTextTrack(null);
-      v.expect(video.props.subtitleTrack).toBe('off');
-      await v
-        .expect(player.selectAudioTrack('missing'))
-        .rejects.toThrowError(/Track unavailable/);
 
-      await player.seek(30);
-      v.expect(video.props.seek).toBe(30);
-      await player.setPictureMode('fill');
-      v.expect(video.props.scaleMode).toBe('zoomToFill');
-      await player.fastForward(4);
-      v.expect(video.props.trickPlaySpeed).toBe(4);
-      await player.rewind(2);
-      v.expect(video.props.trickPlaySpeed).toBe(-2);
-
-      video.props.onState('finished');
-      v.expect(player.snapshot.state).toBe('ended');
-
-      video.props.onErrorCode(403);
-      video.props.onErrorMsg('Forbidden by the origin');
-      video.props.onState('error');
-      v.expect(player.snapshot.state).toBe('error');
-      v.expect(player.snapshot.error.code).toBe('authorization-failed');
-      v.expect(player.snapshot.error.cause).toMatchObject({
-        firmwareCode: 403,
-        firmwareMessage: 'Forbidden by the origin',
-      });
-      v.expect(player.snapshot.error.message).toContain('Roku error 403');
-
-      player.dispose();
-      v.expect(video.props.onState).toBeUndefined();
-      v.expect(video.props.onPosition).toBeUndefined();
+      // A channel change: one player goes, the next opens, in one turn.
+      const next = createRokuPlayer({ host });
+      void player.dispose();
+      void next.load({ src: 'https://example.test/b.mp4' });
+      await settle();
+      const change = host.writes.at(-1);
+      v.expect(change.map((command) => command.op)).toEqual(['stop', 'open']);
+      v.expect(change[1].seq).toBeGreaterThan(change[0].seq);
+      const seqs = host.commands().map((command) => command.seq);
+      v.expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+      v.expect(new Set(seqs).size).toBe(seqs.length);
+      await settle();
+      v.expect(next.snapshot.state).toBe('paused');
+      v.expect(host.source).toBe(change[1].seq);
+      await next.dispose();
     },
   );
 
   v.it(
-    'opens paused with a start position and never stacks over the UI',
+    'drops a command or an event that belongs to another source',
     async () => {
-      const scene = root();
-      const player = createRokuPlayer(scene, { x: 10, y: 20 });
-      await player.open({
-        url: 'https://example.test/movie.mp4',
-        kind: 'vod',
-        paused: true,
-        startAtSeconds: 12,
-        timelineOffsetSeconds: 0,
-      });
-      const video = scene.children[0];
-      v.expect(video.props.translation).toEqual([10, 20]);
-      v.expect(video.props.control).toBe('pause');
-      v.expect(video.props.seek).toBe(12);
-      v.expect(player.snapshot.state).toBe('paused');
-      player.dispose();
+      const host = rokuVideoHost();
+      const first = createRokuPlayer({ host });
+      const second = createRokuPlayer({ host });
+      await first.load({ src: 'https://example.test/a.mp4' });
+      await second.load({ src: 'https://example.test/b.mp4' });
+      // The first player's source is gone: its pause and stop do nothing.
+      await first.pause();
+      await first.stop();
+      await settle();
+      v.expect(host.video.content?.url).toBe('https://example.test/b.mp4');
+      v.expect(host.video.visible).toBe(true);
+      await second.play();
+      await settle();
+      v.expect(second.snapshot.state).toBe('playing');
+      v.expect(first.snapshot.state).toBe('idle');
+      await second.dispose();
+      await first.dispose();
     },
   );
 
-  v.it('passes headers, stream format and DRM to the host bridge', async () => {
-    const host = fakeHost({ hevc: true, widevine: true });
-    const player = createRokuPlayer(root(), {
-      host,
-      streamFormat: 'hls',
-      httpHeaders: { 'X-Tenant': 't1' },
-      drm: { keySystem: 'Widevine', licenseServerURL: 'https://lic.test/wv' },
-    });
-    const opened = player.open({
-      url: 'https://example.test/movie.m3u8',
-      kind: 'vod',
-      paused: true,
-      authorization: { headers: { Authorization: 'Bearer x' }, cookie: 'a=1' },
-    });
-    await Promise.resolve();
-    const open = host.sent[0];
-    v.expect(open.op).toBe('open');
-    v.expect(open.url).toBe('https://example.test/movie.m3u8');
-    v.expect(open.streamFormat).toBe('hls');
-    v.expect(open.httpHeaders).toMatchObject({
-      'X-Tenant': 't1',
-      Authorization: 'Bearer x',
-      Cookie: 'a=1',
-    });
-    v.expect(open.keySystem).toBe('Widevine');
-    v.expect(open.licenseServerURL).toBe('https://lic.test/wv');
-    host.emit({ type: 'state', state: 'paused', position: 0, duration: 90 });
-    host.emit({ type: 'ready' });
-    await opened;
-    v.expect(player.snapshot.state).toBe('paused');
-
-    host.emit({
-      type: 'tracks',
-      audio: [{ id: 'a1', label: 'English', available: true }],
-      text: [],
-      selectedAudioId: 'a1',
-      selectedTextId: null,
-    });
-    v.expect(player.snapshot.tracks.audio[0].id).toBe('a1');
-
-    host.emit({ type: 'state', state: 'playing', position: 4, duration: 90 });
-    v.expect(player.snapshot.state).toBe('playing');
-    v.expect(player.snapshot.time.positionSeconds).toBe(4);
-
-    await player.setRate(-4);
-    v.expect(host.sent.at(-1)).toMatchObject({ op: 'rate', value: -4 });
-
-    host.emit({ type: 'error', code: 404, message: 'Not Found' });
-    v.expect(player.snapshot.state).toBe('error');
-    v.expect(player.snapshot.error.code).toBe('expired-source');
-
-    player.dispose();
-    v.expect(host.unsubscribed).toBe(true);
-    v.expect(host.sent.at(-1).op).toBe('dispose');
-  });
-
-  v.it('drives mediaSession handlers and disposes them', async () => {
-    const host = fakeHost();
-    const handlers = new Map();
-    const states = [];
-    host.mediaSession = {
-      setMetadata() {},
-      setPlaybackState(state) {
-        states.push(state);
-      },
-      setPositionState() {},
-      setActionHandler(action, handler) {
-        if (handler) handlers.set(action, handler);
-        else handlers.delete(action);
-      },
-    };
-    const player = createRokuPlayer(root(), {
-      host,
-      metadata: { title: 'A film' },
-      onNext: (each) => each.seek(120),
-    });
-    const opened = player.open({
-      url: 'https://example.test/movie.m3u8',
-      kind: 'vod',
-      paused: true,
-    });
-    await Promise.resolve();
-    host.emit({ type: 'state', state: 'paused', position: 0, duration: 90 });
-    host.emit({ type: 'ready' });
-    await opened;
-
-    handlers.get('play')();
-    v.expect(host.sent.at(-1).op).toBe('play');
-    host.emit({ type: 'state', state: 'playing', position: 2, duration: 90 });
-    v.expect(states).toContain('playing');
-    handlers.get('pause')();
-    v.expect(host.sent.at(-1).op).toBe('pause');
-    handlers.get('seekto')({ seekTime: 42 });
-    v.expect(host.sent.at(-1)).toMatchObject({ op: 'seek', seconds: 42 });
-    handlers.get('seekforward')();
-    v.expect(host.sent.at(-1).op).toBe('seek');
-    handlers.get('stop')();
-    await Promise.resolve();
-    v.expect(host.sent.at(-1).op).toBe('dispose');
-
-    player.dispose();
-    v.expect(handlers.size).toBe(0);
-    v.expect(states.at(-1)).toBe('none');
-  });
-
-  v.it('schedules no timer and removes its node on teardown', async () => {
-    const scene = root();
-    const player = createRokuPlayer(scene);
-    await player.open({ url: 'https://example.test/a.mp4', kind: 'vod' });
-    v.expect(scene.children).toHaveLength(1);
-    player.dispose();
-    v.expect(scene.children).toHaveLength(0);
-    v.expect(player.snapshot.state).toBe('disposed');
-    v.expect(player.driver).toBeUndefined();
-  });
-
-  v.it('reports the documented and firmware capabilities honestly', () => {
-    const documented = rokuMediaCapabilities();
-    v.expect(documented.drm).toContain('com.widevine.alpha');
-    v.expect(documented.codecs).toContain('application/vnd.apple.mpegurl');
-    const queried = rokuMediaCapabilities({ widevine: false, hevc: false });
-    v.expect(queried.drm).not.toContain('com.widevine.alpha');
-    v.expect(queried.codecs.some((codec) => codec.includes('hvc1'))).toBe(
-      false,
+  v.it('five loads in one second end on the last source', async () => {
+    const host = rokuVideoHost();
+    const player = createRokuPlayer({ host });
+    const loads = [1, 2, 3, 4, 5].map((n) =>
+      player.load({ src: `https://example.test/${n}.mp4` }, { play: true }),
     );
-    v.expect(rokuMediaCapabilities({ hdr10: true }).hdr).toBe(true);
-    v.expect(rokuPlaybackCapabilities({ hevc: true })).toMatchObject({
-      h264: true,
-      hevc: true,
-      directHls: true,
-    });
-    v.expect(rokuStreamFormat('https://x/a.m3u8')).toBe('hls');
-    v.expect(rokuStreamFormat('https://x/a.mpd')).toBe('dash');
-    v.expect(rokuStreamFormat('https://x/a', 'mkv')).toBe('mkv');
+    const results = await Promise.allSettled(loads);
+    v.expect(results.map((result) => result.status)).toEqual([
+      'rejected',
+      'rejected',
+      'rejected',
+      'rejected',
+      'fulfilled',
+    ]);
+    v.expect(results[0].reason.code).toBe('aborted');
+    v.expect(host.video.content.url).toBe('https://example.test/5.mp4');
+    v.expect(player.snapshot.state).toBe('playing');
+    // Every open reached the host: none was lost.
+    v.expect(
+      host
+        .commands()
+        .filter((command) => command.op === 'open')
+        .map((command) => command.url),
+    ).toEqual([1, 2, 3, 4, 5].map((n) => `https://example.test/${n}.mp4`));
+    await player.dispose();
   });
+});
+
+v.describe('Roku sources', () => {
+  v.it(
+    'sends the format, headers, DRM and live of each source in its open',
+    async () => {
+      const host = rokuVideoHost();
+      const player = createRokuPlayer({ host });
+      const loading = player.load({
+        src: 'https://example.test/channel?id=7',
+        type: 'application/x-mpegURL',
+        headers: { 'X-A': '1' },
+        live: true,
+        startAt: 30,
+        drm: {
+          widevine: {
+            licenseUrl: 'https://licence.test/wv',
+            headers: { 'X-Token': 't' },
+          },
+        },
+      });
+      await settle();
+      v.expect(host.commands()[0]).toEqual({
+        op: 'open',
+        url: 'https://example.test/channel?id=7',
+        streamFormat: 'hls',
+        httpHeaders: ['X-A:1', 'X-Token:t'],
+        drmParams: {
+          keySystem: 'widevine',
+          licenseServerURL: 'https://licence.test/wv',
+        },
+        live: true,
+        // A live stream starts at its live edge.
+        startAt: 0,
+        paused: true,
+        mute: false,
+        seq: 1,
+      });
+      await loading;
+      v.expect(host.video.content).toMatchObject({
+        streamFormat: 'hls',
+        httpHeaders: ['X-A:1', 'X-Token:t'],
+        live: true,
+      });
+      v.expect(host.video.content.playStart).toBeUndefined();
+      // Live, with no window yet: it cannot seek, or go live.
+      v.expect(player.snapshot).toMatchObject({
+        live: true,
+        duration: null,
+        seekableRange: null,
+        liveEdge: null,
+      });
+      v.expect((await failure(player.seek(5))).code).toBe('unsupported');
+      v.expect((await failure(player.seekToLive())).code).toBe('unsupported');
+      await player.dispose();
+    },
+  );
+
+  v.it.each([
+    ['https://x.test/a.mp4', undefined, 'mp4'],
+    ['https://x.test/a.MOV?token=1', undefined, 'mp4'],
+    ['https://x.test/a.mkv', undefined, 'mkv'],
+    ['https://x.test/a.mp3', undefined, 'mp3'],
+    ['https://x.test/song', 'audio/mpeg', 'mp3'],
+    ['https://x.test/film', 'video/mp4; codecs="avc1.42E01E"', 'mp4'],
+    ['https://x.test/a.mpd', undefined, 'dash'],
+    ['https://x.test/a', 'application/dash+xml', 'dash'],
+    ['https://x.test/a.m3u8', undefined, 'hls'],
+  ])('plays %s (type %s) as %s', async (src, type, format) => {
+    const host = rokuVideoHost();
+    const player = createRokuPlayer({ host });
+    await player.load({ src, type });
+    v.expect(host.commands()[0].streamFormat).toBe(format);
+    await player.dispose();
+  });
+
+  v.it(
+    'rejects a file the firmware does not play, and releases the source before',
+    async () => {
+      const host = rokuVideoHost();
+      const player = createRokuPlayer({ host });
+      await player.load({ src: 'https://example.test/a.mp4' });
+      for (const source of [
+        { src: 'https://example.test/film.avi' },
+        { src: 'https://example.test/film' },
+        { src: 'https://example.test/film.mp4', type: 'video/webm' },
+      ]) {
+        const error = await failure(player.load(source));
+        v.expect(error.code).toBe('unsupported-format');
+        v.expect(player.snapshot.state).toBe('error');
+      }
+      await settle();
+      v.expect(
+        host.commands().filter((command) => command.op === 'open'),
+      ).toHaveLength(1);
+      v.expect(host.source).toBe(0);
+      v.expect(host.video.visible).toBe(false);
+      await player.dispose();
+    },
+  );
+
+  v.it(
+    'has no rate: no setRate of its own, no fast-forward or rewind',
+    async () => {
+      const host = rokuVideoHost();
+      const player = createRokuPlayer({ host });
+      v.expect(player.capabilities.rate).toBe(false);
+      v.expect(Object.keys(player).filter((name) => /forward|rewind/i.test(name))).toEqual([]);
+      await player.load({ src: 'https://example.test/a.mp4' });
+      const error = await failure(player.setRate(2));
+      v.expect(error.name).toBe('CapabilityError');
+      v.expect(error.capability).toBe('rate');
+      await player.dispose();
+    },
+  );
+
+  v.it('takes the key systems the device has, in contract names', () => {
+    const drm = (features) =>
+      createRokuPlayer({ host: rokuVideoHost({ features }) }).capabilities.drm;
+    // The answers are not in yet: the documented pair.
+    v.expect(drm(undefined)).toEqual(['widevine', 'playready']);
+    v.expect(drm({ widevine: false, playready: true })).toEqual(['playready']);
+    v.expect(drm({ hevc: true })).toEqual(['widevine', 'playready']);
+    v.expect(drm({ fairplay: true })).not.toContain('fairplay');
+  });
+
+  v.it('needs the Roku host', () => {
+    let error;
+    try {
+      createRokuPlayer();
+    } catch (caught) {
+      error = caught;
+    }
+    v.expect(error?.code).toBe('engine-unavailable');
+    globalThis.__smpRokuVideoHost = rokuVideoHost();
+    v.expect(createRokuPlayer().capabilities.engine).toBe('scenegraph');
+  });
+});
+
+v.describe('Roku opens and playback', () => {
+  v.it(
+    'a paused open is silent and hidden until it is ready, and never plays on the way',
+    async () => {
+      const host = rokuVideoHost();
+      const player = createRokuPlayer({ host });
+      await player.setMuted(true);
+      await player.setMuted(false);
+      const states = [];
+      player.subscribe((snapshot) => {
+        if (states.at(-1) !== snapshot.state) states.push(snapshot.state);
+      });
+      await player.load({ src: 'https://example.test/a.mp4', startAt: 4 });
+      const open = host.commands().find((command) => command.op === 'open');
+      v.expect(open).toMatchObject({ paused: true, mute: false });
+      // Muted and hidden from the open until ready, then as asked.
+      const sound = host.sets.filter(([field]) =>
+        ['mute', 'visible', 'control'].includes(field),
+      );
+      v.expect(sound).toEqual([
+        ['mute', true],
+        ['visible', false],
+        ['control', 'play'],
+        ['control', 'pause'],
+        ['mute', false],
+        ['visible', true],
+      ]);
+      v.expect(states).toEqual(['loading', 'paused']);
+      v.expect(player.snapshot.position).toBe(4);
+      // The host never told the app it played.
+      v.expect(
+        host.events.flat().some((event) => event.state === 'playing'),
+      ).toBe(false);
+      await player.dispose();
+    },
+  );
+
+  v.it("a muted player's open carries its mute", async () => {
+    const host = rokuVideoHost();
+    const player = createRokuPlayer({ host });
+    await player.setMuted(true);
+    await player.load({ src: 'https://example.test/a.mp4' });
+    v.expect(host.commands()[0].mute).toBe(true);
+    v.expect(host.video.mute).toBe(true);
+    v.expect(player.snapshot.muted).toBe(true);
+    await player.setMuted(false);
+    await settle();
+    v.expect(host.video.mute).toBe(false);
+    await player.dispose();
+  });
+
+  v.it(
+    'a load that plays is one open: no pause, no resume, no round trip',
+    async () => {
+      const host = rokuVideoHost();
+      const player = createRokuPlayer({ host });
+      const states = [];
+      player.subscribe((snapshot) => {
+        if (states.at(-1) !== snapshot.state) states.push(snapshot.state);
+      });
+      await player.load({ src: 'https://example.test/a.mp4' }, { play: true });
+      v.expect(host.commands().map((command) => command.op)).toEqual(['open']);
+      v.expect(host.commands()[0].paused).toBe(false);
+      v.expect(
+        host.sets
+          .filter(([field]) => field === 'control')
+          .map(([, value]) => value),
+      ).toEqual(['play']);
+      v.expect(states).toEqual(['loading', 'playing']);
+      await player.dispose();
+    },
+  );
+
+  v.it(
+    'play after the end starts again from the start, not a resume',
+    async () => {
+      const host = rokuVideoHost({ duration: 6 });
+      const player = createRokuPlayer({ host });
+      await player.load({ src: 'https://example.test/a.mp4', startAt: 2 });
+      await player.play();
+      for (let i = 0; i < 6 && player.snapshot.state !== 'ended'; i++)
+        await host.elapse(1);
+      v.expect(player.snapshot).toMatchObject({ state: 'ended', position: 6 });
+      const from = host.sets.length;
+      await player.play();
+      await settle();
+      const controls = host.sets
+        .slice(from)
+        .filter(([field]) => field === 'control')
+        .map(([, value]) => value);
+      v.expect(controls).toEqual(['play']);
+      // From 0, not from the source's start at 2.
+      v.expect(host.video.content.playStart).toBe(0);
+      v.expect(player.snapshot).toMatchObject({ state: 'playing', position: 0 });
+      await player.dispose();
+    },
+  );
+
+  v.it('a paused seek stays paused', async () => {
+    const host = rokuVideoHost();
+    const player = createRokuPlayer({ host });
+    await player.load({ src: 'https://example.test/a.mp4' });
+    await player.seek(5);
+    await settle();
+    v.expect(host.video.autoplayAfterSeek).toBe(false);
+    v.expect(player.snapshot).toMatchObject({ state: 'paused', position: 5 });
+    await player.play();
+    await player.seek(2);
+    await settle();
+    v.expect(host.video.autoplayAfterSeek).toBe(true);
+    v.expect(player.snapshot.state).toBe('playing');
+    await player.dispose();
+  });
+
+  v.it(
+    'reports buffering only while it wants to play, and sends no seek after an open',
+    async () => {
+      const listeners = new Set();
+      const sent = [];
+      const host = {
+        send: (json) => sent.push(...JSON.parse(json)),
+        subscribe(listener) {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      };
+      const emit = (...events) => {
+        for (const listener of listeners) listener(events);
+      };
+      const player = createRokuPlayer({ host });
+      const loading = player.load({
+        src: 'https://example.test/a.mp4',
+        startAt: 3,
+      });
+      await settle();
+      const source = sent[0].seq;
+      // Events of another source, and states before ready, are not this one's.
+      emit({ type: 'state', source: source + 1, state: 'playing' });
+      emit({ type: 'state', source, state: 'playing', position: 3 });
+      v.expect(player.snapshot.state).toBe('loading');
+      emit({
+        type: 'ready',
+        source,
+        state: 'paused',
+        position: 3,
+        duration: 20,
+      });
+      await loading;
+      emit({ type: 'state', source, state: 'buffering', position: 3 });
+      v.expect(player.snapshot.state).toBe('paused');
+      await player.play();
+      emit({ type: 'state', source, state: 'buffering', position: 3 });
+      v.expect(player.snapshot.state).toBe('buffering');
+      emit({ type: 'state', source, state: 'playing', position: 3 });
+      emit({ type: 'position', source, position: 3.5 });
+      v.expect(player.snapshot.position).toBe(3.5);
+      await settle();
+      v.expect(sent.map((command) => command.op)).toEqual(['open', 'play']);
+      await player.dispose();
+    },
+  );
+});
+
+v.describe('Roku captions', () => {
+  v.it(
+    'a track turns captions on as the device setting; none hides them, with no "off" track',
+    async () => {
+      const host = rokuVideoHost({ captionMode: 'Off' });
+      const player = createRokuPlayer({ host });
+      await player.load({ src: 'https://example.test/a.mp4' });
+      // The device setting is off: no captions by default.
+      v.expect(player.snapshot.textTrack).toBe(null);
+      v.expect(player.snapshot.textTracks).toEqual([
+        { id: 'eia608/1', label: 'English CC' },
+      ]);
+      await player.selectTextTrack('eia608/1');
+      await settle();
+      v.expect(host.commands().at(-1)).toMatchObject({
+        op: 'textTrack',
+        id: 'eia608/1',
+      });
+      v.expect(host.video).toMatchObject({
+        subtitleTrack: 'eia608/1',
+        globalCaptionMode: 'On',
+        suppressCaptions: false,
+      });
+      v.expect(player.snapshot.textTrack).toBe('eia608/1');
+
+      await player.selectTextTrack(null);
+      await settle();
+      v.expect(host.commands().at(-1)).toEqual({
+        op: 'textTrack',
+        source: 1,
+        id: null,
+        seq: host.commands().at(-1).seq,
+      });
+      v.expect(host.video.suppressCaptions).toBe(true);
+      v.expect(player.snapshot.textTrack).toBe(null);
+      v.expect(
+        host.sets.some(
+          ([field, value]) => field === 'subtitleTrack' && value === 'off',
+        ),
+      ).toBe(false);
+      // Not restored: the in-app choice is the device's setting now.
+      await player.dispose();
+      v.expect(host.video.globalCaptionMode).toBe('On');
+    },
+  );
+
+  v.it('with the device setting on, captions show by default', async () => {
+    const host = rokuVideoHost({ captionMode: 'On' });
+    const player = createRokuPlayer({ host });
+    await player.load({ src: 'https://example.test/a.mp4' });
+    v.expect(player.snapshot.textTrack).toBe('eia608/1');
+    v.expect(host.events.flat().find((event) => event.type === 'tracks'))
+      .toMatchObject({ captionmode: 'On' });
+    await player.dispose();
+  });
+});
+
+v.describe('Roku errors', () => {
+  // The errorInfo of a 404 on Roku OS 16.1 (docs/evidence), with the status.
+  const http = (status) => ({
+    code: -1,
+    message: 'HTTP error',
+    info: {
+      category: 'http',
+      clipid: 1,
+      errcode: 2,
+      drmerrcode: 0,
+      ignored: false,
+      source: 'buffer:reader',
+      dbgmsg: `reader pick stream error:HTTP error:Transfer error: HTTP response code said error response code:(${status}):${status}:extra:content_id:1:err_clip_idx:0:etype:buffer:program_id:`,
+    },
+  });
+  v.it.each([
+    [{ code: -1, message: 'HTTP error' }, 'network', undefined],
+    [
+      {
+        code: -1,
+        message: 'HTTP error',
+        info: {
+          category: 'http',
+          errcode: 1,
+          dbgmsg: 'HTTP error: could not connect to http://cdn.tv:443/a.m3u8',
+        },
+      },
+      'network',
+      undefined,
+    ],
+    [
+      {
+        code: -1,
+        message: 'HTTP error',
+        info: { category: 'http', errcode: 2, dbgmsg: 'HTTP status 403' },
+      },
+      'unauthorized',
+      403,
+    ],
+    [
+      {
+        code: -2,
+        message: 'timeout',
+        info: { category: 'http', errcode: 1, dbgmsg: 'connection timed out' },
+      },
+      'network',
+      undefined,
+    ],
+    [
+      {
+        code: -5,
+        message: 'Unsupported',
+        info: { category: 'mediaerror', errcode: 1 },
+      },
+      'unsupported-format',
+      undefined,
+    ],
+    [{ code: -6, message: 'DRM error' }, 'drm', undefined],
+    [
+      { code: -3, message: 'x', info: { category: 'drm', drmerrcode: 5 } },
+      'drm',
+      undefined,
+    ],
+    [http(401), 'unauthorized', 401],
+    [http(403), 'unauthorized', 403],
+    [http(404), 'not-found', 404],
+    [http(410), 'not-found', 410],
+    [http(503), 'network', 503],
+    [{ code: -3, message: 'ignored' }, 'load-failed', undefined],
+    [{ code: -4, message: 'empty list' }, 'load-failed', undefined],
+  ])('maps %j to %s', async (firmware, code, status) => {
+    const host = rokuVideoHost({
+      failures: { 'https://example.test/a.m3u8': firmware },
+    });
+    const player = createRokuPlayer({ host });
+    const error = await failure(
+      player.load({ src: 'https://example.test/a.m3u8' }),
+    );
+    v.expect(error.code).toBe(code);
+    v.expect(error.status).toBe(status);
+    v.expect(error.cause).toMatchObject({ errorCode: firmware.code });
+    v.expect(player.snapshot.error).toMatchObject({
+      code,
+      ...(status && { status }),
+    });
+    await player.dispose();
+  });
+
+  v.it(
+    'a failure while playing ends in error, and retry opens it again where it was',
+    async () => {
+      const listeners = new Set();
+      const sent = [];
+      const host = {
+        send: (json) => sent.push(...JSON.parse(json)),
+        subscribe(listener) {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      };
+      const emit = (...events) => {
+        for (const listener of listeners) listener(events);
+      };
+      const player = createRokuPlayer({ host });
+      const ready = async (play) => {
+        await settle();
+        const source = sent.at(-1).seq;
+        emit({ type: 'ready', source, state: play, position: 0, duration: 60 });
+        return source;
+      };
+      const loading = player.load(
+        { src: 'https://example.test/a.m3u8' },
+        { play: true },
+      );
+      const source = await ready('playing');
+      await loading;
+      emit({ type: 'position', source, position: 12 });
+      emit({
+        type: 'error',
+        source,
+        code: -2,
+        message: 'timeout',
+        info: { category: 'http' },
+      });
+      v.expect(player.snapshot).toMatchObject({
+        state: 'error',
+        position: 12,
+        error: { code: 'network' },
+      });
+      const retrying = player.retry();
+      await ready('paused');
+      await retrying;
+      v.expect(sent.at(-2)).toMatchObject({ op: 'open', startAt: 12 });
+      v.expect(sent.at(-1).op).toBe('play');
+      await player.dispose();
+    },
+  );
+});
+
+v.describe('Roku media session', () => {
+  v.it(
+    "drives the player from the remote's keys, and lets go on dispose",
+    async () => {
+      const handlers = new Map();
+      const states = [];
+      const session = {
+        setMetadata() {},
+        setPlaybackState: (state) => states.push(state),
+        setPositionState() {},
+        setActionHandler(action, handler) {
+          if (handler) handlers.set(action, handler);
+          else handlers.delete(action);
+        },
+      };
+      const host = rokuVideoHost({ mediaSession: session });
+      // Nothing is wired without the option.
+      await createRokuPlayer({ host }).dispose();
+      v.expect(handlers.size).toBe(0);
+      const player = createRokuPlayer({
+        host,
+        mediaSession: { title: 'A film' },
+      });
+      await player.load({ src: 'https://example.test/a.mp4' });
+      handlers.get('play')();
+      await settle();
+      v.expect(player.snapshot.state).toBe('playing');
+      v.expect(states.at(-1)).toBe('playing');
+      handlers.get('pause')();
+      await settle();
+      v.expect(player.snapshot.state).toBe('paused');
+      handlers.get('seekforward')();
+      await settle();
+      v.expect(player.snapshot.position).toBe(10);
+      await player.dispose();
+      v.expect(handlers.size).toBe(0);
+      v.expect(states.at(-1)).toBe('none');
+    },
+  );
 });

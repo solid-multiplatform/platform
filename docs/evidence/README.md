@@ -25,6 +25,7 @@ To add one, run the script, copy the versions and counts from its output into a 
 - [Roku render-thread motion on a TV](2026-11-18-roku-motion.md)
 - [Roku video adapter on a TV](2026-11-19-roku-video.md)
 - [Roku media capabilities and request abort on a TV](2026-12-24-roku-host-capabilities.md)
+- [Roku video player on a TV](2026-12-24-roku-video.md)
 - [Android services on a phone emulator](2026-11-18-android-services-phone.md)
 - [Android services on a TV emulator](2026-11-18-android-services-tv.md)
 - [Android haptics on a phone emulator](2026-12-02-android-haptics-phone.md)

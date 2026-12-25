@@ -54,7 +54,7 @@ node packages/platform/tests/roku-device/run-visual.mjs       # 26/26, and 26/26
 node packages/platform/tests/roku-device/run-text.mjs         # 23/23
 node packages/platform/tests/roku-device/run-host.mjs         # 48/48
 node packages/platform/tests/roku-device/run-motion.mjs       # 9/9 (motion-verify-result.txt)
-node packages/platform/tests/roku-device/run-video.mjs        # 16/16 (2026-11-19)
+LAB_AGENT=<name> node packages/platform/tests/roku-device/run-video.mjs   # through the lab, with a lease on roku
 ```
 
 - `node packages/platform/tests/cli/roku-device-check.mjs` reads a device's state over ECP when `ROKU_DEV_IP` is set. It is read-only: it does not install or replace the channel. Without the variable it reports that and exits cleanly.
@@ -65,7 +65,7 @@ Keep device addresses and credentials out of the repository.
 ## Not verified
 
 - Animation of `x`, `y` and `alpha` runs on the SceneGraph render thread through `Animation` + `FloatFieldInterpolator`. Colour, `scale`, delay, loop and unknown easing fall back to the JavaScript clock. Frame pacing during animation has not been measured.
-- The video adapter owns a `Video` node beneath the app surface. DRM was not exercised (no licence server), and per-player volume is not available on SceneGraph (mute only).
+- The video player drives the host's `Video` node beneath the app surface ([record](/evidence/2026-12-24-roku-video.md)). DRM was not exercised (no licence server), and per-player volume is not available on SceneGraph (mute only).
 - Clipping children to a rounded shape is not implemented.
 - The image-fallback tier has only been forced on an OpenGL TV, never on a device that needs it.
 - The host's key repeat and the dialog a numeric field opens have not run on a TV. `run-host.mjs` checks both (a 2 s hold, the PIN pad and the numeric keyboard); its last recorded run, on 2026-11-18, predates them. The dialog bridge has run only in a BrightScript simulator (`brs-node` 2.7.3), not on a TV.
