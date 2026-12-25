@@ -92,7 +92,7 @@ Haptics: `impact(style)`, `vibrate(milliseconds)`, `selectionFeedback()` (a tick
 
 Declared in `src/sdk/services.ts` (`@solid-multiplatform/platform/services`):
 
-- `settings`, `secureStorage`, `lifecycle`, `connectivity`, `links`, `notifications`, `push`, `jobs`, `request`
+- `settings`, `secureStorage`, `lifecycle`, `connectivity`, `links`, `notifications`, `push`, `jobs`, `request` (see [Network requests](#network-requests))
 
 Media and files:
 
@@ -121,6 +121,50 @@ App shell:
 - `keyEvents`: `src/sdk/shortcuts.ts` (`/shortcuts`)
 - `menus`: `src/sdk/menus.ts` (`/menus`)
 - `updateDelivery`, `updateSource`: `src/sdk/update.ts` (`/update`)
+
+## Network requests
+
+`request(input, init)` from `@solid-multiplatform/platform/network` sends an HTTP request through the host's `request` service and behaves the same on every target. The port's own `fetch` (`loadService('request')`) is the same function.
+
+```ts
+import { request } from '@solid-multiplatform/platform/network';
+
+export async function loadShows(signal: AbortSignal): Promise<unknown> {
+  const response = await request('https://api.example.com/shows', {
+    timeoutMs: 10_000,
+    signal,
+  });
+  if (!response.ok) throw new Error('HTTP ' + response.status);
+  return response.json();
+}
+```
+
+Every host makes the service with `boundedFetch(transport)` from the same module, which gives each request these rules:
+
+- **Deadline.** `timeoutMs` (default 30 000) bounds the whole request, body included. Past it the promise rejects with an error named `TimeoutError`. `Infinity` sets no deadline; a `timeoutMs` that is not a positive number rejects with a `TypeError`.
+- **Abort.** When `signal` aborts, the promise rejects at once with the signal's reason, an `AbortError` unless you passed another reason to `abort()`. A signal that is already aborted rejects before anything is sent. The host cancels the transfer where it can (web, desktop); elsewhere (Android, Roku) the transfer runs out and its result is dropped. A request settles once, and never after its abort or its deadline.
+- **Redirects.** `redirect: 'follow'` (the default) follows at most 20 redirects. `'error'` rejects a redirect with a `TypeError`. `'manual'` resolves with the redirect itself, its status and `Location` readable, on Android and desktop; a browser instead resolves with an `opaqueredirect` response (status 0, no headers). The Roku firmware has no redirect option, so there `'manual'` and `'error'` reject with a `TypeError` and redirects are the firmware's to follow.
+- **Errors.** Every HTTP status resolves (`ok` is false outside 200-299). A request that gets no response (no network, a refused connection, a bad certificate, a body the host cannot send) rejects with a `TypeError`.
+- **Headers.** Header names match in any case, in the headers you send and in `response.headers`.
+- **Whole responses.** The body is in memory when the promise resolves, so reading it cannot stall past the deadline. This service does not stream; use `download` for large files.
+- **Cache.** `cache` selects as in `fetch`: `'default'` uses the host's HTTP cache where it has one, `'no-store'` bypasses it, `'reload'` goes to the network and stores the answer, `'no-cache'` revalidates a stored answer, `'force-cache'` takes a stored answer however old.
+- **Nothing left behind.** Once the promise has settled, no timer of the request and no listener on your signal remains.
+
+What carries the request, and which HTTP cache backs `cache`, per host:
+
+| Host                | Transport                                                                                                                                | Cancels in flight | HTTP cache                                                                                                                                                                                                                                                                                                           |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web and browser TVs | The browser's `fetch`; the body is read before the response is given                                                                     | Yes               | The browser's                                                                                                                                                                                                                                                                                                        |
+| Android, Android TV | `HttpURLConnection` on NativeScript's worker pool (`org.nativescript.widgets.Async.Http`); redirects followed hop by hop by the provider | No                | `HttpResponseCache`, 64 MiB in the app's cache directory, installed by the first request. The renderer's image and data loads use the same cache, so a poster seen before comes from disk, also after a restart. The cache modes are sent as the `Cache-Control` and `Pragma` request headers `fetch` sends for them |
+| Roku                | The firmware's `fetch`                                                                                                                   | No                | None known: the cache modes select nothing                                                                                                                                                                                                                                                                           |
+| Desktop             | The runtime's HTTP client                                                                                                                | Yes               | None: every request goes to the network                                                                                                                                                                                                                                                                              |
+| iOS, tvOS           | No `request` service yet                                                                                                                 |                   |                                                                                                                                                                                                                                                                                                                      |
+
+Limits of each transport:
+
+- Android: a body is a string, `URLSearchParams`, an `ArrayBuffer` or a view of one; a `Request` that carries a body of its own is refused with a `TypeError` (pass the body in `init`). `PATCH` is refused by `HttpURLConnection`. Only `http:` and `https:` URLs. The response is NativeScript's `Response`; its `text()` and `json()` decode UTF-8 as `fetch` does (the provider replaces the runtime's, which reads one character per byte).
+- Roku: a body is a string. The response has `text()`, `json()` and `arrayBuffer()` (the UTF-8 bytes of the text, so a binary body does not survive), no `clone()`, `blob()` or `formData()`, and an empty `statusText`. After a redirect the firmware followed, `url` is the URL requested, `redirected` is false, and the headers include those of the redirect responses, `Location` among them (seen on a TV, [record](evidence/2026-12-24-roku-request.md)).
+- Desktop: only `http:` and `https:` URLs.
 
 ## Providers on the web
 
@@ -158,7 +202,7 @@ export async function installWorkerServices(): Promise<() => void> {
 Each other host's launcher installs its own providers when it starts; nothing in them runs until an app uses a service:
 
 - Android and Android TV: `androidServices({ form, app })` from `@solid-multiplatform/platform/services/android`, installed by `runAndroid` and `runAndroidTV`. The services without device evidence need `preview: true` (`ANDROID_PREVIEW_SERVICES`), and background jobs need the app's `jobs`, both passed in the launcher's `services` option. A service that needs a manifest permission or package query (notifications on Android 13 and later, haptics, geolocation, contacts, calendar, biometrics, share, openExternal, maps, filePicker, camera) is there only when the app lists it in `services` of `solid-platform.config.json`, which writes those declarations.
-- iOS and tvOS: `appleServices({ form })` (`hosts/nativescript/providers/apple/manifest.ts`), installed by `runIOS` and `runAppleTV`. `keyEvents` is there on tvOS only, where the Siri Remote feeds the host's key bridge. Biometrics and geolocation are there only when the app's Info.plist has their usage description (`NSFaceIDUsageDescription`, `NSLocationWhenInUseUsageDescription`), the sentence iOS shows when it asks; the build fails when `services` of `solid-platform.config.json` lists one of them without it, and writes the background modes the listed services need.
+- iOS and tvOS: `appleServices({ form })` (`hosts/nativescript/providers/apple/manifest.ts`), installed by `runIOS` and `runAppleTV`. `keyEvents` listens on the host's key bridge, which the Siri Remote feeds on tvOS and a hardware keyboard on iOS. Biometrics and geolocation are there only when the app's Info.plist has their usage description (`NSFaceIDUsageDescription`, `NSLocationWhenInUseUsageDescription`), the sentence iOS shows when it asks; the build fails when `services` of `solid-platform.config.json` lists one of them without it, and writes the background modes the listed services need.
 - Desktop: `desktopServices` (`packages/host-desktop/src/services/manifest.ts`), installed by the desktop host.
 - Roku: `rokuServices(namespace, keys)` from `@solid-multiplatform/platform/services/roku`, installed by the Roku host. `lifecycle` needs a channel that opts in to Instant Resume (`instantResume`).
 - `mobileServices(namespace, extensions)` from `@solid-multiplatform/platform/services/native` for Android and Apple targets.

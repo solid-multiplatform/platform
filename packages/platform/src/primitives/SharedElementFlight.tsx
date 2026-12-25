@@ -1,6 +1,7 @@
 import { onCleanup, onMount, type JSX } from 'solid-js';
 import type { ElementNode } from '../core/elementNode.js';
 import type { AnimationSettings } from '../core/intrinsicTypes.js';
+import { motion } from '../core/motion/tokens.js';
 
 export interface SharedElementBounds {
   x: number;
@@ -13,7 +14,13 @@ export interface SharedElementFlightProps {
   /** Both boxes in the coordinate space of the flight's parent. */
   from: SharedElementBounds;
   to: SharedElementBounds;
+  /**
+   * The flight's length in ms. Left out, the flight runs the platform's
+   * `emphasized` motion token (on Apple hosts a spring, whose `duration` this
+   * replaces).
+   */
   duration?: number;
+  /** An easing for an eased flight of `duration` ms. */
   easing?: AnimationSettings['easing'];
   zIndex?: number;
   /** A visual copy of the element, laid out in the source box. */
@@ -29,17 +36,34 @@ const valid = ({ x, y, width, height }: SharedElementBounds) =>
   width > 0 &&
   height > 0;
 
+/** The emphasized token, with the app's duration or easing on top. */
+function flightSettings(
+  duration: number | undefined,
+  easing: AnimationSettings['easing'] | undefined,
+): AnimationSettings {
+  const spec = motion().emphasized;
+  if (duration === undefined && easing === undefined) return spec;
+  if (spec.spring !== undefined) {
+    const spring = spec.spring as { duration?: number };
+    return easing === undefined
+      ? { spring: { ...spec.spring, duration } }
+      : { duration: duration ?? spring.duration, easing };
+  }
+  return {
+    duration: duration ?? spec.duration,
+    easing: easing ?? spec.easing,
+  };
+}
+
 /** One renderer animation for a copy travelling between two scene boxes. */
 export function SharedElementFlight(
   props: SharedElementFlightProps,
 ): JSX.Element {
-  const { from, to } = props;
-  const duration = props.duration ?? 420;
+  const { from, to, duration } = props;
   if (
     !valid(from) ||
     !valid(to) ||
-    !(duration > 0) ||
-    !Number.isFinite(duration)
+    (duration !== undefined && !(duration > 0 && Number.isFinite(duration)))
   ) {
     onMount(() => props.onDone?.());
     return;
@@ -55,7 +79,7 @@ export function SharedElementFlight(
           scaleX: to.width / from.width,
           scaleY: to.height / from.height,
         },
-        { duration, easing: props.easing ?? 'cubic-bezier(0.32, 0.72, 0, 1)' },
+        flightSettings(duration, props.easing),
       )
       .start();
 

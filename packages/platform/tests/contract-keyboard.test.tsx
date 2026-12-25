@@ -8,17 +8,14 @@ import {
   ThemeProvider,
   darkTheme,
   lightTheme,
-  revealAboveKeyboard,
   setCapabilities,
   setColorScheme,
   supports,
   useKeyboard,
   useTheme,
   createForm,
-  keyboardAwareBounds,
 } from '@solid-multiplatform/platform';
 import { updateViewport, viewport, zeroInsets } from '../src/sdk/viewport.js';
-import { createScrollEngine } from '../src/sdk/scroll.js';
 import { renderer, waitForUpdate } from './setup.js';
 
 const reset = () =>
@@ -96,7 +93,7 @@ v.describe('KeyboardAvoidingView', () => {
     dispose();
   });
 
-  v.it('moves itself up for position behaviour', async () => {
+  v.it('moves its content up for position behaviour, not itself', async () => {
     updateViewport({
       width: 800,
       height: 600,
@@ -113,44 +110,50 @@ v.describe('KeyboardAvoidingView', () => {
       />
     ));
     await waitForUpdate();
-    v.expect(node.y).toBe(-250);
-    v.expect(node.height).toBe(600);
+    // The whole view is covered by the keyboard's 250: its content moves by
+    // that, inside a frame that keeps its place and size.
+    v.expect([node.y, node.height]).toEqual([0, 600]);
+    v.expect((node.children[0] as lng.ElementNode).y).toBe(-250);
     dispose();
   });
 
-  v.it('honours keyboardVerticalOffset and can be disabled', async () => {
-    updateViewport({
-      width: 800,
-      height: 600,
-      scale: 1,
-      safeArea: zeroInsets,
-      keyboardInset: 250,
-      reducedMotion: false,
-    });
-    let node!: lng.ElementNode;
-    const dispose = renderer.render(() => (
-      <KeyboardAvoidingView
-        behavior="height"
-        keyboardVerticalOffset={50}
-        ref={(n) => (node = n as lng.ElementNode)}
-      />
-    ));
-    await waitForUpdate();
-    v.expect(node.height).toBe(400);
-    dispose();
+  v.it(
+    'adds keyboardVerticalOffset to the room it makes and can be disabled',
+    async () => {
+      updateViewport({
+        width: 800,
+        height: 600,
+        scale: 1,
+        safeArea: zeroInsets,
+        keyboardInset: 250,
+        reducedMotion: false,
+      });
+      let node!: lng.ElementNode;
+      const dispose = renderer.render(() => (
+        <KeyboardAvoidingView
+          behavior="height"
+          keyboardVerticalOffset={50}
+          ref={(n) => (node = n as lng.ElementNode)}
+        />
+      ));
+      await waitForUpdate();
+      // 250 covered, and 50 more between the content and the keyboard.
+      v.expect(node.height).toBe(300);
+      dispose();
 
-    let disabled!: lng.ElementNode;
-    const disposeDisabled = renderer.render(() => (
-      <KeyboardAvoidingView
-        behavior="height"
-        enabled={false}
-        ref={(n) => (disabled = n as lng.ElementNode)}
-      />
-    ));
-    await waitForUpdate();
-    v.expect(disabled.height).toBe(600);
-    disposeDisabled();
-  });
+      let disabled!: lng.ElementNode;
+      const disposeDisabled = renderer.render(() => (
+        <KeyboardAvoidingView
+          behavior="height"
+          enabled={false}
+          ref={(n) => (disabled = n as lng.ElementNode)}
+        />
+      ));
+      await waitForUpdate();
+      v.expect(disabled.height).toBe(600);
+      disposeDisabled();
+    },
+  );
 });
 
 v.describe('SafeArea', () => {
@@ -219,21 +222,21 @@ v.describe('SafeArea', () => {
 });
 
 v.describe('keyboard and theme helpers', () => {
-  v.it('reveals a field above the keyboard through a scroll engine', () => {
+  v.it('reports the keyboard, its height and its animation', () => {
     updateViewport({
       width: 800,
       height: 600,
       scale: 1,
       safeArea: zeroInsets,
-      keyboardInset: 200,
+      keyboard: { height: 200, animation: { duration: 250, easing: 'linear' } },
       reducedMotion: false,
     });
-    const scroll = createScrollEngine({ axis: 'y' });
-    scroll.layout(2000, 600);
-    v.expect(useKeyboard().height()).toBe(200);
-    revealAboveKeyboard(scroll, 700, 760, 600);
-    v.expect(scroll.offset()).toBe(360);
-    v.expect(scroll.settled()).toBe(true);
+    const keyboard = useKeyboard();
+    v.expect([keyboard.visible(), keyboard.height()]).toEqual([true, 200]);
+    v.expect(keyboard.animation()?.easing).toBe('linear');
+    reset();
+    v.expect([keyboard.visible(), keyboard.height()]).toEqual([false, 0]);
+    v.expect(keyboard.animation()).toBeUndefined();
   });
 
   v.it(
@@ -316,36 +319,4 @@ v.describe('forms', () => {
       v.expect(form.field('name').error()).toBeUndefined();
     },
   );
-});
-
-v.describe('keyboardAwareBounds', () => {
-  v.it('moves a field above the keyboard and leaves it alone otherwise', () => {
-    updateViewport({
-      width: 800,
-      height: 600,
-      scale: 1,
-      safeArea: zeroInsets,
-      keyboardInset: 200,
-      reducedMotion: false,
-    });
-    const low = keyboardAwareBounds(() => ({
-      x: 16,
-      y: 480,
-      width: 360,
-      height: 56,
-    }));
-    v.expect(low()).toEqual({ x: 16, y: 332, width: 360, height: 56 });
-    const high = keyboardAwareBounds(() => ({
-      x: 16,
-      y: 100,
-      width: 360,
-      height: 56,
-    }));
-    v.expect(high()).toEqual({ x: 16, y: 100, width: 360, height: 56 });
-    const ignored = keyboardAwareBounds(
-      () => ({ x: 16, y: 480, width: 360, height: 56 }),
-      { avoid: false },
-    );
-    v.expect(ignored()).toEqual({ x: 16, y: 480, width: 360, height: 56 });
-  });
 });

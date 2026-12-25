@@ -24,8 +24,10 @@
 //! - `resize` (size or scale changed: read `window.size()`), `expose` (the
 //!   contents were lost), `focus`, `blur`, `windowstate` (minimised, restored,
 //!   maximised, fullscreen entered or left, occluded, shown or hidden: read
-//!   `window.state()` and `window.chrome().state()`), `close` (the user or
-//!   the system asked the app to end), `theme`, `locale`.
+//!   `window.state()` and `window.chrome().state()`), `close` (the user, or
+//!   the app's own title bar, asked to close the window: the app may keep it
+//!   open), `quit` (the system ends the app: a signal, the session ending,
+//!   the macOS app menu's Quit; nothing can refuse it), `theme`, `locale`.
 //! - `dropfile` (`path`), `droptext` (`text`), each with `x` and `y`.
 //!
 //! Runs of mouse moves and of wheel steps are merged, as are repeated resize
@@ -63,7 +65,7 @@ names! {
     pointercancel = c"pointercancel", pointerleave = c"pointerleave", wheel = c"wheel",
     mouse = c"mouse", touch = c"touch", pen = c"pen",
     resize = c"resize", expose = c"expose", focus = c"focus", blur = c"blur",
-    windowstate = c"windowstate", close = c"close", theme = c"theme", locale = c"locale",
+    windowstate = c"windowstate", close = c"close", quit = c"quit", theme = c"theme", locale = c"locale",
     dropfile = c"dropfile", droptext = c"droptext",
 }
 
@@ -279,7 +281,8 @@ impl Input {
             | SDL_EVENT_WINDOW_OCCLUDED
             | SDL_EVENT_WINDOW_SHOWN
             | SDL_EVENT_WINDOW_HIDDEN => self.once(N::windowstate),
-            SDL_EVENT_QUIT | SDL_EVENT_WINDOW_CLOSE_REQUESTED => self.once(N::close),
+            SDL_EVENT_WINDOW_CLOSE_REQUESTED => self.once(N::close),
+            SDL_EVENT_QUIT => self.once(N::quit),
             SDL_EVENT_SYSTEM_THEME_CHANGED => self.once(N::theme),
             SDL_EVENT_LOCALE_CHANGED => self.once(N::locale),
             SDL_EVENT_DROP_FILE | SDL_EVENT_DROP_TEXT => {
@@ -385,7 +388,7 @@ pub unsafe fn deliver(env: napi_env) -> Delivered {
         return Delivered::Done;
     }
     let Some(listener) = listener else {
-        let closing = queue.iter().any(|event| matches!(event, Event::Plain(N::close)));
+        let closing = queue.iter().any(|event| matches!(event, Event::Plain(N::close | N::quit)));
         INPUT.with(|input| restore(&mut input.borrow_mut(), queue));
         return if closing { Delivered::CloseUnheard } else { Delivered::Done };
     };

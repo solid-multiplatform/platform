@@ -12,6 +12,7 @@ import { setFocusPath } from '../src/core/focusManager.ts';
 import { resetOverflowAudit } from '../src/core/overflowAudit.ts';
 import { webServices } from '../src/hosts/web-services/index.ts';
 import { setCapabilities } from '../src/sdk/capabilities.ts';
+import { resetMotion } from '../src/core/motion/tokens.ts';
 import { installServices, resetServices } from '../src/sdk/registry.ts';
 import {
   setChromeInset,
@@ -36,6 +37,9 @@ v.afterAll(() => {
   v.vi.useRealTimers();
   v.vi.restoreAllMocks();
   setCapabilities('web');
+  // A file that chose a motion family or overrode tokens puts them back.
+  resetMotion();
+  Config.animationsEnabled = true;
   // Drops the layers a file installed and the ports it resolved: a provider
   // resolved against one file's `navigator` must not answer the next file.
   resetServices();

@@ -1,7 +1,5 @@
 {
   "version": 1,
   "kind": "native-motion",
-  "entries": [
-    {"key":"row.focus-scroll.back@roku:js-clock:packages/renderer/roku/frame-clock.ts","owner":"roku","finding":"motion-core-03"}
-  ]
+  "entries": []
 }

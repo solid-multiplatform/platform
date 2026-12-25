@@ -4,7 +4,8 @@
 //
 //   node cli/index.mjs doctor
 //   node cli/index.mjs build <entry> --out <dir> [--bytecode] [--minify] [--assets <path>]...
-//   node cli/index.mjs run <entry | script.js | script.hbc> [--headless] [-- <argument>...]
+//   node cli/index.mjs run <entry | script.js | script.hbc> [--headless] [--title-bar=<mode>]
+//                      [--window-size=WxH] [--min-window-size=WxH] [-- <argument>...]
 //   node cli/index.mjs package <entry> --app-id <id> --name <name> --version <v> --out <dir> ...
 //
 // Node is the build tool only. What runs the app is the runtime's executable
@@ -31,6 +32,7 @@ import {
   runtimeDiagnostics,
   sourceBuild,
 } from './runtime.mjs';
+import { checkWindow, windowFlags, windowFromFlags } from './window.mjs';
 
 export { packageDesktop } from './package.mjs';
 export {
@@ -192,6 +194,9 @@ export async function buildDesktop(options) {
  * @property {boolean} [headless] No window and no GL.
  * @property {'native' | 'custom' | 'hidden'} [titleBar] The window's chrome,
  *   fixed when the runtime creates the window. The default is native.
+ * @property {import('./window.mjs').DesktopWindow} [window] The window's
+ *   size as it opens (1280 x 720 by default) and its minimum (none by
+ *   default), in layout units.
  * @property {NodeJS.ProcessEnv} [env]
  * @property {import('node:child_process').StdioOptions} [stdio] Default
  *   `inherit`.
@@ -216,6 +221,7 @@ export async function runDesktop(options) {
   if ((entry === undefined) === (options.script === undefined)) {
     throw new Error('runDesktop: give either "entry" or "script"');
   }
+  checkWindow(options.window, 'runDesktop');
   const runtime = options.runtime ?? findRuntime();
   let script = options.script;
   let temporary;
@@ -236,6 +242,7 @@ export async function runDesktop(options) {
       ...(options.titleBar === undefined
         ? []
         : [`--title-bar=${options.titleBar}`]),
+      ...windowFlags(options.window),
       '--script',
       script,
       '--',
@@ -297,7 +304,8 @@ if (invokedDirectly()) {
     console.error(
       'usage: index.mjs doctor\n' +
         '       index.mjs build <entry> --out <dir> [--bytecode] [--minify] [--assets <path>]...\n' +
-        '       index.mjs run <entry | script.js | script.hbc> [--headless] [--assets <path>]... [-- <argument>...]\n' +
+        '       index.mjs run <entry | script.js | script.hbc> [--headless] [--assets <path>]...\n' +
+        '                     [--title-bar=<mode>] [--window-size=WxH] [--min-window-size=WxH] [-- <argument>...]\n' +
         '       index.mjs package <entry> ... (see package.mjs)',
     );
     process.exit(2);
@@ -331,6 +339,10 @@ if (invokedDirectly()) {
         assets: values('--assets'),
         args: appArgs,
         titleBar: prefixed('--title-bar'),
+        window: windowFromFlags(
+          prefixed('--window-size'),
+          prefixed('--min-window-size'),
+        ),
       };
       if (args.length !== 1) usage();
       const built = /\.(hbc|[cm]?js)$/.test(args[0]);

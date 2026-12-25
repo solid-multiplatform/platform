@@ -49,7 +49,7 @@ These still carry the old project's name on `main`. Use them as they are. They w
 ## Removed or changed
 
 - `render` is not exported from the package root. Call `createRenderer()` and use the `render` it returns, or use `startApp` from `@solid-multiplatform/platform/host`. See [Starting an app](/essentials/render.md).
-- The renderer settings `renderEngine` and `fontEngines` are ignored, with a console warning. The WebGL backend has one engine and SDF text. The Canvas 2D backend is a separate entry (`useCanvas()` from `@solid-multiplatform/platform/browser-tv/canvas`).
+- The renderer settings `renderEngine` and `fontEngines` are ignored, with a console warning. The WebGL backend has one engine and SDF text. The Canvas 2D backend is a separate host (`canvasHost` from `@solid-multiplatform/platform/browser-tv/canvas`), which `build <target> --backend canvas` starts a browser TV on.
 - `renderer.stage.shManager.registerShaderType(...)` still works through an alias that warns. Call `renderer.registerShaderType(...)`.
 - There is one flex engine. The `VITE_USE_NEW_FLEX` switch is gone.
 - `HashRouter`, `KeepAlive` and `KeepAliveRoute` are exported from `@solid-multiplatform/platform/primitives/router`, not from the package root.
@@ -57,6 +57,7 @@ These still carry the old project's name on `main`. Use them as they are. They w
 - `LazyUp` was removed. Use `LazyRow` and `LazyColumn`.
 - The Node.js desktop host (`packages/platform/hosts/desktop`) is gone. An app's desktop build now runs in the Rust runtime that embeds Hermes, and no Node process starts the app. Install the host package into the app with `solid-platform add desktop`, then `corepack pnpm install`; the CLI builds bytecode through it. See [Desktop](/targets/desktop.md).
 - The exports `@solid-multiplatform/platform/services/desktop` and `@solid-multiplatform/platform/editor/desktop` were removed with that host. They were host internals; apps use the SDK (`menus`, `update`, text fields through `TextField`) which the desktop host now provides.
+- `createNetwork(fetch)` from `@solid-multiplatform/platform/network` is removed. Call `request(input, init)` from the same module, which sends through the host's `request` service with the same `timeoutMs` and `signal` on every target, or wrap a `fetch` of your own with `boundedFetch(fetch)`. A request past its deadline now rejects with an error named `TimeoutError`, not one whose message is `Request deadline exceeded`. The `request` service's `fetch` is no longer typed `typeof fetch`: it takes `RequestOptions` (`RequestInit` with `timeoutMs`). See [Network requests](/services.md#network-requests).
 - Picture-in-picture moved from `FullscreenPort.pictureInPicture` and `enterPictureInPicture` to the video player. Call `player.enterPip()` when `player.capabilities.pip` is true. On Android, set `video.pictureInPicture: true` in the app config so the CLI declares support in the manifest. See [Video](/video.md#picture-in-picture).
 - `PlatformCapabilities` (`useCapabilities()` and a host's `capabilities`) no longer has `insets` or `haptics`. They were fixed per target and disagreed with the hosts. `insets` was `true` on Android TV and tvOS, whose hosts report no insets. `haptics` said nothing about whether a haptics service was installed, and nothing read either flag. Use `serviceAvailable('haptics') === 'available'` (`@solid-multiplatform/platform/services`) instead of `haptics`. Read `viewport().insets` (`@solid-multiplatform/platform/viewport`) instead of `insets`; the insets are zero where the host reports none. A host that set either flag in its `capabilities` should remove it.
 - `scrollAxis`, `dragToScroll` and `wheelToScroll` were removed from `@solid-multiplatform/platform/scroll`. `scrollAxis` animated by writing a signal every frame and jumped on hosts without frames. Use `createScrollEngine` (with a `driver` to animate a node), or a `Row`/`Column` with `scroll="touch"`. `revealAboveKeyboard` takes anything with `reveal(start, end, visible, duration?)`, such as an engine.
@@ -176,6 +177,37 @@ The WebGL backend already behaved as below. The others changed to match it, and 
 - **Roku: `stopMethod: 'reverse'`** plays to the target, then back to the start, and stops. It used to do nothing until `stop()` was called, which then animated back. Call `animate()` towards the starting value where you relied on that.
 - **Roku: `ease`, `ease-in`, `ease-out` and `ease-in-out` are the CSS curves.** They were quadratic curves; `ease` was the same curve as `ease-in-out`, and is now the CSS one, which starts fast. For the old `ease`, use `ease-in-out`. The names `easeIn`, `quadOut`, `cubicInOut` and the like are unchanged.
 
+## Motion: one vocabulary and one gate
+
+Every timing the framework uses comes from the motion tokens of the platform
+family (`motion()` from `@solid-multiplatform/platform/motion`), and one
+policy decides what the user's reduced-motion preference and the app's switch
+do. See [Transitions](/essentials/transitions.md#motion-tokens).
+
+- `Config.animationSettings` is gone. `transition: true` and `animate()`
+  without settings use `motion().standard`. To change it for the app, call
+  `setMotion({ standard: { duration: 250, easing: 'ease-in-out' } })` before
+  render; an element's own `animationSettings` still win.
+- `transition()` from `@solid-multiplatform/platform/motion` is gone. Use
+  `node.animate(props, motion().standard).start()`; a new run on a prop takes
+  it over at the speed it has, so nothing needs stopping first.
+- The theme's `motion: { fast, normal, slow }` field is gone (nothing read
+  it), and so is `motion` in `defineTheme` overrides. Use `motion()` tokens.
+- `Config.animationsEnabled` is the app's switch only: it no longer reads
+  `false` under reduced motion, and `false` now also lands `animate()`
+  (except `role: 'gesture'` runs). Read `viewport().reducedMotion` for the
+  preference.
+- Under reduced motion, alpha and colour fade instead of landing, and focus
+  scrolling keeps animating (see
+  [Reduced motion](/essentials/transitions.md#reduced-motion)). Give a fling
+  or a settle `role: 'gesture'` so it keeps running.
+- Row and Column scroll on `motion().scroll` in both directions; the four
+  direction curves are gone. `defaultTransitionBack`, `defaultTransitionForward`,
+  `defaultTransitionUp` and `defaultTransitionDown` are that token.
+- `withoutTransitions(fn)` also lands `animate()` calls made inside it.
+- `Marquee` scrolls three cycles per focus, holding 1500 ms at the start of
+  each, then shows the text ellipsized; it no longer loops while focused.
+
 ## `useTransition` attaches to an element
 
 Keep rendering the subtree with `mounted()`. Replace the `alpha()`, `y()` and
@@ -221,6 +253,14 @@ Also changed:
 - **`Screen` takes `safeAreaEdges`.** The default is all four edges. An edge left out is not applied by the screen; its children read it from `useInsets()` (a tab bar that draws under the home indicator and pads only its labels).
 - **Web: the keyboard is reported when the page is zoomed.** It was 0 whenever `visualViewport.scale` was not 1. Where the browser has the VirtualKeyboard API (Chromium), the page sets `navigator.virtualKeyboard.overlaysContent`, so the browser no longer resizes or pans the page for the keyboard: the keyboard is read from `geometrychange`, with Android's keyboard timing.
 - **Hosts publish `keyboard` and `insets`.** `ViewportInput.keyboardInset`, `ime`, `systemBars` and `displayCutout` are deprecated and still read: `keyboard: { height, animation }` replaces the first two, `insets: { statusBars, navigationBars, displayCutout, … }` the others.
+
+## Keyboard: the screen moves with it, a tap outside dismisses it
+
+- **`Screen` no longer shrinks for the keyboard; it shows the focused element.** Its column keeps the size the safe area gives it. When the keyboard comes up, the screen moves up just enough to keep the focused element 16 units above the keyboard (and below the safe area's top), in one animation with the keyboard's own duration and curve, and moves back as it hides: Android's `adjustPan`. A `Spacer` no longer collapses while the keyboard is up. `avoidKeyboard={false}` turns it off. Content in a scroll view is not scrolled to the field yet; the screen moves for it as for any other.
+- **A tap on a `Screen`'s empty space dismisses the keyboard** on hosts with touch, as React Native's `ScrollView` does by default. Empty space includes the screen's margins and safe area. A tap on a control still reaches the control. `dismissKeyboardOnTap={false}` turns it off. While the keyboard is up, the screen's root view has an `onMouseClick`; an `onMouseClick` you give the `Screen` still runs, and dismisses too.
+- **`dismissKeyboard()`** (new) hides the keyboard and ends editing in the focused field, from anywhere. Hosts provide it as the `softKeyboard` service (Android, iOS, the browser); elsewhere it does nothing.
+- **`KeyboardAvoidingView` makes room for the part of it the keyboard covers**, not the keyboard's whole height, and keeps its `y`. A view that ends above the keyboard does not change. `position` moves the children (in an inner box) with the keyboard; `padding` keeps the frame and ends the children's box at the keyboard (it was the same as `height`); `height` shrinks the frame. `keyboardVerticalOffset` now adds space between the content and the keyboard, as in React Native; it used to take space away. Inside a `Screen` (which avoids the keyboard already) it does nothing: put it in a `Screen` with `avoidKeyboard={false}`, or outside one.
+- **Removed: `revealAboveKeyboard`, `keyboardAwareBounds` and `useKeyboard().availableHeight` / `.insets`.** Nothing used them. `useKeyboard()` returns `visible`, `height` and `animation`; its type is now `SoftKeyboard`. For a field in a fixed layout, a `Screen` keeps it above the keyboard; for your own surface, read `keyboard()` and `keyboardAnimation()`.
 
 ## Theme: sizes per UI family, read live
 

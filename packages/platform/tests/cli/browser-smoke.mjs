@@ -52,8 +52,65 @@ try {
   await page.goto('http://127.0.0.1:' + server.address().port);
   await page.waitForSelector('canvas');
   // The starter's layout: a title, a counter button, then one button per
-  // plugin. The plugin's button is the second, at this point of the scene.
-  const pluginButton = { x: 80, y: 200 };
+  // plugin, down the left edge. The plugin's button is the lowest band of
+  // drawn pixels in a screenshot's column 40 scene units in: found, not
+  // assumed, so the check follows the theme's sizes. Its centre is returned
+  // in scene units: page pixels on the web, stage units on a TV, whose
+  // canvas is the 1920x1080 stage. The scene is ready once three bands
+  // (title, counter, plugin) hold still between two screenshots.
+  // legacy-tv-smoke.mjs finds it the same way in Chromium 38.
+  const tv = process.argv.includes('--tv');
+  const findPluginButton = async () => {
+    let previous;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const png = (await page.screenshot()).toString('base64');
+      const found = await page.evaluate(
+        async ({ png, tv }) => {
+          const rect = document
+            .querySelector('canvas')
+            .getBoundingClientRect();
+          // Scene units per page pixel.
+          const unit = tv ? 1920 / rect.width : 1;
+          const image = new Image();
+          image.src = 'data:image/png;base64,' + png;
+          await image.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = image.width;
+          canvas.height = image.height;
+          const context = canvas.getContext('2d');
+          context.drawImage(image, 0, 0);
+          // Screenshot pixels per page pixel.
+          const ratio = image.width / innerWidth;
+          const x = Math.round((rect.left + 40 / unit) * ratio);
+          const top = Math.ceil(rect.top * ratio);
+          const height = Math.floor(rect.height * ratio);
+          // The scene's background is its top row's colour.
+          const column = context.getImageData(x, top, 1, height).data;
+          const differs = (y) =>
+            [0, 1, 2].some(
+              (c) => Math.abs(column[y * 4 + c] - column[c]) > 12,
+            );
+          const bands = [];
+          for (let y = 0, start = -1; y <= height; y++)
+            if (y < height && differs(y)) start = start < 0 ? y : start;
+            else if (start >= 0) [bands[bands.length], start] = [[start, y], -1];
+          const last = bands.at(-1);
+          return {
+            bands: bands.length,
+            x: (x / ratio - rect.left) * unit,
+            y: last && ((top + (last[0] + last[1]) / 2) / ratio - rect.top) * unit,
+          };
+        },
+        { png, tv },
+      );
+      if (found.bands >= 3 && found.y === previous?.y)
+        return { x: found.x, y: found.y };
+      previous = found;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.fail('the starter drew no buttons: ' + JSON.stringify(previous));
+  };
+  let pluginButton;
   if (!process.argv.includes('--tv')) {
     // The web host mirrors the scene for screen readers: each Button is a
     // button named by its label, with no accessibility code in the app.
@@ -88,6 +145,7 @@ try {
     // A pointer-only host (PS4) selects the focused node when a click lands on
     // empty space instead of dropping it.
     const emptySelects = process.argv.includes('--empty-selects');
+    pluginButton = await findPluginButton();
     const cdp = await page.context().newCDPSession(page);
     for (const [width, height, dpr] of [
       [1920, 1080, 1],
@@ -151,6 +209,7 @@ try {
   }
   if (!process.argv.includes('--tv')) {
     // A real pointer click on the button, which the app did not register.
+    pluginButton = await findPluginButton();
     await page.mouse.click(pluginButton.x, pluginButton.y);
     await page.waitForFunction(
       () => document.documentElement.dataset.pluginResult === 'greeting',

@@ -162,12 +162,13 @@ phone.
   line and reports `accelerated: false` for SwiftShader, llvmpipe and softpipe;
   `perf` repeats it and adds a note. On SwiftShader the TV's p50 was 77 ms and a
   cold launch 8.3 s.
-- **Phone scenes are a TextureView, TV scenes a SurfaceView.** On the phone
-  HWUI composes the scene into the app's window, so the counted layer is
-  `<package>/<activity>` and Perfetto's frame timeline has rows for it. On the
-  TV the scene has its own `SurfaceView[...](BLAST)` layer and no frame-timeline
-  rows. `perf` counts the rising edges of SurfaceFlinger's `BufferTX - <layer>`
-  counter on the app's busiest layer, which works for both.
+- **Scenes are a SurfaceView on both forms** (an app built with
+  `surface: 'texture-view'` is not). A SurfaceView scene has its own
+  `SurfaceView[...](BLAST)` layer and no frame-timeline rows; a TextureView
+  scene is composed by HWUI into the app's window, so the counted layer is
+  `<package>/<activity>` and Perfetto's frame timeline has rows for it. `perf`
+  counts the rising edges of SurfaceFlinger's `BufferTX - <layer>` counter on
+  the app's busiest layer, which works for both.
 - **Frame statistics.** Intervals under 100 ms are inside a motion; longer ones
   are rests between inputs and are not frame times. A motion interval that
   spans n refreshes lost n - 1 frames (`missedFrames`). `fps` is frames over the

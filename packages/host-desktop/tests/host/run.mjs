@@ -428,7 +428,9 @@ try {
   );
 
   // A display at twice the scale, as the window opens; then a signal ends
-  // the app as closing the window does.
+  // the app as closing the window does. 1280 x 720 layout units do not fit
+  // the 1280 x 720 pixel screen at that scale, so the window opens fitted
+  // to it, at 640 x 360 (tests/window has the sizes that fit).
   const small = await runtime([scripts.small], {
     extra: { SDL_VIDEO_X11_SCALING_FACTOR: '2' },
     onLine(line, child) {

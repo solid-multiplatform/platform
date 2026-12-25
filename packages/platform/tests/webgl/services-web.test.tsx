@@ -243,23 +243,47 @@ const probes: { [K in ServiceName]?: Probe<K> } = {
     async run(port) {
       const found = new URL('/__probe/found', location.origin).href;
       const missing = new URL('/__probe/missing', location.origin).href;
+      const slow = new URL('/__probe/slow', location.origin).href;
       await commands.route(found, {
         status: 201,
         headers: { 'content-type': 'text/plain', 'x-probe': 'answered' },
         body: 'the body',
       });
       await commands.route(missing, { status: 404, headers: {}, body: '' });
+      await commands.route(slow, {
+        status: 200,
+        headers: {},
+        body: 'late',
+        delayMs: 3000,
+      });
       try {
         const response = await port.fetch(found);
         expect(response.status).toBe(201);
-        expect(response.headers.get('x-probe')).toBe('answered');
+        expect(response.headers.get('X-Probe')).toBe('answered');
         expect(await response.text()).toBe('the body');
         // An HTTP error is a response, not a rejection.
         const absent = await port.fetch(missing);
         expect([absent.status, absent.ok]).toEqual([404, false]);
+        // The deadline: the server answers after 3 s.
+        let started = performance.now();
+        await expect(
+          port.fetch(slow, { timeoutMs: 300 }),
+        ).rejects.toMatchObject({ name: 'TimeoutError' });
+        const waited = performance.now() - started;
+        expect(waited).toBeGreaterThanOrEqual(290);
+        expect(waited).toBeLessThan(1500);
+        // An abort rejects at once.
+        const caller = new AbortController();
+        const aborted = port.fetch(slow, { signal: caller.signal });
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        started = performance.now();
+        caller.abort();
+        await expect(aborted).rejects.toMatchObject({ name: 'AbortError' });
+        expect(performance.now() - started).toBeLessThan(100);
       } finally {
         await commands.unroute(found);
         await commands.unroute(missing);
+        await commands.unroute(slow);
       }
     },
   },
