@@ -41,6 +41,10 @@ import {
   enterFullscreen,
   exitFullscreen,
 } from '@solid-multiplatform/platform/media';
+import {
+  locale as sceneLocale,
+  useTextScale,
+} from '@solid-multiplatform/platform/i18n';
 import { request } from '@solid-multiplatform/platform/network';
 import { createPermissions } from '@solid-multiplatform/platform/permissions';
 import { SafeArea } from '@solid-multiplatform/platform/primitives';
@@ -272,6 +276,9 @@ export function mount(
         locale: config.getLocales().get(0).toLanguageTag(),
         fontScale: config.fontScale,
         density: config.densityDpi,
+        // What the scene has of them: the host updates both in place.
+        textScale: useTextScale(),
+        sceneLocale: sceneLocale(),
       };
     },
     // The software keyboard, raised by a native text field of the probe's
@@ -839,7 +846,12 @@ export function mount(
       color={0x101820ff}
     >
       <SafeArea mode="margin" style={{ color: 0x1f6f5cff }} />
-      <text x={48} y={viewport().insets.safeArea.top + 48} color={0xffffffff}>
+      <text
+        x={48}
+        y={viewport().insets.safeArea.top + 48}
+        fontSize={Math.round(32 * useTextScale())}
+        color={0xffffffff}
+      >
         Android service probe
       </text>
     </view>

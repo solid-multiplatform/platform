@@ -10,7 +10,7 @@
       android:usesCleartextTraffic="false" android:networkSecurityConfig="@xml/native_network_security" android:allowBackup="false" tools:replace="android:allowBackup">
     <activity android:name="com.tns.NativeScriptActivity" android:exported="true" android:launchMode="singleTask"
         android:screenOrientation="landscape"
-        android:configChanges="keyboard|keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|uiMode|density">
+        android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout|uiMode|density|locale|layoutDirection|fontScale">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />

@@ -1,6 +1,13 @@
 import { Color, TextField, TextView } from '@nativescript/core';
+import { sceneToHost } from './scene-units.mjs';
 
-export function nativeEditorHost(root, target) {
+/**
+ * Native text fields laid over the scene, inside `root`. A field's bounds
+ * and type size come in scene units; `renderer` returns the scene's renderer
+ * (the platform's `getRenderer`), which gives the scale to the root's units
+ * (scene-units.mjs). Without it scene units are taken as the root's.
+ */
+export function nativeEditorHost(root, target, renderer = () => undefined) {
   const apple = target === 'ios' || target === 'apple-tv';
   return {
     overlaysScene: true,
@@ -32,7 +39,8 @@ export function nativeEditorHost(root, target) {
         'one-time-code': 'smsOTPCode',
       };
       const loaded = () => {
-        if (options.fontSize !== undefined) field.fontSize = options.fontSize;
+        if (apple && options.fontSize !== undefined)
+          field.fontSize = options.fontSize;
         if (options.color !== undefined) {
           const rgba = options.color;
           field.color = new Color(
@@ -43,6 +51,22 @@ export function nativeEditorHost(root, target) {
           );
         }
         if (!apple && field.android) {
+          // In DIPs, at the scene's scale: NativeScript's fontSize is SP,
+          // which would apply the system font scale on top of the scene's
+          // text scale, already in the theme's sizes.
+          if (options.fontSize !== undefined)
+            field.android.setTextSize(
+              android.util.TypedValue.COMPLEX_UNIT_DIP,
+              options.fontSize * sceneToHost(root, renderer),
+            );
+          // The keyboard under the scene, never a fullscreen extract editor
+          // over it (a landscape phone's default): the field stays in view.
+          const editorInfo = android.view.inputmethod.EditorInfo;
+          field.android.setImeOptions(
+            field.android.getImeOptions() |
+              editorInfo.IME_FLAG_NO_EXTRACT_UI |
+              editorInfo.IME_FLAG_NO_FULLSCREEN,
+          );
           field.android.setBackground(null);
           field.android.setPadding(0, 0, 0, 0);
           field.android.setIncludeFontPadding(false);
@@ -123,10 +147,11 @@ export function nativeEditorHost(root, target) {
           if (field.text !== value) field.text = value;
         },
         setBounds({ x, y, width, height }) {
-          field.marginLeft = x;
-          field.marginTop = y;
-          field.width = width;
-          field.height = height;
+          const scale = sceneToHost(root, renderer);
+          field.marginLeft = x * scale;
+          field.marginTop = y * scale;
+          field.width = width * scale;
+          field.height = height * scale;
         },
         dispose() {
           field.off('loaded', loaded);
