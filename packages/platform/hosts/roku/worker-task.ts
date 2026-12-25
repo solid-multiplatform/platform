@@ -17,7 +17,12 @@ export type WorkerRequest =
   /** The user's closed-caption setting (`roDeviceInfo.GetCaptionsMode`). */
   | { op: 'caption-mode' }
   /** What the device decodes, its DRM systems and its display's HDR formats. */
-  | { op: 'media-capabilities' };
+  | { op: 'media-capabilities' }
+  /**
+   * Whether the internet is reachable and the link in use
+   * (`roDeviceInfo.GetInternetStatus`, `GetConnectionType`).
+   */
+  | { op: 'network-info' };
 
 /** A response acknowledges that the worker has finished its requested effects. */
 export class RokuTaskResponseError extends Error {}

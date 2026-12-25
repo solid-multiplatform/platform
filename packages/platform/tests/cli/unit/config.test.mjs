@@ -14,6 +14,7 @@ const good = {
     fonts: [{ family: 'Lato', atlas: 'Lato-Regular.msdf', file: 'Lato.ttf' }],
     designSize: { width: 1920, height: 1080 },
     theme: 'dark',
+    overscan: 0.03,
   },
   icons: { default: 'assets/icon.png' },
   splash: 'assets/splash.png',
@@ -33,6 +34,7 @@ const good = {
     access: ['*', 'https://*.example.com', 'http://192.0.2.1:8080'],
     privileges: ['http://developer.samsung.com/privilege/productinfo'],
     minVersion: '4.0',
+    remoteKeys: ['ColorF0Red', 'ChannelUp', '0'],
   },
   webos: { vendor: 'Example Inc.', minVersion: '4' },
 };
@@ -161,6 +163,7 @@ test('optional sections get empty defaults', () => {
     fonts: undefined,
     designSize: undefined,
     theme: undefined,
+    overscan: undefined,
   });
   assert.equal(config.id, undefined);
   assert.equal(config.version, undefined);
@@ -173,6 +176,7 @@ test('optional sections get empty defaults', () => {
     access: undefined,
     privileges: [],
     minVersion: undefined,
+    remoteKeys: [],
   });
   assert.deepEqual(config.webos, { vendor: undefined, minVersion: undefined });
 });
@@ -323,6 +327,10 @@ test('each mistake is reported with the file and the key path', () => {
       { ...good, app: { theme: 'blue' } },
       /^app\.json: app\.theme: expected one of system, light, dark$/,
     ],
+    ...[0.5, -0.1, 'none', { top: 54, bottom: 54 }].map((overscan) => [
+      { ...good, app: { overscan } },
+      /^app\.json: app\.overscan: expected 'auto', a fraction from 0 to 0\.5/,
+    ]),
     [
       { ...good, displayName: ' ' },
       /^app\.json: displayName: expected a non-empty string$/,
@@ -333,7 +341,7 @@ test('each mistake is reported with the file and the key path', () => {
     ],
     [
       { ...good, tizen: [] },
-      /^app\.json: tizen: expected \{ packageId, access, privileges, minVersion \}$/,
+      /^app\.json: tizen: expected \{ packageId, access, privileges, minVersion, remoteKeys \}$/,
     ],
     [
       { ...good, tizen: { packageId: 'abc' } },
@@ -345,7 +353,7 @@ test('each mistake is reported with the file and the key path', () => {
     ],
     [
       { ...good, tizen: { profile: 'release' } },
-      /^app\.json: tizen\.profile: unknown key \(known: packageId, access, privileges, minVersion\)$/,
+      /^app\.json: tizen\.profile: unknown key \(known: packageId, access, privileges, minVersion, remoteKeys\)$/,
     ],
     [
       { ...good, tizen: { access: '*' } },
@@ -373,6 +381,16 @@ test('each mistake is reported with the file and the key path', () => {
       /^app\.json: tizen\.minVersion: expected one of "3\.0", "4\.0", "5\.0", "5\.5", "6\.0", "6\.5"$/,
     ],
     [{ ...good, tizen: { minVersion: 4 } }, /^app\.json: tizen\.minVersion: /],
+    // The media keys are always registered; Back, the arrows and Enter need
+    // no registration; Volume and Exit stay the TV's.
+    [
+      { ...good, tizen: { remoteKeys: 'ColorF0Red' } },
+      /^app\.json: tizen\.remoteKeys: expected an array of strings$/,
+    ],
+    ...['MediaPlay', 'VolumeUp', 'Exit', 'Back', 'red'].map((key) => [
+      { ...good, tizen: { remoteKeys: ['ColorF1Green', key] } },
+      /^app\.json: tizen\.remoteKeys\[1\]: expected one of "ColorF0Red", .*"9" \(the media keys are always registered\)$/,
+    ]),
     [
       { ...good, webos: { minVersion: '2' } },
       /^app\.json: webos\.minVersion: expected one of "3", "4", "5", "6", "22"$/,

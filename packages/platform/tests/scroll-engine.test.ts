@@ -1,15 +1,12 @@
 // The touch scroll engine: release velocity, exponential decay, the rubber
-// band, snapping, catching, axis locking, and the promise that a resting
+// band, snapping, catching, and the promise that a resting
 // engine has no frame scheduled. A fake clock and frame scheduler make the
 // physics exact.
 import { describe, expect, test } from 'vitest';
 import {
-  AXIS_LOCK_SLOP,
-  chooseDragAxis,
   createScrollEngine,
   createVelocityTracker,
   flingDistance,
-  lockDragAxis,
   rubberBandDistance,
   UIKIT_PHYSICS,
   type ScrollPhysics,
@@ -495,33 +492,5 @@ describe('the velocity tracker on its own', () => {
     tracker.end(40, 0, 1_030);
     // 10 units in 10 ms, then 30 units in 20 ms: 1 and 1.5 units/ms.
     expect(tracker.velocity('x')).toBeCloseTo(0.75 * 1 + 0.25 * 1.1, 6);
-  });
-});
-
-describe('nested gestures lock to one axis', () => {
-  test('the dominant direction picks the axis', () => {
-    expect(chooseDragAxis(20, 5)).toBe('x');
-    expect(chooseDragAxis(5, 20)).toBe('y');
-    expect(chooseDragAxis(AXIS_LOCK_SLOP, 0)).toBe('x');
-    expect(chooseDragAxis(0, AXIS_LOCK_SLOP)).toBe('y');
-    // Diagonal, outside the slop: horizontal wins the tie.
-    expect(chooseDragAxis(8, 8)).toBe('x');
-    // Below the slop the gesture has not locked yet.
-    expect(chooseDragAxis(AXIS_LOCK_SLOP - 1, 0)).toBeUndefined();
-    expect(chooseDragAxis(0, AXIS_LOCK_SLOP - 1)).toBeUndefined();
-  });
-
-  test('the innermost scroller on that axis wins; no match swallows', () => {
-    // A horizontal rail inside a vertical page.
-    expect(lockDragAxis(['x', 'y'], 40, 10)).toBe(0);
-    expect(lockDragAxis(['x', 'y'], 10, 40)).toBe(1);
-    // Same-axis nesting: the innermost scroller takes it (discouraged by the
-    // HIG, but unambiguous).
-    expect(lockDragAxis(['y', 'y'], 0, 40)).toBe(0);
-    // A vertical drag with only a horizontal scroller: nothing moves.
-    expect(lockDragAxis(['x'], 0, 40)).toBe(-1);
-    // Nothing locks below the slop.
-    expect(lockDragAxis(['x', 'y'], 4, 4)).toBe(-1);
-    expect(lockDragAxis([], 40, 40)).toBe(-1);
   });
 });

@@ -95,3 +95,48 @@ test('ending an edit hides the keyboard and collapses the overlay', () => {
   assert.equal(field.focused, false);
   assert.equal(blurs, 1);
 });
+
+test('text traits: a login is typed as it is, and Return says what it does', () => {
+  const parent = root();
+  const host = nativeEditorHost(parent, 'ios');
+  host.createEditor({ label: 'Email', purpose: 'email', onChange() {} });
+  const email = parent.children[0];
+  assert.equal(email.autocapitalizationType, 'none');
+  assert.equal(email.autocorrect, false);
+  assert.equal(email.returnKeyType, 'done');
+  // Done closes the keyboard, as a UIKit field's does.
+  assert.equal(email.closeOnReturn, true);
+
+  host.createEditor({
+    label: 'Name',
+    autocapitalize: 'characters',
+    returnKey: 'next',
+    maxLength: 6,
+    onChange() {},
+  });
+  const name = parent.children[1];
+  assert.equal(name.autocapitalizationType, 'allcharacters');
+  // Plain text keeps the platform's correction.
+  assert.equal(name.autocorrect, undefined);
+  assert.equal(name.maxLength, 6);
+  assert.equal(name.returnKeyType, 'next');
+  // Next hands the keyboard to the next field instead of closing it.
+  assert.equal(name.closeOnReturn, false);
+
+  host.createEditor({
+    label: 'Find',
+    purpose: 'search',
+    blurOnSubmit: false,
+    onChange() {},
+  });
+  const find = parent.children[2];
+  assert.equal(find.returnKeyType, 'search');
+  assert.equal(find.autocapitalizationType, undefined);
+  // blurOnSubmit means the same as on the web.
+  assert.equal(find.closeOnReturn, false);
+
+  host.createEditor({ label: 'Notes', multiline: true, onChange() {} });
+  const notes = parent.children[3];
+  assert.equal(notes.returnKeyType, undefined);
+  assert.equal(notes.closeOnReturn, undefined);
+});

@@ -40,6 +40,10 @@ import { desktopPointers } from './pointer.js';
 import { desktopSemantics } from './semantics.js';
 import { primaryModifier } from './services/device.js';
 import { desktopServices } from './services/manifest.js';
+import {
+  configureHttpCache,
+  type HttpCacheOptions,
+} from './services/request.js';
 
 export interface DesktopHostOptions {
   /**
@@ -54,6 +58,13 @@ export interface DesktopHostOptions {
   title?: string;
   /** How text fields look. */
   field?: FieldStyle;
+  /**
+   * The HTTP cache of `fetch` and of the images and files the app loads
+   * over http(s): its budgets in bytes (32 MB in memory, 256 MB on disk by
+   * default), or `false` for none. The disk tier lives in the app's cache
+   * directory, named by `id`.
+   */
+  httpCache?: HttpCacheOptions;
 }
 
 /** The window an app draws in, as the scene sees it. */
@@ -231,10 +242,13 @@ export function launchDesktop(
     setChromeRegionSink((regions) => nativeChrome.regions(regions));
   }
   const keys = new KeySource();
+  const id = options.id ?? 'app';
+  // Before anything is requested; it reads nothing until then.
+  configureHttpCache(id, options.httpCache);
   // First: the colour scheme binding below reads its service.
   const removeServices = installServices(
     desktopServices({
-      id: options.id ?? 'app',
+      id,
       name: options.title,
       version: options.version,
       keys: keys as unknown as EventTarget,

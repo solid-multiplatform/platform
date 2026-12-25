@@ -12,6 +12,7 @@ import { appEntry } from '@solid-multiplatform/platform/app/entry';
 import { useFocusManager } from '@solid-multiplatform/platform/focusManager';
 import {
   Column,
+  FocusGroup,
   Modal,
   Select,
 } from '@solid-multiplatform/platform/primitives';
@@ -783,6 +784,146 @@ v.describe('the editor stands on the value box', () => {
     const [rect, visible] = setBounds.mock.lastCall!;
     v.expect(visible).toEqual({ ...rect, width: 170 - rect.x });
   });
+});
+
+v.describe('text traits and the Return key', () => {
+  v.test('the field hands its traits and its type to the host', async () => {
+    const { host, calls } = fakeEditorHost();
+    const app = await mountApp(
+      () => (
+        <TextField
+          label="Code"
+          autocapitalize="characters"
+          autocorrect={false}
+          returnKey="go"
+          maxLength={6}
+          autofocus
+        />
+      ),
+      host,
+    );
+    await key(app, 'Enter');
+    v.expect(calls[0]).toMatchObject({
+      autocapitalize: 'characters',
+      autocorrect: false,
+      returnKey: 'go',
+      maxLength: 6,
+    });
+    v.expect(calls[0]!.lineHeight).toBe(parts('Code').box.height);
+    v.expect(calls[0]!.fontSize).toBeGreaterThan(0);
+  });
+
+  v.test(
+    'Next edits the next field of the FocusGroup in the same key press',
+    async () => {
+      const { host, calls, editors } = fakeEditorHost({ handOff: true });
+      host.overlaysScene = true;
+      let email!: lng.ElementNode;
+      let password!: lng.ElementNode;
+      const submitted: string[] = [];
+      const app = await mountApp(
+        () => (
+          <FocusGroup items={() => [email, password]} width={600} height={300}>
+            <TextField
+              ref={(el) => (email = el)}
+              label="Email"
+              purpose="email"
+              returnKey="next"
+              onSubmit={(text) => submitted.push(text)}
+              autofocus
+            />
+            <view y={120}>
+              <TextField
+                ref={(el) => (password = el)}
+                label="Password"
+                purpose="current-password"
+              />
+            </view>
+          </FocusGroup>
+        ),
+        host,
+      );
+      v.expect(email).toBe(field('Email'));
+      await key(app, 'Enter');
+      v.expect(calls).toHaveLength(1);
+      v.expect(parts('Email').text.alpha).toBe(0);
+      calls[0]!.onSubmit!('ada@example.org');
+      // In the submit itself: a phone's keyboard moves to the next input
+      // without closing, and iOS Safari lets it take the keyboard.
+      v.expect(calls).toHaveLength(2);
+      v.expect(calls[1]!.purpose).toBe('current-password');
+      v.expect(editors[1]!.focus).toHaveBeenCalledTimes(1);
+      await settle();
+      v.expect(activeElement()).toBe(password);
+      v.expect(editors[1]!.focus).toHaveBeenCalledTimes(1);
+      v.expect(submitted).toEqual(['ada@example.org']);
+      // The first field's edit ended when the second took the keyboard.
+      v.expect(parts('Email').text.alpha).toBe(1);
+      v.expect(parts('Password').text.alpha).toBe(0);
+    },
+  );
+
+  v.test(
+    'Next at the end of a group that does not wrap, or outside one, only submits',
+    async () => {
+      const { host, calls } = fakeEditorHost({ handOff: true });
+      let only!: lng.ElementNode;
+      const app = await mountApp(
+        () => (
+          <FocusGroup items={() => [only]} wrap={false}>
+            <TextField
+              ref={(el) => (only = el)}
+              label="Name"
+              returnKey="next"
+              autofocus
+            />
+          </FocusGroup>
+        ),
+        host,
+      );
+      await key(app, 'Enter');
+      calls[0]!.onSubmit!('Ada');
+      await settle();
+      v.expect(calls).toHaveLength(1);
+      v.expect(activeElement()).toBe(only);
+      stop?.();
+      stop = undefined;
+      const alone = fakeEditorHost({ handOff: true });
+      const second = await mountApp(
+        () => <TextField label="Name" returnKey="next" autofocus />,
+        alone.host,
+      );
+      await key(second, 'Enter');
+      alone.calls[0]!.onSubmit!('Ada');
+      await settle();
+      v.expect(alone.calls).toHaveLength(1);
+      v.expect(activeElement()).toBe(field('Name'));
+      stop?.();
+      stop = undefined;
+      // A group that does not list the field does not take it anywhere.
+      const unlisted = fakeEditorHost({ handOff: true });
+      let other!: lng.ElementNode;
+      const third = await mountApp(
+        () => (
+          <FocusGroup items={() => [other]}>
+            <TextField label="Name" returnKey="next" autofocus />
+            <view
+              ref={other}
+              y={120}
+              width={100}
+              height={40}
+              onEnter={() => {}}
+            />
+          </FocusGroup>
+        ),
+        unlisted.host,
+      );
+      await key(third, 'Enter');
+      unlisted.calls[0]!.onSubmit!('Ada');
+      await settle();
+      v.expect(activeElement()).toBe(field('Name'));
+    },
+  );
 });
 
 v.afterAll(() => flush());
