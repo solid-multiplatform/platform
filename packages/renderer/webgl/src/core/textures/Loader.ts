@@ -107,6 +107,13 @@ export class Loader {
   ready = false;
   /** Image loads started and not yet finished. */
   inFlight = 0;
+  /**
+   * The last dispatch started nothing because the decoded backlog was
+   * full: the Renderer dispatches again after every frame's upload step
+   * (uploads, and images nobody wants dropped unuploaded, drain it) and
+   * after a trim, until one starts loads again.
+   */
+  backlogged = false;
   private readonly platform: Platform;
   private readonly store: TextureStore;
   private readonly settings: LoaderSettings;
@@ -180,7 +187,10 @@ export class Loader {
    * Make the queued colour and noise textures, then start queued image
    * loads up to the in-flight limit: after each draw, when a load
    * finishes, when a retry queues a record, and when the probes finish
-   * (images wait for them).
+   * (images wait for them). None starts while the decoded images waiting
+   * for upload are above the backlog limit (TextureStore.decodedBacklogLimit):
+   * decodes cannot run ahead of the uploads, whose budget a busy frame
+   * keeps small.
    */
   dispatch(): void {
     if (this.destroyed === true) {
@@ -196,6 +206,11 @@ export class Loader {
     if (ctx === null) {
       return;
     }
+    if (store.decodedBytes > store.decodedBacklogLimit) {
+      this.backlogged = true;
+      return;
+    }
+    this.backlogged = false;
     const limit = this.settings.imageDecodeConcurrency;
     while (limit <= 0 || this.inFlight < limit) {
       rec = store.nextQueued();

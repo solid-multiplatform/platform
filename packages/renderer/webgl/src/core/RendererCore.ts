@@ -118,8 +118,9 @@ function noop(): void {}
 /**
  * What WebGL does of the image contract today: `loaded` reports source
  * pixels (images decode at their source size); `placeholderSrc` and
- * `fallbackSrc` are drawn (TextureNodes' alt). A flag turns true once
- * WebGL implements its member.
+ * `fallbackSrc` are drawn (TextureNodes' alt); the Renderer's `trimMemory`
+ * and `setImageMemoryBudget` drive its MemoryManager. A flag turns true
+ * once WebGL implements its member.
  */
 const IMAGE_CAPABILITIES: SceneImageCapabilities = Object.freeze({
   placeholderSrc: true,
@@ -129,7 +130,7 @@ const IMAGE_CAPABILITIES: SceneImageCapabilities = Object.freeze({
   decodeToSize: false,
   cancel: false,
   prefetch: false,
-  trim: false,
+  trim: true,
   intrinsicSize: true,
 });
 
@@ -629,6 +630,8 @@ export class RendererCore
    * fires for the full chunks flushed mid-walk.
    */
   update(): void {
+    // Counted across the frame's walks (the uploads' busy test).
+    this.scene.movedThisFrame = 0;
     // The root can be destroyed like any other node (ScenePass.run(NULL) is
     // itself a no-op, but getting there still needs a live this.root.id).
     // Once it is, nothing will ever have work again, so clear

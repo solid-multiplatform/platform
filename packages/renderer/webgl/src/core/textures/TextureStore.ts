@@ -235,6 +235,18 @@ export class TextureStore {
   /** Uploaded records and their bytes (memoryInfo, memUsed). */
   loadedCount = 0;
   loadedBytes = 0;
+  /**
+   * Bytes of the decoded records waiting for upload, 4 a pixel (memUsed
+   * counts them, memoryInfo reports them): added when a record is decoded,
+   * taken off when its data leaves (uploaded, failed, dropped, closed).
+   */
+  decodedBytes = 0;
+  /**
+   * The loader starts no load while `decodedBytes` is above this, so that
+   * decodes cannot run ahead of the uploads (MemoryManager sets it from
+   * the texture memory settings; Infinity headless).
+   */
+  decodedBacklogLimit = Infinity;
   /** Of those, the ones wanted (1.10's "renderable"). */
   wantedCount = 0;
   wantedBytes = 0;
@@ -642,8 +654,22 @@ export class TextureStore {
     const flags = this.flags[rec]! & ~F_GL_PREMULTIPLY;
     this.flags[rec] = glPremultiply === true ? flags | F_GL_PREMULTIPLY : flags;
     this.state[rec] = TX_DECODED;
+    this.decodedBytes += w * h * 4;
     this.uploadQueue.push(rec);
     this.requestFrame();
+  }
+
+  /**
+   * Close a decoded record's data and stop counting its bytes: it leaves
+   * the decoded state (uploaded, failed, dropped). w and h are fixed while
+   * it is decoded, so the bytes taken off are those `decoded` added.
+   */
+  closeDecoded(rec: number): void {
+    closeData(this.data[rec]);
+    this.data[rec] = null;
+    if (this.state[rec] === TX_DECODED) {
+      this.decodedBytes -= this.w[rec]! * this.h[rec]! * 4;
+    }
   }
 
   /**
@@ -679,8 +705,7 @@ export class TextureStore {
    * upload that throws): failed for good ('unsupported'), no retry.
    */
   uploadFailed(rec: number, error: Error): void {
-    closeData(this.data[rec]);
-    this.data[rec] = null;
+    this.closeDecoded(rec);
     this.errors[rec] = asImageError(error, 'unsupported');
     this.setPending(rec, TX_FAILED, false);
     this.releaseLoad(rec);
@@ -728,8 +753,7 @@ export class TextureStore {
       }
       if (this.wantCount[rec] === 0) {
         queue.shift();
-        closeData(this.data[rec]);
-        this.data[rec] = null;
+        this.closeDecoded(rec);
         this.setPending(rec, TX_IDLE, false);
         continue;
       }
@@ -755,8 +779,7 @@ export class TextureStore {
         continue;
       }
       if (this.wantCount[rec] === 0) {
-        closeData(this.data[rec]);
-        this.data[rec] = null;
+        this.closeDecoded(rec);
         this.setPending(rec, TX_IDLE, false);
         continue;
       }
@@ -791,8 +814,7 @@ export class TextureStore {
    * from the next frame. Only wanted records are uploaded.
    */
   uploaded(rec: number, bytes: number): void {
-    closeData(this.data[rec]);
-    this.data[rec] = null;
+    this.closeDecoded(rec);
     this.bytes[rec] = bytes;
     this.loadedCount++;
     this.loadedBytes += bytes;
