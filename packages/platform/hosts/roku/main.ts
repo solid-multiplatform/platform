@@ -8,7 +8,7 @@
  */
 import './components/BaseAppScene.xml';
 import './components/WorkerTask.xml';
-import './components/SolidMotionGroup.xml';
+import './components/SolidMotion.xml';
 import './components/NativeTextDialogBridge.xml';
 import { main, registerAnchorNode } from '@roku-sdk/rsg-ts';
 import type { HostDefinition } from '@solid-multiplatform/platform/host';

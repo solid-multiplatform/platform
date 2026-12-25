@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+  The render-thread side of native motion (renderer/roku/motion/driver.ts):
+  one per renderer. It plays x, y and alpha runs on the app's own nodes,
+  plain Groups, with pooled Animations under `holder`. Nothing runs per
+  frame: one request per JS transaction in, one report per callback that saw
+  runs end out.
+-->
+<component name="SolidMotion" extends="Node">
+  <interface>
+    <!-- The Group the Animations live in, a sibling of the app's nodes. -->
+    <field id="holder" type="node" />
+    <field id="request" type="assocarray" onChange="onRequest" alwaysNotify="true" />
+    <field id="report" type="assocarray" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="SolidMotion.brs" />
+</component>
