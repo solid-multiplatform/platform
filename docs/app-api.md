@@ -184,7 +184,7 @@ The field never draws outside its box. The label is one line that ends in `…` 
 
 On a host without an editor the field still draws its label, placeholder and value; pressing Enter does nothing. The host editor is the `text` of `HostContext`, so a web build shows a real input and Roku opens its native keyboard dialog.
 
-The web input takes the field's font size and colour, with no background, border or padding of its own; on a touch screen its text is never below 16 CSS pixels, so iOS Safari does not zoom the page. On a browser TV it is placed on the scaled, centred stage. A remote can always leave it: Up and Down (in a single-line field) and Tab end the edit and move focus on; Back, Escape and the TV keyboard's Done and Cancel end the edit and do nothing else. Text keys, Left, Right, Home, End, Backspace, Delete, Enter and anything the IME is composing stay in the input; other keys (media keys, function keys) reach the scene while the edit goes on.
+The web input takes the field's font size and colour, with no background, border or padding of its own; on a touch screen its text is never below 16 CSS pixels, so iOS Safari does not zoom the page. On a browser TV it is placed on the scaled, centred stage. A remote can always leave it: Up and Down (in a single-line field) and Tab end the edit and move focus on; Back, Escape and the TV keyboard's Done and Cancel end the edit and do nothing else. Text keys, modifiers, Left, Right, Home, End, Backspace, Delete, Enter and anything the IME is composing stay in the input (an Enter that commits a composition does not submit); other keys (media keys, function keys) reach the scene while the edit goes on.
 
 ### Spacer, Row and Column
 

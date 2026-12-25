@@ -52,10 +52,32 @@ const EDIT_KEYS = new Set([
   'Enter',
   'Dead',
   'Process',
+  // Modifiers make capitals, characters and shortcuts in the input; in the
+  // scene a key-down shows the focus ring along the whole focus path.
+  'Shift',
+  'Control',
+  'Alt',
+  'AltGraph',
+  'Meta',
+  'OS',
+  'CapsLock',
 ]);
 
+/**
+ * The IME has the key: Firefox flags it, Chrome and Safari send 229 (Safari's
+ * Enter that commits a composition is 229 with `isComposing` false).
+ */
+const composing = (event: KeyboardEvent) =>
+  event.isComposing || event.keyCode === 229;
+
+/**
+ * A named key (`F5`, `MediaPlayPause`) is not text; anything else is a
+ * character, whatever its length.
+ */
+const NAMED_KEY = /^[A-Z][A-Za-z0-9]+$/;
+
 function keyUse(event: KeyboardEvent, multiline: boolean): KeyUse {
-  if (event.isComposing || event.keyCode === 229) return 'edit';
+  if (composing(event)) return 'edit';
   // By code first: web-tv's fixKey renames 461 and 10009 to Backspace before
   // the input sees them, and a keyboard's Backspace (8) deletes.
   if (END_CODES.has(event.keyCode)) return 'end';
@@ -77,9 +99,8 @@ function keyUse(event: KeyboardEvent, multiline: boolean): KeyUse {
   }
   if (EDIT_KEYS.has(key)) return 'edit';
   if (multiline && (key === 'PageUp' || key === 'PageDown')) return 'edit';
-  // A named key (`F5`, `MediaPlayPause`, `Shift`) is not text; anything else
-  // is a character, whatever its length. Old TV engines leave `key` out.
-  return key === '' || !/^[A-Z][A-Za-z0-9]+$/.test(key) ? 'edit' : 'pass';
+  // Old TV engines leave `key` out.
+  return key === '' || !NAMED_KEY.test(key) ? 'edit' : 'pass';
 }
 
 /** 0xRRGGBBAA to CSS. */
@@ -139,8 +160,10 @@ export function browserEditorHost(
       if (options.maxLength !== undefined) input.maxLength = options.maxLength;
       input.value = options.value ?? '';
       // The field's own type on a box of its own: nothing of the input's.
+      // Selection and Safari's edit menu (paste) come back from the surface,
+      // which turns both off for the scene and passes the callout down.
       input.style.cssText =
-        'position:absolute;box-sizing:border-box;margin:0;padding:0;border:0;outline:0;background:transparent;pointer-events:auto;user-select:text;-webkit-user-select:text';
+        'position:absolute;box-sizing:border-box;margin:0;padding:0;border:0;outline:0;background:transparent;pointer-events:auto;user-select:text;-webkit-user-select:text;-webkit-touch-callout:default';
       if (options.color !== undefined) {
         input.style.color = cssColor(options.color);
         input.style.caretColor = cssColor(options.color);
@@ -183,14 +206,30 @@ export function browserEditorHost(
           return;
         }
         stopped.add(id(key));
-        if (key.key === 'Enter' && !multiline && options.onSubmit) {
+        // An Enter that commits a composition is the IME's, not a submit.
+        if (
+          key.key === 'Enter' &&
+          !multiline &&
+          !composing(key) &&
+          options.onSubmit
+        ) {
           key.preventDefault();
           options.onSubmit(input.value);
           if (options.blurOnSubmit === true) input.blur();
         }
       });
       input.addEventListener('keyup', (e) => {
-        if (stopped.delete(id(e as KeyboardEvent))) e.stopPropagation();
+        const key = e as KeyboardEvent;
+        // Also the key-ups whose key-downs the scene cannot have seen: an
+        // IME's, and a character's. Chrome on Android sends a soft
+        // keyboard's key-downs as 229 and names the character only on its
+        // key-up.
+        if (
+          stopped.delete(id(key)) ||
+          composing(key) ||
+          (key.key !== undefined && key.key !== '' && !NAMED_KEY.test(key.key))
+        )
+          key.stopPropagation();
       });
       parent.appendChild(input);
       return {

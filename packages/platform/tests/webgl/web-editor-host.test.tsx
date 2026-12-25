@@ -19,7 +19,7 @@ import { startApp } from '@solid-multiplatform/platform/host';
 import { webHost } from '@solid-multiplatform/platform/host/web';
 import { tvHost } from '@solid-multiplatform/platform/browser-tv/input';
 import { appEntry } from '@solid-multiplatform/platform/app/entry';
-import { Column } from '@solid-multiplatform/platform/primitives';
+import { Column, FocusGroup } from '@solid-multiplatform/platform/primitives';
 import { TextField } from '../../src/primitives/TextField.tsx';
 import { browserEditorHost } from '../../src/hosts/web-services/editor.ts';
 import { sceneRect } from '../../src/core/utils.ts';
@@ -135,6 +135,85 @@ test('on a letterboxed TV stage the input covers the value box, and the remote l
     await settle();
     expect(document.activeElement).not.toBe(input);
     expect(activeElement()?.id).toBe('below');
+  } finally {
+    stop();
+  }
+});
+
+test('Next hands the edit to the next field of the FocusGroup, in its key press', async () => {
+  document.body.innerHTML =
+    '<div id="app" style="width:800px;height:600px"></div>';
+  const surface = document.getElementById('app')!;
+  let email!: ElementNode;
+  let password!: ElementNode;
+  const submitted: string[] = [];
+  const stop = startApp(
+    webHost({ root: surface, namespace: 'web-editor-next' }),
+    () =>
+      appEntry(
+        () => (
+          <FocusGroup items={() => [email, password]} width={800} height={600}>
+            <Column x={40} y={40} width={400} height={400} gap={40}>
+              <TextField
+                ref={(el) => (email = el)}
+                label="Email"
+                purpose="email"
+                returnKey="next"
+                onSubmit={(text) => submitted.push(text)}
+                autofocus
+              />
+              <TextField
+                ref={(el) => (password = el)}
+                label="Password"
+                purpose="current-password"
+              />
+            </Column>
+          </FocusGroup>
+        ),
+        {},
+        {},
+      ).root(),
+    {},
+  ) as () => void;
+  try {
+    await settle();
+    expect(activeElement()).toBe(email);
+    remote(document.body, 'Enter', 13);
+    await settle();
+    const first = document.activeElement as HTMLInputElement;
+    expect(first.tagName).toBe('INPUT');
+    expect(first.getAttribute('enterkeyhint')).toBe('next');
+    expect(first.getAttribute('autocapitalize')).toBe('none');
+    first.value = 'ada@example.org';
+    first.dispatchEvent(new Event('input', { bubbles: true }));
+    // Return on the email field: the password field edits, in this key press.
+    const enter = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(enter, 'keyCode', { value: 13 });
+    first.dispatchEvent(enter);
+    const second = document.activeElement as HTMLInputElement;
+    expect(second.tagName).toBe('INPUT');
+    expect(second).not.toBe(first);
+    expect(second.type).toBe('password');
+    expect(first.hidden).toBe(true);
+    expect(enter.defaultPrevented).toBe(true);
+    expect(submitted).toEqual(['ada@example.org']);
+    // Its key-up reaches the scene, as a key-up whose key-down the input
+    // did not stop does; it moves nothing.
+    second.dispatchEvent(
+      new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }),
+    );
+    await settle();
+    expect(activeElement()).toBe(password);
+    expect(document.activeElement).toBe(second);
+    const box = second.getBoundingClientRect();
+    const rect = sceneRect(password.children[1] as ElementNode);
+    const page = surface.getBoundingClientRect();
+    expect(box.left - page.left).toBeCloseTo(rect.x, 0);
+    expect(box.top - page.top).toBeCloseTo(rect.y, 0);
   } finally {
     stop();
   }

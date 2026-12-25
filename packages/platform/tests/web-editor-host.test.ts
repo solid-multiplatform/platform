@@ -160,6 +160,21 @@ v.describe('a remote can leave the field', () => {
     editor.dispose();
   });
 
+  v.test('modifiers stay in the input, with their key-ups', () => {
+    // A Shift that reached the focus manager would turn the focus ring on
+    // along the focus path in the middle of typing a capital.
+    const { editor, input } = edit();
+    for (const name of ['Shift', 'Control', 'Alt', 'AltGraph', 'Meta']) {
+      press(input, name);
+      key('keyup', input, name);
+    }
+    press(input, 'CapsLock');
+    v.expect(downs).toEqual([]);
+    v.expect(ups).toEqual([]);
+    v.expect(document.activeElement).toBe(input);
+    editor.dispose();
+  });
+
   v.test('every key while composing belongs to the IME', () => {
     const { editor, input } = edit();
     press(input, 'ArrowDown', { isComposing: true });
@@ -212,6 +227,28 @@ v.describe('a remote can leave the field', () => {
     editor.dispose();
   });
 
+  v.test("a soft keyboard's key-ups stay in the input too", () => {
+    // Chrome on Android with Gboard (recorded on the phone emulator): each
+    // character goes down as 229 'Unidentified' and comes up as 229 and as
+    // the character. 'l' and ' ' are mapped scene keys (Last, Space).
+    const { editor, input } = edit();
+    for (const [name, code] of [
+      ['l', 76],
+      [' ', 32],
+    ] as const) {
+      press(input, 'Unidentified', { keyCode: 229 });
+      key('keyup', input, 'Unidentified', { keyCode: 229 });
+      key('keyup', input, name, { keyCode: code });
+    }
+    v.expect(downs).toEqual([]);
+    v.expect(ups).toEqual([]);
+    // A named key the scene saw go down still comes up there.
+    press(input, 'MediaPlayPause');
+    key('keyup', input, 'MediaPlayPause');
+    v.expect(ups).toEqual(['MediaPlayPause']);
+    editor.dispose();
+  });
+
   v.test('focus never scrolls the page', () => {
     const focus = v.vi.spyOn(HTMLElement.prototype, 'focus');
     try {
@@ -236,6 +273,23 @@ v.describe('a remote can leave the field', () => {
     press(ended.input, 'Enter');
     v.expect(document.activeElement).not.toBe(ended.input);
     ended.editor.dispose();
+  });
+
+  v.test('an Enter that commits a composition does not submit', () => {
+    const onSubmit = v.vi.fn();
+    const { editor, input } = edit({ onSubmit });
+    // Firefox flags it; Safari sends 229 with isComposing false.
+    const flagged = press(input, 'Enter', { isComposing: true });
+    const safari = press(input, 'Enter', { keyCode: 229 });
+    v.expect(onSubmit).not.toHaveBeenCalled();
+    v.expect(flagged.defaultPrevented).toBe(false);
+    v.expect(safari.defaultPrevented).toBe(false);
+    v.expect(downs).toEqual([]);
+    v.expect(document.activeElement).toBe(input);
+    // The Enter after the composition submits.
+    press(input, 'Enter', { keyCode: 13 });
+    v.expect(onSubmit).toHaveBeenCalledTimes(1);
+    editor.dispose();
   });
 });
 
