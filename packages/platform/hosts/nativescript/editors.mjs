@@ -1,5 +1,14 @@
 import { Color, TextField, TextView } from '@nativescript/core';
+import { editorTraits } from '@solid-multiplatform/platform/editor';
 import { sceneToHost } from './scene-units.mjs';
+
+/** EditorOptions.autocapitalize to NativeScript's autocapitalizationType. */
+const capitalization = {
+  none: 'none',
+  sentences: 'sentences',
+  words: 'words',
+  characters: 'allcharacters',
+};
 
 /**
  * Native text fields laid over the scene, inside `root`. A field's bounds
@@ -24,10 +33,22 @@ export function nativeEditorHost(root, target, renderer = () => undefined) {
       // a one-time code uses.
       else if (purpose === 'number' || purpose === 'one-time-code')
         field.keyboardType = 'number';
-      // The Return key says what it does; search submits from the keyboard.
-      if (purpose === 'search' && !options.multiline)
-        field.returnKeyType = 'search';
-      else if (!options.multiline) field.returnKeyType = 'done';
+      const traits = editorTraits(options);
+      if (traits.autocapitalize !== undefined)
+        field.autocapitalizationType = capitalization[traits.autocapitalize];
+      if (traits.autocorrect !== undefined)
+        field.autocorrect = traits.autocorrect;
+      if (options.maxLength !== undefined) field.maxLength = options.maxLength;
+      if (!options.multiline) {
+        // The Return key says what it does; search submits from the keyboard.
+        field.returnKeyType = traits.returnKey ?? 'done';
+        // iOS: Return ends the edit as blurOnSubmit says, as on the web; left
+        // unset, Done closes the keyboard as UIKit fields do, and a 'next'
+        // field hands it on to the next field instead. (Android's DONE
+        // closes the keyboard whatever this says.)
+        field.closeOnReturn =
+          options.blurOnSubmit ?? traits.returnKey !== 'next';
+      }
       field.text = options.value ?? '';
       field.horizontalAlignment = 'left';
       field.verticalAlignment = 'top';

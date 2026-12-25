@@ -249,7 +249,11 @@
             },
             "tizen": {
               "status": "preview",
-              "note": "`tests/cli/browser-smoke.mjs --tv` (test.yml: projects) presses Enter on the focused row of the generated Tizen build, but in desktop Chromium. No test runs on a Tizen TV or with its remote."
+              "note": "`tests/cli/browser-smoke.mjs --tv` (test.yml: projects) presses Enter on the focused row of the generated Tizen build, and `tests/webgl/tv-host.test.tsx` (test.yml: browser) sends remote keys with a keyCode and no `key` (Back 10009, arrows, media, colour, digits) through `tvHost(webHost, { target: 'tizen' })` and registers keys on a simulated `tizen.tvinputdevice`, but in desktop browsers. No test runs on a Tizen TV or with its remote."
+            },
+            "webos": {
+              "status": "preview",
+              "note": "`tests/webgl/tv-host.test.tsx` (test.yml: browser) sends remote keys with a keyCode and no `key`, as webOS 3 does, Back 461 among them, through `tvHost(webHost, { target: 'webos' })` in desktop browsers. No test runs on an LG TV."
             },
             "ps4": {
               "status": "tested",
@@ -314,7 +318,11 @@
               "status": "preview",
               "note": "`tests/cli/browser-smoke.mjs --tv` (test.yml: projects) maps clicks through four viewport sizes on the generated Tizen build, but in desktop Chromium. No test runs on a Tizen TV."
             },
-            "webos,vizio": {
+            "webos": {
+              "status": "preview",
+              "note": "LG's Magic Remote: the pointer focuses what it is over, and when its cursor hides (`cursorStateChange`) the 5-way keys move focus from there. `tests/webgl/tv-host.test.tsx` (test.yml: browser) drives it with mouse and cursor events in desktop browsers; no LG TV run."
+            },
+            "vizio": {
               "status": "preview"
             },
             "ps4": {
@@ -354,12 +362,12 @@
               "note": "The safe area, its kinds (status bar, home indicator, sensor housing) and the keyboard with UIKit's duration and curve (`hosts/nativescript/ios-insets.mjs`; `tests/native/ios-viewport.test.mjs` with UIKit faked). No test reads them on a simulator."
             },
             "tizen,webos,vizio,ps4": {
-              "status": "unavailable",
-              "note": "`bindTVViewport` (`hosts/web-tv/viewport.mjs`) publishes a zero safe area: a TV browser reports no overscan margin."
+              "status": "preview",
+              "note": "A TV browser reports no overscan margin (`hosts/web-tv/viewport.mjs` publishes a zero safe area), so `insets('overscan')` and the safe area are the SDK's floor: 5% of the screen per edge (96 by 54 at 1920 by 1080), set by `app.overscan` or `setOverscan`. Unit test with jsdom: `tests/contract-insets.test.tsx`. Not checked on a TV."
             },
             "roku": {
-              "status": "unavailable",
-              "note": "The Roku host publishes no viewport; the insets keep their zero defaults."
+              "status": "preview",
+              "note": "The Roku host publishes no viewport; `insets('overscan')` and the safe area are the SDK's floor for the `roku` target: 5% of the screen per edge (96 by 54 at 1920 by 1080), set by `app.overscan` or `setOverscan`. Unit test with jsdom: `tests/contract-insets.test.tsx`. Not checked on a device."
             },
             "android-tv": {
               "status": "tested",
@@ -380,7 +388,7 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/touch-scroll.test.tsx (test.yml: browser; pointer events drag a Row, it flings, snaps and stops; the suite runs in the Chromium, Firefox and WebKit browser projects)"
+              "evidence": "packages/platform/tests/webgl/touch-scroll.test.tsx (test.yml: browser; touch pointer events drag a Row, it flings, snaps and stops, and a mouse drag leaves it while the wheel scrolls it; the suite runs in the Chromium, Firefox and WebKit browser projects)"
             },
             "ps4": {
               "status": "preview",
@@ -392,7 +400,7 @@
             },
             "desktop-linux,desktop-windows,desktop-macos": {
               "status": "preview",
-              "note": "Mouse and touch drag work through `webHost`; desktop wheel and keyboard scrolling keep their native semantics."
+              "note": "Touch drags work through `webHost`; a mouse does not drag content, and the wheel scrolls it along its axis and passes on at its edge."
             },
             "tizen,webos,vizio,roku,android-tv,apple-tv": {
               "status": "unavailable",
@@ -415,9 +423,13 @@
               "status": "preview",
               "note": "The desktop host feeds the same sink; secondary clicks arrive as button 2 and the wheel in layout pixels. The cursor follows `cursorStyle` through the runtime's system cursors (`packages/host-desktop/tests/window/run.mjs`, desktop-runtime.yml: linux: text, pointer and default as the pointer crosses a text node, a button and empty space; SDL called only on a change and never in a settled scene), and hover is checked by `packages/host-desktop/tests/host/run.mjs`. No desktop-runtime test drives a context menu or a tooltip."
             },
-            "tizen,webos,vizio,roku,android-tv,apple-tv": {
+            "tizen,vizio,roku,android-tv,apple-tv": {
               "status": "unavailable",
               "note": "No hover or secondary click on these hosts (a TV pointer remote clicks, it does not hover); the added handlers are opt-in and change none of their focus behaviour."
+            },
+            "webos": {
+              "status": "preview",
+              "note": "LG's Magic Remote hovers: what the pointer is over takes the hover state and focus, as LG's pointer mode does; when the cursor hides the hover goes and the focus stays for the 5-way keys (`tests/webgl/tv-host.test.tsx`, test.yml: browser, in desktop browsers; no LG TV run). No secondary click."
             }
           }
         },
@@ -455,7 +467,7 @@
             },
             "tizen,webos,vizio": {
               "status": "preview",
-              "note": "The browser-TV host delivers its Back key through the same dispatcher and uses the platform exit where it exists; no TV hardware run."
+              "note": "The browser-TV host delivers its Back key through the same dispatcher and leaves the app through the platform exit on Tizen and webOS. Vizio reports exit unavailable: its exit call is in SmartCast's partner-only companion library and is unconfirmed (docs/targets/browser-tv.md). No TV hardware run."
             },
             "ps4": {
               "status": "preview",
@@ -915,8 +927,13 @@
               "status": "tested",
               "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; `initial()` is the page URL; a hash navigation and its Back give one link each)"
             },
-            "tizen,webos,vizio,ps4": {
-              "status": "preview"
+            "tizen,webos": {
+              "status": "preview",
+              "note": "Only the vendor's launch events are links: Tizen's app-control request and `appcontrol`, webOS's `launchParams`, `webOSLaunch` and `webOSRelaunch` (`tests/host/tv-launch-links.test.ts`, simulated events). Back and Forward in the page history are the router's, not links. No TV run."
+            },
+            "vizio,ps4": {
+              "status": "preview",
+              "note": "The web provider: the page URL and its location changes. Vizio's launch parameters are not read."
             },
             "roku": {
               "status": "device",
@@ -1428,7 +1445,7 @@
             },
             "android": {
               "status": "tested",
-              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the glyph colour and the visibility of each bar set and restored, the glyphs kept across a system theme change and the bars restored when one style replaces another, read from `dumpsys window`. The same run on an API 36 emulator is recorded in docs/evidence/2026-12-03-android-system-bars-phone.md. `color` applies below Android 15 only and is not run)"
+              "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: the glyph colour and the visibility of each bar set and restored, the glyphs kept across a system theme change and the bars restored when one style replaces another, read from `dumpsys window`. The same run on an API 36 emulator is recorded in docs/evidence/2026-12-03-android-system-bars-phone.md. `color` applies below Android 15 only and is not run; `navigationBar.scrim` and the restore-and-apply batch are unit-tested only, in `tests/android-services.test.ts`)"
             },
             "ios": {
               "status": "tested",
@@ -1454,6 +1471,23 @@
             "ios": {
               "status": "preview",
               "note": "`endEditing(true)` on the scene view's window. Fake-UIKit unit test: `tests/native/ios-viewport.test.mjs`. Not run on a simulator."
+            }
+          }
+        },
+        {
+          "id": "service-systemGestures",
+          "feature": "`systemGestures` (`src/sdk/systemGestures.ts`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "android": {
+              "status": "preview",
+              "note": "Android 10 and later, phone only: `excludeSystemGestures(node)` sends the node's drawn rect, times the display density, to `View.setSystemGestureExclusionRects` on the decor view when the scene settles and the rect changed. Android honours at most 200 dp per side edge. Fake-AndroidX unit tests: `tests/android-services.test.ts` (the pixels) and `tests/contract-system-gestures.test.tsx` (when the rects are sent). Not run on a device."
+            },
+            "ios": {
+              "status": "unavailable",
+              "note": "An iOS app cannot take the home swipe from the system; deferring it (`preferredScreenEdgesDeferringSystemGestures`) is not exclusion."
             }
           }
         },
@@ -1600,6 +1634,24 @@
             "desktop-windows,desktop-macos": {
               "status": "preview",
               "note": "The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite."
+            }
+          }
+        },
+        {
+          "id": "service-launch",
+          "feature": "`launch` (`src/sdk/launch.ts`)",
+          "default": {
+            "status": "unavailable"
+          },
+          "cells": {
+            "roku": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-roku-launch-beacons.md (TCL 50S435, Roku OS 16.1.4; manual mode timed after the app's content, Duration 3709 ms; AppDialogInitiate and AppDialogComplete before AppLaunchComplete, which carried DialogTime 933 ms; a deep link signalled on the first playing state, not on buffering; the default mode, Duration 2544 ms)",
+              "note": "The certification beacons: `AppLaunchComplete` once the scene has written the app's first render, or with `rokuHost({ launch: 'manual' })` on the app's `launchReady()` (or on the video's first `playing` state with `after: 'playback'`), and `AppDialogInitiate`/`AppDialogComplete` for `launchDialog()`. The firmware times the beacon to the scene's next render pass, so a screen that does not change as playback starts leaves it pending. Also tested on fakes: `tests/host-roku/launch.test.ts`, `tests/host/roku-launch-anchor.test.tsx` and `tests/host/roku-launch-scene.test.tsx` (the real SceneGraph backend: a looping spinner does not hold the default beacon)."
+            },
+            "android,android-tv": {
+              "status": "unavailable",
+              "note": "Not provided yet: `Activity.reportFullyDrawn()` would back `ready()`."
             }
           }
         },
@@ -2084,6 +2136,10 @@
             "status": "unavailable"
           },
           "cells": {
+            "roku": {
+              "status": "preview",
+              "note": "`drm.widevine` or `drm.playready` becomes the content's `drmParams` with the licence URL, and the licence headers join the source's `httpHeaders` (`tests/roku-video.test.mjs`). No licence exchange has run on the TV."
+            },
             "web": {
               "status": "tested",
               "evidence": "packages/platform/tests/webgl/video-drm.test.tsx (test.yml: browser; Chromium requests a Clear Key license, plays the encrypted clip, releases the media keys on stop and reports a refused license)"
@@ -2150,8 +2206,8 @@
             },
             "roku": {
               "status": "device",
-              "evidence": "docs/evidence/2026-11-19-roku-video.md (TCL 50S435, Roku OS 16.0.4; VIDEO RESULT passed=16 failed=0 -- opens paused at 3 s, plays, pauses/resumes, Fwd seeks, reaches the end, maps a 404 to prepare-failed with the firmware code and message, teardown pending=0; runner packages/platform/tests/roku-device/run-video.mjs, public HTTPS source)",
-              "note": "The adapter owns a SceneGraph Video node beneath the app surface; the player is never stacked above the UI. DRM was not exercised (no licence server); per-player volume is not available (mute only)."
+              "evidence": "docs/evidence/2026-12-24-roku-video.md (TCL 50S435, Roku OS 16.1.4; VIDEO RESULT passed=19 failed=0 -- createRokuPlayer on the host's bridge: a paused open is muted and hidden until ready and never reports playing, play and pause through the media session, the end and a restart from 0, a 404 as not-found with status and errorInfo, five loads in a second ending on the last, caption and audio track selection on HLS, dispose with no timer left and nothing drawn while paused)",
+              "note": "`createRokuPlayer` (`packages/video/roku.mjs`) drives the host's SceneGraph Video layer beneath the app surface, through numbered command batches (`hosts/roku/components/SolidVideo.brs`); `tests/roku-video-contract.test.mjs` runs the conformance suite on a model of that bridge. No rate or volume (mute only). A source starts at the key frame at or before `startAt`."
             },
             "desktop-linux,desktop-windows,desktop-macos": {
               "status": "in-progress",
@@ -2170,6 +2226,10 @@
               "status": "tested",
               "evidence": "packages/platform/tests/webgl/video-stream.test.tsx (test.yml: browser; in Chromium and Firefox hls.js plays the repository's HLS fixtures from a local server: the player conformance suite over two audio renditions, subtitles and the idle-timer case, a master whose playlists sit in sibling directories behind a redirect, an extensionless URL by its type, request headers, audio-only HLS and file, a paused live stream that requests and schedules nothing, a live window that moves with seeks held in it, the live edge and a resume after a pause longer than the window, typed 404, 403 and 503 failures with their status, a segment outage that playback survives or that `retry` recovers from with its audio track, and a load that opens playing)",
               "note": "Through hls.js. Safari, iOS, Tizen and webOS use their own HLS, which no test runs here."
+            },
+            "roku": {
+              "status": "preview",
+              "note": "The Video node plays it. On the TV, masters with alternate audio and WebVTT subtitles played and switched tracks (docs/evidence/2026-12-24-roku-video.md); a live stream is reported live with no window, and none has run on the TV."
             },
             "desktop-linux,desktop-windows,desktop-macos": {
               "status": "unavailable",

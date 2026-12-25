@@ -159,17 +159,17 @@ export class CanvasRenderer extends CoreRenderer {
     const hasTransform = ta !== 1 || td !== 1 || tb !== 0 || tc !== 0;
     const clippingValid = clippingRect.valid === true;
 
-    // If the clipping rect is valid but zero-area, the node is fully clipped — skip rendering
+    // A valid clip of no area (a clipping node of zero width or height,
+    // windows that do not meet) clips the node away: skip rendering. With
+    // either side 0 and the other not, the node used to draw unclipped.
     if (
       clippingValid === true &&
-      clippingRect.w === 0 &&
-      clippingRect.h === 0
+      (clippingRect.w === 0 || clippingRect.h === 0)
     ) {
       return;
     }
 
-    const hasClipping =
-      clippingValid === true && clippingRect.w !== 0 && clippingRect.h !== 0;
+    const hasClipping = clippingValid;
     const shader = node.props.shader;
     const hasShader = shader !== null;
 

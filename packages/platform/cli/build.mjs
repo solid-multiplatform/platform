@@ -134,10 +134,22 @@ function roku(work, plugins, dir) {
 // Browser targets start through startApp on the web host, or on its Canvas
 // 2D form; browser TVs wrap it for the fixed stage and the remote. `app` is
 // how src/app starts: a component (its default export), or the `App` and
-// `appOptions` exports of an app written before that.
-export function browserEntry(target, backend, name, fonts, app, settings) {
+// `appOptions` exports of an app written before that. `remoteKeys` are the
+// Tizen keys the config registers besides the media keys.
+export function browserEntry(
+  target,
+  backend,
+  { name, remoteKeys = [] },
+  fonts,
+  app,
+  settings,
+) {
   const tv = tvBrowsers.includes(target);
-  const options = `{ target: '${target}', namespace: ${JSON.stringify(name)} }`;
+  const keys =
+    target === 'tizen' && remoteKeys.length
+      ? `, remoteKeys: ${JSON.stringify(remoteKeys)}`
+      : '';
+  const options = `{ target: '${target}', namespace: ${JSON.stringify(name)}${keys} }`;
   const base = backend === 'canvas' ? 'canvasHost' : 'webHost';
   const host =
     target === 'ps4'
@@ -389,7 +401,10 @@ function buildTarget(root, target, { dev, legacy, backend, device }) {
         ? browserEntry(
             target,
             profile.backend,
-            project(root).name,
+            {
+              name: project(root).name,
+              remoteKeys: project(root).tizen.remoteKeys,
+            },
             // An app from before the component API loads atlases itself.
             canvas ? 'undefined' : fonts,
             app,

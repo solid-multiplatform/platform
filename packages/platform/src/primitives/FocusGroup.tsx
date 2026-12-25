@@ -1,6 +1,7 @@
 import type { JSX } from 'solid-js';
 import type { ElementNode, NodeStyles } from '../index.js';
 import { createFocusTraversal } from '../sdk/focus.js';
+import { FocusGroupContext } from './utils/focusGroupContext.js';
 
 export interface FocusGroupProps {
   /**
@@ -25,7 +26,8 @@ export interface FocusGroupProps {
  * Groups scene-drawn form fields for keyboard traversal. Tab moves to the next
  * field and Shift+Tab to the previous one, wrapping at the ends. Keys other
  * than Tab continue to bubble to arrows/Enter handlers, so TV D-pad navigation
- * still works inside the same group.
+ * still works inside the same group. A `TextField` with `returnKey="next"`
+ * moves to the next field on submit and starts editing it.
  */
 export function FocusGroup(props: FocusGroupProps): JSX.Element {
   const source = () =>
@@ -44,7 +46,9 @@ export function FocusGroup(props: FocusGroupProps): JSX.Element {
       style={props.style}
       onKeyPress={(event) => traversal.handleTab(event)}
     >
-      {props.children}
+      <FocusGroupContext.Provider value={traversal}>
+        {props.children}
+      </FocusGroupContext.Provider>
     </view>
   );
 }

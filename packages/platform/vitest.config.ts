@@ -150,6 +150,12 @@ export default defineConfig(() => ({
         replacement: new URL('./tests/stubs/roku-solid.mjs', import.meta.url)
           .pathname,
       },
+      // The SDK packages the Roku anchor (hosts/roku/anchor.tsx) imports.
+      {
+        find: /^@roku-sdk\/(rsg-ts|components)$/,
+        replacement: new URL('./tests/stubs/roku-sdk.mjs', import.meta.url)
+          .pathname,
+      },
       // The Roku host's services (tests/host, tests/host-roku) read the
       // firmware through it; each test mocks what it uses.
       {

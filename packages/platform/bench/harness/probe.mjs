@@ -51,6 +51,7 @@ export function pageProbe(opts) {
     creationProps: 0,
     animations: 0,
     walks: 0,
+    visited: 0,
     loadedText: 0,
     loadedOther: 0,
     loadedTextEmits: 0,
@@ -275,6 +276,7 @@ export function pageProbe(opts) {
     creationProps: C.creationProps,
     animations: C.animations,
     walks: C.walks,
+    visited: C.visited,
     loadedText: C.loadedText,
     loadedOther: C.loadedOther,
     loadedTextEmits: C.loadedTextEmits,
@@ -778,7 +780,12 @@ export function pageProbe(opts) {
         const run = scene.run;
         scene.run = guarded('walkHook', function () {
           C.walks++;
-          return run.apply(this, arguments);
+          try {
+            return run.apply(this, arguments);
+          } finally {
+            // The nodes the walk visited (ScenePass.visited).
+            C.visited += this.visited;
+          }
         });
         detail.walkHook = 'v2 ScenePass.run';
       } else if (
