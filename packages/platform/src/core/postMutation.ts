@@ -11,13 +11,14 @@ import { flushLayout } from './layout.js';
 
 // Unified post-mutation scheduler.
 //
-// Three phases run in one microtask (or one renderer-tick callback):
+// Four phases run in one microtask (or one renderer-tick callback):
 //   1. delete-flush — destroy nodes that were removed and not re-inserted
 //   2. layout       — recompute flex layout for any dirty subtree
 //   3. focus        — resolve forwardFocus on deferred elements, then apply
+//   4. after layout — the one-shot `onAfterLayout` callbacks
 //
 // Order matters: layout reads the rendered tree (so destroyed nodes must be
-// gone), and focus reads the laid-out tree.
+// gone), and focus and motion read the laid-out tree.
 let postMutationQueued = false;
 let nextActiveElement: ElementNode | null = null;
 let deferredFocusElement: ElementNode | null = null;
@@ -31,6 +32,22 @@ const elementDeleteQueue: ElementNode[] = [];
  * flush too.
  */
 export const laidOut: ElementNode[] = [];
+
+/** One-shot callbacks for after the next layout (`onAfterLayout`). */
+let afterLayoutQueue: (() => void)[] = [];
+
+/**
+ * Run `fn` once, after the next layout pass and its focus change: in the
+ * pass a mutation has queued, or in one queued now. With `wait` it queues
+ * none: it runs in the next pass something else queues (a text's
+ * measurement queues one). An empty queue costs the pass nothing. Motion
+ * starts here from poses resolved against the laid-out size
+ * (core/motion/presence.ts).
+ */
+export function onAfterLayout(fn: () => void, wait = false): void {
+  afterLayoutQueue.push(fn);
+  if (!wait) schedulePostMutation();
+}
 
 export function enqueueDelete(node: ElementNode, n: number): void {
   if (node._queueDelete === undefined) {
@@ -104,6 +121,14 @@ export function runPostMutation() {
     nextActiveElement = null;
     setActiveElementCore(element);
   }
+
+  // Phase 4: after layout. A callback that registers another one gets the
+  // next pass.
+  if (afterLayoutQueue.length > 0) {
+    const queue = afterLayoutQueue;
+    afterLayoutQueue = [];
+    for (let i = 0; i < queue.length; i++) queue[i]!();
+  }
 }
 
 /**
@@ -113,4 +138,5 @@ export function runPostMutation() {
 export function resetPostMutation(): void {
   postMutationQueued = false;
   layoutQueue.clear();
+  afterLayoutQueue = [];
 }
