@@ -1,4 +1,4 @@
-/** The Labs index: every lab with what it shows and when it arrives. */
+/** The Labs index: every lab with what it shows, or when it arrives. */
 import { For, type JSX } from 'solid-js';
 import { Button, Text, useTheme } from '@solid-multiplatform/platform/app';
 import { RouteScroller, useGutter } from '../shell/RouteScroller';
@@ -35,7 +35,9 @@ export default function Labs(): JSX.Element {
               {lab.title}
             </Button>
             <Text muted contain="width" marginRight={gutter()}>
-              {'Arrives with ' + lab.arrives}
+              {lab.arrives === undefined
+                ? lab.summary
+                : 'Arrives with ' + lab.arrives}
             </Text>
           </view>
         )}

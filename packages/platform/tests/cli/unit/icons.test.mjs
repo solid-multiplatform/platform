@@ -172,11 +172,11 @@ writeFileSync(path.join(out, 'app.js'), '');
   );
 });
 
-// The NativeScript targets: webpack copies `work/icons` into the bundle.
-// The rule is in the framework's own webpack helper, which every scaffold
-// calls, so an app scaffolded before the icons existed needs no edit.
-test('NativeScript: the webpack helper copies work/icons into the bundle as icons', () => {
-  const { copyIcons } = createRequire(import.meta.url)(
+// The NativeScript targets: webpack copies `work/icons` and `work/media`
+// into the bundle. The rule is in the framework's own webpack helper, which
+// every scaffold calls, so an app scaffolded before them needs no edit.
+test('NativeScript: the webpack helper copies work/icons and work/media into the bundle', () => {
+  const { copyAppAssets } = createRequire(import.meta.url)(
     '../../../hosts/nativescript/webpack.cjs',
   );
   // The two members of a webpack-chain config the helper uses.
@@ -189,7 +189,7 @@ test('NativeScript: the webpack helper copies work/icons into the bundle as icon
     };
   };
   const config = chain(['CopyWebpackPlugin']);
-  copyIcons(config, '/app/targets/android');
+  copyAppAssets(config, '/app/targets/android');
   assert.deepEqual(config.args[0].patterns, [
     { from: '/app/work/fonts', to: 'fonts' },
     {
@@ -197,9 +197,14 @@ test('NativeScript: the webpack helper copies work/icons into the bundle as icon
       to: 'icons',
       noErrorOnMissing: true,
     },
+    {
+      from: path.join('/app/targets/android', 'work/media'),
+      to: 'media',
+      noErrorOnMissing: true,
+    },
   ]);
   // A config without the copy plugin is left alone.
   const bare = chain([]);
-  copyIcons(bare, '/app/targets/android');
+  copyAppAssets(bare, '/app/targets/android');
   assert.equal(bare.args[0].patterns.length, 1);
 });

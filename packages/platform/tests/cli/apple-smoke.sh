@@ -7,10 +7,9 @@
 # installed (share). scripts/feature-matrix.mjs reads these lines.
 # feature-matrix verifies on ios, apple-tv: colorScheme, connectivity, deviceInfo
 # feature-matrix verifies on ios, apple-tv: fileSystem, keepAwake, lifecycle, locale
-# feature-matrix verifies on ios, apple-tv: mediaSession, memory, settings
+# feature-matrix verifies on ios, apple-tv: mediaSession, memory, settings, keyEvents
 # feature-matrix verifies on ios: openExternal, links, appReview, battery, biometrics
 # feature-matrix verifies on ios: clipboard, geolocation, haptics, notifications, systemBars
-# feature-matrix verifies on apple-tv: keyEvents
 set -euo pipefail
 target="${1:?expected ios or apple-tv}"
 # A fixed model, so the safe areas tested do not depend on the runner image:
@@ -41,6 +40,7 @@ cp "$probe/app.ts" src/app.tsx
 cp "$probe/services-probe.ts" src/services-probe.ts
 cp "$probe/edge-back-probe.ts" src/edge-back-probe.ts
 cp "$probe/remote-probe.tsx" src/remote-probe.tsx
+cp "$probe/keys-probe.tsx" src/keys-probe.tsx
 cp "$probe/incoming-links.ts" src/incoming-links.ts
 cp "$probe/idle-probe.tsx" src/idle-probe.tsx
 cp "$probe/../mobile-scene/app.tsx" src/mobile-scene.tsx

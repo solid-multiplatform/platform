@@ -37,8 +37,12 @@ export function runAppleTV(loadApp, options = {}) {
           ),
       });
       // Menu is Back: it runs the dispatcher the screen history registers
-      // with, and goes Home only when nothing took it.
-      const remote = bindRemote(bridge, Application.ios.window, { back });
+      // with, and goes Home only when nothing took it. The touch surface
+      // glides; a coast stops when the app is suspended.
+      const remote = bindRemote(bridge, Application.ios.window, {
+        back,
+        lifecycle: Application,
+      });
       // Text size and Increase Contrast: useTextScale, useHighContrast.
       const stopText = bindAppleTextPreferences();
       // The system's overscan safe area in scene units; the scene keeps its

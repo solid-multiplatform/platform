@@ -19,6 +19,7 @@
   "include": [
     "providers/apple/**/*.ts",
     "../apple/platform.ts",
+    "../ios/keys.ts",
     "../../tests/native-device/apple-probe/**/*.ts",
     "../../tests/native-device/apple-probe/**/*.tsx"
   ]

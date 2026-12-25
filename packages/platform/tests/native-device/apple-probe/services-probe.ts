@@ -40,7 +40,7 @@ const wait = (milliseconds: number) =>
  * view, whose layout event the viewport binding listens to.
  */
 export type ServicesProbeHost = {
-  keys: { tap(key: string): boolean };
+  keys: { tap(key: string, keyCode?: number, modifiers?: number): boolean };
   root: { notify(data: { eventName: string; object: unknown }): void };
 };
 
@@ -238,37 +238,53 @@ export async function runServicesProbe(
     return before + ' -> ' + after;
   });
   // The service listens where the host raises keys: the key bridge the
-  // remote feeds on tvOS. iOS feeds no keys yet and installs none.
-  if (form === 'tv')
-    await check('keyEvents', () => {
-      const port = peekService('keyEvents');
-      expect(port !== undefined, 'not installed');
-      expect(
-        port!.target() === (host.keys as unknown),
-        'the target is not the host key bridge',
-      );
-      expect(port!.primaryModifier?.() === 'meta', 'primaryModifier');
-      let played = 0;
-      const stopMedia = bindMediaKeys({ playpause: () => played++ });
-      const consumed = host.keys.tap('MediaPlayPause') === false;
-      stopMedia();
-      expect(played === 1, 'bindMediaKeys ran ' + played + ' times');
-      expect(consumed, 'bindMediaKeys left MediaPlayPause unhandled');
-      let fired = 0;
-      const shortcuts = createShortcuts([
-        {
-          combo: 'ArrowUp',
-          handler: () => {
-            fired++;
-            return true;
-          },
+  // remote feeds on tvOS and a hardware keyboard on iOS.
+  await check('keyEvents', () => {
+    const port = peekService('keyEvents');
+    expect(port !== undefined, 'not installed');
+    expect(
+      port!.target() === (host.keys as unknown),
+      'the target is not the host key bridge',
+    );
+    expect(port!.primaryModifier?.() === 'meta', 'primaryModifier');
+    let played = 0;
+    const stopMedia = bindMediaKeys({ playpause: () => played++ });
+    const consumed = host.keys.tap('MediaPlayPause') === false;
+    stopMedia();
+    expect(played === 1, 'bindMediaKeys ran ' + played + ' times');
+    expect(consumed, 'bindMediaKeys left MediaPlayPause unhandled');
+    let fired = 0;
+    const shortcuts = createShortcuts([
+      {
+        combo: 'ArrowUp',
+        handler: () => {
+          fired++;
+          return true;
         },
-      ]);
-      host.keys.tap('ArrowUp');
-      shortcuts.dispose();
-      expect(fired === 1, 'an ArrowUp shortcut fired ' + fired + ' times');
-      return 'MediaPlayPause reached bindMediaKeys, ArrowUp reached createShortcuts';
-    });
+      },
+    ]);
+    host.keys.tap('ArrowUp');
+    shortcuts.dispose();
+    expect(fired === 1, 'an ArrowUp shortcut fired ' + fired + ' times');
+    // Command is Mod on both: an iPad keyboard's Cmd-K. 8 is the bridge's
+    // META bit, 75 the key's legacy code.
+    let searched = 0;
+    const search = createShortcuts([
+      {
+        combo: 'Mod+K',
+        handler: () => {
+          searched++;
+          return true;
+        },
+      },
+    ]);
+    const consumedK = host.keys.tap('k', 75, 8) === false;
+    host.keys.tap('k', 75);
+    search.dispose();
+    expect(searched === 1, 'a Mod+K shortcut fired ' + searched + ' times');
+    expect(consumedK, 'createShortcuts left Mod+K unhandled');
+    return 'MediaPlayPause reached bindMediaKeys, ArrowUp and Mod+K reached createShortcuts';
+  });
   await check('lifecycle', async () => {
     const port = await loadService('lifecycle');
     for (let n = 0; n < 50 && !port.active(); n++) await wait(200);

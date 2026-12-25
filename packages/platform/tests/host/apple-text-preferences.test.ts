@@ -65,6 +65,9 @@ vi.mock('../../hosts/ios/system-bars.mjs', () => ({
 vi.mock('../../hosts/ios/back.mjs', () => ({
   bindIOSEdgeBack: () => () => {},
 }));
+vi.mock('../../hosts/ios/keys.ts', () => ({
+  bindIOSKeys: () => () => {},
+}));
 vi.mock('@solid-multiplatform/platform/nativescript', () => ({
   bindRemote: () => ({ unbind() {} }),
 }));

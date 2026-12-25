@@ -44,4 +44,10 @@ export const AppScope = createContext<{
    * `pkg:/icons`). From the app's settings, like its fonts.
    */
   icons?: string;
+  /**
+   * Where the target serves the app's staged media (`./media`,
+   * `file:///app/media`, `pkg:/media`), when the app has an assets/media
+   * folder. From the app's settings, like its icons.
+   */
+  media?: string;
 }>();
