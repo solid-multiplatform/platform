@@ -75,7 +75,11 @@ See [States](/essentials/states.md) for how state styles work.
 
 ## Wheel
 
-A wheel movement dispatches `ArrowUp` or `ArrowDown`. The wheel is throttled.
+A wheel goes to the innermost `onPointerScroll` under the pointer that takes
+it (see [Pointer](/primitives/pointer.md#wheel-and-page-scrolling)). A wheel
+that nothing takes dispatches `ArrowUp` or `ArrowDown` where the host's inputs
+include a remote (webOS's Magic Remote), at most one step per 250 ms; on other
+hosts it does nothing.
 
 ## isCursorVisible
 

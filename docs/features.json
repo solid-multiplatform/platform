@@ -376,7 +376,7 @@
           "cells": {
             "web": {
               "status": "tested",
-              "evidence": "packages/platform/tests/webgl/touch-scroll.test.tsx (test.yml: browser; pointer events drag a Row, it flings, snaps and stops; the suite runs in the Chromium, Firefox and WebKit browser projects)"
+              "evidence": "packages/platform/tests/webgl/touch-scroll.test.tsx (test.yml: browser; touch pointer events drag a Row, it flings, snaps and stops, and a mouse drag leaves it while the wheel scrolls it; the suite runs in the Chromium, Firefox and WebKit browser projects)"
             },
             "ps4": {
               "status": "preview",
@@ -388,7 +388,7 @@
             },
             "desktop-linux,desktop-windows,desktop-macos": {
               "status": "preview",
-              "note": "Mouse and touch drag work through `webHost`; desktop wheel and keyboard scrolling keep their native semantics."
+              "note": "Touch drags work through `webHost`; a mouse does not drag content, and the wheel scrolls it along its axis and passes on at its edge."
             },
             "tizen,webos,vizio,roku,android-tv,apple-tv": {
               "status": "unavailable",

@@ -1100,7 +1100,9 @@ export interface ElementNode
   /**
    * Called while a press that started on the element moves: `start` once it
    * has left the tap slop, then `move`, then `end` or `cancel`. A drag is not
-   * a click. `createScrollEngine`'s `drag` follows it.
+   * a click. `createScrollEngine`'s `drag` follows it. Returning `false`
+   * from `start` declines the drag: it is offered to the next element out
+   * on the same axis, and with none the press stays a press.
    */
   onPointerDrag?: (
     this: ElementNode,
@@ -1108,11 +1110,26 @@ export interface ElementNode
     point: ScenePoint,
     origin: ScenePoint,
     node: ElementNode,
-  ) => void;
+  ) => boolean | void;
+  /**
+   * The axis of the drags `onPointerDrag` takes: a press goes to the nearest
+   * element whose axis is the one it moved along when it left the slop (the
+   * larger of its two displacements; a tie is horizontal), or `'both'`.
+   * Defaults to `'both'`.
+   */
+  dragAxis?: 'x' | 'y' | 'both';
+  /**
+   * Milliseconds a touch or pen press on anything inside this element waits
+   * before it shows the pressed state, as content inside a scroll view does:
+   * the press may start a scroll. The largest delay on the way out applies.
+   */
+  pointerPressDelay?: number;
   /**
    * Called for a wheel or trackpad scroll over the element or anything inside
    * it, innermost handler first. Returning `false` passes the scroll on to
-   * the next handler out.
+   * the next handler out. The element that takes the first event of a wheel
+   * gesture keeps the rest of it, until 1500 ms pass without wheel events or
+   * the pointer leaves it.
    */
   onPointerScroll?: (
     this: ElementNode,
