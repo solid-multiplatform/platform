@@ -1,8 +1,8 @@
 // Memory pressure and connection quality, the signals an image-heavy app
-// sizes its caches and picks its image quality by (services-matrix-01, -09),
-// and the Roku host's connectivity seed and lifecycle (services-matrix-v03,
-// -25). Each provider runs against a stand-in for its system and must
-// register with it only while something listens.
+// sizes its caches and picks its image quality by (services-matrix-01, -09).
+// Each provider runs against a stand-in for its system and must register
+// with it only while something listens. The Roku host's are in
+// tests/host-roku/services.test.ts, which stands in for its WorkerTask.
 import * as v from 'vitest';
 import { vi } from 'vitest';
 import {
@@ -13,9 +13,6 @@ import { connectivity as androidConnectivity } from '../hosts/nativescript/provi
 import type { AndroidApp } from '../hosts/nativescript/providers/android/runtime.js';
 import { connectivity as appleConnectivity } from '../hosts/nativescript/providers/apple/connectivity.js';
 import { memory as appleMemory } from '../hosts/nativescript/providers/apple/memory.js';
-import { createKeySource } from '../hosts/roku/keys.js';
-import { memoryPressure, rokuServices } from '../hosts/roku/services.js';
-import { setTaskRoot } from '../hosts/roku/worker-task.js';
 import {
   connectivity as webConnectivity,
   memory as webMemory,
@@ -31,27 +28,13 @@ import {
   installServices,
   type ConnectionQuality,
   type ConnectivityPort,
-  type LifecyclePort,
 } from '../src/sdk/services.js';
-
-const rokuManifest = vi.hoisted(() => ({
-  values: {} as Record<string, string>,
-}));
-vi.mock('@roku-sdk/rsg-ts/runtime', () => ({
-  getAppInfo: () => ({
-    getManifestValue: (key: string) => rokuManifest.values[key] ?? '',
-  }),
-  getDeviceInfo: () => undefined,
-  getRegistry: () => Promise.reject(new Error('no registry in this test')),
-}));
 
 // The unit project shares one registry between files: remove this file's.
 let removeServices: (() => void) | undefined;
 v.afterEach(() => {
   removeServices?.();
   removeServices = undefined;
-  setTaskRoot(undefined);
-  rokuManifest.values = {};
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -691,166 +674,6 @@ v.describe('web connectivity quality', () => {
       v.expect(api.removed).toHaveBeenCalledTimes(1);
       api.change({ type: 'cellular' });
       v.expect(seen).toHaveLength(2);
-    },
-  );
-});
-
-// ---- Roku ----
-
-v.describe('Roku', () => {
-  type Node = { type: string; props: Record<string, any>; children: Node[] };
-
-  /** The firmware's DeviceInfo events and a scene the WorkerTask runs under. */
-  function tv() {
-    const handlers = {
-      internet: [] as (((online: boolean) => void) | null)[],
-      memory: [] as (((level: number) => void) | null)[],
-    };
-    const events = {
-      setInternetStatusHandler: (handler: ((online: boolean) => void) | null) =>
-        handlers.internet.push(handler),
-      setLowGeneralMemoryHandler: (handler: ((level: number) => void) | null) =>
-        handlers.memory.push(handler),
-    };
-    vi.stubGlobal('roku', {
-      getRuntimeSingletonSync: (name: string) => {
-        v.expect(name).toBe('DeviceInfo');
-        return events;
-      },
-      MemoryLevel: { NORMAL: 0, LOW: 1, CRITICAL: 2 },
-    });
-    const scene: Node = { type: 'Group', props: {}, children: [] };
-    setTaskRoot(scene);
-    const services = rokuServices('app', createKeySource()) as unknown as {
-      connectivity(): ConnectivityPort;
-      memory(): MemoryPort;
-      lifecycle?(): LifecyclePort | Promise<LifecyclePort>;
-    };
-    return {
-      services,
-      scene,
-      handlers,
-      /** The running WorkerTask's answer. */
-      answer(result: unknown) {
-        const [task] = scene.children as [Node];
-        v.expect(task.props.request).toEqual({ op: 'network-info' });
-        task.props.onResponse({ ok: true, error: '', result });
-      },
-    };
-  }
-  const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
-
-  v.it(
-    'asks the device once, so online() is its answer before anyone subscribes',
-    async () => {
-      vi.useFakeTimers();
-      const device = tv();
-      const port = device.services.connectivity();
-      v.expect(device.scene.children).toHaveLength(1);
-      // The answer's deadline, and nothing else.
-      v.expect(vi.getTimerCount()).toBe(1);
-      v.expect(port.quality!()).toBeUndefined();
-      device.answer({ online: false, connection: 'WiredConnection' });
-      await vi.advanceTimersByTimeAsync(0);
-      v.expect(port.online()).toBe(false);
-      v.expect(port.quality!()).toEqual({ saveData: false, type: 'ethernet' });
-      v.expect(device.scene.children).toEqual([]);
-      v.expect(vi.getTimerCount()).toBe(0);
-      v.expect(device.handlers.internet).toEqual([]);
-      // Read, not asked again.
-      port.online();
-      port.quality!();
-      v.expect(device.scene.children).toEqual([]);
-    },
-  );
-
-  v.it('tells subscribers when the answer changes what they knew', async () => {
-    const device = tv();
-    const port = device.services.connectivity();
-    const seen: boolean[] = [];
-    const stop = port.subscribe((online) => seen.push(online));
-    v.expect(port.online()).toBe(true);
-    device.answer({ online: false, connection: 'WiFiConnection' });
-    await settled();
-    v.expect(seen).toEqual([false]);
-    v.expect(port.quality!()?.type).toBe('wifi');
-    // The firmware's events while subscribed.
-    device.handlers.internet.at(-1)!(true);
-    v.expect(seen).toEqual([false, true]);
-    stop();
-    v.expect(device.handlers.internet.at(-1)).toBeNull();
-  });
-
-  v.it('keeps a firmware event that came before the answer', async () => {
-    const device = tv();
-    const port = device.services.connectivity();
-    const seen: boolean[] = [];
-    port.subscribe((online) => seen.push(online));
-    device.handlers.internet.at(-1)!(false);
-    device.answer({ online: true, connection: '' });
-    await settled();
-    v.expect(port.online()).toBe(false);
-    v.expect(port.quality!()?.type).toBe('none');
-    v.expect(seen).toEqual([false, false]);
-  });
-
-  v.it(
-    'stays online with no quality when the device cannot answer',
-    async () => {
-      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const device = tv();
-      const port = device.services.connectivity();
-      const [task] = device.scene.children as [Node];
-      task.props.onResponse({
-        ok: false,
-        error: 'network info: no',
-        result: null,
-      });
-      await settled();
-      v.expect(port.online()).toBe(true);
-      v.expect(port.quality!()).toBeUndefined();
-      v.expect(error).toHaveBeenCalledWith(
-        v.expect.stringContaining('ROKU_NETWORK_INFO'),
-      );
-    },
-  );
-
-  v.it('passes a low or critical memory level on to subscribers', () => {
-    const device = tv();
-    const port = device.services.memory();
-    const handler = device.handlers.memory.at(-1)!;
-    const seen: MemoryPressure[] = [];
-    const stop = port.subscribe!((pressure) => seen.push(pressure));
-    handler(1);
-    v.expect(port.get()).toEqual({ lowMemory: true });
-    handler(2);
-    handler(0);
-    v.expect(port.get()).toEqual({ lowMemory: false });
-    stop();
-    handler(2);
-    v.expect(seen).toEqual(['moderate', 'critical']);
-    // get() still follows the level: the handler is the provider's own.
-    v.expect(port.get()).toEqual({ lowMemory: true });
-    v.expect(device.handlers.memory).toHaveLength(1);
-  });
-
-  v.it('names the levels as the firmware does, in any case', () => {
-    const levels = { NORMAL: 0, Low: 1, critical: 2, UNKNOWN: 3 };
-    v.expect(
-      [0, 1, 2, 3, 4].map((level) => memoryPressure(levels, level)),
-    ).toEqual([undefined, 'moderate', 'critical', undefined, undefined]);
-  });
-
-  v.it(
-    'has a lifecycle without Instant Resume: active, with no events',
-    async () => {
-      const device = tv();
-      v.expect(device.services.lifecycle).toBeTypeOf('function');
-      const lifecycle = await device.services.lifecycle!();
-      v.expect(lifecycle.active()).toBe(true);
-      const listener = vi.fn();
-      lifecycle.subscribe(listener)();
-      v.expect(listener).not.toHaveBeenCalled();
     },
   );
 });
