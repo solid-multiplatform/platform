@@ -270,6 +270,19 @@ export function applyNavigationTransition(
   el.transition = applied as lng.ElementNode['transition'];
 }
 
+/**
+ * One arrow step. Focus is on the list itself, in none of its items, where the
+ * focused one left it on a pointer-first host: forward is then the item that
+ * took its place, not the one after.
+ */
+function step(el: lngp.NavigableElement, delta: 1 | -1): boolean {
+  if (delta === 1 && s.untrack(lng.activeElement) === el) {
+    const index = findFirstFocusableChildIdx(el, el.selected);
+    if (index !== -1) return selectChild(el, index);
+  }
+  return moveSelection(el, delta);
+}
+
 export function handleNavigation(
   direction: 'up' | 'right' | 'down' | 'left',
 ): lng.KeyHandler {
@@ -287,10 +300,7 @@ export function handleNavigation(
       e !== undefined && e.repeat === true,
     );
 
-    return moveSelection(
-      el,
-      direction === 'up' || direction === 'left' ? -1 : 1,
-    );
+    return step(el, direction === 'up' || direction === 'left' ? -1 : 1);
   };
 }
 
@@ -350,7 +360,7 @@ export const navigableHandleNavigation: lng.KeyHandler = function (
   mappedEvent,
 ) {
   const arrow = arrowOf(e, mappedEvent);
-  return moveSelection(
+  return step(
     this as lngp.NavigableElement,
     arrow === 'Up' || arrow === 'Left' ? -1 : 1,
   );

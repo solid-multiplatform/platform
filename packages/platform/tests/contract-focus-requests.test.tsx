@@ -274,6 +274,42 @@ v.describe('focus leaves a node taken out of the scene', () => {
     },
   );
 
+  v.it(
+    'web: after the focused item went, an arrow goes to its neighbours, skipping none',
+    async () => {
+      lng.setCapabilities('web');
+      const [items, setItems] = createSignal([0, 1, 2, 3, 4]);
+      app = await mountTestApp(() => (
+        <Row id="row" width={1900} height={100} autofocus>
+          <For each={items()}>
+            {(i) => <view id={`item${i}`} width={100} height={100} />}
+          </For>
+        </Row>
+      ));
+      const remove = async (gone: number) => {
+        setItems((list) => list.filter((i) => i !== gone));
+        await flush();
+        await flush();
+        v.expect(focusedId()).toBe('row');
+      };
+      await press('ArrowRight');
+      await remove(1);
+      await press('ArrowRight');
+      v.expect(focusedId()).toBe('item2');
+      await press('ArrowRight');
+      await remove(3);
+      await press('ArrowLeft');
+      v.expect(focusedId()).toBe('item2');
+      await press('ArrowRight');
+      // The last one: nothing took its place.
+      await remove(4);
+      await press('ArrowRight');
+      v.expect(focusedId()).toBe('row');
+      await press('ArrowLeft');
+      v.expect(focusedId()).toBe('item2');
+    },
+  );
+
   // A screen's exit runs on its renderer node after the element left the
   // tree (`onDestroy` returns a promise); a Presence keeps its view in the
   // tree until the exit has run. Focus must not wait for either.
