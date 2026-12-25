@@ -73,7 +73,23 @@ export interface AppConfig {
   theme?: 'system' | 'light' | 'dark';
 }
 
-/** The desktop window's chrome, fixed when the runtime creates the window. */
+/**
+ * The desktop window's size, in layout units (the display's scale makes them
+ * pixels, so a window of 1280 x 720 shows a 1280 x 720 layout at 100 % and
+ * at 200 %). Fitted to the screen it opens on, keeping its proportions.
+ */
+export interface DesktopWindowConfig {
+  /** As the window opens. 1280 when absent. */
+  width?: number;
+  /** As the window opens. 720 when absent. */
+  height?: number;
+  /** The narrowest the user can make it. No minimum when absent. */
+  minWidth?: number;
+  /** The shortest the user can make it. No minimum when absent. */
+  minHeight?: number;
+}
+
+/** The desktop window's chrome and size, fixed when the runtime creates the window. */
 export interface DesktopConfig {
   /**
    * `native` (the default) keeps the window system's title bar. `custom`
@@ -83,6 +99,12 @@ export interface DesktopConfig {
    * wins over the packaged `resources/app.json` this becomes.
    */
   titleBar?: 'native' | 'custom' | 'hidden';
+  /**
+   * The window's size as it opens and its minimum size. `run desktop` passes
+   * it as `--window-size`/`--min-window-size`; packaging writes it to
+   * `resources/app.json`, where those flags still win.
+   */
+  window?: DesktopWindowConfig;
 }
 
 /** What the Tizen package declares besides the app. */
@@ -117,7 +139,7 @@ export interface WebosConfig {
 export interface SolidPlatformConfig {
   /** Fonts, design size and theme of the app. */
   app?: AppConfig;
-  /** The desktop window's chrome. */
+  /** The desktop window's chrome and size. */
   desktop?: DesktopConfig;
   /**
    * Reverse-DNS application id, such as `com.example.app`. Used for the webOS

@@ -95,16 +95,57 @@ test('the desktop title bar mode is validated', () => {
     );
   assert.throws(
     () => validateConfig({ ...good, desktop: 'custom' }),
-    /desktop: expected \{ titleBar \}/,
+    /desktop: expected \{ titleBar, window \}/,
   );
   assert.throws(
     () => validateConfig({ ...good, desktop: { titlebar: 'custom' } }),
-    /desktop\.titlebar: unknown key \(known: titleBar\)/,
+    /desktop\.titlebar: unknown key \(known: titleBar, window\)/,
   );
   assert.throws(
     () => validateConfig({ ...good, desktop: { titleBar: 'frameless' } }),
     /desktop\.titleBar: expected one of native, custom, hidden/,
   );
+});
+
+test('the desktop window size is validated, in layout units', () => {
+  const window = { width: 1000, height: 600, minWidth: 640, minHeight: 400 };
+  assert.deepEqual(validateConfig({ ...good, desktop: { window } }).desktop, {
+    titleBar: undefined,
+    window,
+  });
+  // Any part alone: the runtime fills in 1280 x 720 and no minimum.
+  for (const part of [{ width: 800 }, { minHeight: 300 }, {}])
+    assert.deepEqual(
+      validateConfig({ ...good, desktop: { window: part } }).desktop.window,
+      part,
+    );
+  throwsMessage(
+    () => validateConfig({ ...good, desktop: { window: [1000, 600] } }),
+    /^config: desktop\.window: expected \{ width, height, minWidth, minHeight \}/,
+  );
+  throwsMessage(
+    () => validateConfig({ ...good, desktop: { window: { w: 1000 } } }),
+    /^config: desktop\.window\.w: unknown key \(known: width, height, minWidth, minHeight\)/,
+  );
+  for (const [key, value, range] of [
+    ['width', 0, '1 to 65535'],
+    ['height', '600', '1 to 65535'],
+    ['width', 70000, '1 to 65535'],
+    ['minWidth', -1, '0 to 65535'],
+    ['minHeight', Number.NaN, '0 to 65535'],
+  ])
+    throwsMessage(
+      () => validateConfig({ ...good, desktop: { window: { [key]: value } } }),
+      new RegExp(
+        `^config: desktop\\.window\\.${key}: expected a number from ${range}`,
+      ),
+    );
+  // A minimum above the size, given or the default.
+  for (const window of [{ width: 600, minWidth: 640 }, { minHeight: 800 }])
+    throwsMessage(
+      () => validateConfig({ ...good, desktop: { window } }),
+      /^config: desktop\.window: the minimum is larger than the size/,
+    );
 });
 
 test('optional sections get empty defaults', () => {
