@@ -898,6 +898,30 @@ v.describe('text traits and the Return key', () => {
       await settle();
       v.expect(alone.calls).toHaveLength(1);
       v.expect(activeElement()).toBe(field('Name'));
+      stop?.();
+      stop = undefined;
+      // A group that does not list the field does not take it anywhere.
+      const unlisted = fakeEditorHost({ handOff: true });
+      let other!: lng.ElementNode;
+      const third = await mountApp(
+        () => (
+          <FocusGroup items={() => [other]}>
+            <TextField label="Name" returnKey="next" autofocus />
+            <view
+              ref={other}
+              y={120}
+              width={100}
+              height={40}
+              onEnter={() => {}}
+            />
+          </FocusGroup>
+        ),
+        unlisted.host,
+      );
+      await key(third, 'Enter');
+      unlisted.calls[0]!.onSubmit!('Ada');
+      await settle();
+      v.expect(activeElement()).toBe(field('Name'));
     },
   );
 });

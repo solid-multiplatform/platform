@@ -188,7 +188,12 @@ export function TextField(props: TextFieldProps): JSX.Element {
   // this one in its group, in this call: the user asked for it.
   const submit = (text: string) => {
     props.onSubmit?.(text);
-    if (props.returnKey !== 'next' || group === undefined || node === undefined)
+    if (
+      props.returnKey !== 'next' ||
+      group === undefined ||
+      node === undefined ||
+      !group.items().includes(node)
+    )
       return;
     const next = group.target(1, node);
     if (next === undefined || next === node) return;
