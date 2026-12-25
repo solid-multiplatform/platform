@@ -2,8 +2,9 @@
  * The one table of device services: every name in the registry
  * (`ServiceProviders`), the SDK call that exercises it harmlessly and how the
  * result is judged. The Services lab and the probe (`probe=1`, `tour=probe`,
- * the `probe` command) are both generated from it, on every target. `Record<ServiceName, ...>` makes a service added to the SDK and not
- * to this table a type error.
+ * the `probe` command) are both generated from it, on every target.
+ * `Record<ServiceName, ...>` makes a service added to the SDK and not to
+ * this table a type error, and tests/unit/labs.test.tsx the same at run time.
  *
  * A probe runs unattended only when it is safe: it opens nothing, prompts for
  * nothing and leaves nothing behind. A service whose only honest exercise
@@ -35,6 +36,9 @@ import {
   type ServiceName,
   type Store,
 } from '@solid-multiplatform/platform/services';
+// The video package declares the `videoPlayer` port: with its types in the
+// program, `ServiceName` is every service a showreel target can install.
+import type {} from '@solid-multiplatform/video/scene';
 import { failed, ok, unverified, type Outcome } from './result';
 
 export interface ServiceSpec {
@@ -256,6 +260,18 @@ export const serviceTable: Record<ServiceName, ServiceSpec> = {
       return ok('applied and restored');
     },
   },
+  systemGestures: {
+    call: 'excludeSystemGestures(node)',
+    judge: "an edge swipe over the node is the app's, not the system's Back",
+    manual: needsPerson('only an edge swipe on the device shows it'),
+  },
+  launch: {
+    call: 'launchReady()',
+    judge: "the platform's launch timer stops (Roku: AppLaunchComplete)",
+    manual: needsPerson(
+      "completes the app's launch, which the device's console reports",
+    ),
+  },
   appReview: {
     call: 'requestAppReview()',
     judge: 'the store review prompt appears',
@@ -345,6 +361,11 @@ export const serviceTable: Record<ServiceName, ServiceSpec> = {
         'the surface was not placed, or outlived its release',
       );
     },
+  },
+  videoPlayer: {
+    call: "loadService('videoPlayer').create(surface)",
+    judge: 'a player on a surface plays a source and reports its state',
+    manual: needsPerson('opens a player and plays a video'),
   },
   mediaCapabilities: {
     call: 'mediaCapabilities()',

@@ -26,6 +26,10 @@ export function serviceState(name: ServiceName): string {
   return serviceAvailable(name) === 'unavailable' ? 'unavailable' : 'not run';
 }
 
+/** The state, then the call (a browser's message has its own full stop). */
+const stateLine = (name: ServiceName): string =>
+  serviceState(name).replace(/\.$/, '') + '. ' + serviceTable[name].call;
+
 export default function ServicesLab(): JSX.Element {
   const theme = () => useTheme();
   const gutter = useGutter();
@@ -72,7 +76,7 @@ export default function ServicesLab(): JSX.Element {
               contain="width"
               marginRight={gutter()}
             >
-              {serviceState(name) + '. ' + serviceTable[name].call}
+              {stateLine(name)}
             </Text>
           </view>
         )}

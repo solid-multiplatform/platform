@@ -6,6 +6,9 @@
  * drag and copy) needs a real pointer and real text: tests/web.e2e.mjs.
  */
 import * as v from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { ServiceName } from '@solid-multiplatform/platform/services';
 import { parseCommand } from '../../src/automation/commands';
 import { serviceNames, serviceTable } from '../../src/labs/services/table';
@@ -18,9 +21,45 @@ const result = (lines: Line[], step: string) =>
     (line) => line.kind === 'APP_RESULT' && line.body['step'] === step,
   );
 
+/**
+ * Every port a package declares in `interface ServiceProviders`, read from
+ * the sources as the services track's matrix test reads them
+ * (tests/host/contract-matrix-providers.test.ts): the landing gate runs this
+ * test and not the app's type check.
+ */
+function declaredServices(): string[] {
+  const packages = resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    '../../../../packages',
+  );
+  const skip = /^(\.|node_modules$|dist$|tests?$|examples$|bench$|native$)/;
+  const sources = (directory: string): string[] =>
+    readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>
+      skip.test(entry.name)
+        ? []
+        : entry.isDirectory()
+          ? sources(join(directory, entry.name))
+          : /\.(tsx?|mts)$/.test(entry.name)
+            ? [join(directory, entry.name)]
+            : [],
+    );
+  const ports = new Set<string>();
+  for (const file of sources(packages))
+    for (const [, body] of readFileSync(file, 'utf8').matchAll(
+      /interface ServiceProviders \{([^}]*)\}/g,
+    ))
+      for (const [, name] of body!.matchAll(/^\s*(?:readonly\s+)?(\w+)\??:/gm))
+        ports.add(name!);
+  return [...ports].sort();
+}
+
 v.test('the service table has one row for every service, sorted', () => {
-  // Record<ServiceName, ServiceSpec> makes a missing service a type error;
-  // this is the same at run time, for the tests that do not type-check.
+  // Record<ServiceName, ServiceSpec> makes a missing service a type error,
+  // but no landing gate type-checks the app: the same, at run time, against
+  // what the packages declare.
+  const declared = declaredServices();
+  v.expect(declared).toContain('settings');
+  v.expect(serviceNames).toEqual(declared);
   v.expect(serviceNames).toEqual([...serviceNames].sort());
   v.expect(new Set(serviceNames).size).toBe(serviceNames.length);
   for (const name of serviceNames) {
@@ -176,6 +215,33 @@ v.test(
     }
   },
 );
+
+// The ring follows the host's policy, not only the modality: a TV draws it
+// from launch ('always'), before any key.
+for (const [at, ring] of [
+  ['tv-1080', true],
+  ['phone', false],
+] as const)
+  v.test(
+    `the ring the dump and the lab report is the one drawn (${at})`,
+    async () => {
+      const app = launch('?route=%2Flab%2Finput&automation=1', profile(at));
+      try {
+        await until(
+          () => app.mounted.node('input.play')?.focused === true,
+          200,
+        );
+        v.expect(globalThis.__showreel!.state().focus.visible).toBe(ring);
+        v.expect(app.mounted.node('input.ring')?.text).toBe(
+          'Focus ring: ' + (ring ? 'visible' : 'hidden'),
+        );
+        const play = findById('input.play')!;
+        v.expect(play.states.has('$focus')).toBe(ring);
+      } finally {
+        app.dispose();
+      }
+    },
+  );
 
 v.test(
   'audit: the scene is audited on request and the dump keeps it',

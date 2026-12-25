@@ -27,7 +27,7 @@ import {
 } from '@solid-multiplatform/platform/app';
 import { sceneRect, type ElementNode } from '@solid-multiplatform/platform';
 import { ContextMenu } from '@solid-multiplatform/platform/primitives';
-import { focusVisible } from '@solid-multiplatform/platform/focusManager';
+import { isFocusVisible } from '@solid-multiplatform/platform/focusManager';
 import { RouteScroller, useGutter } from '../../shell/RouteScroller';
 
 /** How many rows the wheel list holds. */
@@ -52,7 +52,7 @@ export default function InputLab(): JSX.Element {
   const [menuAt, setMenuAt] = createSignal<Area>();
   let context: ElementNode | undefined;
 
-  const ring = () => 'Focus ring: ' + (focusVisible() ? 'visible' : 'hidden');
+  const ring = () => 'Focus ring: ' + (isFocusVisible() ? 'visible' : 'hidden');
   const lastLine = () => 'Last: ' + last();
   const rowLine = () => 'Row ' + (row() + 1) + ' of ' + ROW_COUNT;
   const heading = (id: string, text: string) => (

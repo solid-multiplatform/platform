@@ -570,7 +570,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
   );
 
   v.test(
-    '@solid-multiplatform/platform/focusManager (src/core/focusManager.ts): 18 names',
+    '@solid-multiplatform/platform/focusManager (src/core/focusManager.ts): 19 names',
     () => {
       v.expect(names(focusManager)).toEqual([
         'currentFocusTrap',
@@ -581,6 +581,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
         'followingFocus',
         'getFocusHistory',
         'hideFocusVisible',
+        'isFocusVisible',
         'isKeyHeld',
         'pressKey',
         'printFocusHistory',

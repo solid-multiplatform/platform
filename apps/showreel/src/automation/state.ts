@@ -19,7 +19,7 @@ import { pendingOf } from '../routes';
 import { focusIds } from './snapshot';
 import {
   focusPath,
-  focusVisible,
+  isFocusVisible,
 } from '@solid-multiplatform/platform/focusManager';
 
 /** The app's version: solid-platform.config.json's (a test keeps them equal). */
@@ -163,7 +163,7 @@ export function appState(handle: AppHandle): AppState {
       ...(typeof focused?.id === 'string' &&
         focused.id !== '' && { id: focused.id }),
       path: focusIds(),
-      visible: focusVisible(),
+      visible: isFocusVisible(),
     },
     scroll: scrollers(rootNode),
     renderer: { nodes: countNodes(rootNode) - 1 },
