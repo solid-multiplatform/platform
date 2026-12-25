@@ -239,19 +239,23 @@ rail, snapping to one item plus the gap:
 
 A vertical `Column` scrolls continuously; a horizontal `Row` snaps to
 `item + gap`. A nested horizontal `Row` inside a vertical `Column` works
-without per-screen code: after a 10-unit slop the gesture locks to its
-dominant axis and stays locked, so the rail takes horizontal drags and the
-page takes vertical ones. Two nested scrollers with the same orientation are
-ambiguous and discouraged, as Apple's guidance says; the innermost one wins.
+without per-screen code: once a press leaves the 8-unit slop, the axis it
+moved along picks the nearest scroller on that axis and stays locked for the
+drag, so the rail takes horizontal drags and the page takes vertical ones.
+Any drag target can declare its axis the same way (`dragAxis`; see
+[Pointer](/primitives/pointer.md#drag-and-drop)). Two nested scrollers with
+the same orientation are ambiguous and discouraged, as Apple's guidance
+says; the innermost one wins.
 
 Focus navigation keeps working on the same view. Moving focus reveals the
 item only as far as needed, without jumping it to the start. A television — a
 remote or browser TV, where focus movement is the model — ignores
 `scroll="touch"` and keeps its focus-driven scrolling; the same is true of
 `VirtualRow`, `VirtualColumn` and `VirtualGrid`, which need offset-driven
-windowing before touch scrolling can be added. Desktop wheel and keyboard
-scrolling are unchanged: wheel events still step focus or reach an app
-handler, and the arrow keys keep their page/line semantics.
+windowing before touch scrolling can be added. A mouse does not drag the
+content; the wheel scrolls it along the scroller's axis and passes on at its
+edge (see [Pointer](/primitives/pointer.md#wheel-and-page-scrolling)), and the
+arrow keys keep their page/line semantics.
 
 The engine is `createScrollEngine` in `@solid-multiplatform/platform/scroll`.
 Its physics are one object, `UIKIT_PHYSICS` (a `ScrollPhysics`), which every
@@ -274,7 +278,10 @@ named source:
 | Same-instant samples   | Samples under 1 ms apart merge into the next one: the movement is kept, the velocity is measured over the longer span                                                                       | One event time per input frame                                                                       |
 | Catch                  | A touch on moving content stops it where it is drawn, in bounds or not, and is not a tap: no pressed state, no hold, no `onEnter`. A drag from there follows the rubber band without a jump | UIScrollView; `RecyclerView` in `SCROLL_STATE_SETTLING`                                              |
 | Reduced Motion         | Flings, bounces and snap glides keep their motion; they continue the user's own gesture                                                                                                     | UIKit and Android keep scroll momentum (HIG: keep motion that tracks a gesture)                      |
-| Axis lock              | Horizontal or vertical, decided once the gesture passes 10 scene units; ties go horizontal                                                                                                  | Unsourced; the scene pointer's 8-unit slop replaces it                                               |
+| Axis                   | Horizontal or vertical, decided once the press passes the 8-unit slop by its larger displacement (ties go horizontal); the nearest scroller on that axis takes the drag for its length      | AOSP `ViewConfiguration.TOUCH_SLOP` (8 dp); `RecyclerView.onInterceptTouchEvent`                     |
+| Pressed delay          | A touch on the content shows `$pressed` after `150` ms (`UIKIT_PHYSICS.pressDelayMs`), never when it becomes a drag; a quicker tap shows it for `64` ms and activates                       | UIScrollView `delaysContentTouches` (length trace-pending); AOSP `PRESSED_STATE_DURATION`            |
+| Mouse                  | A mouse press does not drag the content                                                                                                                                                     | macOS, Windows and Linux content views                                                               |
+| Wheel                  | Moves the content by the delta on its axis; with none, or at its edge, passes on. A wheel gesture stays with its first scroller until 1500 ms pass without an event it could use            | Firefox `mousewheel.transaction.timeout`                                                             |
 | Idle                   | On `Row` and `Column`, the renderer animates flings, snaps, glides and bounces. A drag follows pointer events. A resting scroller schedules nothing                                         | Rule 5 of this repository                                                                            |
 
 Release velocity is measured on the host's event times: `Point.time` from

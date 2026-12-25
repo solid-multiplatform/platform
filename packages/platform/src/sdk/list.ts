@@ -182,6 +182,11 @@ export interface PullToRefresh {
   /** Current pull distance in scene units, clamped at zero. */
   distance: Accessor<number>;
   refreshing: Accessor<boolean>;
+  /**
+   * Pass to the same node's `dragAxis`: the pull takes drags along its axis
+   * only, so a drag across it reaches the scroller around it.
+   */
+  readonly dragAxis: 'x' | 'y';
   /** Pass to a node's `onPointerDrag`. */
   drag(
     phase: 'start' | 'move' | 'end' | 'cancel',
@@ -210,6 +215,7 @@ export function createPullToRefresh(
   return {
     distance,
     refreshing,
+    dragAxis: axis,
     drag(phase, point, origin) {
       if (disposed || refreshing()) return;
       if (phase === 'start') {
