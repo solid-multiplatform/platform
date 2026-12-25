@@ -43,6 +43,12 @@ export interface FieldView {
   offsetAt(point: Point): number;
   /** Whether a point of the scene is on the part of the field drawn. */
   contains(point: Point): boolean;
+  /**
+   * Whether a point of the scene is on the field this view draws for: the
+   * nearest `textbox` around the parent (its label and padding too), or the
+   * parent.
+   */
+  owns(point: Point): boolean;
   /** Where the field is drawn, and the caret's offset into it, in scene units. */
   area(): { rect: Rect; caret: number };
   dispose(): void;
@@ -265,6 +271,16 @@ export function mountField(mount: Mount): FieldView {
 
   // Where the view is comes from its parent, which it fills: the parent is
   // drawn while the view is hidden, so its place in the last frame is known.
+  /** Whether a point of the scene is on the part of `node` on screen. */
+  const within = (node: ElementNode, point: Point): boolean => {
+    const rect = visibleSceneRect(node);
+    return (
+      point.x >= rect.x &&
+      point.y >= rect.y &&
+      point.x < rect.x + rect.width &&
+      point.y < rect.y + rect.height
+    );
+  };
   /** Scene units per unit of the view, along each axis. */
   const scaleOf = (rect: Rect): [number, number] => {
     const { width, height } = size();
@@ -308,14 +324,13 @@ export function mountField(mount: Mount): FieldView {
       }
       return mount.toText(starts()[row]! + stops[low]!);
     },
-    contains(point) {
-      const rect = visibleSceneRect(parent);
-      return (
-        point.x >= rect.x &&
-        point.y >= rect.y &&
-        point.x < rect.x + rect.width &&
-        point.y < rect.y + rect.height
-      );
+    contains: (point) => within(parent, point),
+    owns(point) {
+      let field: ElementNode | undefined = parent;
+      while (field !== undefined && field.role !== 'textbox') {
+        field = field.parent;
+      }
+      return within(field ?? parent, point);
     },
     area() {
       const rect = sceneRect(parent);

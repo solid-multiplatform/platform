@@ -642,9 +642,20 @@ async function textFields(): Promise<void> {
   await press('tab');
   check('Tab gives the keyboard back', !__solid.text!.active());
 
-  // A press outside any field takes the keyboard from it.
+  // A press outside any field takes the keyboard from it; one on the field's
+  // own label does not.
   await clickField(0);
   check('focused again', __solid.text!.active());
+  const label = fieldNodes()[0]!;
+  const labelX = (label.absX ?? 0) + 20;
+  const labelY = (label.absY ?? 0) + 6;
+  __solid.test!.mouse('move', labelX, labelY);
+  __solid.test!.mouse('down', labelX, labelY, 1);
+  await turn();
+  check('a press on the label keeps the keyboard', __solid.text!.active());
+  __solid.test!.mouse('up', labelX, labelY, 1);
+  await turn();
+  check('and so does its click', __solid.text!.active());
   await click(700, 600);
   check('a press elsewhere blurs the field', !__solid.text!.active());
   // Function keys are never the field's.

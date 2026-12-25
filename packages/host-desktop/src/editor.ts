@@ -4,9 +4,10 @@
 // its candidate window, placed beside the caret); this file owns the text,
 // the caret, the selection and the undo history; `field.tsx` draws them in
 // the field's own value box (`drawsInScene`). A field that has the keyboard
-// hears keys before the focus manager does, as an `<input>` does in a page,
-// and keeps only the keys it acts on: shortcuts it does not implement, Tab,
-// and Up and Down in a single line go on to the app.
+// hears keys before the focus manager does, as an `<input>` does in a page.
+// Shortcuts it does not implement, Tab, and plain Up and Down in a single
+// line go on to the app. Arrows with any modifier, and modifiers alone, stay:
+// focus never leaves a field being edited by an arrow.
 //
 // Editing follows the system's. Ctrl (Windows, Linux) or Option (macOS) with
 // Left, Right, Backspace or Delete moves or deletes by word: Right goes to
@@ -80,6 +81,31 @@ const COMPOSING = new Set([
   'ArrowDown',
 ]);
 
+/**
+ * Modifiers pressed alone. They make capitals and shortcuts in the field; in
+ * the scene a key press turns the focus ring on along the focus path.
+ */
+const MODIFIERS = new Set([
+  'Shift',
+  'Control',
+  'Alt',
+  'AltGraph',
+  'Meta',
+  'CapsLock',
+]);
+
+/**
+ * The letter of a shortcut: the key's own where it is a Latin letter (Ctrl+A
+ * on AZERTY is A), otherwise the physical key's, as every system does for a
+ * layout without Latin letters (Ctrl+C on a Russian layout copies).
+ */
+function letterOf(event: DesktopKeyboardEvent): string {
+  const key = event.key.toLowerCase();
+  if (key >= 'a' && key <= 'z') return key;
+  const physical = /^Key([A-Z])$/.exec(event.code);
+  return physical === null ? key : physical[1]!.toLowerCase();
+}
+
 /** A run of typing or of deleting, which undo takes back as one step. */
 type Run = 'type' | 'delete';
 
@@ -94,7 +120,8 @@ interface Field extends DesktopEditor {
   key(event: DesktopKeyboardEvent): boolean;
   inserted(text: string): void;
   composing(text: string, start: number): void;
-  contains(point: Point): boolean;
+  /** Whether a point is on the field: its value, label or padding. */
+  owns(point: Point): boolean;
 }
 
 /**
@@ -185,15 +212,26 @@ export function desktopEditors(
       state: state(),
       multiline,
       // The scene's type, so that the field looks the same with the keyboard
-      // as without it.
+      // as without it. Read where they are drawn: the field's may follow its
+      // theme.
       style: {
         ...style,
-        fontSize: options.fontSize ?? style.fontSize,
-        color: options.color ?? style.color,
+        get fontSize() {
+          return options.fontSize ?? style.fontSize;
+        },
+        get color() {
+          return options.color ?? style.color;
+        },
       },
-      lineHeight: options.lineHeight,
-      placeholder: options.placeholder,
-      placeholderColor: options.placeholderColor,
+      get lineHeight() {
+        return options.lineHeight;
+      },
+      get placeholder() {
+        return options.placeholder;
+      },
+      get placeholderColor() {
+        return options.placeholderColor;
+      },
       /** An offset into what is shown as an offset into the text. */
       toText(offset: number): number {
         if (!secret) return offset;
@@ -429,7 +467,7 @@ export function desktopEditors(
         run = undefined;
         notify();
       },
-      contains: (point) => view.contains(point),
+      owns: (point) => view.owns(point),
       inserted: (typed) => replace(typed, 'type'),
       composing(composed, start) {
         preedit = composed;
@@ -440,6 +478,7 @@ export function desktopEditors(
       },
       key(event) {
         const name = event.key;
+        if (MODIFIERS.has(name)) return true;
         // While an input method composes, the keys it uses are its own.
         if (preedit !== '') return name.length === 1 || COMPOSING.has(name);
         if (name === 'Tab') {
@@ -461,7 +500,7 @@ export function desktopEditors(
         const byLine = mac && meta && !ctrl && !alt;
         if (name.length === 1) {
           // Cmd on a Mac, Ctrl elsewhere: the field's shortcuts, or the app's.
-          if (mac ? byLine : byWord) return command(name.toLowerCase(), shift);
+          if (mac ? byLine : byWord) return command(letterOf(event), shift);
           // Typing: the character itself arrives as `textinput`. Option types
           // on a Mac and AltGr (Ctrl+Alt) elsewhere; Ctrl on a Mac, Alt
           // elsewhere and the system key are the app's shortcuts.
@@ -507,19 +546,22 @@ export function desktopEditors(
                   : neighbour(back ? -1 : 1);
             } else if (byWord) to = back ? wordBefore() : wordAfter();
             else if (byLine) to = back ? lineStart(caret) : lineEnd(caret);
-            else return false;
+            // Any other combination moves nothing. It stays here all the
+            // same: the focus manager reads no modifiers, and an arrow it
+            // got would move focus out of the field.
+            else return true;
             move(to, shift);
             return true;
           }
           case 'ArrowUp':
           case 'ArrowDown': {
-            // A single line has no lines to move between: the keys are the
-            // app's, and focus moves on.
-            if (!multiline) return false;
+            // A single line has no lines to move between: plain Up and Down
+            // are the app's, and focus moves on. With a modifier they stay,
+            // as Left and Right do.
+            if (!multiline) return !plain || shift;
             const up = name === 'ArrowUp';
             if (plain) move(vertical(up ? -1 : 1), shift);
             else if (byLine) move(up ? 0 : value.length, shift);
-            else return false;
             return true;
           }
           case 'Home':
@@ -555,9 +597,11 @@ export function desktopEditors(
   const stops = [
     onNative('textinput', (e) => active?.inserted(e.text)),
     onNative('textediting', (e) => active?.composing(e.text, e.start)),
-    // A press anywhere else takes the keyboard from the field.
+    // A press anywhere else takes the keyboard from the field. One on the
+    // field's label or padding is the field's: it keeps the keyboard, and an
+    // input method keeps what it is composing.
     onNative('pointerdown', (e) => {
-      if (active !== undefined && !active.contains(e)) active.blur();
+      if (active !== undefined && !active.owns(e)) active.blur();
     }),
   ];
 

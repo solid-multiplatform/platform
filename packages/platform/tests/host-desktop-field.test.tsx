@@ -10,7 +10,12 @@
 import * as v from 'vitest';
 import { createComponent, createRoot, createSignal } from 'solid-js';
 import * as lng from '@solid-multiplatform/platform';
-import { Button, TextField } from '@solid-multiplatform/platform/app';
+import {
+  Button,
+  Column,
+  Row,
+  TextField,
+} from '@solid-multiplatform/platform/app';
 import { appEntry } from '@solid-multiplatform/platform/app/entry';
 import { backKeys, isBackButton } from '../../host-desktop/src/back.js';
 import {
@@ -19,12 +24,19 @@ import {
 } from '../../host-desktop/src/editor.js';
 import { DesktopKeyboardEvent } from '../../host-desktop/src/keys.js';
 import { HostScope } from '../src/app/context.js';
+import { focusVisible } from '../src/core/focusManager.js';
 import { createMemoryHistory } from '../src/core/history.js';
 import { layoutRect } from '../src/core/utils.js';
 import { createScreenHistory } from '../src/primitives/screenHistory.js';
 import { resetCapabilities, setCapabilities } from '../src/sdk/capabilities.js';
 import type { Editor, EditorHost } from '../src/sdk/editor.js';
 import { createBackDispatcher } from '../src/sdk/shortcuts.js';
+import {
+  darkTheme,
+  lightTheme,
+  setColorScheme,
+  useColorScheme,
+} from '../src/sdk/theme.jsx';
 import { flush, mountTestApp, type TestApp } from './contract-focus-helpers.js';
 import { expectNoOverflow } from './verify/overflow.ts';
 import { renderer } from './setup.js';
@@ -305,6 +317,33 @@ v.test(
   },
 );
 
+v.test('the field being edited follows its theme', async () => {
+  const f = await openField('linux', { value: 'abc' });
+  const scheme = useColorScheme();
+  try {
+    // The system turns dark (or light) while the field edits: its text is
+    // drawn in the new theme's ink, as the scene's own value is.
+    const next = scheme === 'dark' ? lightTheme : darkTheme;
+    setColorScheme(next.colorScheme);
+    await flush();
+    const drawn = () =>
+      find(
+        (node) => typeof node.text === 'string' && node.text !== '',
+        f.view,
+      )!;
+    v.expect(texts(f.view)).toEqual(['abc']);
+    v.expect(drawn().color).toBe(f.sceneText.color);
+    // Emptied, it draws its placeholder in the theme's muted ink.
+    f.key('a', { ctrl: true });
+    f.key('Backspace');
+    await flush();
+    v.expect(texts(f.view)).toEqual(['Type here']);
+    v.expect(drawn().color).toBe(next.colors.textMuted);
+  } finally {
+    setColorScheme(scheme);
+  }
+});
+
 v.test(
   'a long value being edited draws nothing outside the field',
   async () => {
@@ -387,6 +426,120 @@ v.test('the field keeps only the keys it implements (Ctrl)', async () => {
   v.expect(f.key('F5')).toBe(false);
 });
 
+/**
+ * A field between buttons in a Row, in a Column, clicked: keys reach it as
+ * host.ts sends them, the field first and the focus manager after it.
+ */
+async function openInRow(os: Os, multiline = false) {
+  host = desktopEditors(os);
+  const desktop = host;
+  let field!: lng.ElementNode;
+  app = await mountTestApp(
+    () =>
+      appEntry(
+        () => (
+          <Column width={800} height={600}>
+            <Button>Up</Button>
+            <Row width={800} height={120}>
+              <Button>Left</Button>
+              <TextField
+                ref={field}
+                label="Name"
+                multiline={multiline}
+                value={multiline ? 'one\ntwo' : 'abc def'}
+              />
+              <Button>Right</Button>
+            </Row>
+            <Button>Down</Button>
+          </Column>
+        ),
+        {},
+        {},
+      ).root(),
+    { editors: desktop },
+  );
+  app.pointer.clickOn(field.children[1] as lng.ElementNode);
+  await flush();
+  const press = (key: string, mods: Mods = {}): void => {
+    for (const type of ['keydown', 'keyup'] as const) {
+      const event = keyEvent(type, key, mods);
+      if (desktop.handleKey(event)) continue;
+      for (const listener of app!.keys.listeners[type].slice()) {
+        listener(event as never);
+      }
+    }
+  };
+  return { field, press };
+}
+
+v.test('an arrow never moves focus out of a field being edited', async () => {
+  const cases: [Os, boolean, string, Mods][] = [
+    // Alt+Left at the root, where Back has nothing to pop.
+    ['linux', false, 'ArrowLeft', { alt: true }],
+    ['linux', false, 'ArrowLeft', { alt: true, shift: true }],
+    ['windows', false, 'ArrowRight', { ctrl: true, alt: true }],
+    ['macos', false, 'ArrowLeft', { ctrl: true }],
+    ['macos', false, 'ArrowRight', { ctrl: true, shift: true }],
+    ['linux', false, 'ArrowUp', { shift: true }],
+    ['macos', false, 'ArrowDown', { meta: true }],
+    ['linux', true, 'ArrowUp', { ctrl: true }],
+    ['macos', true, 'ArrowDown', { alt: true }],
+  ];
+  for (const [os, multiline, key, mods] of cases) {
+    const f = await openInRow(os, multiline);
+    const what = `${os} ${multiline ? 'text area' : 'field'} ${key} ${JSON.stringify(mods)}`;
+    v.expect(lng.isFocused(f.field), what).toBe(true);
+    f.press(key, mods);
+    await flush();
+    v.expect(lng.isFocused(f.field), what).toBe(true);
+    v.expect(ime.at(-1), what).not.toBe('stop');
+    app!.dispose();
+    app = undefined;
+    host!.dispose();
+    host = undefined;
+  }
+  // A plain Up or Down leaves a single line, and the edit ends.
+  const f = await openInRow('linux');
+  f.press('ArrowDown');
+  await flush();
+  v.expect(lng.isFocused(f.field)).toBe(false);
+  v.expect(ime.at(-1)).toBe('stop');
+});
+
+v.test('a modifier pressed while typing stays in the field', async () => {
+  const f = await openInRow('linux');
+  // The click that started editing shows no focus ring; neither does Shift.
+  v.expect(focusVisible()).toBe(false);
+  f.press('Shift', { shift: true, code: 'ShiftLeft' });
+  f.press('Control', { ctrl: true, code: 'ControlLeft' });
+  v.expect(focusVisible()).toBe(false);
+  v.expect(lng.isFocused(f.field)).toBe(true);
+});
+
+v.test('a press on the field’s label keeps the keyboard', async () => {
+  const f = await openField('linux', { value: 'abc def' });
+  type('X');
+  const label = f.field.children[0] as lng.ElementNode;
+  const at = { x: (label.absX ?? 0) + 5, y: (label.absY ?? 0) + 5 };
+  const press = (point: { x: number; y: number }) => {
+    // The editor hears the runtime's press before the scene's pointer does.
+    deliver!([{ type: 'pointerdown', button: 0, ...point }], 1);
+    app!.pointer.click(point.x, point.y);
+  };
+  press(at);
+  await flush();
+  v.expect(ime).not.toContain('stop');
+  v.expect(f.view.alpha).toBe(1);
+  // The caret stays where typing left it.
+  type('Y');
+  v.expect(f.changes.at(-1)).toBe('abc defXY');
+  // A press outside the field takes the keyboard from it.
+  press({ x: 700, y: 500 });
+  await flush();
+  v.expect(ime.at(-1)).toBe('stop');
+  v.expect(f.view.alpha).toBe(0);
+});
+
 v.test('undo takes back a run of typing, redo puts it back', async () => {
   const f = await openField('linux');
   type('a');
@@ -451,6 +604,21 @@ v.test('Ctrl moves and deletes by word', async () => {
   // Ctrl+End and Ctrl+Home: the text's ends.
   v.expect(f.key('End', { ctrl: true })).toBe(true);
   v.expect(f.caretX()).toBe(10);
+});
+
+v.test('shortcuts work on a layout without Latin letters', async () => {
+  const f = await openField('linux');
+  type('abc');
+  type(' def');
+  // A Russian layout: the keys type Cyrillic, the shortcuts are the physical
+  // keys' (KeyA, KeyC, KeyZ).
+  v.expect(f.key('ф', { ctrl: true, code: 'KeyA' })).toBe(true);
+  v.expect(f.key('с', { ctrl: true, code: 'KeyC' })).toBe(true);
+  v.expect(clipboard).toBe('abc def');
+  v.expect(f.key('я', { ctrl: true, code: 'KeyZ' })).toBe(true);
+  v.expect(f.changes.at(-1)).toBe('');
+  // A shortcut the field does not have still goes on.
+  v.expect(f.key('ы', { ctrl: true, code: 'KeyS' })).toBe(false);
 });
 
 v.test('on Windows Ctrl+Right goes to the next word’s start', async () => {
@@ -518,8 +686,12 @@ v.test('a Mac: Option by word, Cmd to the ends, Cmd+Z', async () => {
   v.expect(f.key('y', { meta: true })).toBe(false);
   v.expect(f.key('a', { ctrl: true })).toBe(false);
   v.expect(f.key('e', { alt: true })).toBe(true);
-  // Ctrl's word moves are not a Mac's.
-  v.expect(f.key('ArrowLeft', { ctrl: true })).toBe(false);
+  // Ctrl's word moves are not a Mac's: Ctrl+Left moves nothing, and stays in
+  // the field (in the scene it would move focus out of it).
+  f.key('ArrowRight', { meta: true });
+  const caret = f.caretX();
+  v.expect(f.key('ArrowLeft', { ctrl: true })).toBe(true);
+  v.expect(f.caretX()).toBe(caret);
 });
 
 v.test('in several lines Up and Down are the field’s', async () => {

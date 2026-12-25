@@ -44,7 +44,9 @@ export interface EditorOptions {
    * Where a host that draws in the scene (`EditorHost.drawsInScene`) draws
    * the field: the node that holds the field's value line. Its view fills
    * the node, so the field's clipping, z-order, alpha and motion are the
-   * view's too.
+   * view's too. Such a host reads the type, the colours and the placeholder
+   * where it draws them: a field may give them as getters, and the editor
+   * follows its theme.
    */
   parent?: ElementNode;
   /** Shown while the field is empty, in `placeholderColor` (0xRRGGBBAA). */

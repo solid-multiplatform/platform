@@ -240,11 +240,23 @@ export function TextField(props: TextFieldProps): JSX.Element {
         maxLength: props.maxLength,
         overlay: host.overlaysScene,
         parent: box,
-        placeholder: props.placeholder,
-        placeholderColor: theme().colors.textMuted,
-        fontSize: theme().typography.body,
-        lineHeight: valueLine(),
-        color: theme().colors.text,
+        // Read where a host draws them: an editor drawn in the scene follows
+        // the theme as the field's own text does.
+        get placeholder() {
+          return props.placeholder;
+        },
+        get placeholderColor() {
+          return theme().colors.textMuted;
+        },
+        get fontSize() {
+          return theme().typography.body;
+        },
+        get lineHeight() {
+          return valueLine();
+        },
+        get color() {
+          return theme().colors.text;
+        },
         onBlur() {
           opened = false;
           setEditing(false);
