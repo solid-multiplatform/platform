@@ -1075,6 +1075,18 @@ async function requests(setup: Setup): Promise<void> {
     took < 1000,
     `${Math.round(took)} ms`,
   );
+  // The deadline: the request rejects at timeoutMs, not when the server
+  // answers.
+  const due = performance.now();
+  await rejects('fetch: the deadline', /^TimeoutError/, () =>
+    fetch(`${setup.server}/slow`, { timeoutMs: 300 }),
+  );
+  const waited = performance.now() - due;
+  check(
+    'fetch: the deadline does not wait for the server',
+    waited >= 290 && waited < 1000,
+    `${Math.round(waited)} ms`,
+  );
   const already = new AbortController();
   already.abort();
   await rejects('fetch: an aborted signal', /AbortError/, () =>

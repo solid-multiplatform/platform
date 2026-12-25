@@ -49,7 +49,8 @@ test('screen history traverses the router while outgoing scene motion finishes',
           component={() => (
             <Screen
               onCreate={(node: ElementNode) => {
-                detail = node.parent!;
+                // The column, in the keyboard layer, in the transition's root.
+                detail = node.parent!.parent!;
               }}
               motion={{ type: 'slide-up', duration: 500 }}
             />
