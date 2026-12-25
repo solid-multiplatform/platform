@@ -21,6 +21,7 @@ import { page, server, userEvent } from 'vitest/browser';
 import { startApp } from '@solid-multiplatform/platform/host';
 import { webHost } from '@solid-multiplatform/platform/host/web';
 import { installServices } from '@solid-multiplatform/platform/services';
+import { bindTVViewport } from '../../hosts/web-tv/viewport.mjs';
 import { canvasHost } from '../../src/hosts/canvas';
 import { playerConformance } from '../../../video/conformance.mjs';
 import type { Player } from '../../../video/contract.mjs';
@@ -371,6 +372,116 @@ describe.runIf(plays)('<Video> in a clipping parent', () => {
       if (typeof stop === 'function') stop();
       removeServices();
       root.remove();
+    }
+  });
+});
+
+describe('the surface of a <Video>', () => {
+  /** A scene with one `<Video>` at BOX and no source, in a root of its own. */
+  async function still(options: { alpha?: () => number; tv?: boolean } = {}) {
+    const root = document.createElement('div');
+    root.style.cssText = `position:relative;width:${WIDTH}px;height:${HEIGHT}px`;
+    document.body.appendChild(root);
+    let ready = false;
+    let removeServices = () => {};
+    const stop = startApp(
+      webHost({
+        root,
+        semantics: false,
+        pointer: false,
+        ...(options.tv && {
+          viewport: (surface: HTMLElement) =>
+            bindTVViewport(surface, WIDTH, HEIGHT),
+        }),
+      }),
+      (() => {
+        removeServices = installServices({ videoPlayer: webVideo });
+        return (
+          <view
+            w={WIDTH}
+            h={HEIGHT}
+            alpha={options.alpha?.() ?? 1}
+            transition={{ alpha: { duration: 400 } }}
+          >
+            <Video {...BOX} onPlayer={() => (ready = true)} />
+          </view>
+        );
+      }) as never,
+      {
+        renderer: {
+          appWidth: WIDTH,
+          appHeight: HEIGHT,
+          devicePhysicalPixelRatio: 1,
+          resizable: options.tv === true,
+        } as never,
+      },
+    );
+    await until(() => ready, 'a player');
+    const layer = root.querySelector('video')!.parentElement!.parentElement!;
+    await until(() => layer.style.display === 'block', 'placed');
+    return {
+      root,
+      layer,
+      canvas: root.querySelector('canvas')!,
+      stop() {
+        if (typeof stop === 'function') stop();
+        removeServices();
+        root.remove();
+      },
+    };
+  }
+
+  test("stays on the node when a TV's stage is fitted again", async () => {
+    const scene = await still({ tv: true });
+    try {
+      const place = () => {
+        const stage = scene.canvas.getBoundingClientRect();
+        const layer = scene.layer.getBoundingClientRect();
+        const scale = stage.width / WIDTH;
+        return {
+          stage: [stage.left, stage.top, stage.width],
+          x: (layer.left - stage.left) / scale,
+          y: (layer.top - stage.top) / scale,
+          width: layer.width / scale,
+          height: layer.height / scale,
+        };
+      };
+      const [left, top] = place().stage as [number, number];
+      expect(place()).toEqual({ stage: [left, top, WIDTH], ...BOX });
+      // Twice the size, letterboxed above and below.
+      scene.root.style.width = WIDTH * 2 + 'px';
+      scene.root.style.height = HEIGHT * 2 + 100 + 'px';
+      for (let i = 0; i < 4; i++) await frame();
+      expect(place()).toEqual({ stage: [left, top + 50, WIDTH * 2], ...BOX });
+      // Letterboxed at the sides instead: the same size, moved.
+      scene.root.style.width = WIDTH * 2 + 200 + 'px';
+      scene.root.style.height = HEIGHT * 2 + 'px';
+      for (let i = 0; i < 4; i++) await frame();
+      expect(place()).toEqual({ stage: [left + 100, top, WIDTH * 2], ...BOX });
+    } finally {
+      scene.stop();
+    }
+  });
+
+  test('shows while a parent fades out, and hides when it has', async () => {
+    const [alpha, setAlpha] = createSignal(1);
+    const scene = await still({ alpha });
+    const shows = () => scene.layer.style.display === 'block';
+    try {
+      let begun = performance.now();
+      setAlpha(0);
+      await until(() => !shows(), 'hidden');
+      expect(performance.now() - begun, 'not before it ends').toBeGreaterThan(
+        300,
+      );
+      begun = performance.now();
+      setAlpha(1);
+      for (let i = 0; i < 4; i++) await frame();
+      // A machine too slow for four frames in the fade proves nothing here.
+      if (performance.now() - begun < 300)
+        expect(shows(), 'shown as it fades in').toBe(true);
+    } finally {
+      scene.stop();
     }
   });
 });

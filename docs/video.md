@@ -31,7 +31,7 @@ The host puts a surface **under** the scene and the target's engine fills it. A 
 
 - The node's children, and anything painted after it, draw **over** the video. Controls, captions and a scrim are ordinary scene nodes.
 - Where the renderer supports `cutout`, it erases everything painted before the node. This lets a `<Video>` work over an opaque background.
-- Only what of the node is seen shows: the part its clipping ancestors and the scene's own edges leave (a scroller's viewport cuts the video off at its edge, and so does the edge of the scene), and nothing while the node's world alpha is 0 (its own `alpha`, or an ancestor's). A hidden video is not paused: it plays on, sound included, until the app pauses it or unmounts the `<Video>`.
+- Only what of the node is seen shows: the part its clipping ancestors and the scene's own edges leave (a scroller's viewport cuts the video off at its edge, and so does the edge of the scene), and nothing while the node's world alpha is 0 (its own `alpha`, or an ancestor's; a fade out shows the video until it ends). A hidden video is not paused: it plays on, sound included, until the app pauses it or unmounts the `<Video>`.
 - The scene does not redraw while the video plays. A playing video costs the scene no frames.
 
 | Prop           | Meaning                                                                                                              |
@@ -160,7 +160,7 @@ The Roku host has one SceneGraph `Video` node, a layer of the scene under the ap
 
 - **The scene must be transparent over the `<Video>`.** SceneGraph cannot cut the scene open (the Roku renderer has no `cutout`): the video is seen only where nothing of the app is drawn over it. A screen with an opaque background hides it; give the screen no `color`, or leave a hole where the video is. The node's children and later siblings draw over the video as on every host.
 - The video plane cannot be clipped: a `<Video>` partly cut off by a clipping ancestor shows whole, and one with nothing of it seen, or at a world alpha of 0, is hidden.
-- The surface follows the node when the scene goes idle (the Roku renderer has no frame events): during a move animated on the render thread, the video moves once, to where the move ends.
+- The surface follows the node when the scene goes idle (the Roku renderer has no frame events): during a move animated on the render thread, the video moves once, to where the move ends, and while an animation loops (a spinner) it stays where it is. The video does not fade with its node: it is hidden once a fade out has ended.
 - There is one `Video` node, so one `<Video>` at a time: a second one's `onError` gets a `CapabilityError` with `capability: 'videoSurface'`. Unmount the first to show another.
 - Without `<Video>`, take a surface of the service, place it and play on it: `const surface = useService('videoSurface').create(); surface.place({ x: 0, y: 0, width: 1920, height: 1080 }); const player = rokuVideo.create(surface);`. The node shows nothing until it is placed. `createRokuPlayer(surface.container)` is the same player.
 

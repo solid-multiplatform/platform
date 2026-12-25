@@ -3,7 +3,7 @@
  * on the first use of the service; nothing here runs at import.
  */
 import { getRenderer } from '../core/lightningInit.js';
-import type { VideoSurfacePort } from '../sdk/video.js';
+import type { VideoSurfacePort, VideoSurfaceRect } from '../sdk/video.js';
 
 /**
  * `root` is the element the host draws in. `prepare` registers the
@@ -39,33 +39,47 @@ export function webVideoSurface(
       }
       root.insertBefore(clip, canvas);
       let released = false;
+      let placed: VideoSurfaceRect | undefined;
+      const lay = () => {
+        if (!placed || !canvas) return;
+        const rect = placed;
+        const seen = rect.clip ?? rect;
+        if (!(seen.width > 0 && seen.height > 0)) {
+          clip.style.display = 'none';
+          return;
+        }
+        // Scene units to CSS pixels: the canvas may be scaled to fit, and
+        // set off from its parent's corner (a letterboxed TV stage).
+        const scale = canvas.clientWidth / getRenderer().root.w;
+        const outer = clip.style;
+        outer.left = canvas.offsetLeft + seen.x * scale + 'px';
+        outer.top = canvas.offsetTop + seen.y * scale + 'px';
+        outer.width = seen.width * scale + 'px';
+        outer.height = seen.height * scale + 'px';
+        const inner = container.style;
+        inner.left = (rect.x - seen.x) * scale + 'px';
+        inner.top = (rect.y - seen.y) * scale + 'px';
+        inner.width = rect.width * scale + 'px';
+        inner.height = rect.height * scale + 'px';
+        outer.display = 'block';
+      };
+      // A letterboxed stage that is fitted to a resized window moves and
+      // scales the canvas while the node stays where it is in the scene. The
+      // viewport's own observer is older, so it has fitted the canvas by now.
+      const fitted =
+        typeof ResizeObserver === 'function' ? new ResizeObserver(lay) : null;
+      fitted?.observe(root);
       return {
         container,
         place(rect) {
-          if (released || !canvas) return;
-          const seen = rect.clip ?? rect;
-          if (!(seen.width > 0 && seen.height > 0)) {
-            clip.style.display = 'none';
-            return;
-          }
-          // Scene units to CSS pixels: the canvas may be scaled to fit, and
-          // set off from its parent's corner (a letterboxed TV stage).
-          const scale = canvas.clientWidth / getRenderer().root.w;
-          const outer = clip.style;
-          outer.left = canvas.offsetLeft + seen.x * scale + 'px';
-          outer.top = canvas.offsetTop + seen.y * scale + 'px';
-          outer.width = seen.width * scale + 'px';
-          outer.height = seen.height * scale + 'px';
-          const inner = container.style;
-          inner.left = (rect.x - seen.x) * scale + 'px';
-          inner.top = (rect.y - seen.y) * scale + 'px';
-          inner.width = rect.width * scale + 'px';
-          inner.height = rect.height * scale + 'px';
-          outer.display = 'block';
+          if (released) return;
+          placed = rect;
+          lay();
         },
         release() {
           if (released) return;
           released = true;
+          fitted?.disconnect();
           clip.remove();
           if (--surfaces === 0) root.style.isolation = isolation;
         },

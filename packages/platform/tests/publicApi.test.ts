@@ -194,6 +194,7 @@ v.describe('Exports: runtime export names of every entry point', () => {
       'isDomRendererActive',
       'isElementNode',
       'isElementText',
+      'isFadedOut',
       'isFocused',
       'isFunction',
       'isINode',

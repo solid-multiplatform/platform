@@ -371,6 +371,13 @@ try {
     /pending=0\b/.test(step.seen ?? '') && lines(/^VIDEOBS cmd .*op=stop/, step.from).length === 1,
     step.seen ?? 'no TEARDOWN line',
   );
+  // The stop and the surface's release are two writes in one turn: both run.
+  const released = lines(/^VIDEOBS bounds /, step.from);
+  check(
+    'the released surface hides the node',
+    released.length === 1 && /shown=false\s+visible=false/.test(released[0]),
+    released.join(' ; ') || 'no bounds line',
+  );
 
   // The setting the run leaves, as the last open read it.
   const left = /captionmode=([^,| ]+(?: [a-z]+)?)/.exec(lines(/captionmode=/, mark.from)[0] ?? '')?.[1];

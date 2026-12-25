@@ -142,6 +142,7 @@ test('the video is cut off where the node is clipped, and hidden when none of it
   const [clip] = root.children;
   assert.deepEqual(clip.children, [surface.container]);
   assert.equal(clip.clipToBounds, true);
+  assert.equal(clip.iosIgnoreSafeArea, true);
   assert.equal(clip.visibility, 'collapse', 'hidden until placed');
   const at = (view, ...keys) =>
     Object.fromEntries(keys.map((key) => [key, view[key]]));

@@ -23,6 +23,7 @@ import {
 import {
   createElement,
   getRenderer,
+  isFadedOut,
   sceneRect,
   spread,
   visibleSceneRect,
@@ -42,15 +43,6 @@ const OWN = [
   'color',
   'shader',
 ];
-
-/** Whether the node's world alpha is above 0: no ancestor that counts is at 0. */
-function seen(el) {
-  for (let node = el; node; node = node.parent) {
-    if (node.alpha === 0) return false;
-    if (node.ignoreParentAlpha) return true;
-  }
-  return true;
-}
 
 /**
  * `rect` cut to the scene's root: nothing past its edges is drawn, so
@@ -95,9 +87,9 @@ export function Video(props) {
   // updates.
   const follow = () => {
     const box = sceneRect(el);
-    const clip = seen(el)
-      ? inScene(visibleSceneRect(el, box), renderer.root)
-      : { x: box.x, y: box.y, width: 0, height: 0 };
+    const clip = isFadedOut(el)
+      ? { x: box.x, y: box.y, width: 0, height: 0 }
+      : inScene(visibleSceneRect(el, box), renderer.root);
     if (placed && same(placed, box) && same(placed.clip, clip)) return;
     placed = {
       x: box.x,

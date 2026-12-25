@@ -55,6 +55,9 @@ export function nativeVideoSurface(root, canvas) {
       clip.horizontalAlignment = 'left';
       clip.verticalAlignment = 'top';
       clip.clipToBounds = true;
+      // UIKit: where the clip reaches under a notch or into a TV's overscan
+      // area, the layout would move the video in it by that inset.
+      clip.iosIgnoreSafeArea = true;
       clip.visibility = 'collapse';
       const container = new GridLayout();
       clip.addChild(container);
