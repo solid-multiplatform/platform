@@ -14,11 +14,12 @@
  *
  * Functions:
  * - `storeFocus(element: ElementNode, prevElement?: ElementNode)`: Stores the provided element in the focus stack.
- * - `restoreFocus()`: Restores focus to the last stored element and removes it from the stack, skipping (and removing) destroyed elements. Returns `true` if successful, `false` otherwise.
+ * - `restoreFocus()`: Restores focus to the last stored element and removes it from the stack, skipping (and removing) elements no longer in the scene. Returns `true` if successful, `false` otherwise.
  * - `clearFocusStack()`: Empties the focus stack.
  */
 import * as s from 'solid-js';
 import { type ElementNode } from '@solid-multiplatform/platform';
+import { leftScene } from '../core/leftScene.js';
 
 interface FocusStackContextType {
   storeFocus: (element: ElementNode, prevElement?: ElementNode) => void;
@@ -42,8 +43,8 @@ export function FocusStackProvider(props: { children: s.JSX.Element}) {
     let wasFocused = false;
     setFocusStack((stack) => {
       let prevElement = stack.pop();
-      // Skip elements destroyed since they were stored
-      while (prevElement?.destroyed) {
+      // Skip elements that left the scene since they were stored
+      while (prevElement && leftScene(prevElement)) {
         prevElement = stack.pop();
       }
       if (prevElement && typeof prevElement.setFocus === 'function') {

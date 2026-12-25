@@ -18,6 +18,7 @@ import {
 import { mountApp, type AppOptions } from '../src/host.js';
 import { getRenderer, setRendererFactory } from '../src/core/lightningInit.js';
 import type { EditorHost } from '../src/sdk/editor.js';
+import { bindBackKey, type BackDispatcher } from '../src/sdk/shortcuts.js';
 import type {
   PointerSink,
   PointerSource,
@@ -31,6 +32,8 @@ type Listener = (event: KeyEventLike) => void;
 export interface TestKeyEvent extends KeyEventLike {
   preventDefault: v.Mock<() => void>;
   shiftKey?: boolean;
+  /** As the DOM's: the listeners after the one that calls it do not hear the event. */
+  stopImmediatePropagation(): void;
 }
 
 export interface KeyOptions {
@@ -54,14 +57,21 @@ export class KeyTarget implements KeyEventTarget {
   }
 
   fire(type: KeyEventType, key: string, opts: KeyOptions = {}): TestKeyEvent {
+    let stopped = false;
     const event: TestKeyEvent = {
       key,
       keyCode: opts.keyCode ?? 0,
       repeat: opts.repeat ?? false,
       shiftKey: opts.shiftKey ?? false,
       preventDefault: v.vi.fn<() => void>(),
+      stopImmediatePropagation: () => {
+        stopped = true;
+      },
     };
-    for (const listener of this.listeners[type].slice()) listener(event);
+    for (const listener of this.listeners[type].slice()) {
+      listener(event);
+      if (stopped) break;
+    }
     return event;
   }
 
@@ -154,8 +164,11 @@ export interface TestApp {
 
 /**
  * Mounts `view` as `startApp` does, through `mountApp`: a focus manager on its
- * own KeyTarget, the scene pointer on a TestPointer (Tab included), and the
- * given editor host. The scene renders on the test worker's one renderer.
+ * own KeyTarget, the scene pointer on a TestPointer, and the given editor
+ * host. `hostPointer: false` mounts a host with no pointer (a TV). With
+ * `back`, the dispatcher is the host's and takes its keys from the KeyTarget
+ * before the focus manager does, as the web and iOS hosts bind it
+ * (`bindBackKey`). The scene renders on the test worker's one renderer.
  */
 export async function mountTestApp(
   view: () => JSX.Element,
@@ -163,24 +176,40 @@ export async function mountTestApp(
     editors?: EditorHost;
     keyMap?: Partial<KeyMap>;
     pointer?: AppOptions['pointer'];
+    hostPointer?: boolean;
+    back?: BackDispatcher;
   } = {},
 ): Promise<TestApp> {
   const keys = new KeyTarget();
   const pointer = new TestPointer();
+  const back = options.back;
+  const unbindBack =
+    back === undefined
+      ? undefined
+      : bindBackKey(keys as unknown as EventTarget, back);
   // mountApp builds its renderer through the factory: hand it the worker's.
   const shared = getRenderer() as SceneRenderer;
   setRendererFactory(() => shared);
-  let dispose: () => void;
+  let unmount: () => void;
   try {
-    dispose = mountApp(
+    unmount = mountApp(
       view,
-      { keys, pointer, text: options.editors },
+      {
+        keys,
+        pointer: options.hostPointer === false ? undefined : pointer,
+        text: options.editors,
+        back,
+      },
       { keyMap: options.keyMap, pointer: options.pointer },
     );
   } finally {
     setRendererFactory(undefined);
   }
   await flush();
+  const dispose = () => {
+    unmount();
+    unbindBack?.();
+  };
   return { keys, pointer, dispose };
 }
 

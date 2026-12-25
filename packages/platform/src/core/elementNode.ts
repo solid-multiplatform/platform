@@ -66,8 +66,8 @@ import {
 import {
   layoutQueue,
   laidOut,
-  queueActiveElement,
-  queueDeferredFocus,
+  requestFocus,
+  requestFocusOnRender,
   schedulePostMutation,
 } from './postMutation.js';
 import {
@@ -817,6 +817,11 @@ export interface ElementNode
    * is drawn: what `hasFocus()` reads. The focus manager keeps it.
    */
   _inFocusPath: boolean;
+  /**
+   * @internal The node's exit is running (a `Presence`): it is still drawn, but
+   * focus, arrows, Tab and the pointer treat it as gone.
+   */
+  _leaving: boolean;
   autosize?: boolean;
   /**
    * Optional component name for inspector / dev tooling — emitted by the
@@ -1396,6 +1401,7 @@ export class ElementNode {
     this._onLayout = undefined;
     this._requiresLayout = false;
     this._inFocusPath = false;
+    this._leaving = false;
   }
 
   get effects(): StyleEffects | undefined {
@@ -1874,9 +1880,11 @@ export class ElementNode {
       }
       // Delay setting focus so children can render (useful for Row + Column).
       // The post-mutation scheduler applies setActiveElement in its focus phase.
-      queueActiveElement(this);
+      requestFocus(this, false);
     } else {
+      // It asks again when it renders.
       this._autofocus = true;
+      requestFocus(this, true);
     }
   }
 
@@ -2109,9 +2117,10 @@ export class ElementNode {
    */
   set autofocus(val: any) {
     this._autofocus = val;
-    // Defer setFocus so children render first (forwardFocus needs them).
-    // The post-mutation focus phase calls setFocus on this element.
-    if (val) queueDeferredFocus(this);
+    // A focus request like setFocus(): the latest one wins. The post-mutation
+    // focus phase runs setFocus(), once the children have rendered:
+    // forwardFocus needs them.
+    if (val) requestFocus(this, true);
   }
 
   get autofocus() {
@@ -2604,7 +2613,7 @@ export class ElementNode {
       schedulePostMutation();
     }
 
-    if (node._autofocus) node.setFocus();
+    if (node._autofocus) requestFocusOnRender(node);
   }
 }
 

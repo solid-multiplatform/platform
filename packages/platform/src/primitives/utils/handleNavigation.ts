@@ -36,11 +36,13 @@ function idxInArray(idx: number, arr: readonly unknown[]): boolean {
 }
 
 /**
- * Whether navigation passes over a child. `skipFocus` decides when it is set.
+ * Whether navigation passes over a child: always one whose exit is running,
+ * else `skipFocus` decides when it is set.
  * Otherwise a text is a label, not a focus stop, unless it takes focus the way
  * a pointer target does: `onEnter`, `onFocus` or a focus-state style.
  */
 function skipsFocus(child: lng.ElementNode['children'][number]): boolean {
+  if ((child as lng.ElementNode)._leaving) return true;
   const skip = child.skipFocus as boolean | undefined;
   if (skip !== undefined || child._type === lng.NodeType.Element) {
     return !!skip;
@@ -137,7 +139,12 @@ export const navigableForwardFocus: lng.ForwardFocusHandler = function () {
     }
   }
 
-  selected = findFirstFocusableChildIdx(navigable, selected);
+  const from = selected;
+  selected = findFirstFocusableChildIdx(navigable, from);
+  // None from there on (the selected child is the last one and is leaving):
+  // the nearest one before it.
+  if (selected === -1 && from > 0)
+    selected = findFirstFocusableChildIdx(navigable, from - 1, -1);
   // update selected as firstfocusable maybe different if first element has skipFocus
   navigable.selected = selected;
   return selectChild(navigable, selected);

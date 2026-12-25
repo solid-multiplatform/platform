@@ -736,7 +736,7 @@ v.describe('Row and Column: selected', () => {
 
 v.describe('Row and Column: onSelectedChanged', () => {
   v.it(
-    'called as (idx, container, activeChild, lastIdx) with this = container; twice on autofocus mount; not at an edge',
+    'called as (idx, container, activeChild, lastIdx) with this = container; once on autofocus mount; not at an edge',
     async () => {
       let row!: lng.ElementNode;
       const calls: unknown[][] = [];
@@ -766,12 +766,9 @@ v.describe('Row and Column: onSelectedChanged', () => {
           </Row>
         </view>
       ));
-      // Fires on mount, currently twice: once when the node is rendered with
-      // autofocus and again from the deferred autofocus pass.
-      v.expect(calls).toEqual([
-        [true, 0, true, 'c0', 0],
-        [true, 0, true, 'c0', 0],
-      ]);
+      // Fires on mount, once: autofocus is resolved when the children have
+      // rendered, not also while the Row renders.
+      v.expect(calls).toEqual([[true, 0, true, 'c0', 0]]);
       calls.length = 0;
 
       await press('ArrowRight');
@@ -805,11 +802,8 @@ v.describe('Row and Column: onSelectedChanged', () => {
           </Column>
         </view>
       ));
-      // Focus forwarded from the autofocused Column: also twice.
-      v.expect(calls).toEqual([
-        [0, 'c0', 0],
-        [0, 'c0', 0],
-      ]);
+      // Focus forwarded from the autofocused Column: also once.
+      v.expect(calls).toEqual([[0, 'c0', 0]]);
       calls.length = 0;
       await press('ArrowRight', 'ArrowDown');
       v.expect(focusedId()).toBe('below');

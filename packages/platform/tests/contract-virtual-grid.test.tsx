@@ -320,7 +320,7 @@ v.describe('VirtualGrid', () => {
   });
 
   v.it(
-    'onSelectedChanged is called as (idx, grid, active, lastIdx), this = grid; idx is the child index before the window shift; twice on autofocus mount',
+    'onSelectedChanged is called as (idx, grid, active, lastIdx), this = grid; idx is the child index before the window shift; once on autofocus mount',
     async () => {
       let grid!: lng.ElementNode;
       const calls: unknown[][] = [];
@@ -352,11 +352,8 @@ v.describe('VirtualGrid', () => {
       ));
       // VirtualGrid's callback is sometimes described as (idx, col, elm); it
       // gets four arguments like Row/Column.
-      // Fires twice on mount: from the selected effect and from forwardFocus.
-      v.expect(calls).toEqual([
-        [true, 4, 0, true, 'g0', 0],
-        [true, 4, 0, true, 'g0', 0],
-      ]);
+      // Fires once on mount, from forwardFocus.
+      v.expect(calls).toEqual([[true, 4, 0, true, 'g0', 0]]);
       calls.length = 0;
       await press('ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowDown');
       v.expect(calls).toEqual([
@@ -623,14 +620,13 @@ v.describe('VirtualGrid', () => {
             </VirtualGrid>
           </view>
         ));
-        // Three calls on an autofocus mount with `selected` (forwardFocus and
+        // Two calls on an autofocus mount with `selected` (forwardFocus and
         // the selected effect), each with lastIdx === idx. B15 (1.7): for
         // selected={10} they were child 10 / item 16 (see the B15 test
         // above); selected={0} is unchanged.
         const idx = selected === 10 ? 4 : 0;
         const id = `g${selected}`;
         v.expect(calls).toEqual([
-          [idx, id, idx],
           [idx, id, idx],
           [idx, id, idx],
         ]);
