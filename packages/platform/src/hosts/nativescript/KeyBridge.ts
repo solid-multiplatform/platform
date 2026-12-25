@@ -24,6 +24,11 @@ export interface KeyBridgeEvent {
   /** Set by {@link KeyBridgeEvent.preventDefault}. */
   readonly defaultPrevented: boolean;
   preventDefault(): void;
+  /**
+   * No listener after this one, and not the bridge's target, gets the
+   * event: for one that owns the key, as `bindBackKey` owns Escape.
+   */
+  stopImmediatePropagation(): void;
 }
 
 export type KeyBridgeEventType = 'keydown' | 'keyup';
@@ -100,6 +105,7 @@ const codeOf = (key: string): number => {
 
 class KeyEvent implements KeyBridgeEvent {
   defaultPrevented = false;
+  stopped = false;
   readonly shiftKey: boolean;
   readonly ctrlKey: boolean;
   readonly altKey: boolean;
@@ -121,6 +127,10 @@ class KeyEvent implements KeyBridgeEvent {
 
   preventDefault(): void {
     this.defaultPrevented = true;
+  }
+
+  stopImmediatePropagation(): void {
+    this.stopped = true;
   }
 }
 
@@ -220,31 +230,18 @@ export class KeyBridge {
    * {@link META}, held with the key.
    */
   down(key: string, keyCode?: number, modifiers = 0): boolean {
-    const code = keyCode === undefined ? codeOf(key) : keyCode;
-    let entry = this.find(key);
-    if (entry === null) {
-      const repeats =
-        this.repeatDelay > 0 && this.repeatKeys.indexOf(key) !== -1;
-      const created: HeldKey = new HeldKey(
-        key,
-        code,
-        modifiers,
-        repeats
-          ? () => {
-              this.repeat(created);
-            }
-          : null,
-      );
-      entry = created;
-      this.held.push(entry);
-    } else {
-      this.stopTimer(entry);
-      entry.modifiers = modifiers;
-    }
-    if (entry.tick !== null) {
-      entry.timer = setTimeout(entry.tick, this.repeatDelay);
-    }
-    return this.dispatch('keydown', key, code, false, modifiers);
+    return this.press(key, keyCode, modifiers, true);
+  }
+
+  /**
+   * A press whose repeats the host raises itself: `keydown` as
+   * {@link KeyBridge.down} raises it, with no repeat timer whatever
+   * `repeatDelay` is. For input that steps in its own rhythm, such as a touch
+   * surface the finger glides over: each later step is a
+   * {@link KeyBridge.raiseRepeat}, and {@link KeyBridge.up} ends the press.
+   */
+  hold(key: string, keyCode?: number, modifiers = 0): boolean {
+    return this.press(key, keyCode, modifiers, false);
   }
 
   /** A press ended. Stops its repeats and raises `keyup`. */
@@ -314,6 +311,39 @@ export class KeyBridge {
     }
   }
 
+  private press(
+    key: string,
+    keyCode: number | undefined,
+    modifiers: number,
+    timed: boolean,
+  ): boolean {
+    const code = keyCode === undefined ? codeOf(key) : keyCode;
+    let entry = this.find(key);
+    if (entry === null) {
+      const repeats =
+        this.repeatDelay > 0 && this.repeatKeys.indexOf(key) !== -1;
+      const created: HeldKey = new HeldKey(
+        key,
+        code,
+        modifiers,
+        repeats
+          ? () => {
+              this.repeat(created);
+            }
+          : null,
+      );
+      entry = created;
+      this.held.push(entry);
+    } else {
+      this.stopTimer(entry);
+      entry.modifiers = modifiers;
+    }
+    if (timed && entry.tick !== null) {
+      entry.timer = setTimeout(entry.tick, this.repeatDelay);
+    }
+    return this.dispatch('keydown', key, code, false, modifiers);
+  }
+
   private find(key: string): HeldKey | null {
     const held = this.held;
     for (let i = 0; i < held.length; i++) {
@@ -359,10 +389,10 @@ export class KeyBridge {
     const listeners = (
       type === 'keydown' ? this.keydownListeners : this.keyupListeners
     ).slice();
-    for (let i = 0; i < listeners.length; i++) {
+    for (let i = 0; i < listeners.length && !event.stopped; i++) {
       (listeners[i] as KeyBridgeListener)(event);
     }
-    if (this.target !== null) {
+    if (this.target !== null && !event.stopped) {
       this.target.dispatchEvent(event);
     }
     return event.defaultPrevented === false;

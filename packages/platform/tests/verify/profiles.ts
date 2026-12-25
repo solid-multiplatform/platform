@@ -129,11 +129,14 @@ export function safeAreaOf(p: Profile): Edges {
 /**
  * Puts `p` on the scene: its target's capabilities, its title bar, its size
  * and insets (which resize the scene), and the text scale when asked.
- * Returns the function that puts back what was there before.
+ * `fixedScene` describes the size without resizing the scene, for a renderer
+ * created at a fixed size (the WebGL tests' 1080p canvas): the content is
+ * laid out at the profile's size in its top-left corner. Returns the
+ * function that puts back what was there before.
  */
 export function applyProfile(
   p: Profile,
-  o: { textScale?: number } = {},
+  o: { textScale?: number; fixedScene?: boolean } = {},
 ): () => void {
   const capabilities = useCapabilities();
   const before = viewport();
@@ -149,6 +152,7 @@ export function applyProfile(
     insets: p.insets ?? {},
     keyboard: { height: 0 },
     reducedMotion: false,
+    fixedScene: o.fixedScene,
   });
   return () => {
     setCapabilities(capabilities.target, {
@@ -168,6 +172,7 @@ export function applyProfile(
       insets: kinds,
       keyboard: { height: ime.bottom },
       reducedMotion: before.reducedMotion,
+      fixedScene: o.fixedScene,
     });
   };
 }
