@@ -87,12 +87,37 @@ function Automation(props: {
       pending: pendingOf(route) !== undefined,
     });
   });
-  if (launch.tour !== undefined) {
-    let stopped = false;
-    onCleanup(() => (stopped = true));
+  let stopped = false;
+  onCleanup(() => (stopped = true));
+  if (launch.probe) void startProbe(protocol, () => stopped);
+  if (launch.tour !== undefined)
     void startTour(launch, handle, protocol, () => stopped);
-  }
   return null;
+}
+
+/**
+ * `probe=1`: once the scene has first gone still, every unattended service
+ * probe, answered by one APP_RESULT `probe` that names every service.
+ */
+async function startProbe(
+  protocol: Protocol,
+  stopped: () => boolean,
+): Promise<void> {
+  try {
+    await waitIdle();
+    if (stopped()) return;
+    const { probeServices } = await import('./labs/services/probe');
+    const result = await probeServices();
+    if (!stopped()) protocol.result('probe', true, result);
+  } catch (error) {
+    if (!stopped())
+      protocol.result(
+        'probe',
+        false,
+        undefined,
+        'probe threw: ' + String(error),
+      );
+  }
 }
 
 /**

@@ -263,6 +263,36 @@ v.describe('hover, press and click', () => {
     m.dispose();
   });
 
+  v.test("a control's label shows the control's cursor", async () => {
+    // As Button draws itself: the label has state styles of its own (so
+    // the pointer finds it), and the control forwards its states to it.
+    const m = await mount(() => (
+      <view
+        x={100}
+        y={200}
+        width={200}
+        height={100}
+        cursorStyle="pointer"
+        forwardStates
+        onEnter={() => {}}
+      >
+        <view
+          x={50}
+          y={25}
+          width={100}
+          height={50}
+          style={{ $focus: { color: 0xffffffff } }}
+        />
+      </view>
+    ));
+    m.host.move(110, 210);
+    v.expect(m.host.cursor).toHaveBeenLastCalledWith('pointer');
+    m.host.move(200, 250);
+    v.expect(m.host.cursor).toHaveBeenLastCalledWith('pointer');
+    v.expect(m.host.cursor).toHaveBeenCalledTimes(1);
+    m.dispose();
+  });
+
   v.test('state names and focus on hover are options', async () => {
     let tile!: lng.ElementNode;
     const m = await mount(
