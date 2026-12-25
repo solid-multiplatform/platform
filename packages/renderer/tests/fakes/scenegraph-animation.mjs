@@ -19,7 +19,10 @@
 //   in the tree (its parent, then each ancestor and what is under it);
 // - the firmware quirk (on unless `quirk` is false): an Animation started again
 //   in the same render-thread pass that stopped it never changes its `state`,
-//   so it never reports `stopped` at its end.
+//   so it never reports `stopped` at its end;
+// - an Animation stopped before its first frame says `stopped` and notifies no
+//   observer. The firmware was not checked: this is the case a component must
+//   survive.
 
 const pow = Math.pow;
 const inOut = (t, p) => (t < 0.5 ? pow(2 * t, p) / 2 : 1 - pow(-2 * t + 2, p) / 2);
@@ -208,11 +211,13 @@ export function createAnimations(thread) {
       anim.stoppedInPass = thread.passId();
       if (!anim.run) return;
       disarm(anim);
+      const { startAt } = anim.run;
       anim.run = null;
       live.delete(anim);
       // Stopping puts the field back to the first key value.
       write(anim, 0);
-      thread.assign(anim, 'state', 'stopped');
+      if (now > startAt) thread.assign(anim, 'state', 'stopped');
+      else anim.fields.state = 'stopped';
     }
   }
 

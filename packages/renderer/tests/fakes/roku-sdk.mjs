@@ -284,6 +284,11 @@ function wrap(node) {
 const unwrap = (node) => node[SG];
 
 function createObject(kind, type) {
+  // A clock from its creation, in whole ms (mark() is not modelled).
+  if (kind === 'roTimespan') {
+    const from = now();
+    return { totalMilliseconds: () => Math.floor(now() - from) };
+  }
   if (kind !== 'roSGNode') throw new Error('createObject ' + kind + ' is not modelled');
   return wrap(make(type, null));
 }

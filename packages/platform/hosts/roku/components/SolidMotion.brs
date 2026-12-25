@@ -2,17 +2,20 @@
 ' protocol). Each op names a field of an app node, by id: translation or
 ' opacity. A start plays it with a pair (an Animation and its interpolator)
 ' from a pool under `holder`, with the keys JS baked; the pair that played the
-' field before is pinned where it is and stopped. A pair whose "stopped" was
-' seen goes back to the pool at the start of the next request: a pair started
-' again in the pass that stopped it never reports, and a node is not removed in
-' a callback of its own field. The device keeps no curves and no clock; JS
-' composes what needs them.
+' field before is pinned where it is and stopped. A pair that stopped cools
+' before it goes back to the pool: one started again right after its stop never
+' reports. It goes back in a request, not in a callback of its own field, once
+' its state says stopped and 100 ms have passed. Its state is read, not waited
+' for: a pair stopped before its first frame may never have changed it. The
+' device keeps no curves and plays nothing by a clock of its own; JS composes
+' what needs them.
 sub init()
     m.nodes = {}
     m.active = {}
     m.byId = {}
     m.free = { f: [], v2: [] }
     m.cooling = []
+    m.clock = createObject("roTimespan")
     m.count = 0
     m.done = []
     m.serial = 0
@@ -47,11 +50,32 @@ function take(kind as string) as object
     end if
     anim.appendChild(interp)
     m.top.holder.appendChild(anim)
-    pair = { anim: anim, interp: interp, kind: kind, key: "", r: 0, retiring: false }
+    pair = { anim: anim, interp: interp, kind: kind, key: "", r: 0, stoppedAt: 0 }
     m.byId[anim.id] = pair
     anim.observeFieldScoped("state", "onPairState")
     return pair
 end function
+
+' The pair plays its field no more, and cools from now on.
+sub retire(pair as object)
+    m.active.delete(pair.key)
+    pair.stoppedAt = m.clock.totalMilliseconds()
+    m.cooling.push(pair)
+end sub
+
+' The pairs that have cooled go back to the pool.
+sub cool()
+    now = m.clock.totalMilliseconds()
+    cooling = []
+    for each pair in m.cooling
+        if pair.anim.state = "stopped" and now - pair.stoppedAt >= 100 then
+            release(pair)
+        else
+            cooling.push(pair)
+        end if
+    end for
+    m.cooling = cooling
+end sub
 
 ' Back to the pool; past 32 idle pairs of its kind, gone.
 sub release(pair as object)
@@ -72,8 +96,7 @@ end sub
 sub place(node as object, op as object, value as dynamic)
     pair = m.active[op.id + "." + op.field]
     if pair <> invalid then
-        m.active.delete(pair.key)
-        pair.retiring = true
+        retire(pair)
         pair.interp.key = [0, 1]
         pair.interp.keyValue = [value, value]
         pair.anim.control = "stop"
@@ -168,8 +191,7 @@ sub forget(ids as object)
         for each field in ["translation", "opacity"]
             pair = m.active[id + "." + field]
             if pair <> invalid then
-                m.active.delete(pair.key)
-                pair.retiring = true
+                retire(pair)
                 pair.anim.control = "stop"
             end if
         end for
@@ -181,10 +203,7 @@ sub onRequest()
     request = m.top.request
     if request = invalid or request.ops = invalid then return
     m.inRequest = true
-    for each pair in m.cooling
-        release(pair)
-    end for
-    m.cooling = []
+    cool()
     ' A request written again in its transaction repeats the ops that ran.
     first = 0
     if request.s = m.ran then first = m.handled
@@ -212,13 +231,10 @@ sub onPairState(event as object)
     if event.getData() <> "stopped" then return
     pair = m.byId[event.getNode()]
     if pair = invalid then return
-    m.cooling.push(pair)
-    if pair.retiring then
-        pair.retiring = false
-        return
-    end if
-    ' It played to its end.
-    m.active.delete(pair.key)
+    ' Only a pair that plays a field reached its end; an op stopped the others.
+    playing = m.active[pair.key]
+    if playing = invalid or playing.r <> pair.r then return
+    retire(pair)
     m.done.push(pair.r)
     if not m.inRequest then report()
 end sub

@@ -262,7 +262,8 @@ test('the firmware quirk: an Animation restarted in the pass that stopped it nev
   setProp(animHandle, 'control', 'start');
   await macrotask();
   assert.deepEqual(states, ['running']);
-  // Stopped and started again in one pass (one transaction).
+  // Stopped after a frame, and started again in one pass (one transaction).
+  device.advance(16);
   setProp(animHandle, 'control', 'stop');
   setProp(animHandle, 'control', 'start');
   await macrotask();
@@ -273,11 +274,14 @@ test('the firmware quirk: an Animation restarted in the pass that stopped it nev
   assert.deepEqual(states, ['running', 'stopped'], 'the restarted run reported its end');
   // Off, the same sequence reports the end.
   device.quirk = false;
+  setProp(animHandle, 'control', 'start');
+  await macrotask();
+  device.advance(16);
   setProp(animHandle, 'control', 'stop');
   setProp(animHandle, 'control', 'start');
   device.advance(0);
   await macrotask();
   device.advance(200);
   await macrotask();
-  assert.deepEqual(states.slice(2), ['running', 'stopped']);
+  assert.deepEqual(states.slice(2), ['running', 'stopped', 'running', 'stopped']);
 });

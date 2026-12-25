@@ -275,7 +275,7 @@ test('a run shows its start in the pass that starts it, before the Animation has
 
 // ---- the pool and the firmware quirk ------------------------------------------------
 
-test('a burst of 20 retargets inside one frame resolves every run, reports none lost, and pools a pair only after its stopped', async (t) => {
+test('a burst of 20 retargets inside one frame resolves every run, reports none lost, and pools a pair only once it cooled', async (t) => {
   const warnings = [];
   t.mock.method(console, 'warn', (...args) => warnings.push(args.join(' ')));
   const { renderer, advance, model } = await setup(t);
@@ -299,10 +299,10 @@ test('a burst of 20 retargets inside one frame resolves every run, reports none 
   }
   await turn();
   const m = model.m;
-  // No pair in the pool is playing; each was put there after its stopped.
-  const pooled = [...m.free.v2, ...m.free.f];
-  for (const pair of pooled) assert.equal(pair.anim.state, 'stopped');
-  for (const pair of [...pooled, ...m.cooling]) assert.equal(Object.values(m.active).includes(pair), false);
+  // No pair that an op stopped is back in the pool in the frame that stopped it.
+  assert.equal(m.free.v2.length + m.free.f.length, 0);
+  assert.equal(m.cooling.length, 19 + 2 * 19);
+  for (const pair of m.cooling) assert.equal(Object.values(m.active).includes(pair), false);
   assert.equal(Object.keys(m.active).length, 3);
   assert.equal(device.animations, 3);
 
@@ -321,11 +321,16 @@ test('a burst of 20 retargets inside one frame resolves every run, reports none 
   assert.equal(device.animations, 0);
   assert.equal(Object.keys(m.active).length, 0);
 
-  // The next runs reuse pooled pairs: no new Animation.
+  // Those stopped before their first frame told no observer: they go back too.
   const count = m.count;
+  assert.equal(count, 60);
   node.animateProp('x', 0, settings);
   renderer.flush();
   await turn();
+  // Only the three that just played to their end still cool, and no new Animation was made.
+  assert.equal(m.cooling.length, 3);
+  // 38 of x and y (32 kept, one of them taken now) and 19 of alpha.
+  assert.deepEqual([m.free.v2.length, m.free.f.length], [31, 19]);
   assert.equal(m.count, count);
 });
 
@@ -343,15 +348,20 @@ test('the pool keeps at most 32 idle pairs of each kind', async (t) => {
   await turn();
   await macrotask();
   assert.equal(device.animations, 0);
-  // They go back at the next request, here one that only forgets a node.
+  // They go back at a request 100 ms or more after they stopped, here one that only forgets a node.
   nodes[0].destroy();
+  await macrotask();
+  await turn();
+  assert.deepEqual([m.free.v2.length, m.free.f.length, m.cooling.length], [0, 0, 80]);
+  advance(100);
+  nodes[1].destroy();
   await macrotask();
   await turn();
   assert.equal(m.free.v2.length, 32);
   assert.equal(m.free.f.length, 32);
   assert.equal(device(renderer.motion.driver.holder).children.length, 64);
   assert.equal(Object.keys(m.byId).length, 64);
-  for (const node of nodes.slice(1)) assert.deepEqual([node.x, node.alpha], [50, 0.5]);
+  for (const node of nodes.slice(2)) assert.deepEqual([node.x, node.alpha], [50, 0.5]);
 });
 
 test('destroying a node sends forget: its pairs stop and the device drops its handle', async (t) => {
@@ -510,6 +520,193 @@ test('a visual offset written under a run moves it at once and leaves x and its 
   assert.equal(run.state, 'stopped');
   assert.equal(node.x, 1000);
   assert.deepEqual(translation(node), [1030, 30]);
+});
+
+/** Where the device has x and y at each ms of `ms`. */
+async function track(advance, node, ms) {
+  const out = [];
+  for (let i = 0; i < ms; i++) {
+    await advance(1);
+    out.push(translation(node));
+  }
+  return out;
+}
+
+test('a run stopped and written where it was going, beside another, is there at once', async (t) => {
+  const { renderer, advance } = await setup(t);
+  const node = box(renderer);
+  renderer.flush();
+  await turn();
+  const x = node.animateProp('x', 600, LINEAR);
+  node.animateProp('y', 300, LINEAR);
+  renderer.flush();
+  await turn();
+  advance(100);
+  await turn();
+  x.stop();
+  node.x = 600;
+  renderer.flush();
+  await turn();
+  assert.deepEqual(translation(node), [600, 30]);
+  // The same beside a paused run: a loop put back where it began, which is where its lap ends.
+  const other = box(renderer, { y: 40 });
+  renderer.flush();
+  await turn();
+  const paused = other.animateProp('x', 600, LINEAR);
+  const loop = other.animateProp('y', 140, { duration: 200, loop: true, stopMethod: 'reverse', easing: 'linear' });
+  renderer.flush();
+  await turn();
+  advance(100);
+  await turn();
+  paused.pause();
+  loop.restore();
+  renderer.flush();
+  await turn();
+  assert.equal(other.y, 40);
+  assert.equal(translation(other)[1], 40);
+  assert.ok(Math.abs(translation(other)[0] - 60) < 1e-6 && Math.abs(other.x - 60) < 1e-6);
+});
+
+test('a run stopped in the turn that took a moving prop over leaves it where it is', async (t) => {
+  const { renderer, advance } = await setup(t);
+  const node = box(renderer);
+  renderer.flush();
+  await turn();
+  for (const again of [LINEAR, { duration: 300 }]) {
+    node.alpha = 1;
+    node.animateProp('alpha', 0, LINEAR);
+    renderer.flush();
+    await turn();
+    advance(400);
+    await turn();
+    // The same settings retarget the run; others take the prop from it.
+    node.animateProp('alpha', 0.8, again).stop();
+    renderer.flush();
+    await turn();
+    assert.ok(Math.abs(node.alpha - 0.6) < 1e-9, 'alpha reads ' + node.alpha);
+    assert.ok(Math.abs(device(node.dom).opacity - 0.6) < 1e-6, 'the device shows ' + device(node.dom).opacity);
+  }
+});
+
+test('a loop beside a run that ends keeps its lap and does not stop when that run ends', async (t) => {
+  const { renderer, advance } = await timed(t);
+  const node = box(renderer);
+  renderer.flush();
+  await turn();
+  // 200 px in 400 ms, then a jump back.
+  const loop = node.animateProp('x', 200, { duration: 400, easing: 'linear', loop: true });
+  t.mock.timers.tick(0);
+  await turn();
+  await advance(130);
+  node.animateProp('y', 90, { duration: 150, easing: 'linear' });
+  t.mock.timers.tick(0);
+  await turn();
+  const shown = await track(advance, node, 1000);
+  assert.deepEqual(translation(node)[1], 90);
+  assert.equal(loop.state, 'running');
+  let jumps = 0;
+  for (let i = 1; i < shown.length; i++) {
+    const step = shown[i][0] - shown[i - 1][0];
+    // A frame at the jump itself is on neither side of it.
+    if (step < 0) jumps++;
+    else if (Math.abs(130 + i + 1 - 400 * Math.round((131 + i) / 400)) > 2) assert.ok(step > 0 && step < 1.1, `x moved ${step} at ${i} ms`);
+  }
+  assert.ok(jumps >= 2 && jumps <= 4, jumps + ' frames went back in two laps');
+});
+
+test('loops of two lengths on one translation each keep their lap', async (t) => {
+  const { renderer, advance } = await setup(t);
+  const node = box(renderer);
+  renderer.flush();
+  await turn();
+  const log = device.record();
+  node.animateProp('x', 200, { duration: 200, easing: 'linear', loop: true });
+  node.animateProp('y', 300, { duration: 300, easing: 'linear', loop: true });
+  renderer.flush();
+  await turn();
+  for (let ms = 7; ms < 2000; ms += 7) {
+    advance(7);
+    await turn();
+    if (ms % 200 < 2 || ms % 300 < 2 || ms % 200 > 198 || ms % 300 > 298) continue;
+    const [x, y] = translation(node);
+    assert.ok(Math.abs(x - (ms % 200)) < 0.01 && Math.abs(y - (ms % 300)) < 0.01, `at ${x}, ${y} after ${ms} ms`);
+  }
+  // One op: the time both laps fit in, repeated.
+  assert.deepEqual(opsOn(renderer, log, node).map((op) => [op.ms, op.loop]), [[600, true]]);
+});
+
+test('a loop of no length lands: nothing is left playing', async (t) => {
+  const { renderer } = await setup(t);
+  const node = box(renderer);
+  renderer.flush();
+  await turn();
+  const run = node.animateProp('x', 100, { duration: 0, loop: true });
+  renderer.flush();
+  await turn();
+  assert.equal(run.state, 'stopped');
+  assert.deepEqual(translation(node), [100, 0]);
+  assert.equal(device.animations, 0);
+});
+
+test('a run there and back that took x from another ends where it reads, on a device behind JavaScript', async (t) => {
+  const { renderer, clock, advance } = await setup(t);
+  const node = box(renderer);
+  renderer.flush();
+  await turn();
+  node.animateProp('x', 1000, LINEAR);
+  renderer.flush();
+  await turn();
+  advance(100);
+  // The render thread is two frames behind.
+  clock.now += 32;
+  await turn();
+  node.animateProp('x', 500, { duration: 200, easing: 'linear', stopMethod: 'reverse' });
+  renderer.flush();
+  await turn();
+  assert.equal(translation(node)[0], 100);
+  advance(400);
+  await turn();
+  await macrotask();
+  renderer.flush();
+  await turn();
+  assert.equal(node.x, 132);
+  assert.equal(translation(node)[0], 132);
+});
+
+test('a run of a node out of the scene ends on time, and the node is there when it comes in', async (t) => {
+  const warnings = [];
+  t.mock.method(console, 'warn', (...args) => warnings.push(args.join(' ')));
+  const { renderer, advance } = await timed(t);
+  const list = renderer.createNode({ x: 0, y: 0, w: 500, h: 500 });
+  const node = box(renderer, { parent: list });
+  const seen = box(renderer);
+  seen.animateProp('x', 10, { duration: 50 });
+  t.mock.timers.tick(0);
+  await turn();
+  await advance(50);
+  // Out of the scene with a handle the driver knows, and never in it.
+  seen.parent = null;
+  const runs = [node.animate({ x: 300, alpha: 0.5 }, { duration: 100 }).start(), seen.animateProp('x', 400, { duration: 100 })];
+  t.mock.timers.tick(0);
+  await turn();
+  assert.equal(device.animations, 0);
+  await advance(99);
+  assert.deepEqual(runs.map((run) => run.state), ['running', 'running']);
+  await advance(1);
+  assert.deepEqual(runs.map((run) => run.state), ['stopped', 'stopped']);
+  list.parent = renderer.root;
+  seen.parent = renderer.root;
+  t.mock.timers.tick(0);
+  await turn();
+  assert.deepEqual([translation(node), device(node.dom).opacity, translation(seen)], [[300, 0], 0.5, [400, 0]]);
+  // In the scene, its next run plays.
+  node.animateProp('x', 0, { duration: 100, easing: 'linear' });
+  t.mock.timers.tick(0);
+  await turn();
+  await advance(50);
+  assert.equal(translation(node)[0], 150);
+  await advance(50);
+  assert.deepEqual(warnings.filter((line) => line.includes('ROKU_MOTION_LOST')), []);
 });
 
 // ---- the controller on the render thread -----------------------------------------------

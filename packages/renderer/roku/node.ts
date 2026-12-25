@@ -501,9 +501,9 @@ export class RokuNode extends Events {
   /** Sets both axes; reads `pivotX`. */
   get pivot(): number { return this._pivotX; }
   set pivot(v: number) { this._pivotX = this._pivotY = num(v, 0.5); this.markTransform(); }
-  // Like mount, the offset changes what x and y map to on the device: under a
-  // native run of x or y it lands when the run ends (motion/channel.ts R10).
-  // Running it natively is the roku track's.
+  // Like mount, the offset changes what x and y map to on the device: a native
+  // run of x or y goes on, moved by the change (motion/channel.ts R10). A run
+  // of the offset itself is stepped by the JavaScript clock.
   get translateX() { return this._translateX; }
   set translateX(v: number) { this._translateX = num(v, 0); this.markTransform(); }
   get translateY() { return this._translateY; }
@@ -603,6 +603,13 @@ export class RokuNode extends Events {
   /** The device field value of prop `key` at `value`: x and y through mount, RTL and the visual offset, as writeTransform maps them. */
   mapped(key: MotionKey, value: number): number {
     return this.slope(key) * value + this.offset(key);
+  }
+
+  /** Under the renderer's root: the motion driver can find it, and its runs move it. */
+  get inScene(): boolean {
+    let node: RokuNode = this;
+    while (node._parent) node = node._parent;
+    return node === this.renderer.root;
   }
 
   /** The map of prop `key` to its device value is `slope * value + offset`: -1 for x under RTL, else 1. */

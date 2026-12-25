@@ -34,6 +34,7 @@ export const SolidMotion = {
       m.byId = {};
       m.free = { f: [], v2: [] };
       m.cooling = [];
+      m.clock = createObject('roTimespan');
       m.count = 0;
       m.done = [];
       m.serial = 0;
@@ -67,10 +68,29 @@ export const SolidMotion = {
       }
       anim.appendChild(interp);
       m.top.holder.appendChild(anim);
-      const pair = { anim, interp, kind, key: '', r: 0, retiring: false };
+      const pair = { anim, interp, kind, key: '', r: 0, stoppedAt: 0 };
       m.byId[anim.id] = pair;
       anim.observeFieldScoped('state', 'onPairState');
       return pair;
+    }
+
+    function retire(pair) {
+      delete m.active[pair.key];
+      pair.stoppedAt = m.clock.totalMilliseconds();
+      m.cooling.push(pair);
+    }
+
+    function cool() {
+      const now = m.clock.totalMilliseconds();
+      const cooling = [];
+      for (const pair of m.cooling) {
+        if (pair.anim.state === 'stopped' && now - pair.stoppedAt >= 100) {
+          release(pair);
+        } else {
+          cooling.push(pair);
+        }
+      }
+      m.cooling = cooling;
     }
 
     function release(pair) {
@@ -87,8 +107,7 @@ export const SolidMotion = {
     function place(node, op, value) {
       const pair = m.active[op.id + '.' + op.field];
       if (!isInvalid(pair)) {
-        delete m.active[pair.key];
-        pair.retiring = true;
+        retire(pair);
         pair.interp.key = [0, 1];
         pair.interp.keyValue = [value, value];
         pair.anim.control = 'stop';
@@ -172,8 +191,7 @@ export const SolidMotion = {
         for (const field of ['translation', 'opacity']) {
           const pair = m.active[id + '.' + field];
           if (!isInvalid(pair)) {
-            delete m.active[pair.key];
-            pair.retiring = true;
+            retire(pair);
             pair.anim.control = 'stop';
           }
         }
@@ -185,8 +203,7 @@ export const SolidMotion = {
       const request = m.top.request;
       if (isInvalid(request) || isInvalid(request.ops)) return;
       m.inRequest = true;
-      for (const pair of m.cooling) release(pair);
-      m.cooling = [];
+      cool();
       let first = 0;
       if (request.s === m.ran) first = m.handled;
       const ops = request.ops;
@@ -213,12 +230,9 @@ export const SolidMotion = {
       if (event.getData() !== 'stopped') return;
       const pair = m.byId[event.getNode()];
       if (isInvalid(pair)) return;
-      m.cooling.push(pair);
-      if (pair.retiring) {
-        pair.retiring = false;
-        return;
-      }
-      delete m.active[pair.key];
+      const playing = m.active[pair.key];
+      if (isInvalid(playing) || playing.r !== pair.r) return;
+      retire(pair);
       m.done.push(pair.r);
       if (!m.inRequest) report();
     }
@@ -234,6 +248,8 @@ export const SolidMotion = {
       init,
       nodeOf,
       take,
+      retire,
+      cool,
       release,
       place,
       startOf,

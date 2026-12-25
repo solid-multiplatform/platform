@@ -54,6 +54,13 @@ export interface MotionReport {
 /** The keys of an op that composes runs with different keys are at most this many. */
 export const MAX_OP_KEYS = 480;
 
+/**
+ * An op that plays a loop beside runs that end goes on this long (ms) after
+ * the last of them, so that the loop has not stopped when its own op, sent at
+ * that end, arrives.
+ */
+const LOOP_TAIL_MS = 250;
+
 const OPACITY: readonly [number, number] = Object.freeze([0, 1] as const);
 
 export class MotionDriver {
@@ -113,7 +120,7 @@ export interface Track {
   readonly v: number;
   /** ms of its timeline played when the op starts: 0 for a run that starts with it. */
   readonly elapsed: number;
-  /** It started before this op: it goes on from where the device has it. */
+  /** It goes on from where the device has it (it started before this op) and ends where JS has it end. */
   readonly goesOn: boolean;
   /** Added to the live value: the change of the field's map since the device got it (R10). */
   readonly shift: number;
@@ -139,8 +146,11 @@ export interface Start {
  * its R10 shift, and follows its own curve from where JS estimates it is; the
  * difference between the two fades out over its rest (a time shift of the
  * JS-to-device latency, one or two frames). A loop alone (or beside held
- * values) is one lap, from where it is; beside a run with an end it is
- * played out to that end, and the field is composed again then.
+ * values) is one lap, from where it is, and two loops are the laps after which
+ * both start again; two that do not meet soon play the longer's lap, and the
+ * field is composed again at its report. Beside a run with an end a loop is
+ * played out past that end (LOOP_TAIL_MS), and the field is composed again
+ * then.
  */
 export function startOp(tracks: readonly (Track | undefined)[], holds: readonly number[], shifts: readonly number[], opacity: boolean): Start {
   const n = tracks.length;
@@ -164,19 +174,26 @@ export function startOp(tracks: readonly (Track | undefined)[], holds: readonly 
     }
     return { key: curve.key, ms: curve.ms, loop: curve.loop, comps };
   }
-  // The op's length: the longest rest of a run that ends; else one lap.
+  // The op's length: the longest rest of a run that ends; else a lap (of two
+  // loops, the time after which both start one).
   let span = 0;
-  let lap = NaN;
-  let laps = true;
+  let lap = 0;
+  let closes = true;
   for (let i = 0; i < n; i++) {
     const track = tracks[i];
     if (track === undefined) continue;
+    const ms = track.curve.ms;
     if (track.rest < Infinity) span = Math.max(span, track.rest);
-    else if (lap !== lap) lap = track.curve.ms;
-    else if (lap !== track.curve.ms) laps = false;
+    else if (lap === 0) lap = ms;
+    else {
+      const both = commonLap(lap, ms);
+      closes = both > 0;
+      lap = closes ? both : Math.max(lap, ms);
+    }
   }
-  const loop = span === 0 && laps;
-  if (span === 0) span = Math.max(lap, 1);
+  const loop = span === 0 && closes;
+  if (span === 0) span = lap;
+  else if (lap > 0) span += LOOP_TAIL_MS;
   const times = unionTimes(tracks, span);
   const m = times.length;
   const key = times.map((t) => t / span);
@@ -231,13 +248,25 @@ function fresh(track: Track, a: readonly number[], b: readonly number[] | null, 
   return comp;
 }
 
+/** The least time that is a whole number of laps of `p` and of `q` ms, or 0 when it is over 16 of the longer. */
+function commonLap(p: number, q: number): number {
+  let a = p;
+  let b = q;
+  while (b > 1e-6) [a, b] = [b, a % b];
+  const both = (p / a) * q;
+  return both <= 16 * Math.max(p, q) ? both : 0;
+}
+
 /**
  * The key times (ms from the op's start, increasing, 0 and `span` included)
  * of every track over the op: each one's own keys, and the end of each that
- * ends before the op. More than MAX_OP_KEYS: an even grid instead.
+ * ends before the op. Where a loop starts its next lap it has two values, so
+ * two keys, just before and just after. More than MAX_OP_KEYS: an even grid
+ * instead.
  */
 function unionTimes(tracks: readonly (Track | undefined)[], span: number): number[] {
   const times: number[] = [];
+  const side = span * 5e-7;
   for (let i = 0; i < tracks.length; i++) {
     const track = tracks[i];
     if (track === undefined) continue;
@@ -248,11 +277,14 @@ function unionTimes(tracks: readonly (Track | undefined)[], span: number): numbe
     const start = track.elapsed;
     if (curve.loop) {
       if ((span / ms + 1) * keys.length > MAX_OP_KEYS) return grid(span);
-      for (let base = Math.floor(start / ms) * ms; base - start < span; base += ms)
-        for (let k = 0; k < keys.length; k++) {
-          const t = base + keys[k]! * ms - start;
+      for (let base = Math.floor(start / ms) * ms - start; base - side < span; base += ms) {
+        if (base - side > 0) times.push(base - side);
+        if (base + side > 0 && base + side < span) times.push(base + side);
+        for (let k = 1; k < keys.length - 1; k++) {
+          const t = base + keys[k]! * ms;
           if (t > 0 && t < span) times.push(t);
         }
+      }
     } else {
       for (let k = 0; k < keys.length; k++) {
         const t = keys[k]! * ms - start;

@@ -148,9 +148,9 @@ const playMs = (t: Timing) => t.duration + (t.reverse ? t.delay + t.duration : 0
 /** One lap of a loop, ms: with `repeat: Infinity`, the wait after the play too. */
 const lapMs = (t: Timing) => t.delay + playMs(t) + (t.plays === Infinity ? t.repeatDelay : 0);
 
-/** The whole timeline, ms; Infinity for a loop. */
+/** The whole timeline, ms; Infinity for a loop, 0 for one whose lap has no length. */
 export function totalMs(t: Timing): number {
-  if (t.loop) return Infinity;
+  if (t.loop) return lapMs(t) > 0 ? Infinity : 0;
   return t.delay + playMs(t) + (t.plays - 1) * (t.repeatDelay + playMs(t));
 }
 

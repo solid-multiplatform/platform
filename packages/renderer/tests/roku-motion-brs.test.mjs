@@ -126,7 +126,9 @@ test('the fields of an op, a comp, a request and a report are the ones each side
   assert.match(driver, /createElement\('SolidMotion'\)/);
 });
 
-test('the pool keeps at most 32 idle pairs of a kind, in the component and the model', () => {
+test('the pool keeps at most 32 idle pairs of a kind, 100 ms after they stopped, in the component and the model', () => {
   assert.match(brs, /if free\.count\(\) < 32 then/);
   assert.match(model, /if \(free\.length < 32\)/);
+  assert.match(brs, /if pair\.anim\.state = "stopped" and now - pair\.stoppedAt >= 100 then/);
+  assert.match(model, /if \(pair\.anim\.state === 'stopped' && now - pair\.stoppedAt >= 100\)/);
 });

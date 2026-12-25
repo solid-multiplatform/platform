@@ -52,6 +52,10 @@
  *   parent width, the visual offset) is sent at once also where the device
  *   holds a value JS does not know, under a run or after one was stopped: it
  *   goes on, or stays, where the device has it, moved by the change.
+ *
+ * A node out of the scene (it, or an ancestor, has no parent) is not played:
+ * no Animation reaches it. It is put where its run ends, and the run keeps its
+ * time.
  */
 import { setProp } from '@roku-sdk/solid';
 import type { RokuNode } from '../node.js';
@@ -115,11 +119,13 @@ export interface Field {
   readonly name: 'translation' | 'opacity';
   readonly comps: Component[];
   pair: Pair;
-  /** The legs the device's pair moves, by component, and where it leaves each (device space; NaN: the device's own value). */
+  /** The legs the device's pair moves, by component (none for one that landed), and where it leaves each (device space; NaN: the device's own value). */
   readonly moving: (Leg | undefined)[];
   readonly held: number[];
   /** The `r` of its last start: the report that names it ends the pair. */
   op: number;
+  /** That op ends and plays a loop beside a run that ends: at that end the loop goes on in an op of its own. */
+  bounded: boolean;
   /** The next drain composes what the device plays. */
   dirty: boolean;
 }
@@ -138,7 +144,7 @@ export interface NodeMotion {
 }
 
 function makeField(node: RokuNode, name: Field['name'], keys: MotionKey[], shown: number[]): Field {
-  const field: Field = { node, name, comps: [], pair: 'none', moving: [], held: [], op: 0, dirty: false };
+  const field: Field = { node, name, comps: [], pair: 'none', moving: [], held: [], op: 0, bounded: false, dirty: false };
   for (let i = 0; i < keys.length; i++) {
     field.comps.push({ key: keys[i]!, field, leg: undefined, truth: false, pendingFrom: undefined, target: shown[i]!, shown: shown[i]!, slope: 1, offset: 0 });
     field.moving.push(undefined);
@@ -296,8 +302,7 @@ export class MotionSystem {
     c.leg = undefined;
     c.pendingFrom = undefined;
     this.attached--;
-    if (known) c.truth = false;
-    else if (leg.sent) c.truth = true;
+    c.truth = !known;
     node.setMotionModel(leg.key, value);
     this.mark(c.field);
     if (known) node.markTransform(leg.key === 'alpha' ? 'alpha' : 'position');
@@ -322,7 +327,10 @@ export class MotionSystem {
     // that changed since is the next flush's to send.
     c.target = c.slope * end + c.offset;
     c.shown = lost ? NaN : c.target;
-    if (lost && !node.destroyed) this.mark(c.field);
+    const field = c.field;
+    const at = field.comps.indexOf(c);
+    if (field.moving[at] === leg) field.moving[at] = undefined;
+    if ((lost || field.bounded) && !node.destroyed) this.mark(field);
   }
 
   /** The node is gone: its legs let go without a request (R8). */
@@ -446,13 +454,21 @@ export class MotionSystem {
     const legs: (Leg | undefined)[] = [];
     const holds: number[] = [];
     const shifts: number[] = [];
+    const inScene = node.inScene;
     let moving = 0;
     for (let i = 0; i < n; i++) {
       const c = comps[i]!;
       const leg = c.leg;
+      const plays = leg !== undefined && leg.run.playing;
       let hold = NaN;
-      if (leg !== undefined && leg.run.playing) moving++;
-      else if (leg !== undefined) hold = leg.sent || leg.live ? NaN : node.mapped(c.key, leg.from);
+      if (plays && inScene) moving++;
+      else if (plays) {
+        // Out of the scene no Animation reaches the node: it is put where the
+        // run ends, and the run ends on the flight timer.
+        hold = node.mapped(c.key, endOf(leg));
+        leg.reports = false;
+        this.launch(leg, now);
+      } else if (leg !== undefined) hold = leg.sent || leg.live ? NaN : node.mapped(c.key, leg.from);
       else if (!c.truth) hold = c.target;
       // The device's own value moves with its map (R10); under one that turned
       // round (RTL), JS's estimate is what there is to send.
@@ -461,14 +477,14 @@ export class MotionSystem {
         if (node.slope(c.key) === c.slope) shift = node.offset(c.key) - c.offset;
         else hold = node.mapped(c.key, leg !== undefined ? this.estimate(leg) : node.motionModel(c.key));
       }
-      legs.push(leg !== undefined && leg.run.playing ? leg : undefined);
+      legs.push(plays && inScene ? leg : undefined);
       holds.push(hold);
       shifts.push(shift);
     }
     const id = motion.id;
     const name = field.name;
     if (moving === 0) {
-      if (field.pair !== 'none' && this.holding(field, holds, shifts)) {
+      if (field.pair !== 'none' && inScene && this.holding(field, holds, shifts)) {
         // Every run of the pair paused, nothing else changed.
         if (field.pair === 'running') {
           field.pair = 'paused';
@@ -529,6 +545,7 @@ export class MotionSystem {
     this.pairs.set(r, field);
     field.op = r;
     field.pair = 'running';
+    field.bounded = !start.loop && longest === Infinity;
     motion.named = true;
     ops.push({ o: 'start', r, id, field: name, kind: n === 1 ? 'f' : 'v2', key: start.key, ms: start.ms, loop: start.loop, comps: start.comps });
     for (let i = 0; i < n; i++) {
@@ -541,12 +558,18 @@ export class MotionSystem {
       // The run that ends last ends with the pair's report; one that ends
       // before it, on the flight timer at its own end.
       leg.reports = !start.loop && tracks[i]!.rest >= longest - 1e-6;
-      if (leg.sent) leg.run.fly();
-      else {
-        leg.sent = true;
-        leg.run.launched(now);
-      }
+      this.launch(leg, now);
     }
+  }
+
+  /** The leg went out: a new one starts its run's clock; its end may now come another way (`reports`). */
+  private launch(leg: Leg, now: number): void {
+    if (leg.sent) {
+      leg.run.fly();
+      return;
+    }
+    leg.sent = true;
+    leg.run.launched(now);
   }
 
   /** An op puts `c` at `shown` (NaN: the device's own value, or a run's), under the node's map now. */
@@ -568,7 +591,11 @@ export class MotionSystem {
     const turned = slope !== c.slope;
     const shift = turned ? 0 : offset - c.offset;
     if (!leg.sent) {
-      return { curve: leg.curve, to, from: leg.live && !turned ? NaN : to + d, d, v, elapsed: 0, goesOn: false, shift, rest: total };
+      const live = leg.live && !turned;
+      // A run that ends away from its target ends where JS has it begin, not
+      // where the device did: the difference fades out, as in one that goes on.
+      const goesOn = live && leg.curve.end !== 0 && total < Infinity;
+      return { curve: leg.curve, to, from: live ? NaN : to + d, d, v, elapsed: 0, goesOn, shift, rest: total };
     }
     const elapsed = leg.run.elapsed(now);
     return {
@@ -591,25 +618,29 @@ export class MotionSystem {
     for (let i = 0; i < field.comps.length; i++) {
       if (shifts[i] !== 0) return false;
       const leg = field.moving[i];
-      if (leg !== undefined && field.comps[i]!.leg === leg) paused = true;
-      else if (!same(holds[i]!, field.held[i]!)) return false;
+      if (leg === undefined) {
+        if (!same(holds[i]!, field.held[i]!)) return false;
+      } else if (field.comps[i]!.leg !== leg) return false;
+      else paused = true;
     }
     return paused;
   }
 
-  /** The pair plays what it should: the same runs on the same maps, the others held where it holds them. */
+  /** The pair plays what it should: the same runs on the same maps, the others held where it holds them, and no loop left alone in an op that ends. */
   private unchanged(node: RokuNode, field: Field, legs: (Leg | undefined)[], holds: number[], shifts: number[]): boolean {
+    let ends = false;
     for (let i = 0; i < field.comps.length; i++) {
-      const c = field.comps[i]!;
       const leg = legs[i];
-      const sent = field.moving[i];
-      if (leg !== undefined) {
-        if (leg !== sent || remapped(node, c)) return false;
-      } else if (shifts[i] !== 0) return false;
-      else if (sent !== undefined && c.leg === sent) return false;
-      else if (!same(holds[i]!, field.held[i]!)) return false;
+      // It moves what it should not: a run that began, stopped or paused, or whose map moved.
+      if (leg !== field.moving[i]) return false;
+      if (leg === undefined) {
+        if (shifts[i] !== 0 || !same(holds[i]!, field.held[i]!)) return false;
+      } else {
+        if (remapped(node, field.comps[i]!)) return false;
+        if (!leg.curve.loop) ends = true;
+      }
     }
-    return true;
+    return ends || !field.bounded;
   }
 
   /** The field's pair is let go of: it reports nothing more. */

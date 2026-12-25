@@ -770,78 +770,82 @@ test('baked curves: an underdamped spring on alpha plays where JS reads it, held
   assert.equal(node.alpha, 0);
 });
 
-test('random runs, writes, stops, pauses and mapping changes: after every flush the device shows what JS reads', async (t) => {
-  const { renderer, clock, advance } = setup(t);
-  // The renderer's flight timer runs on the test's clock too.
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+/** Random runs, writes, stops, pauses, replays and mapping changes on one node, by `seed`. */
+function actor(renderer, seed) {
   const SETTINGS = [
     { duration: 300, easing: 'ease-in-out' },
     { duration: 170, easing: 'linear' },
     { duration: 200, delay: 60, easing: 'ease-out' },
     { duration: 120, loop: true, stopMethod: 'reverse', easing: 'linear' },
+    { duration: 150, delay: 30, loop: true, easing: 'linear' },
+    { duration: 100, repeat: 2, repeatDelay: 40, stopMethod: 'reverse', easing: 'ease-out' },
     { spring: { stiffness: 200, damping: 20 } },
   ];
+  let state = seed;
+  const random = () => (state = (state * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+  const pick = (list) => list[Math.floor(random() * list.length)];
+  const parent = renderer.createNode({ w: 1000, h: 800, rtl: random() < 0.3, parent: renderer.root });
+  const node = box(renderer, { x: 10, y: 20, parent });
+  const runs = [];
+  const ACTIONS = {
+    animate() {
+      const props = { [pick(['x', 'y'])]: Math.round(random() * 500) };
+      if (random() < 0.4) props.x = Math.round(random() * 500);
+      if (random() < 0.4) props.alpha = random();
+      runs.push(node.animate(props, pick(SETTINGS)).start());
+    },
+    // The same settings object: a run of its own is retargeted.
+    retarget: () => runs.push(node.animateProp(pick(['x', 'y']), Math.round(random() * 500), SETTINGS[0])),
+    write: () => (node[pick(['x', 'y'])] = Math.round(random() * 500)),
+    alpha: () => (node.alpha = random()),
+    stop: (run) => run?.stop(),
+    pause: (run) => (run?.state === 'paused' ? run.start() : run?.pause()),
+    replay: (run) => run?.start(),
+    restore: (run) => run?.restore(),
+    background: () => (renderer.pause(), renderer.resume()),
+    mountX: () => (node.mountX = pick([0, 0.5, 1])),
+    translateX: () => (node.translateX = Math.round(random() * 100)),
+    width: () => (node.w = 50 + Math.round(random() * 200)),
+  };
+  const NAMES = ['animate', 'animate', 'animate', 'animate', ...Object.keys(ACTIONS)];
+  const act = () => {
+    const name = pick(NAMES);
+    ACTIONS[name](runs.length > 0 ? pick(runs) : undefined);
+    return name;
+  };
+  return { node, parent, runs, random, act };
+}
+
+test('random runs, writes, stops, pauses, replays and mapping changes: after every flush the device shows what JS reads', async (t) => {
+  const { renderer, clock, advance } = setup(t);
+  // The renderer's flight timer runs on the test's clock too.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const step = async (ms) => {
+    // The turn that read ends before the clock moves: the renderer has one time per turn.
+    await turn();
     advance(ms);
     t.mock.timers.tick(ms);
     await turn();
     t.mock.timers.tick(0);
     await turn();
   };
-  for (let seed = 1; seed <= 30; seed++) {
-    let state = seed;
-    const random = () => (state = (state * 1664525 + 1013904223) >>> 0) / 2 ** 32;
-    const pick = (list) => list[Math.floor(random() * list.length)];
-    const parent = renderer.createNode({ w: 1000, h: 800, rtl: random() < 0.3, parent: renderer.root });
-    const node = box(renderer, { x: 10, y: 20, parent });
-    const runs = [];
+  for (let seed = 1; seed <= 400; seed++) {
+    const { node, parent, runs, random, act } = actor(renderer, seed);
     const off = () => {
       const { translation: [x, y], opacity } = device(node.dom);
       return Math.max(Math.abs(x - node.mapped('x', node.x)), Math.abs(y - node.mapped('y', node.y)), 500 * Math.abs(opacity - node.alpha));
     };
-    const act = () => {
-      const action = random();
-      const run = runs.length > 0 ? pick(runs) : undefined;
-      if (action < 0.5) {
-        const props = { [pick(['x', 'y'])]: Math.round(random() * 500) };
-        if (random() < 0.4) props.x = Math.round(random() * 500);
-        if (random() < 0.4) props.alpha = random();
-        const settings = pick(SETTINGS);
-        runs.push(node.animate(props, settings).start());
-        return 'animate ' + JSON.stringify([props, settings]);
-      }
-      if (action < 0.62) {
-        const key = pick(['x', 'y']);
-        node[key] = Math.round(random() * 500);
-        return 'write ' + key;
-      }
-      if (action < 0.67) {
-        node.alpha = random();
-        return 'write alpha';
-      }
-      if (action < 0.76) {
-        run?.stop();
-        return 'stop';
-      }
-      if (action < 0.84) {
-        if (run?.state === 'paused') run.start();
-        else run?.pause();
-        return 'pause or resume';
-      }
-      if (action < 0.92) {
-        node.mountX = pick([0, 0.5, 1]);
-        return 'mountX';
-      }
-      node.translateX = Math.round(random() * 100);
-      return 'translateX';
+    // A read at the instant a loop or a repeat jumps may be on either side of it.
+    const past = async () => {
+      for (let k = 0; k < 3 && off() > 3; k++) await step(4);
     };
     for (let i = 0; i < 40; i++) {
+      if (i > 0) await past();
       const done = [act()];
       if (random() < 0.5) done.push(act());
       renderer.flush();
       await turn();
-      // A read at the instant a loop or a repeat jumps may be on either side of it.
-      for (let k = 0; k < 3 && off() > 3; k++) await step(4);
+      await past();
       assert.ok(off() <= 3, `seed ${seed}, step ${i} (${done.join(', ')}): the device is ${off()} off what JS reads`);
       await step(Math.floor(random() * 90));
     }
@@ -854,4 +858,44 @@ test('random runs, writes, stops, pauses and mapping changes: after every flush 
     await step(1);
   }
   assert.ok(clock.now > 10_000);
+});
+
+test('the same on a render thread up to 40 ms behind: at rest the device is where JS reads it', async (t) => {
+  const { renderer, clock } = setup(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let checked = 0;
+  for (let seed = 1; seed <= 200; seed++) {
+    const { node, parent, runs, random, act } = actor(renderer, seed);
+    const step = async (ms, behind = Math.floor(random() * 40)) => {
+      await turn();
+      clock.now += ms;
+      device.advance(Math.max(0, clock.now - behind - device.now()));
+      t.mock.timers.tick(ms);
+      await turn();
+      t.mock.timers.tick(0);
+      await turn();
+    };
+    for (let i = 0; i < 40; i++) {
+      act();
+      renderer.flush();
+      await step(Math.floor(random() * 90));
+    }
+    // Every run that ends does; the loops are stopped.
+    for (const run of runs) if (run.state === 'paused') run.start();
+    for (let i = 0; i < 40; i++) await step(50);
+    for (const run of runs) run.stop();
+    await step(50, 0);
+    const { translation: [x, y], opacity } = device(node.dom);
+    const shown = { x, y, alpha: opacity };
+    for (const key of ['x', 'y', 'alpha']) {
+      // After a stop() the device keeps a value of its own (R3).
+      if (node.motion === null || node.motion[key].truth) continue;
+      checked++;
+      assert.ok(Math.abs(shown[key] - node.mapped(key, node[key])) < 1e-6, `seed ${seed}: ${key} rests at ${shown[key]}, a read gives ${node.mapped(key, node[key])}`);
+    }
+    assert.equal(device.animations, 0, `seed ${seed}: a pair still plays`);
+    parent.destroy();
+    await step(1);
+  }
+  assert.ok(checked > 200, checked + ' props checked');
 });
