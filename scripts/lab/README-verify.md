@@ -501,8 +501,14 @@ npx vitest run --config=vitest.webgl.config.ts --project=chromium tests/webgl/ve
 
 `traces-scroll.test.ts` replays every script into the scroll engine at each
 rate, with input delivered on frame boundaries and the clock at the frame's
-time, and compares the drawn offset with `uikit-scroll`. A two-axis script
-also runs a rail nested in the scroller and compares the locked axis with 0.
+time, and compares the drawn offset with `uikit-scroll`. The adapter's driver
+steps a run as the WebGL renderer does on every touch host (the first step
+advances at most one nominal frame, `stop()` leaves the content where it was
+last drawn): a subject must draw what production draws, or the comparison
+measures the harness. A two-axis script also runs a rail nested in the
+scroller, routed by the real scene pointer (`createScenePointer`, slop and
+axis lock included), and compares the rail's offset with 0; the same test
+checks that a sideways flick goes to the rail, so the 0 is not vacuous.
 A gated failure is a `traces` key, `<script>@<rate>:uikit-scroll:<track>`
 (rates `60`, `90`, `120`, `60d`; tracks `offset`, `cross`, `rest`), owned by
 scroll. `spring-trace.test.tsx` records a spring on the WebGL renderer on

@@ -6,7 +6,8 @@
 // stamped with that frame's time.
 //
 // A run started between frames takes its first step on the next frame, of
-// at most one nominal frame (the scene contract's first-step rule). The
+// at most one nominal frame (the WebGL renderer's `maxFirstStep`; the scene
+// contract does not declare it). The
 // trace's anchor, `start`, is that frame's time less its first step: the
 // time the run's own clock reads 0. Samples and events are on that clock.
 import { makeTrace, type Trace } from './format.mjs';

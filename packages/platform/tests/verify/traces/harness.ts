@@ -28,12 +28,16 @@ export interface FakeClock {
   moveTo(t: number): void;
   /** Moves time to `t` and runs the frame callbacks requested before it. */
   advanceTo(t: number): void;
+  /** Time from the previous frame (`advanceTo`) to the current one. */
+  frameDelta(): number;
   /** Frame callbacks requested since the clock was made. */
   requested(): number;
 }
 
 export function createFakeClock(): FakeClock {
   let time = 0;
+  let frameTime = 0;
+  let delta = 0;
   let next = 1;
   let requested = 0;
   const frames = new Map<number, () => void>();
@@ -53,11 +57,14 @@ export function createFakeClock(): FakeClock {
     },
     advanceTo(t) {
       time = Math.max(time, t);
+      delta = time - frameTime;
+      frameTime = time;
       // A callback requested inside this frame runs on the next one.
       const due = [...frames.values()];
       frames.clear();
       for (const callback of due) callback();
     },
+    frameDelta: () => delta,
     requested: () => requested,
   };
 }
@@ -108,8 +115,11 @@ export interface Run {
   trace: Trace;
   /** The other axis, when `cross` was asked. */
   crossTrace?: Trace;
-  /** Frame callbacks the subject requested over the run. */
-  frameRequests: number;
+  /**
+   * Frame callbacks requested from the first resting frame on: a scroller
+   * at rest schedules nothing (0).
+   */
+  idleFrameRequests: number;
 }
 
 /**
@@ -127,7 +137,7 @@ export function runScrollScript(
   const limit = last + (o.limit ?? 10_000);
   const frames = frameTimes(rate, limit + 1000);
   const when = arrivals(script, frames);
-  const before = o.clock.requested();
+  let atRest = -1;
   subject.layout(
     script.layout.content,
     script.layout.viewport,
@@ -161,7 +171,10 @@ export function runScrollScript(
     if (o.cross) cross.push([frame, subject.readCross?.() ?? NaN]);
     if (frame < lastArrival) continue;
     if (subject.resting()) {
-      if (!rested) events.push([frame, 'rest']);
+      if (!rested) {
+        events.push([frame, 'rest']);
+        atRest = o.clock.requested();
+      }
       rested = true;
       if (++quiet > (o.tail ?? 3)) break;
     } else quiet = 0;
@@ -192,6 +205,6 @@ export function runScrollScript(
           meta: { ...meta, track: 'cross' },
         })
       : undefined,
-    frameRequests: o.clock.requested() - before,
+    idleFrameRequests: atRest < 0 ? NaN : o.clock.requested() - atRest,
   };
 }

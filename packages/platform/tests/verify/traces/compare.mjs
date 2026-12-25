@@ -317,7 +317,14 @@ export async function main(argv, io = {}) {
       /** @type {{ content?: number, viewport?: number, start?: number } | undefined} */
       let layout;
       if (typeof flags.layout === 'string') {
-        const [content, viewport, start] = flags.layout.split(',').map(Number);
+        const parts = flags.layout.split(',').map(Number);
+        if (
+          parts.length < 2 ||
+          parts.length > 3 ||
+          !parts.every(Number.isFinite)
+        )
+          return usage();
+        const [content, viewport, start] = parts;
         layout = { content, viewport, start };
       }
       reference = await modelReference(flags.model, actual, { layout });
@@ -452,6 +459,13 @@ async function selfTest(out, err) {
     validateTrace({ ...sample, meta: { host: '192.168.1.20' } }).length > 0,
     'a device address in meta is refused',
   );
+  check(
+    validateTrace({ ...sample, meta: { device: { serial: 'EXAMPLE0' } } })
+      .length > 0 &&
+      validateTrace({ ...sample, meta: { runs: [{ at: '10.0.0.7' }] } })
+        .length > 0,
+    'a device identifier nested in meta is refused',
+  );
 
   // The comparator: every script's reference against itself passes at every
   // rate; shifted by 3 units it fails, and a provisional one does not gate.
@@ -566,6 +580,20 @@ async function selfTest(out, err) {
     (await main(['--input', fixture('short-flick-reference.json')], quiet)) ===
       2,
     'CLI: no reference is a usage error',
+  );
+  check(
+    (await main(
+      [
+        '--model',
+        'uikit-scroll',
+        '--input',
+        fixture('short-flick-reference.json'),
+        '--layout',
+        '8000',
+      ],
+      quiet,
+    )) === 2,
+    'CLI: a layout without a viewport is a usage error',
   );
 
   if (failures.length > 0) {

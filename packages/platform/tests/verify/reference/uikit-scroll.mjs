@@ -18,12 +18,14 @@
  *   https://github.com/TelegramMessenger/Telegram-iOS/blob/master/submodules/TelegramUI/Components/CoreList/docs/plans/2026-05-22-uikit-scrollview-physics-analysis.md
  *   (decoded; read with its 2026-08-10 corrections). The repository's scroll
  *   audit (scroll-physics, design/scroll 2.12) confirmed the constants
- *   against it; archive/mobile-demo/README.md cites it too.
+ *   against it; archive/mobile-demo/README.md cites it too. Its replica
+ *   (CoreListDemo/ScrollPhysics) gives what the decode leaves unnumbered:
+ *   where a deceleration stops.
  * - AOSP frameworks/native VelocityTracker.cpp `ASSUME_POINTER_STOPPED_TIME`
  *   40 ms and frameworks/base ScrollView.java ACTION_DOWN (primary): a
  *   stopped finger releases at rest; a touch-down stops momentum.
  */
-import { isGated } from './provenance.mjs';
+import { gates, isGated } from './provenance.mjs';
 import {
   arrivals,
   frameTimes,
@@ -38,6 +40,8 @@ import {
 const DECODE =
   'Telegram-iOS CoreList docs/plans/2026-05-22-uikit-scrollview-physics-analysis.md (UIKitCore iOS 26.2 decode)';
 const HEADER = 'UIKit SDK header UIScrollView.h';
+const REPLICA =
+  "Telegram-iOS CoreList CoreListDemo/ScrollPhysics, the decode's replica of UIScrollView";
 
 /** Every constant the model uses. */
 export const constants = Object.freeze({
@@ -51,7 +55,7 @@ export const constants = Object.freeze({
   rubberBand: 0.55,
   /** Least raw 2-D release speed that decelerates (`|v|^2 < 0.0625` stops), units/ms. */
   minimumFling: 0.25,
-  /** The projection's velocity floor, units/ms: a deceleration ends at it. */
+  /** The projection's velocity floor, units/ms; the replica ends a deceleration under it. */
   velocityFloor: 0.01,
   /** A bounce rests within this of its edge (pixel-snapped settle). */
   settle: 0.5,
@@ -116,9 +120,14 @@ export const components = Object.freeze({
     grade: 'decoded',
     cite: [
       {
+        source: REPLICA,
+        at: 'ScrollPhysics/Deceleration.swift settleIfNeeded, velocityFloor = 0.01',
+        note: 'in bounds, a deceleration is settled once |v| < 0.01 units/ms; the decode (§2 validation) reports this replica landing flicks within 1 px of a real UIScrollView',
+      },
+      {
         source: DECODE,
-        at: '§5 _scrollViewWillEndDraggingWithDeceleration:',
-        note: 'a deceleration runs until its speed is 0.01 units/ms',
+        at: '§2 SETTLE test; §5 _scrollViewWillEndDraggingWithDeceleration:',
+        note: 'the decode gives 0.01 as the projection floor and leaves the settle test\'s "velocity negligible" unnumbered: the stop is the replica\'s, validated by landing',
       },
     ],
   },
@@ -168,7 +177,7 @@ export const components = Object.freeze({
       {
         source: 'AOSP frameworks/base core/java/android/widget/ScrollView.java',
         at: 'onTouchEvent ACTION_DOWN',
-        note: '"If being flinged and user touches, stop the fling": the content stays where it is drawn',
+        note: '"If being flinged and user touches, stop the fling": abortAnimation() ends the scroller and computeScroll() moves the view no more, so the content stays where the last frame drew it',
       },
       {
         source: DECODE,
@@ -607,6 +616,21 @@ export function simulate(s, o = {}) {
     const segment = segmentAt(t);
     return 'flight' in segment && t - segment.shift < segment.flight.restAt;
   };
+  /**
+   * The frame on screen when input arrives at `t`: input is handled before
+   * the frame at `t` draws, so the previous frame (one period back when the
+   * frames are unknown).
+   * @param {number} t
+   */
+  const shownAt = (t) => {
+    if (o.frames == null) return t - frame;
+    let shown = -Infinity;
+    for (const f of o.frames) {
+      if (f >= t - 1e-6) break;
+      shown = f;
+    }
+    return shown;
+  };
 
   let anchorOffset = start;
   let anchorPos = 0;
@@ -630,9 +654,12 @@ export function simulate(s, o = {}) {
     const t = /** @type {number} */ (when[i]);
     if (x.phase === 'down') {
       events.push([t, 'down']);
-      const value = valueAt(t);
-      // A touch-down stops the content where it is drawn.
-      if (movingAt(t)) {
+      // A touch-down stops the content where it is drawn: on the frame the
+      // screen shows when the touch arrives.
+      const shown = shownAt(t);
+      const caught = movingAt(shown);
+      const value = valueAt(caught ? shown : t);
+      if (caught) {
         const edge = value < min ? min : value > max ? max : undefined;
         used.add(edge === undefined ? 'catch' : 'catch-out-of-bounds');
         // The repeated-flick multiplier grows from the fourth caught flick.
@@ -696,7 +723,8 @@ export function simulate(s, o = {}) {
     rest,
     restAt,
     components: componentIds,
-    gated: isGated(owner, componentIds),
+    // A provisional model never gates, whatever its components.
+    gated: gates(owner.provenance.grade) && isGated(owner, componentIds),
     events,
   };
 }
@@ -725,7 +753,7 @@ export function referenceFor(trace, o = {}) {
       rest: 0,
       restAt: 0,
       components: used,
-      gated: isGated(owner, used),
+      gated: gates(owner.provenance.grade) && isGated(owner, used),
       events: [],
     };
   }

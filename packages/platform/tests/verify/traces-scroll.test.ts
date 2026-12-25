@@ -32,6 +32,7 @@ import {
   type GestureScript,
 } from './traces/scripts.mjs';
 import { scrollEngineSubject } from './traces/subjects/scroll-engine.ts';
+import type { ScrollPhysics } from '../../src/sdk/scroll.js';
 import { toleranceFor } from './traces/tolerances.mjs';
 
 type Reference = ReturnType<typeof referenceFor>;
@@ -44,20 +45,31 @@ const twoAxis = (s: GestureScript) =>
  * in a rail on the other axis and the axis lock routes the drag (a two-axis
  * script's cross track).
  */
-function record(s: GestureScript, rate: FrameRate, nested = false) {
+function record(
+  s: GestureScript,
+  rate: FrameRate,
+  nested = false,
+  physics?: Partial<ScrollPhysics>,
+) {
   const clock = createFakeClock();
   const subject = scrollEngineSubject(clock, {
+    frameMs: 1000 / rate.hz,
     axis: s.axis,
     snap: s.layout.snap,
     cross: nested,
+    physics,
   });
-  return runScrollScript(subject, s, {
-    clock,
-    subject: nested ? 'scroll-engine.nested' : 'scroll-engine',
-    hz: rate.hz,
-    drops: rate.drops,
-    cross: nested,
-  });
+  try {
+    return runScrollScript(subject, s, {
+      clock,
+      subject: nested ? 'scroll-engine.nested' : 'scroll-engine',
+      hz: rate.hz,
+      drops: rate.drops,
+      cross: nested,
+    });
+  } finally {
+    subject.dispose();
+  }
 }
 
 /**
@@ -120,6 +132,9 @@ describe('harness A: the scroll engine against uikit-scroll', () => {
       it(`${s.id}@${rateName(rate)}`, async ({ annotate }) => {
         const { scope, run, nested, keys, lines } = compareRun(s, rate);
         expect(validateTrace(run.trace)).toEqual([]);
+        // At rest the scroller schedules nothing (CLAUDE.md rule 5).
+        expect(run.idleFrameRequests).toBe(0);
+        if (nested) expect(nested.idleFrameRequests).toBe(0);
         if (nested?.crossTrace)
           expect(validateTrace(nested.crossTrace)).toEqual([]);
         // Every difference, gated or not, with its numbers.
@@ -128,6 +143,33 @@ describe('harness A: the scroll engine against uikit-scroll', () => {
       });
     }
   }
+});
+
+// The gate is not vacuous: an engine whose physics differ from UIKit's by a
+// little fails the gated comparison of the script that exercises them.
+describe('harness A notices an engine off the model', () => {
+  const cases: [string, Partial<ScrollPhysics>, string][] = [
+    ['deceleration rate 0.997', { decelerationRate: 0.997 }, 'short-flick'],
+    ['velocity floor 0.05', { velocityFloor: 0.05 }, 'long-flick'],
+    ['bounce rate 0.985', { bounceRate: 0.985 }, 'pull-release'],
+    ['rubber band 0.5', { rubberBand: 0.5 }, 'pull-release'],
+    ['minimum fling 0.1', { minFlingVelocity: 0.1 }, 'slow-drag'],
+    ['stopped after 200 ms', { stoppedAfterMs: 200 }, 'flick-hold-release'],
+  ];
+  for (const [what, physics, id] of cases)
+    it(`${what} fails ${id}`, () => {
+      const s = script(id);
+      for (const rate of RATES) {
+        const { trace } = record(s, rate, false, physics);
+        const c = compareTraces(
+          trace,
+          referenceFor(trace),
+          toleranceFor(uikit.id, trace),
+        );
+        expect(c.gated, `${id}@${rateName(rate)}`).toBe(true);
+        expect(c.pass, `${id}@${rateName(rate)}`).toBe(false);
+      }
+    });
 });
 
 // The rules scroll handed over with primitives-08 and the staleness rule:
@@ -206,5 +248,24 @@ describe('the rules the scripts pin', () => {
     expect(ref.components).toEqual(['axis-lock']);
     expect(ref.gated).toBe(true);
     expect(ref.valueAt(500)).toBe(0);
+    // Not vacuous: the scene pointer gave the drag to the page, which moved.
+    const page = nested!.trace.samples.map(([, value]) => value);
+    expect(Math.max(...page)).toBeGreaterThan(500);
+    // And it routes by the dominant axis: the same flick drifting mostly
+    // sideways goes to the rail, and the page stays.
+    const sideways: GestureScript = {
+      ...s,
+      id: 'long-flick-sideways',
+      samples: s.samples.map((x) =>
+        x.cross === undefined ? x : { ...x, cross: x.cross * 10 },
+      ),
+    };
+    const turned = record(sideways, RATES[0]!, true);
+    expect(Math.max(...turned.trace.samples.map(([, v]) => Math.abs(v)))).toBe(
+      0,
+    );
+    expect(
+      Math.max(...turned.crossTrace!.samples.map(([, v]) => Math.abs(v))),
+    ).toBeGreaterThan(100);
   });
 });

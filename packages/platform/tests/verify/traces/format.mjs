@@ -140,20 +140,27 @@ export function validateTrace(trace) {
   if (t.meta !== undefined) {
     if (t.meta === null || typeof t.meta !== 'object' || Array.isArray(t.meta))
       errors.push('meta must be an object');
-    else
-      for (const [key, value] of Object.entries(t.meta)) {
-        if (IDENTIFYING_KEYS.test(key))
-          errors.push(
-            `meta.${key} would identify a device: record a model and an OS only`,
-          );
-        if (
-          typeof value === 'string' &&
-          IDENTIFYING_VALUES.some((re) => re.test(value))
-        )
-          errors.push(`meta.${key} looks like a device identifier`);
-      }
+    else identifiers(t.meta, 'meta', errors);
   }
   return errors;
+}
+
+/**
+ * Device identifiers anywhere in `value` (nested objects and arrays too).
+ * @param {unknown} value @param {string} path @param {string[]} errors
+ */
+function identifiers(value, path, errors) {
+  if (typeof value === 'string') {
+    if (IDENTIFYING_VALUES.some((re) => re.test(value)))
+      errors.push(`${path} looks like a device identifier`);
+  } else if (value !== null && typeof value === 'object')
+    for (const [key, inner] of Object.entries(value)) {
+      if (!Array.isArray(value) && IDENTIFYING_KEYS.test(key))
+        errors.push(
+          `${path}.${key} would identify a device: record a model and an OS only`,
+        );
+      identifiers(inner, `${path}.${key}`, errors);
+    }
 }
 
 /**
