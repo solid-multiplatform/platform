@@ -284,7 +284,7 @@ v.describe('held keys', () => {
 
   v.it('the webOS host does not rely on key-up', () => {
     const root = document.createElement('div');
-    const tv = bindBrowserTV('webos', root, undefined, false);
+    const tv = bindBrowserTV('webos', root, undefined, { pointer: false });
     v.expect(lng.Config.keyUpReliable).toBe(false);
     tv.dispose();
     v.expect(lng.Config.keyUpReliable).toBe(true);

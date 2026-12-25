@@ -139,7 +139,34 @@ export interface TizenConfig {
    * 85) and `config.xml` requires it. Default `6.5` (2022 TVs).
    */
   minVersion?: '3.0' | '4.0' | '5.0' | '5.5' | '6.0' | '6.5';
+  /**
+   * Remote keys the app takes from the TV besides the media keys (play,
+   * pause, play/pause, stop, fast-forward, rewind, next and previous track),
+   * which every app registers. A registered key reaches the app and the TV
+   * no longer acts on it: with the digits registered they stop changing
+   * channel.
+   */
+  remoteKeys?: TizenRemoteKey[];
 }
+
+/** A Tizen key an app can register besides the media keys. */
+export type TizenRemoteKey =
+  | 'ColorF0Red'
+  | 'ColorF1Green'
+  | 'ColorF2Yellow'
+  | 'ColorF3Blue'
+  | 'ChannelUp'
+  | 'ChannelDown'
+  | '0'
+  | '1'
+  | '2'
+  | '3'
+  | '4'
+  | '5'
+  | '6'
+  | '7'
+  | '8'
+  | '9';
 
 /** What the webOS package declares besides the app. */
 export interface WebosConfig {
@@ -234,7 +261,7 @@ export interface ResolvedConfig extends SolidPlatformConfig {
   services: string[];
   video: Required<VideoConfig>;
   signing: Partial<Record<TargetName, SigningSettings>>;
-  tizen: TizenConfig & { privileges: string[] };
+  tizen: TizenConfig & { privileges: string[]; remoteKeys: TizenRemoteKey[] };
   webos: WebosConfig;
   /** The file the settings came from. */
   source: string;

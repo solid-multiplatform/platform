@@ -249,7 +249,11 @@
             },
             "tizen": {
               "status": "preview",
-              "note": "`tests/cli/browser-smoke.mjs --tv` (test.yml: projects) presses Enter on the focused row of the generated Tizen build, but in desktop Chromium. No test runs on a Tizen TV or with its remote."
+              "note": "`tests/cli/browser-smoke.mjs --tv` (test.yml: projects) presses Enter on the focused row of the generated Tizen build, and `tests/webgl/tv-host.test.tsx` (test.yml: browser) sends remote keys with a keyCode and no `key` (Back 10009, arrows, media, colour, digits) through `tvHost(webHost, { target: 'tizen' })` and registers keys on a simulated `tizen.tvinputdevice`, but in desktop browsers. No test runs on a Tizen TV or with its remote."
+            },
+            "webos": {
+              "status": "preview",
+              "note": "`tests/webgl/tv-host.test.tsx` (test.yml: browser) sends remote keys with a keyCode and no `key`, as webOS 3 does, Back 461 among them, through `tvHost(webHost, { target: 'webos' })` in desktop browsers. No test runs on an LG TV."
             },
             "ps4": {
               "status": "tested",
@@ -310,7 +314,11 @@
               "status": "preview",
               "note": "`tests/cli/browser-smoke.mjs --tv` (test.yml: projects) maps clicks through four viewport sizes on the generated Tizen build, but in desktop Chromium. No test runs on a Tizen TV."
             },
-            "webos,vizio": {
+            "webos": {
+              "status": "preview",
+              "note": "LG's Magic Remote: the pointer focuses what it is over, and when its cursor hides (`cursorStateChange`) the 5-way keys move focus from there. `tests/webgl/tv-host.test.tsx` (test.yml: browser) drives it with mouse and cursor events in desktop browsers; no LG TV run."
+            },
+            "vizio": {
               "status": "preview"
             },
             "ps4": {
@@ -411,9 +419,13 @@
               "status": "preview",
               "note": "The desktop host feeds the same sink; secondary clicks arrive as button 2 and the wheel in layout pixels. The cursor follows `cursorStyle` through the runtime's system cursors (`packages/host-desktop/tests/window/run.mjs`, desktop-runtime.yml: linux: text, pointer and default as the pointer crosses a text node, a button and empty space; SDL called only on a change and never in a settled scene), and hover is checked by `packages/host-desktop/tests/host/run.mjs`. No desktop-runtime test drives a context menu or a tooltip."
             },
-            "tizen,webos,vizio,roku,android-tv,apple-tv": {
+            "tizen,vizio,roku,android-tv,apple-tv": {
               "status": "unavailable",
               "note": "No hover or secondary click on these hosts (a TV pointer remote clicks, it does not hover); the added handlers are opt-in and change none of their focus behaviour."
+            },
+            "webos": {
+              "status": "preview",
+              "note": "LG's Magic Remote hovers: what the pointer is over takes the hover state and focus, as LG's pointer mode does; when the cursor hides the hover goes and the focus stays for the 5-way keys (`tests/webgl/tv-host.test.tsx`, test.yml: browser, in desktop browsers; no LG TV run). No secondary click."
             }
           }
         },
@@ -451,7 +463,7 @@
             },
             "tizen,webos,vizio": {
               "status": "preview",
-              "note": "The browser-TV host delivers its Back key through the same dispatcher and uses the platform exit where it exists; no TV hardware run."
+              "note": "The browser-TV host delivers its Back key through the same dispatcher and leaves the app through the platform exit on Tizen and webOS. Vizio reports exit unavailable: its exit call is in SmartCast's partner-only companion library and is unconfirmed (docs/targets/browser-tv.md). No TV hardware run."
             },
             "ps4": {
               "status": "preview",
@@ -911,8 +923,13 @@
               "status": "tested",
               "evidence": "packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; `initial()` is the page URL; a hash navigation and its Back give one link each)"
             },
-            "tizen,webos,vizio,ps4": {
-              "status": "preview"
+            "tizen,webos": {
+              "status": "preview",
+              "note": "Only the vendor's launch events are links: Tizen's app-control request and `appcontrol`, webOS's `launchParams`, `webOSLaunch` and `webOSRelaunch` (`tests/host/tv-launch-links.test.ts`, simulated events). Back and Forward in the page history are the router's, not links. No TV run."
+            },
+            "vizio,ps4": {
+              "status": "preview",
+              "note": "The web provider: the page URL and its location changes. Vizio's launch parameters are not read."
             },
             "roku": {
               "status": "device",

@@ -67,6 +67,12 @@ export interface WebViewport {
  * Leaving a browser TV. A plain page and the PS4 browser have no exit the
  * framework can perform, so they report it unavailable instead of pretending
  * `window.close` worked.
+ *
+ * Vizio reports it unavailable too. Its exit is a call into the SmartCast
+ * companion library, whose reference only registered partners can read;
+ * third-party porting guides name `window.VIZIO.exitApplication()`, which is
+ * not confirmed, and the generated page loads no vendor script that would
+ * define it.
  */
 function browserExit(
   target: Extract<PlatformTarget, 'web' | 'tizen' | 'webos' | 'vizio' | 'ps4'>,
