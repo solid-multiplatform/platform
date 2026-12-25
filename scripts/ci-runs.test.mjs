@@ -449,6 +449,7 @@ test('this repository: what CI runs and what it skips', () => {
   // macOS and Windows run only when the changes job says the runtime changed.
   assert.deepEqual(jobs('packages/host-desktop/native/tests/run.sh'), [
     'desktop-runtime.yml: linux',
+    'desktop-runtime.yml: linux-wayland',
   ]);
   const gated = pullRequestRuns()
     .get('packages/host-desktop/native/tests/run.sh')

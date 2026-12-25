@@ -65,6 +65,12 @@ export interface Router {
    * the new chrome, focused where it was.
    */
   unmounted(): void;
+  /**
+   * Resolves once the current route's content is in the scene and has its
+   * focus: at once when it is, later while its module loads or the chrome
+   * is being swapped. Also when the app goes away.
+   */
+  whenMounted(): Promise<void>;
 }
 
 export interface RouterOptions {
@@ -199,6 +205,15 @@ function createRouter(options: RouterOptions): Router {
   // focus there first) must remember the place in the content, not the
   // destination. Updated when focus moves, never otherwise.
   let routeRoot: ElementNode | undefined;
+  // The match whose content is mounted, and who waits for the current one's.
+  let shown: RouteMatch | undefined;
+  let waiting: (() => void)[] = [];
+  const arrived = () => {
+    const resolve = waiting;
+    waiting = [];
+    for (const done of resolve) done();
+  };
+  onCleanup(arrived);
   let contentFocus: string | undefined;
   createEffect(() => {
     const path = focusPath();
@@ -292,6 +307,8 @@ function createRouter(options: RouterOptions): Router {
       keepChromeFocus = false;
       routeRoot = root;
       contentFocus = undefined;
+      shown = current();
+      arrived();
       const node =
         id === undefined
           ? undefined
@@ -309,6 +326,13 @@ function createRouter(options: RouterOptions): Router {
     },
     unmounted() {
       focusTarget ??= contentFocus;
+      // Focus kept on the chrome goes away with it: the content takes it.
+      keepChromeFocus = false;
+      shown = undefined;
     },
+    whenMounted: () =>
+      shown === current()
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => waiting.push(resolve)),
   };
 }

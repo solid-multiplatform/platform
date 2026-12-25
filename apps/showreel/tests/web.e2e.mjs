@@ -20,7 +20,10 @@
 //       scrolls the virtual list; a drag selects the paragraph and
 //       Control+C copies it; then no animation frame for two seconds;
 //   (c) the window resized from 1280x720 to 390x844 without a reload: the
-//       expanded rail becomes the tab bar and focus stays where it was.
+//       expanded rail becomes the tab bar and focus stays where it was;
+//   (d) `?probe=1` answers with one document that has every service this
+//       browser installs, none of them failed. It is the device probe's
+//       path in a browser, not evidence that a service behaves.
 //
 //   node apps/showreel/tests/web.e2e.mjs [chromium|firefox|webkit]
 //
@@ -622,6 +625,55 @@ async function resize(browser) {
   }
 }
 
+/** (d) The services probe answers, for every service installed here. */
+async function probe(browser) {
+  const where = 'web ?probe=1';
+  const server = await serve(path.join(app, 'targets', 'web', 'dist'));
+  const { context, page, errors, lines } = await newPage(browser, {
+    viewport: { width: 1280, height: 720 },
+  });
+  try {
+    await page.goto(`${server.origin}/?probe=1&run=ci`);
+    // Longer than one probe may take (PROBE_LIMIT_MS in labs/services/run.ts).
+    const until = Date.now() + 30_000;
+    let answers = [];
+    while (answers.length === 0 && Date.now() < until) {
+      await sleep(100);
+      answers = readLines(lines).filter((m) => m.step === 'probe');
+    }
+    assert.equal(answers.length, 1, `${where}: one answer`);
+    const [{ ok, run, reason, data }] = answers;
+    assert.equal(run, 'ci', `${where}: run id`);
+    assert.equal(ok, true, `${where}: ${reason}`);
+    assert.equal(data.target, 'web', `${where}: target`);
+    assert.ok(data.installedServices.length > 0, `${where}: no services`);
+    const outcomes = Object.entries(data.services);
+    assert.deepEqual(
+      data.installedServices.filter((name) => !(name in data.services)),
+      [],
+      `${where}: installed, and not probed`,
+    );
+    // A browser may refuse (`denied`: the clipboard, a wake lock).
+    assert.deepEqual(
+      outcomes.filter(([, outcome]) => outcome.status === 'failed'),
+      [],
+      `${where}: failed`,
+    );
+    assert.deepEqual(errors, [], `${where}: page errors`);
+    const count = (status) =>
+      outcomes.filter(([, outcome]) => outcome.status === status).length;
+    console.log(
+      `ok  ${where}: ${outcomes.length} services, ` +
+        ['ok', 'denied', 'unverified', 'unavailable']
+          .map((status) => `${count(status)} ${status}`)
+          .join(', '),
+    );
+  } finally {
+    await context.close();
+    await server.close();
+  }
+}
+
 let browser;
 try {
   // Chromium's headless build has no GPU: WebGL runs on SwiftShader.
@@ -636,6 +688,7 @@ try {
   );
   await walk(browser);
   await resize(browser);
+  await probe(browser);
   for (const run of CORE) await tour(browser, run);
 } finally {
   await browser?.close();

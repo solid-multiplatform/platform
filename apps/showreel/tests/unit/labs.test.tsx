@@ -9,9 +9,13 @@ import * as v from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ServiceName } from '@solid-multiplatform/platform/services';
+import {
+  installServices,
+  type ServiceName,
+} from '@solid-multiplatform/platform/services';
 import { parseCommand } from '../../src/automation/commands';
 import { serviceNames, serviceTable } from '../../src/labs/services/table';
+import { runAllUnattended, runProbe } from '../../src/labs/services/run';
 import { ROW_COUNT } from '../../src/labs/input/index';
 import { findById } from '../../src/automation/snapshot';
 import { launch, profile, until, type Line } from './harness';
@@ -128,6 +132,55 @@ function expectProbe(data: unknown): void {
       v.expect(probe.services[name]!.status, name).toBe('unverified');
   }
 }
+
+v.test('two runs at once share each probe instead of racing it', async () => {
+  // OK pressed twice on "Run every unattended probe": both write, read and
+  // remove one marker, so each would find the other's removal.
+  const values = new Map<string, string>();
+  const later = <T,>(value: T) =>
+    new Promise<T>((resolve) => setTimeout(() => resolve(value), 5));
+  const uninstall = installServices({
+    settings: {
+      get: (key: string) => later(null).then(() => values.get(key) ?? null),
+      set: (key: string, value: string) =>
+        later(undefined).then(() => void values.set(key, value)),
+      remove: (key: string) =>
+        later(undefined).then(() => void values.delete(key)),
+    },
+  });
+  try {
+    const first = runAllUnattended();
+    // The first run is inside the settings row when the second starts.
+    await until(() => values.size > 0, 400);
+    const [a, b] = await Promise.all([first, runAllUnattended()]);
+    v.expect(a['settings']).toEqual({
+      status: 'ok',
+      detail: 'set, get, remove',
+    });
+    v.expect(b['settings']).toEqual(a['settings']);
+  } finally {
+    uninstall();
+  }
+});
+
+v.test('a probe the platform never answers ends as failed', async () => {
+  // A browser that asks before the clipboard is read holds the call until
+  // someone answers; the document must still arrive.
+  const uninstall = installServices({
+    clipboard: {
+      readText: () => new Promise<string>(() => {}),
+      writeText: () => Promise.resolve(),
+    },
+  });
+  try {
+    v.expect(await runProbe('clipboard', false, 20)).toEqual({
+      status: 'failed',
+      detail: 'no answer in 20 ms',
+    });
+  } finally {
+    uninstall();
+  }
+});
 
 v.test('probe=1 answers once, with every service', async () => {
   const app = launch('?probe=1&run=p1');

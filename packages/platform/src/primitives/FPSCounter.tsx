@@ -329,7 +329,7 @@ export function setupFPS(root: any) {
  * `renderUpdate` events, which exist only while `fpsUpdateInterval` is
  * above 0. Call `setupFPS(root)` first; the renderer then owns a sampler
  * timer, so this panel is not part of the idle scene. The `FPSCounter`
- * above is the one the showcase uses.
+ * above starts no timer.
  */
 export const TelemetryCounter = (props: NodeProps) => {
   return (

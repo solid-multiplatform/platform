@@ -69,8 +69,8 @@ Read once at start from the host's launch link (`src/automation/launch.ts`):
 | ------------ | ------------------------------------------------------------------- | ------- |
 | `route`      | the path to open, query included                                    | `/`     |
 | `automation` | `1` installs the command channel                                    | off     |
-| `tour`       | a scripted tour to run: `smoke`                                     |         |
-| `probe`      | `1` runs the services probe (app-u03)                               | off     |
+| `tour`       | a scripted tour to run: `smoke`, `probe` or `input`                 |         |
+| `probe`      | `1` runs the services probe once and reports it                     | off     |
 | `seed`       | the catalogue's seed                                                | `1`     |
 | `hud`        | `1` shows the performance HUD (app-u04)                             | off     |
 | `motion`     | `reduce` (read; applied once the framework can force it)            |         |
@@ -85,7 +85,7 @@ Without `automation=1`, `tour` or `probe` the app prints nothing and listens to 
 With `automation=1`:
 
 - `globalThis.__showreel` has `run(command)`, `state()` and `snapshot()` (Playwright's `evaluate` on the web);
-- a link with `op=` runs a command: `showreel://cmd?op=press&key=Down`, `op=go&route=%2Flabs`, `op=tap&id=labs.motion`, `op=focus&id=...`, `op=back`, `op=snapshot`, `op=state`, `op=waitIdle&ms=200`, `op=mark&name=...`. Each is answered with an `APP_RESULT` line, step `cmd:<n>`.
+- a link with `op=` runs a command: `showreel://cmd?op=press&key=Down`, `op=go&route=%2Flabs`, `op=tap&id=labs.motion`, `op=focus&id=...`, `op=back`, `op=snapshot`, `op=state`, `op=waitIdle&ms=200` (the current route is mounted, no image is on its way, and no frame for that long), `op=mark&name=...`, `op=audit` (the framework's overflow audit of the scene as it is: the findings, one line each, and how many texts were never measured; `state()` keeps the last one), `op=probe` (the services probe). Each is answered with an `APP_RESULT` line, step `cmd:<n>`.
 
 The app reports on the console, one line per message (`src/automation/protocol.ts`): the browser console, the desktop runtime's stdout, logcat (tag `JS`) on Android, the device log on iOS and the debug console (port 8085) on Roku. Production builds strip `console.*` calls on the NativeScript targets and Roku; the protocol writes through `globalThis.console`, which they keep (`tests/unit/protocol.test.ts` holds that through Terser):
 
@@ -103,9 +103,11 @@ Lines are ASCII (other characters are escaped as `\uXXXX`). A line longer than 8
 
 ## Tours
 
-`tour=<name>` runs a scripted tour once the first screen is still (`src/automation/tour.ts`; the tours are in `src/automation/tours`). A tour is a list of cases, each a list of steps: `go`, `press`, `tap`, `waitIdle`, `snapshot`, `mark` (an `APP_SHOT`, then a hold of `shotHoldMs` for a screenshot) and `expect` (the route, the focus, that the focus can be seen, that an id can be seen). Every step is answered with an `APP_RESULT` line named `<tour>/<case>/<step>`, and the tour ends with `APP_DONE`: `failed` lists the cases with a failed step, and `pending` the cases that passed on a route still marked pending (a placeholder screen), which is not a failure. `ok` is true when nothing failed.
+`tour=<name>` runs a scripted tour once the first screen is still (`src/automation/tour.ts`; the tours are in `src/automation/tours`). A tour is a list of cases, each a list of steps: `go`, `press`, `tap`, `waitIdle`, `snapshot`, `audit`, `probe`, `mark` (an `APP_SHOT`, then a hold of `shotHoldMs` for a screenshot) and `expect` (the route, the focus, that the focus can be seen, that an id can be seen, the text an id shows, that the last audit found nothing and left no text unmeasured). Every step is answered with an `APP_RESULT` line named `<tour>/<case>/<step>`, and the tour ends with `APP_DONE`: `failed` lists the cases with a failed step, and `pending` the cases that passed on a route still marked pending (a placeholder screen), which is not a failure. `ok` is true when nothing failed.
 
-`smoke` visits every route at its sample path: it waits for the scene to be still, takes a snapshot, expects the route and a visible focus, and marks a shot `smoke-<route>`.
+- `smoke` visits every route at its sample path, then every other built lab: it waits for the scene to be still, takes a snapshot, expects the route and a visible focus, audits the scene for overflow (no finding, no unmeasured text), and marks a shot `smoke-<route>`.
+- `probe` opens the Services lab, runs every unattended service probe and audits the lab with its rows filled in.
+- `input` walks the Input lab with the keys every target has: the controls, the context menu, the virtual list.
 
 ```sh
 # web: open the build with
@@ -127,6 +129,8 @@ xvfb-run -a packages/host-desktop/native/target/release/solid-desktop \
 `/labs` lists the labs; `/lab/<id>` opens one. Built so far:
 
 - `diagnostics`: what the build runs on (version, target, inputs, width class, viewport, framebuffer, design space, safe area, reduced motion, renderer effects, fonts, installed services), and one poster at each staged width loaded from the media base, each labelled `loaded` or `failed` from the image's own events (`diagnostics.art.<width>`). "Load again" mounts the posters afresh.
+- `services`: one row for every service the packages declare (`src/labs/services/table.ts`, a `Record<ServiceName, ...>`), with its live state on this target. The button at the top runs every probe that needs no person, as `probe=1` does; a row runs its own, prompts included. An unattended probe that is not answered in 10 s reads `failed`, so the report always arrives. The probe says a service answers, not that it behaves.
+- `input`: controls that hover, a context menu (right-click or Enter), a virtual list of 200 rows for the wheel, a paragraph a drag selects and Control+C copies, and status lines for the focus ring and the last action.
 
 ## Tests
 
@@ -136,7 +140,9 @@ cd ../../packages/platform && npx vitest run --project showreel
 node apps/showreel/tests/web.e2e.mjs chromium      # or firefox, webkit
 ```
 
-`web.e2e.mjs` opens the web build at 390x844 and 1280x720 and the Tizen build at 1920x1080 with `?automation=1&tour=smoke&run=ci` on real WebGL, and fails on: an `APP_DONE` that is not ok or a failed step, a page error or a "Shader type" warning, a request the server could not answer, any animation frame in the 2 s after a route settles (each `APP_SHOT`), and a Diagnostics poster that does not read `loaded`. CI runs it in the `showreel` job of `.github/workflows/test.yml`.
+The unit tests mount every entry of `tests/routes.corpus.tsx` (each route's sample, every lab, the scrolled ends, the context menu, the probed services) at every profile of `packages/platform/tests/verify/profiles.ts` and audit it for overflow. A new route state belongs in that corpus.
+
+`web.e2e.mjs` runs on real WebGL. The smoke tour (`?automation=1&tour=smoke&run=ci`) opens the web build at the phone, landscape, tablet and desktop core profiles and the Tizen build at the three TV ones, and fails on: an `APP_DONE` that is not ok or a failed step, an overflow finding or an unmeasured text, a page error or a "Shader type" warning, a request the server could not answer, any animation frame in the 2 s after a route settles (each `APP_SHOT`), and a Diagnostics poster that does not read `loaded`. A real keyboard and mouse then walk the Input lab with the ARIA mirror checked at every step, the window is resized from 1280x720 to 390x844 (rail to tab bar, focus kept), and `?probe=1` must answer. CI runs it per engine in the `showreel` job of `.github/workflows/test.yml`.
 
 `data.test.ts` pins catalogue titles, art URLs at each density, and holds the committed media to its manifest; `glyphs.test.ts` fails on a character of the UI copy or the catalogue that the Roboto atlases cannot draw; `tour.test.tsx` runs the smoke tour in jsdom and reads its protocol lines.
 

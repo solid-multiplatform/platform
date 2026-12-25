@@ -10,9 +10,16 @@ import { routes, pendingOf } from '../../src/routes';
 import { matchPath, useRouter, type Router } from '../../src/shell/router';
 import { ShellFrame } from '../../src/shell/Shell';
 import * as ios from '../../src/shell/Chrome.ios';
+import { getRenderer } from '@solid-multiplatform/platform';
+import { Button } from '@solid-multiplatform/platform/app';
+import { lazy } from '@solid-multiplatform/platform/primitives';
+import { createCommands, waitIdle } from '../../src/automation/commands';
+import { createProtocol } from '../../src/automation/protocol';
 import { check, tours, type Tour } from '../../src/automation/tour';
+import { RouteScroller } from '../../src/shell/RouteScroller';
+import type { RouteDef } from '../../src/routes';
 import { smokeCases } from '../../src/automation/tours/smoke';
-import { launch, mount, profile, until } from './harness';
+import { launch, mount, profile, settle, until } from './harness';
 
 v.test(
   'smoke: every route, one result per step, then the end',
@@ -163,6 +170,92 @@ v.test('without a tour the app reports nothing', async () => {
     v.expect(app.read()).toEqual([]);
   } finally {
     app.dispose();
+  }
+});
+
+v.test('waitIdle waits for a route whose module is still loading', async () => {
+  // Nothing draws while a chunk loads (a slow network, a busy machine), so
+  // stillness alone would answer before the route is there.
+  let router: Router | undefined;
+  const screen = (id: string) => () => {
+    router = useRouter();
+    return (
+      <RouteScroller id={'screen:' + id}>
+        <Button id={id + '.one'}>One</Button>
+      </RouteScroller>
+    );
+  };
+  const def = (id: string, pattern: string, component: () => unknown) =>
+    ({ id, pattern, title: id, sample: pattern, component }) as RouteDef;
+  const table = [
+    def('home', '/', screen('home')),
+    def(
+      'slow',
+      '/slow',
+      lazy(
+        () =>
+          new Promise<{ default: ReturnType<typeof screen> }>((resolve) =>
+            setTimeout(() => resolve({ default: screen('slow') }), 300),
+          ),
+      ),
+    ),
+  ];
+  const mounted = mount(
+    () => <ShellFrame variant={ios} initial="/" routes={table} />,
+    { profile: profile('phone') },
+  );
+  try {
+    await until(() => mounted.node('home.one')?.focused === true);
+    const commands = createCommands(
+      { router: router!, scheme: () => 'dark', media: '' },
+      createProtocol({}),
+    );
+    await commands.run({ op: 'go', route: '/slow' });
+    v.expect(mounted.node('slow.one')).toBeUndefined();
+    const still = await commands.run({ op: 'waitIdle', ms: 20 });
+    v.expect(still.ok).toBe(true);
+    v.expect(mounted.node('slow.one')?.focused).toBe(true);
+    v.expect(
+      check({ do: 'expect', route: 'slow', focusVisible: true }, router!).ok,
+    ).toBe(true);
+    // A route that is there is not waited for again.
+    const again = await commands.run({ op: 'waitIdle', ms: 20 });
+    v.expect(again.ok).toBe(true);
+    // One that never comes is a failure that says so.
+    v.expect(await waitIdle(10, 40, undefined, new Promise(() => {}))).toEqual({
+      ok: false,
+      reason: 'the route did not mount in 40 ms',
+    });
+  } finally {
+    mounted.dispose();
+  }
+});
+
+v.test('waitIdle waits for the images on their way', async () => {
+  // The scene is still until a decoded image arrives, and draws then: a
+  // slow machine's posters came after the tour had called the route settled.
+  const renderer = getRenderer() as unknown as { memoryInfo?: unknown };
+  const own = Object.getOwnPropertyDescriptor(renderer, 'memoryInfo');
+  let pending = 2;
+  renderer.memoryInfo = () => ({ pending });
+  try {
+    let answered = false;
+    const wait = waitIdle(10).then((result) => {
+      answered = true;
+      return result;
+    });
+    await settle(60);
+    v.expect(answered).toBe(false);
+    pending = 0;
+    v.expect((await wait).ok).toBe(true);
+    pending = 1;
+    v.expect(await waitIdle(10, 40)).toEqual({
+      ok: false,
+      reason: '1 image(s) still loading after 40 ms',
+    });
+  } finally {
+    if (own === undefined) delete renderer.memoryInfo;
+    else Object.defineProperty(renderer, 'memoryInfo', own);
   }
 });
 

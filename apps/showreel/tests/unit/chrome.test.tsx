@@ -12,6 +12,11 @@ import * as desktop from '../../src/shell/Chrome.desktop';
 import * as tv from '../../src/shell/Chrome.tv';
 import * as appleTv from '../../src/shell/Chrome.apple-tv';
 import type { ChromeVariant } from '../../src/shell/nav';
+import { Button } from '@solid-multiplatform/platform/app';
+import { lazy } from '@solid-multiplatform/platform/primitives';
+import { RouteScroller } from '../../src/shell/RouteScroller';
+import { useRouter, type Router } from '../../src/shell/router';
+import type { RouteDef } from '../../src/routes';
 import {
   findById,
   type Rect,
@@ -340,6 +345,73 @@ v.test('web: rail to tab bar keeps the focused control', async () => {
     await until(() => mounted.node('input.trailer')?.focused === true, 200);
   } finally {
     restore?.();
+    mounted.dispose();
+  }
+});
+
+// The window crossing the breakpoint again and again, and while a route's
+// module is still loading: there is one route in the scene, and focus on it.
+v.test('web: swaps in a burst, and one while a route loads', async () => {
+  let router: Router | undefined;
+  const screen = (id: string) => () => {
+    router = useRouter();
+    return (
+      <RouteScroller id={'screen:' + id}>
+        <Button id={id + '.one'}>One</Button>
+        <Button id={id + '.two'}>Two</Button>
+      </RouteScroller>
+    );
+  };
+  const routes: RouteDef[] = [
+    {
+      id: 'home',
+      pattern: '/',
+      tab: 'home',
+      title: 'home',
+      sample: '/',
+      component: screen('home'),
+    },
+    {
+      id: 'browse',
+      pattern: '/browse',
+      tab: 'browse',
+      title: 'browse',
+      sample: '/browse',
+      component: lazy(
+        () =>
+          new Promise<{ default: ReturnType<typeof screen> }>((resolve) =>
+            setTimeout(() => resolve({ default: screen('browse') }), 100),
+          ),
+      ),
+    },
+  ];
+  const wide = { ...profile('desktop'), target: 'web' as const };
+  const narrow = { ...profile('phone'), target: 'web' as const };
+  const mounted = mountShell(shared, { profile: wide, routes });
+  const restore: (() => void)[] = [];
+  try {
+    await until(() => mounted.node('home.one')?.focused === true);
+    findById('home.two')!.setFocus();
+    await until(() => mounted.node('home.two')?.focused === true);
+    for (let i = 0; i < 7; i++) {
+      restore.push(applyProfile(i % 2 === 0 ? narrow : wide));
+      if (i > 3) await settle(1);
+    }
+    await until(() => mounted.node('home.two')?.focused === true, 100);
+    v.expect(mounted.snap().filter((n) => n.id === 'screen:home')).toHaveLength(
+      1,
+    );
+
+    // Chosen in the tab bar with a key, so focus stays there; then the bar
+    // goes away before the route arrives.
+    findById('nav.browse')!.setFocus();
+    await until(() => mounted.node('nav.browse')?.focused === true);
+    router!.tab('browse');
+    await settle(5);
+    restore.push(applyProfile(wide));
+    await until(() => mounted.node('browse.one')?.focused === true, 200);
+  } finally {
+    while (restore.length > 0) restore.pop()!();
     mounted.dispose();
   }
 });
