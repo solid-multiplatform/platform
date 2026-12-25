@@ -64,7 +64,7 @@ Keep device addresses and credentials out of the repository.
 
 ## Not verified
 
-- Animation of `x`, `y` and `alpha` runs on the SceneGraph render thread through `Animation` + `FloatFieldInterpolator`. Colour, `scale`, delay, loop and unknown easing fall back to the JavaScript clock. Frame pacing during animation has not been measured.
+- Animation of `x`, `y` and `alpha` runs on the SceneGraph render thread through `Animation` + `FloatFieldInterpolator`, every easing, spring, delay, repeat and loop baked into its keys; the baked path is tested on a fake of the SDK and has not run on a device. Colour and `scale` fall back to the JavaScript clock. Frame pacing during animation has not been measured.
 - The video adapter owns a `Video` node beneath the app surface. DRM was not exercised (no licence server), and per-player volume is not available on SceneGraph (mute only).
 - Clipping children to a rounded shape is not implemented.
 - The image-fallback tier has only been forced on an OpenGL TV, never on a device that needs it.

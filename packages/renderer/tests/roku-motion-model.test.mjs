@@ -26,6 +26,12 @@ const turn = () => new Promise((resolve) => setImmediate(resolve));
 const macrotask = () => new Promise((resolve) => realTimeout(resolve, 0));
 const outCubic = (p) => 1 - (1 - p) ** 3;
 const LINEAR = { duration: 1000, easing: 'linear' };
+/** A linear run of `ms` from `from` to `to` that carries `v` (common/carry.ts, c = 1 for linear), at `t` ms. */
+const carried = (from, to, v, ms, t) => {
+  const p = t / ms;
+  const h = p * (1 - p) ** 2;
+  return to + (from - to) * (1 - p + h) + v * (ms / 1000) * h;
+};
 
 /**
  * A renderer with the motion component, on one clock: performance.now (the
@@ -87,10 +93,13 @@ test('R1: a run starts from the JS model, after the node\'s own writes of the sa
   assert.ok(names.indexOf('translation') < names.indexOf('xRequest'), 'the request went before translation: ' + names.join(', '));
   assert.ok(names.indexOf('opacity') < names.indexOf('xRequest'), 'the request went before opacity: ' + names.join(', '));
   const [, start] = ops.find(([name]) => name === 'xRequest');
+  // The run's curve, baked (motion/curve.ts): keys over the run's time, played linearly.
   assert.deepEqual(
-    { action: start.action, from: start.from, to: start.to, duration: start.duration, easing: start.easing },
-    { action: 'start', from: 0, to: 200, duration: 1, easing: 'outCubic' },
+    { action: start.action, from: start.from, to: start.to, ms: start.ms, loop: start.loop, v: start.v },
+    { action: 'start', from: 0, to: 200, ms: 1000, loop: false, v: 0 },
   );
+  assert.deepEqual([start.key[0], start.key.at(-1), start.a[0], start.a.at(-1)], [0, 1, 1, 0]);
+  assert.ok(start.key.length > 2 && start.key.length <= 240, start.key.length + ' keys');
   assert.deepEqual(translation(node), [0, 30]);
 
   // Mid-run reads are the device's curve at the turn clock, measured from the sending flush.
@@ -100,7 +109,8 @@ test('R1: a run starts from the JS model, after the node\'s own writes of the sa
     const p = (clock.now - 10_000) / 1000;
     const expected = 50 + 200 * outCubic(p);
     assert.ok(Math.abs(node.x - expected) <= 200 / 1000, `x ${node.x} at ${p}, the curve is at ${expected}`);
-    assert.ok(Math.abs(translation(node)[0] + 50 - node.x) < 1e-9, `the device presents ${translation(node)[0] + 50}, a read gives ${node.x}`);
+    // A read is the curve itself; the device plays its keys, within 1/1000 of the run (roku-curve.test.mjs).
+    assert.ok(Math.abs(translation(node)[0] + 50 - node.x) <= 200 / 1000, `the device presents ${translation(node)[0] + 50}, a read gives ${node.x}`);
   }
 
   // After stop() the device holds a value JS does not know: the next run starts from it.
@@ -254,21 +264,27 @@ test('R6: a run that takes a moving prop over starts from where it is', async (t
   const retarget = requestsIn(log, node, 'xRequest').at(-1);
   assert.equal(retarget.action, 'start');
   assert.equal('from' in retarget, false);
+  // It goes on at the old run's speed (common/carry.ts): 1000 px/s, away from 0.
+  assert.equal(retarget.v, 1000);
   advance(500);
   await turn();
-  assert.ok(Math.abs(node.x - before / 2) < 1e-9, `x ${node.x} half way from ${before} to 0`);
-  assert.ok(Math.abs(translation(node)[0] - node.x) < 1e-9);
+  const expected = carried(before, 0, 1000, 1000, 500);
+  assert.ok(Math.abs(node.x - expected) < 1e-9, `x ${node.x} at the carried curve's ${expected}`);
+  // The device plays the curve's keys: within 1/1000 of the run.
+  assert.ok(Math.abs(translation(node)[0] - node.x) <= 0.5, `the device presents ${translation(node)[0]}, a read gives ${node.x}`);
 
-  // animate() takes it over from another run.
+  // animate() takes it over from another run, at that run's speed.
   const mid = node.x;
+  const speed = (carried(before, 0, 1000, 1000, 500.001) - carried(before, 0, 1000, 1000, 499.999)) / 0.002 * 1000;
   node.animate({ x: 500 }, { duration: 400, easing: 'linear' }).start();
   assert.equal(node.x, mid);
   renderer.flush();
   await turn();
   advance(200);
   await turn();
-  assert.ok(Math.abs(node.x - (mid + (500 - mid) / 2)) < 1e-9);
-  assert.ok(Math.abs(translation(node)[0] - node.x) < 1e-9);
+  const again = carried(mid, 500, speed, 400, 200);
+  assert.ok(Math.abs(node.x - again) < 1e-6, `x ${node.x} at the carried curve's ${again}`);
+  assert.ok(Math.abs(translation(node)[0] - node.x) <= 0.5, `the device presents ${translation(node)[0]}, a read gives ${node.x}`);
 });
 
 test('R8: destroying the node resolves its runs', async (t) => {
@@ -331,7 +347,8 @@ for (const rtl of [false, true])
       advance(16);
       const at = translation(node)[0];
       const step = Math.abs(span * (outCubic(k / 30) - outCubic((k - 1) / 30)));
-      assert.ok(Math.abs(at - previous) <= step + 1e-6, `a jump of ${at - previous} at frame ${k}, the curve steps ${step}`);
+      // The keys follow the curve to 1/1000 of the run (roku-curve.test.mjs).
+      assert.ok(Math.abs(at - previous) <= step + Math.abs(span) / 1000, `a jump of ${at - previous} at frame ${k}, the curve steps ${step}`);
       previous = at;
     }
     await turn();
@@ -569,4 +586,44 @@ test('stats() counts runs started on each clock and arms no timer', async (t) =>
   assert.equal(armed, 0, 'stats() armed ' + armed + ' timers');
   assert.notEqual(first, second, 'stats() returned the same object twice');
   assert.deepEqual(first, second);
+});
+
+test('while the JS clock steps a prop, a native run reads at its last frame: a scene reads at one time', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 50_000 });
+  t.mock.method(performance, 'now', () => Date.now());
+  device.manual();
+  const renderer = new SceneGraphRenderer({ flushBudgetMs: Infinity }, createElement('group'), { nativeMotion: true });
+  t.after(() => {
+    renderer.destroy();
+    device.reset();
+  });
+  const node = box(renderer, { scale: 1 });
+  renderer.flush();
+  await turn();
+  // Started together, both linear over 400 ms: x on the render thread, scale on the JS clock.
+  const x = node.animateProp('x', 400, { duration: 400, easing: 'linear' });
+  const scale = node.animateProp('scale', 5, { duration: 400, easing: 'linear' });
+  assert.equal(x.nativeClock, true);
+  assert.equal(scale.nativeClock, false);
+  t.mock.timers.tick(0);
+  await turn();
+  // Between the frames (1000/60 ms apart) the scale holds its last frame's
+  // value, and x reads at that frame too.
+  for (const ms of [10, 20, 30, 45, 70, 121]) {
+    t.mock.timers.tick(ms - (Date.now() - 50_000));
+    await turn();
+    const xProgress = node.x / 400;
+    const scaleProgress = (node.scaleX - 1) / 4;
+    assert.ok(scaleProgress > 0 || ms < 1000 / 60, `the scale did not move by ${ms} ms`);
+    assert.ok(Math.abs(xProgress - scaleProgress) < 1e-9, `at ${ms} ms x reads ${xProgress} of its way, the scale ${scaleProgress}`);
+  }
+  // A late JavaScript clock (its frame two frames old: a busy thread) is not
+  // the time of anything: x reads at the turn clock.
+  t.mock.timers.setTime(Date.now() + 40);
+  await turn();
+  assert.ok(Math.abs(node.x - (Date.now() - 50_000)) < 1e-9, `x ${node.x} at ${Date.now() - 50_000} ms, its clock late`);
+  scale.stop();
+  await turn();
+  // With nothing on the JS clock, x reads at the turn clock again.
+  assert.ok(Math.abs(node.x - (Date.now() - 50_000)) < 1e-9, `x ${node.x} at ${Date.now() - 50_000} ms`);
 });

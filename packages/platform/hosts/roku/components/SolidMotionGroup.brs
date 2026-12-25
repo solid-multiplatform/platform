@@ -82,6 +82,28 @@ sub armAnimation(key as string, channel as object)
     anim.observeFieldScoped("state", stateCallback(key))
 end sub
 
+' The run's values at its keys: keyValue[i] = to + (from - to) * a[i] + v * b[i]
+' (renderer/roku/motion/curve.ts). Opacity stays in 0..1: a spring or a back
+' curve overshoots.
+function keyValues(key as string, request as object, origin as float) as object
+    values = []
+    a = request.a
+    b = request.b
+    v = request.v
+    if v = invalid then v = 0
+    d = origin - request.to
+    for i = 0 to a.count() - 1
+        value = request.to + d * a[i]
+        if b <> invalid then value = value + v * b[i]
+        if key = "alpha" then
+            if value < 0 then value = 0
+            if value > 1 then value = 1
+        end if
+        values.push(value)
+    end for
+    return values
+end function
+
 sub requestMotion(key as string, request as object)
     if request = invalid then return
     channel = m.channels[key]
@@ -102,11 +124,17 @@ sub requestMotion(key as string, request as object)
         ' After the old run was released: stopping it put the field back to
         ' its first key.
         writeValue(key, value)
-        channel.interp.keyValue = [value, request.to]
-        channel.anim.duration = request.duration
-        channel.anim.easeFunction = request.easing
-        if request.duration <= 0 or abs(value - request.to) < 0.0001 then
+        ' The curve comes baked: delays, repeats and the way back are in its
+        ' keys, played linearly; a loop is one lap, repeated.
+        channel.interp.key = request.key
+        channel.interp.keyValue = keyValues(key, request, value)
+        channel.anim.duration = request.ms / 1000
+        channel.anim.easeFunction = "linear"
+        channel.anim.repeat = request.loop
+        channel.anim.delay = 0
+        if request.ms <= 0 then
             immediate = true
+            channel.interp.key = [0, 1]
             channel.interp.keyValue = [request.to, request.to]
             writeValue(key, request.to)
         else
@@ -121,6 +149,7 @@ sub requestMotion(key as string, request as object)
         value = request.to
         if channel.anim <> invalid then
             ' Pin both keys before stop, which otherwise resets to the span's start.
+            channel.interp.key = [0, 1]
             channel.interp.keyValue = [value, value]
             channel.anim.control = "stop"
         end if
@@ -128,6 +157,7 @@ sub requestMotion(key as string, request as object)
     else if action = "stop" then
         ' Held where it is on screen.
         if channel.anim <> invalid then
+            channel.interp.key = [0, 1]
             channel.interp.keyValue = [value, value]
             channel.anim.control = "stop"
             writeValue(key, value)
