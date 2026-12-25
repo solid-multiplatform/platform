@@ -304,6 +304,16 @@ export function basesAt(t: Timing, ms: number): Bases {
   return out;
 }
 
+/**
+ * What the device plays of `curve` at `ms` since it began: A and B between its
+ * keys, linearly (a loop wraps; a timeline holds its last key after its end).
+ * Writes and returns the object `basesAt` returns.
+ */
+export function playedAt(curve: BakedCurve, ms: number): Bases {
+  tableAt(curve, ms, scratch);
+  return scratch;
+}
+
 /** The baked table of `curve` at `ms`, by linear interpolation, with the slopes of its segment. */
 function tableAt(curve: BakedCurve, ms: number, out: Bases): void {
   const key = curve.key;

@@ -1,6 +1,6 @@
 // Native x, y and alpha on Roku (roku/motion/channel.ts, R1-R10): the
 // production renderer against the SDK fake's render thread, which runs a
-// line-by-line model of the SolidMotionGroup component. The renderer's clock
+// line-by-line model of the SolidMotion component. The renderer's clock
 // and the render thread's are one mocked clock that the tests move, so a read
 // can be checked against the device's presentation at the same time.
 import assert from 'node:assert/strict';
@@ -41,7 +41,7 @@ function setup(t) {
   const clock = { now: 10_000 };
   t.mock.method(performance, 'now', () => clock.now);
   device.manual();
-  const renderer = new SceneGraphRenderer({ flushBudgetMs: Infinity }, createElement('group'), { nativeMotion: true });
+  const renderer = new SceneGraphRenderer({ flushBudgetMs: Infinity }, createElement('group'));
   t.after(() => {
     renderer.destroy();
     device.reset();
@@ -59,9 +59,22 @@ const box = (renderer, props = {}) =>
 /** The `set` ops committed on `node` in `transaction`, as [field, value]. */
 const setsOn = (transaction, node) => transaction.filter((op) => op.k === 'set' && op.node === node.dom).map((op) => [op.name, op.value]);
 
-/** Every request of `field` the device got on `node` in `log`. */
-const requestsIn = (log, node, field) =>
-  log.flatMap((transaction) => setsOn(transaction, node).filter(([name]) => name === field).map(([, value]) => value));
+const idOf = (node) => 's' + node.uid;
+
+/** The requests the motion driver got in `log`, one per serial (the last write of it holds every op). */
+function requestsOf(renderer, log) {
+  const driver = renderer.motion.driver.node;
+  const bySerial = new Map();
+  for (const transaction of log)
+    for (const op of transaction) if (op.k === 'set' && op.node === driver && op.name === 'request') bySerial.set(op.value.s, op.value);
+  return [...bySerial.values()];
+}
+
+/** Every op on `field` of `node` the device got in `log`. */
+const opsIn = (renderer, log, node, field) =>
+  requestsOf(renderer, log)
+    .flatMap((request) => request.ops)
+    .filter((op) => op.id === idOf(node) && op.field === field);
 
 const translation = (node) => device(node.dom).translation;
 
@@ -87,19 +100,20 @@ test('R1: a run starts from the JS model, after the node\'s own writes of the sa
   await turn();
 
   assert.equal(log.length, 1, 'the flush committed ' + log.length + ' transactions');
-  const ops = setsOn(log[0], node);
-  const names = ops.map(([name]) => name);
-  assert.deepEqual(ops.find(([name]) => name === 'translation'), ['translation', [0, 30]]);
-  assert.ok(names.indexOf('translation') < names.indexOf('xRequest'), 'the request went before translation: ' + names.join(', '));
-  assert.ok(names.indexOf('opacity') < names.indexOf('xRequest'), 'the request went before opacity: ' + names.join(', '));
-  const [, start] = ops.find(([name]) => name === 'xRequest');
+  // The node's own writes, then the request: translation is in it, y held where the flush puts it.
+  const writes = log[0].filter((op) => op.k === 'set');
+  assert.deepEqual(setsOn(log[0], node), [['id', idOf(node)], ['opacity', 0.5]]);
+  assert.equal(writes.at(-1).name, 'request', 'a write went after the request: ' + writes.map((op) => op.name).join(', '));
+  const [op] = opsIn(renderer, log, node, 'translation');
+  const [start, held] = op.comps;
   // The run's curve, baked (motion/curve.ts): keys over the run's time, played linearly.
   assert.deepEqual(
-    { action: start.action, from: start.from, to: start.to, ms: start.ms, loop: start.loop, v: start.v },
-    { action: 'start', from: 0, to: 200, ms: 1000, loop: false, v: 0 },
+    { o: op.o, from: start.from, to: start.to, ms: op.ms, loop: op.loop, v: start.v },
+    { o: 'start', from: 0, to: 200, ms: 1000, loop: false, v: 0 },
   );
-  assert.deepEqual([start.key[0], start.key.at(-1), start.a[0], start.a.at(-1)], [0, 1, 1, 0]);
-  assert.ok(start.key.length > 2 && start.key.length <= 240, start.key.length + ' keys');
+  assert.deepEqual(held, { from: 30 });
+  assert.deepEqual([op.key[0], op.key.at(-1), start.a[0], start.a.at(-1)], [0, 1, 1, 0]);
+  assert.ok(op.key.length > 2 && op.key.length <= 240, op.key.length + ' keys');
   assert.deepEqual(translation(node), [0, 30]);
 
   // Mid-run reads are the device's curve at the turn clock, measured from the sending flush.
@@ -120,9 +134,9 @@ test('R1: a run starts from the JS model, after the node\'s own writes of the sa
   node.animateProp('x', 0, LINEAR);
   renderer.flush();
   await turn();
-  const last = requestsIn(log, node, 'xRequest').at(-1);
-  assert.equal(last.action, 'start');
-  assert.equal('from' in last, false, 'a run after stop() sent from ' + last.from);
+  const last = opsIn(renderer, log, node, 'translation').at(-1);
+  assert.equal(last.o, 'start');
+  assert.equal('from' in last.comps[0], false, 'a run after stop() sent from ' + last.comps[0].from);
 });
 
 test('R1: a node made this turn starts from its first value, mapped through mount and RTL', async (t) => {
@@ -136,10 +150,11 @@ test('R1: a node made this turn starts from its first value, mapped through moun
   renderer.flush();
   await turn();
   // RTL: 1000 - 100 - 100 - 50 = 750; y: 40 - 50 = -10.
-  const x = requestsIn(log, node, 'xRequest');
-  const y = requestsIn(log, node, 'yRequest');
-  assert.deepEqual([x[0].from, x[0].to], [750, 550]);
-  assert.deepEqual([y[0].from, y[0].to], [-10, 30]);
+  // One op: x and y on one curve.
+  const [op] = opsIn(renderer, log, node, 'translation');
+  const [x, y] = op.comps;
+  assert.deepEqual([x.from, x.to], [750, 550]);
+  assert.deepEqual([y.from, y.to], [-10, 30]);
   assert.deepEqual(translation(node), [750, -10]);
 });
 
@@ -162,6 +177,7 @@ test('R2: a write under a run is read back until the flush, and not sent; the ot
   await turn();
   assert.equal(node.x, 200, 'after the flush, reads are the run again');
   assert.deepEqual(log.flatMap((transaction) => setsOn(transaction, node)), [], 'the write reached the device');
+  assert.deepEqual(requestsOf(renderer, log), [], 'the write reached the device');
   assert.deepEqual(translation(node), [200, 0]);
 
   // y has no run: its write goes out in this flush, and x goes on.
@@ -199,7 +215,7 @@ test('R3: stop() freezes what is presented; its reply and a late report change n
   const run = node.animateProp('x', 1000, LINEAR);
   renderer.flush();
   await turn();
-  const start = requestsIn(log, node, 'xRequest')[0];
+  const start = opsIn(renderer, log, node, 'translation')[0];
   advance(400);
   await turn();
   run.stop();
@@ -207,7 +223,7 @@ test('R3: stop() freezes what is presented; its reply and a late report change n
   assert.equal(frozen, 400);
   renderer.flush();
   await turn();
-  assert.equal(requestsIn(log, node, 'xRequest').at(-1).action, 'stop');
+  assert.equal(opsIn(renderer, log, node, 'translation').at(-1).o, 'stop');
   for (let i = 0; i < 3; i++) {
     advance(100);
     await turn();
@@ -216,7 +232,7 @@ test('R3: stop() freezes what is presented; its reply and a late report change n
   }
   assert.deepEqual(translation(node), [400, 0], 'the device did not hold where it was');
   // A report of the stopped run, after the fact.
-  node.dom.props.onXState({ serial: start.serial, state: 'stopped', value: 1000 });
+  renderer.motion.driver.node.props.onReport({ s: 1e9, done: [start.r] });
   await turn();
   assert.equal(node.x, frozen);
 
@@ -261,11 +277,11 @@ test('R6: a run that takes a moving prop over starts from where it is', async (t
   assert.equal(node.x, before, 'the first read after a retarget');
   renderer.flush();
   await turn();
-  const retarget = requestsIn(log, node, 'xRequest').at(-1);
-  assert.equal(retarget.action, 'start');
-  assert.equal('from' in retarget, false);
+  const retarget = opsIn(renderer, log, node, 'translation').at(-1);
+  assert.equal(retarget.o, 'start');
+  assert.equal('from' in retarget.comps[0], false);
   // It goes on at the old run's speed (common/carry.ts): 1000 px/s, away from 0.
-  assert.equal(retarget.v, 1000);
+  assert.equal(retarget.comps[0].v, 1000);
   advance(500);
   await turn();
   const expected = carried(before, 0, 1000, 1000, 500);
@@ -360,22 +376,29 @@ for (const rtl of [false, true])
     assert.equal(translation(node)[0], map(600), 'the flush after the end moved the node');
   });
 
-test('R10: a mapping that changes under a run lands when the run ends', async (t) => {
+test('R10: a mapping that changes under a run moves the run at once, and it ends where the flush puts it', async (t) => {
   const { renderer, advance } = setup(t);
   const node = box(renderer);
   renderer.flush();
   await turn();
-  node.animateProp('x', 100, LINEAR);
+  const run = node.animateProp('x', 100, LINEAR);
   renderer.flush();
   await turn();
   advance(500);
   node.mountX = 0.5;
   renderer.flush();
   await turn();
-  assert.deepEqual(translation(node), [50, 0], 'the run was disturbed');
-  advance(500);
+  // 50 into its run, moved by the new mount's -50.
+  assert.deepEqual(translation(node), [0, 0]);
+  assert.equal(node.x, 50);
+  advance(250);
   await turn();
-  assert.deepEqual(translation(node), [100, 0]);
+  assert.deepEqual(translation(node), [25, 0]);
+  advance(250);
+  await turn();
+  await macrotask();
+  assert.equal(run.state, 'stopped');
+  assert.deepEqual(translation(node), [50, 0]);
   renderer.flush();
   await turn();
   assert.deepEqual(translation(node), [50, 0]);
@@ -495,7 +518,7 @@ test('R4: a pause the app asks for as the run ends sends nothing after the end r
   await turn();
   await macrotask();
   assert.deepEqual(
-    requestsIn(log, node, 'xRequest').map((request) => request.action),
+    opsIn(renderer, log, node, 'translation').map((op) => op.o),
     ['start'],
     'a request went out for a run that had ended',
   );
@@ -519,7 +542,7 @@ test('absX and absY of a child follow a moving parent, and the world cache once 
   advance(50);
   await turn();
   await macrotask();
-  assert.equal(renderer.nativeMotion.attached, 0);
+  assert.equal(renderer.motion.attached, 0);
   assert.deepEqual([child.absX, child.absY], [110, 205]);
 });
 
@@ -535,13 +558,13 @@ test('R8: a node destroyed with its start queued sends nothing, and no channel s
   renderer.flush();
   await turn();
   await stopped;
-  assert.deepEqual([...requestsIn(log, node, 'xRequest'), ...requestsIn(log, node, 'alphaRequest')], []);
-  assert.equal(renderer.nativeMotion.attached, 0);
-  assert.equal(renderer.nativeMotion.live.size, 0);
+  assert.deepEqual(requestsOf(renderer, log), []);
+  assert.equal(renderer.motion.attached, 0);
+  assert.equal(renderer.motion.live.size, 0);
 });
 
 test('stats() counts runs started on each clock and arms no timer', async (t) => {
-  const renderer = new SceneGraphRenderer({ flushBudgetMs: Infinity }, createElement('group'), { nativeMotion: true });
+  const renderer = new SceneGraphRenderer({ flushBudgetMs: Infinity }, createElement('group'));
   t.after(() => {
     renderer.destroy();
     device.reset();
@@ -592,7 +615,7 @@ test('while the JS clock steps a prop, a native run reads at its last frame: a s
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 50_000 });
   t.mock.method(performance, 'now', () => Date.now());
   device.manual();
-  const renderer = new SceneGraphRenderer({ flushBudgetMs: Infinity }, createElement('group'), { nativeMotion: true });
+  const renderer = new SceneGraphRenderer({ flushBudgetMs: Infinity }, createElement('group'));
   t.after(() => {
     renderer.destroy();
     device.reset();

@@ -12,6 +12,8 @@
 //   has been applied to the run's fraction;
 // - `duration` and `delay` in seconds, `repeat`;
 // - `control` = start, pause, resume, stop; `state` = running, paused, stopped;
+// - a run writes its fields from the first frame after its start on, not in the
+//   pass that starts it: until the render clock moves, a field holds what it had;
 // - `control = "stop"` puts each interpolated field back to `keyValue[0]`;
 // - `fieldToInterp` = "<id>.<field>", resolved by id from the Animation's place
 //   in the tree (its parent, then each ancestor and what is under it);
@@ -224,7 +226,7 @@ export function createAnimations(thread) {
     },
     /** The frame: every running Animation writes its fields as of `now`. */
     catchUp(now) {
-      for (const anim of live) if (anim.run && anim.run.pausedAt === undefined) sample(anim, now);
+      for (const anim of live) if (anim.run && anim.run.pausedAt === undefined && now > anim.run.startAt) sample(anim, now);
     },
     /** How many Animations are running or paused. */
     get live() {

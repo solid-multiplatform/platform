@@ -75,7 +75,7 @@ const reading = readConsole(
     console.log(text);
     return text.startsWith('CONFORMANCE DONE');
   },
-  // Two passes: no host, then the native motion host.
+  // One pass, x, y and alpha on the render thread.
   300_000,
 );
 try {
