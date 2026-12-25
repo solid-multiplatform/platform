@@ -620,12 +620,16 @@ v.describe('overflow audit: geometry', () => {
         overflowKeys('wide-button', scope, report),
       );
       // 1000 wide: cut off below 1000. Across the landscape notch insets it
-      // spans the safe area edge to edge, which `unsafe` leaves to its content.
+      // spans the safe area edge to edge, which `unsafe` leaves to its content;
+      // at x 0 it starts inside a TV's overscan floor.
       v.expect(keys).toEqual([
         'wide-button@phone-se:cut-off:target',
         'wide-button@phone:cut-off:target',
         'wide-button@phone-landscape:cut-off:target',
         'wide-button@tablet:cut-off:target',
+        'wide-button@tv-720:unsafe:target',
+        'wide-button@tv-1080:unsafe:target',
+        'wide-button@tv-4k:unsafe:target',
       ]);
       v.expect(rootNode.children.length).toBe(before);
     },
