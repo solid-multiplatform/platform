@@ -7,8 +7,8 @@ export interface LabDef {
   title: string;
   /** What the lab shows. */
   summary: string;
-  /** The unit that brings it. */
-  arrives: string;
+  /** The unit that brings it; unset once it is here. */
+  arrives?: string;
 }
 
 export const labs: readonly LabDef[] = [
@@ -16,8 +16,7 @@ export const labs: readonly LabDef[] = [
     id: 'diagnostics',
     title: 'Diagnostics',
     summary:
-      'Target, backend, viewport, safe area, services, fonts and media staging.',
-    arrives: 'app-u02',
+      'Target, renderer, viewport, safe area, services, fonts and media staging.',
   },
   {
     id: 'services',

@@ -81,7 +81,8 @@ JS
 mkdir -p assets/icons/png
 cp "$scratch/package/assets/icons/png/check.png" assets/icons/png/app-own.png
 # Package metadata from the config: a display name that needs escaping, a
-# vendor, a privilege, and a webOS launcher icon of the app's own.
+# vendor, a privilege, and a webOS launcher icon of the app's own. Tizen
+# remote keys beyond the media keys reach the generated entry.
 cp "$scratch/package/assets/icons/png/close.png" assets/tv-icon.png
 node --input-type=module -e '
   import {readFileSync, writeFileSync} from "node:fs";
@@ -89,7 +90,10 @@ node --input-type=module -e '
   Object.assign(config, {
     displayName: "Smoke & \"Co\" <TV>",
     icons: { webos: "assets/tv-icon.png" },
-    tizen: { privileges: ["http://developer.samsung.com/privilege/productinfo"] },
+    tizen: {
+      privileges: ["http://developer.samsung.com/privilege/productinfo"],
+      remoteKeys: ["ColorF0Red", "ChannelUp"],
+    },
     webos: { vendor: "Smoke & Co" },
   });
   writeFileSync("solid-platform.config.json", JSON.stringify(config, null, 2));
@@ -117,6 +121,7 @@ done
 grep -Fq 'icons: "./icons"' targets/web/work/main.ts
 cp plugins/greeting/web/index.mjs plugins/greeting/tizen/index.mjs
 corepack pnpm build tizen
+grep -Fq 'remoteKeys: ["ColorF0Red","ChannelUp"]' targets/tizen/work/main.ts
 # `build` makes the app directory; `package` writes the manifest and packs it.
 test ! -e targets/tizen/dist/config.xml
 node "$framework/tests/cli/browser-smoke.mjs" targets/tizen/dist --tv

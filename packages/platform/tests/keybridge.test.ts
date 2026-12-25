@@ -125,4 +125,54 @@ v.describe('KeyBridge', () => {
     v.expect(bridge.raiseRepeat('ArrowUp')).toBe(false);
     bridge.up('ArrowUp');
   });
+
+  v.it(
+    'hold is a press with no repeat timer, whose repeats the host raises',
+    () => {
+      // A bridge that repeats held arrows itself: a touch surface's glide
+      // steps in its own rhythm on it all the same.
+      const bridge = new KeyBridge();
+      const events = record(bridge);
+      v.expect(bridge.hold('ArrowRight', undefined, SHIFT)).toBe(true);
+      v.expect(v.vi.getTimerCount()).toBe(0);
+      v.vi.advanceTimersByTime(1000);
+      v.expect(bridge.isDown('ArrowRight')).toBe(true);
+      bridge.raiseRepeat('ArrowRight');
+      bridge.up('ArrowRight');
+      v.expect(summary(events)).toEqual([
+        'keydown ArrowRight',
+        'keydown ArrowRight repeat',
+        'keyup ArrowRight',
+      ]);
+      v.expect(events.every((e) => e.shiftKey && e.keyCode === 39)).toBe(true);
+      // A press that starts over with `down` repeats on the timer again, and
+      // one held over a timed press stops its timer.
+      bridge.hold('ArrowLeft');
+      bridge.down('ArrowLeft');
+      v.expect(v.vi.getTimerCount()).toBe(1);
+      bridge.hold('ArrowLeft');
+      v.expect(v.vi.getTimerCount()).toBe(0);
+      bridge.up('ArrowLeft');
+    },
+  );
+
+  v.it(
+    'stopImmediatePropagation keeps the event from later listeners and the target',
+    () => {
+      const target = { dispatchEvent: v.vi.fn(() => true) };
+      const bridge = new KeyBridge({ target });
+      const later = v.vi.fn();
+      bridge.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      });
+      bridge.addEventListener('keydown', later);
+      v.expect(bridge.tap('Escape')).toBe(false);
+      v.expect(later).not.toHaveBeenCalled();
+      v.expect(target.dispatchEvent).toHaveBeenCalledTimes(1); // the keyup only
+      v.expect(bridge.tap('Enter')).toBe(true);
+      v.expect(later).toHaveBeenCalledTimes(1);
+    },
+  );
 });

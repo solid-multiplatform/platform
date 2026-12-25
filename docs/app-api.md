@@ -391,6 +391,8 @@ on the family's `emphasized` timing unless `motion` gives one.
 - `usePlugins<T>()`: the project's plugins built for this target, by name.
 - `usePlugin<T>(name)`: one plugin, or `undefined` when it is not built for this target.
 - `useViewport()`: the viewport's `width`, `height`, `scale` and `insets` (`safeArea`, `systemBars`, `displayCutout`, `ime`; see [System bars and insets](/essentials/system-bars.md)), with `safeArea` and `keyboardInset` as shorthands. Reactive.
+- `useDesignSize()`: the design space `Screen` scales to the viewport (the project's `app.designSize`, on TV targets), or `undefined` where screens use the viewport's units. With `useViewport().scale` it gives the device pixels a design unit covers, which an image request is sized by.
+- `useMediaBase()`: where the target serves the app's `assets/media` folder, which the build stages beside the fonts: `./media` on browsers and the desktop, `file:///app/media` on Android and iOS, `pkg:/media` on Roku.
 - `useBreakpoint()`: `compact`, `medium` or `expanded`, from the viewport's width. Reactive.
 - `useUiFamily()`: `phone`, `tablet`, `tv` or `desktop`, the family the theme's type and control sizes are for, from the target and its input (a remote is `tv`) and, on a phone or tablet, the window's short side. Reactive. With `useBreakpoint()` it is the layout class: the family for how the interface is used, the breakpoint for how wide it is. See [Theming](/essentials/theming.md#sizes-per-ui-family).
 - `useTheme()`: the current theme's tokens.

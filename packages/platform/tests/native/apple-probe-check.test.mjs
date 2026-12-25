@@ -28,6 +28,7 @@ const everywhere = [
   'openExternal',
   'secureStorage',
   'settings',
+  'keyEvents',
 ];
 const phoneOnly = [
   'appReview',
@@ -46,7 +47,7 @@ const ok = (names) => Object.fromEntries(names.map((name) => [name, 'ok']));
 function passing(target) {
   const tv = target === 'apple-tv';
   const installed = tv
-    ? [...everywhere, 'keyEvents', 'links']
+    ? [...everywhere, 'links']
     : [...everywhere, ...phoneOnly, 'links', 'orientation'];
   return {
     form: tv ? 'tv' : 'phone',
@@ -209,4 +210,26 @@ test('tvOS skips the default-size check when simctl refused the text size', () =
     textScaleAt: { launch: 1.3, default: 1.3 },
   };
   assert.ok(run('apple-tv', report, 'content_size').passed);
+});
+
+test('both fail when the key bridge has no keyEvents service, or its check failed', () => {
+  // iOS feeds an iPad keyboard's keys to the bridge since the keyboard
+  // binding, so the service is required there as on tvOS.
+  for (const target of ['ios', 'apple-tv']) {
+    const report = passing(target);
+    const missing = {
+      ...report,
+      installed: report.installed.filter((name) => name !== 'keyEvents'),
+    };
+    delete missing.keyEvents;
+    const absent = run(target, missing);
+    assert.equal(absent.passed, false, absent.out);
+    assert.match(absent.out, /keyEvents is not installed/);
+    const failed = run(target, {
+      ...report,
+      keyEvents: 'fail: Error: a Mod+K shortcut fired 0 times',
+    });
+    assert.equal(failed.passed, false, failed.out);
+    assert.match(failed.out, /keyEvents: fail/);
+  }
 });

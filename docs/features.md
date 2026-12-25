@@ -16,23 +16,23 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 | Status      | Cells |
 | ----------- | ----- |
-| tested      | 227   |
+| tested      | 228   |
 | device      | 28    |
-| preview     | 568   |
+| preview     | 569   |
 | in progress | 12    |
-| no          | 491   |
+| no          | 489   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
 | `web`             | 42     | 0      | 36      | 0           | 24  |
 | `tizen`           | 5      | 0      | 62      | 0           | 35  |
-| `webos`           | 6      | 0      | 61      | 0           | 35  |
+| `webos`           | 6      | 0      | 62      | 0           | 34  |
 | `vizio`           | 5      | 0      | 61      | 0           | 36  |
 | `ps4`             | 6      | 0      | 61      | 0           | 35  |
 | `roku`            | 7      | 17     | 20      | 0           | 58  |
 | `android`         | 44     | 6      | 32      | 0           | 20  |
 | `android-tv`      | 27     | 5      | 34      | 0           | 36  |
-| `ios`             | 30     | 0      | 41      | 0           | 31  |
+| `ios`             | 31     | 0      | 41      | 0           | 30  |
 | `apple-tv`        | 19     | 0      | 33      | 0           | 50  |
 | `desktop-linux`   | 36     | 0      | 22      | 4           | 40  |
 | `desktop-windows` | 0      | 0      | 53      | 4           | 45  |
@@ -70,7 +70,7 @@ Notes:
 | Pointer and touch input (`src/sdk/input.ts`)                                                                                        | tested  | preview | preview | preview | tested  | no      | preview | no         | preview | no       | tested        | preview         | preview       |
 | Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard)                                                   | preview | no      | no      | no      | no      | no      | tested  | tested     | preview | tested   | no            | no              | no            |
 | Touch scrolling (`scroll="touch"` on Row and Column)                                                                                | tested  | no      | no      | no      | preview | no      | preview | no         | preview | no       | preview       | preview         | preview       |
-| Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips)                                                           | tested  | no      | no      | no      | preview | no      | preview | no         | preview | no       | preview       | preview         | preview       |
+| Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips)                                                           | tested  | no      | preview | no      | preview | no      | preview | no         | preview | no       | preview       | preview         | preview       |
 | Markdown and agent chat (`Markdown`, `ChatMessage`, `@solid-multiplatform/platform/markdown`)                                       | preview | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | preview       | preview         | preview       |
 | Screen history with keyed focus restore (`createScreenHistory`)                                                                     | tested  | preview | preview | preview | preview | preview | preview | preview    | preview | preview  | tested        | preview         | preview       |
 | Desktop window chrome (`<TitleBar>`, `desktop.titleBar`)                                                                            | no      | no      | no      | no      | no      | no      | no      | no         | no      | no       | preview       | preview         | preview       |
@@ -93,13 +93,16 @@ Notes:
 - Text selection and copy (`<Text selectable>`), ps4: Pointer-only host: a drag selects with the PS4 browser's mouse; no test drives it on the host.
 - Text selection and copy (`<Text selectable>`), roku: No pointer, and the Roku backend draws no selection highlight yet; `selectable` is a no-op.
 - Text selection and copy (`<Text selectable>`), desktop-linux: The same WebGL backend and pointer sink as web, but no desktop-runtime test drives a selection.
-- Focus and key handling, tizen: `tests/cli/browser-smoke.mjs --tv` (test.yml: projects) presses Enter on the focused row of the generated Tizen build, but in desktop Chromium. No test runs on a Tizen TV or with its remote.
+- Focus and key handling, tizen: `tests/cli/browser-smoke.mjs --tv` (test.yml: projects) presses Enter on the focused row of the generated Tizen build, and `tests/webgl/tv-host.test.tsx` (test.yml: browser) sends remote keys with a keyCode and no `key` (Back 10009, arrows, media, colour, digits) through `tvHost(webHost, { target: 'tizen' })` and registers keys on a simulated `tizen.tvinputdevice`, but in desktop browsers. No test runs on a Tizen TV or with its remote.
+- Focus and key handling, webos: `tests/webgl/tv-host.test.tsx` (test.yml: browser) sends remote keys with a keyCode and no `key`, as webOS 3 does, Back 461 among them, through `tvHost(webHost, { target: 'webos' })` in desktop browsers. No test runs on an LG TV.
 - Focus and key handling, roku: The host test also checks that the keyEvents service raises the key. Held arrows repeat from the host (`tests/host-roku/keys.test.ts`, fake timers); no TV run has checked that yet, as the recorded run predates it.
 - Focus and key handling, android: Hardware keys (keyboard, D-pad, gamepad) reach the scene through the canvas's key listener (`hosts/android-tv/input.mjs`, shared with Android TV), with Android's own repeats and modifiers; the canvas takes view focus with the first navigation key. `tests/native/input.test.mjs` checks it in Node with fakes, and the probe's `keyEvents` row checks on a phone emulator that the keys and their repeats reach the host's key bridge; no test checks focus moving on a phone.
-- Focus and key handling, ios: Keys are injected from JavaScript (`host.keys.tap`); no hardware key path yet (input track).
+- Focus and key handling, ios: A hardware keyboard (an iPad's, any Bluetooth one) reaches the scene through the scene controller, the first responder (`hosts/ios/keys.ts`): arrows, Enter, Tab and Shift+Tab, Page Up/Down, Home, End, letters and digits with their modifiers; Escape is Back through the dispatcher; a press no listener consumed goes on to the system. `tests/ios-keys.test.tsx` checks it against UIKit stand-ins. `packages/platform/tests/native-device/apple-probe/KeyboardTests.swift` (test.yml: apple (ios), Check iPad hardware keyboard) drives it with `typeKey` on an iPad simulator but has not run in CI yet.
+- Focus and key handling, apple-tv: The Siri Remote's buttons are keys on the host's key bridge, and a held arrow repeats; the touch surface moves focus one arrow per step of finger travel and coasts after a flick, decelerating as a `UIScrollView` does (`src/hosts/nativescript/remote.ts`). `tests/apple-remote.test.tsx` checks both against tvOS stand-ins; `TVRemoteTests.swift` (test.yml: apple (apple-tv), Check tvOS remote) presses the buttons in a simulator but has not run in CI yet. XCUIRemote has no touch surface: the glide's step distance and deceleration are untuned and not verified on a Siri Remote.
 - Focus visibility policy (`focusVisibility`), tizen, webos, vizio, roku, android-tv, apple-tv: The policy is `always`: the ring is drawn for every focus, as the existing TV focus tests assert.
 - Focus visibility policy (`focusVisibility`), desktop-linux: The policy is tested in jsdom and in the showcase in a browser; no test in the desktop runtime checks it.
 - Pointer and touch input (`src/sdk/input.ts`), tizen: `tests/cli/browser-smoke.mjs --tv` (test.yml: projects) maps clicks through four viewport sizes on the generated Tizen build, but in desktop Chromium. No test runs on a Tizen TV.
+- Pointer and touch input (`src/sdk/input.ts`), webos: LG's Magic Remote: the pointer focuses what it is over, and when its cursor hides (`cursorStateChange`) the 5-way keys move focus from there. `tests/webgl/tv-host.test.tsx` (test.yml: browser) drives it with mouse and cursor events in desktop browsers; no LG TV run.
 - Pointer and touch input (`src/sdk/input.ts`), android, ios: Touch through `hosts/nativescript/touch.mjs`.
 - Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), web: `src/sdk/browser-viewport.ts` reads `env(safe-area-inset-*)` and `visualViewport`. No test reads an inset in a browser that has one.
 - Safe area and insets (`viewport().insets`: system bars, display cutout, keyboard), tizen, webos, vizio, ps4: `bindTVViewport` (`hosts/web-tv/viewport.mjs`) publishes a zero safe area: a TV browser reports no overscan margin.
@@ -109,12 +112,13 @@ Notes:
 - Touch scrolling (`scroll="touch"` on Row and Column), ps4: The PS4 host feeds the same scene pointer and mouse events; no test drives the rail through `ps4Host`.
 - Touch scrolling (`scroll="touch"` on Row and Column), android, ios: Same engine through `hosts/nativescript/touch.mjs`; not yet driven on an emulator.
 - Touch scrolling (`scroll="touch"` on Row and Column), desktop-linux, desktop-windows, desktop-macos: Mouse and touch drag work through `webHost`; desktop wheel and keyboard scrolling keep their native semantics.
-- Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips), tizen, webos, vizio, roku, android-tv, apple-tv: No hover or secondary click on these hosts (a TV pointer remote clicks, it does not hover); the added handlers are opt-in and change none of their focus behaviour.
+- Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips), tizen, vizio, roku, android-tv, apple-tv: No hover or secondary click on these hosts (a TV pointer remote clicks, it does not hover); the added handlers are opt-in and change none of their focus behaviour.
+- Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips), webos: LG's Magic Remote hovers: what the pointer is over takes the hover state and focus, as LG's pointer mode does; when the cursor hides the hover goes and the focus stays for the 5-way keys (`tests/webgl/tv-host.test.tsx`, test.yml: browser, in desktop browsers; no LG TV run). No secondary click.
 - Desktop pointer behaviour (hover, cursor, context menus, wheel, tooltips), desktop-linux: The desktop host feeds the same sink; secondary clicks arrive as button 2 and the wheel in layout pixels. The cursor follows `cursorStyle` through the runtime's system cursors (`packages/host-desktop/tests/window/run.mjs`, desktop-runtime.yml: linux: text, pointer and default as the pointer crosses a text node, a button and empty space; SDL called only on a change and never in a settled scene), and hover is checked by `packages/host-desktop/tests/host/run.mjs`. No desktop-runtime test drives a context menu or a tooltip.
 - Markdown and agent chat (`Markdown`, `ChatMessage`, `@solid-multiplatform/platform/markdown`), web: Rendering is asserted by packages/platform/tests/markdown-render.test.tsx (unit job: a heading, strong and inline code, a list, a fenced block, a tool card and a file reference reach the scene) and parsing by tests/markdown-parse.test.ts. No real-browser run yet.
 - Markdown and agent chat (`Markdown`, `ChatMessage`, `@solid-multiplatform/platform/markdown`), tizen, webos, vizio, roku, android-tv, apple-tv: Plain scene nodes; not yet exercised on these targets.
 - Markdown and agent chat (`Markdown`, `ChatMessage`, `@solid-multiplatform/platform/markdown`), android, ios: Plain scene nodes; the mobile demo is the first app to use them. No device run recorded yet.
-- Screen history with keyed focus restore (`createScreenHistory`), tizen, webos, vizio: The browser-TV host delivers its Back key through the same dispatcher and uses the platform exit where it exists; no TV hardware run.
+- Screen history with keyed focus restore (`createScreenHistory`), tizen, webos, vizio: The browser-TV host delivers its Back key through the same dispatcher and leaves the app through the platform exit on Tizen and webOS. Vizio reports exit unavailable: its exit call is in SmartCast's partner-only companion library and is unconfirmed (docs/targets/browser-tv.md). No TV hardware run.
 - Screen history with keyed focus restore (`createScreenHistory`), ps4: The console's Back is delivered through the dispatcher; exit reports unavailable.
 - Screen history with keyed focus restore (`createScreenHistory`), roku: Back goes through the dispatcher and the host's exitApp; no device run of keyed restore yet.
 - Screen history with keyed focus restore (`createScreenHistory`), android: Hardware and gesture Back reach the dispatcher through an androidx `OnBackPressedCallback` with predictive back, enabled only while `back.wants()` is true; at the root the system handles the press (docs/evidence/2026-12-02-android-back-phone-36.md, docs/evidence/2026-12-02-android-back-phone-30.md). No test asserts keyed restore on a device.
@@ -189,7 +193,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlaye
 | `appReview` (`src/sdk/device.ts`)                  | no      | no      | no      | no      | no      | no      | preview | no         | tested  | no       | no            | no              | no            |
 | `locale` (`src/sdk/i18n.ts`)                       | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `colorScheme` (`src/sdk/theme.tsx`)                | tested  | preview | preview | preview | preview | no      | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
-| `keyEvents` (`src/sdk/shortcuts.ts`)               | tested  | preview | preview | preview | preview | device  | tested  | tested     | no      | tested   | tested        | preview         | preview       |
+| `keyEvents` (`src/sdk/shortcuts.ts`)               | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `audio` (`src/sdk/audio.ts`)                       | preview | preview | preview | preview | preview | no      | tested  | tested     | no      | no       | no            | no              | no            |
 | `mediaSession` (`src/sdk/media.ts`)                | preview | preview | preview | preview | preview | preview | tested  | tested     | tested  | tested   | no            | no              | no            |
 | `fullscreen` (`src/sdk/media.ts`)                  | preview | preview | preview | preview | preview | no      | tested  | no         | no      | no       | no            | no              | no            |
@@ -219,6 +223,8 @@ Notes:
 - `lifecycle` (`src/sdk/services.ts`), roku: Only for a channel that opts in to Instant Resume (`instantResume` in the Roku preset, which writes `sdk_instant_resume=1`).
 - `lifecycle` (`src/sdk/services.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `connectivity` (`src/sdk/services.ts`), roku: `online()` is constant true until something subscribes, so the device run proved nothing (services-u04).
+- `links` (`src/sdk/services.ts`), tizen, webos: Only the vendor's launch events are links: Tizen's app-control request and `appcontrol`, webOS's `launchParams`, `webOSLaunch` and `webOSRelaunch` (`tests/host/tv-launch-links.test.ts`, simulated events). Back and Forward in the page history are the router's, not links. No TV run.
+- `links` (`src/sdk/services.ts`), vizio, ps4: The web provider: the page URL and its location changes. Vizio's launch parameters are not read.
 - `links` (`src/sdk/services.ts`), ios: The in-app open arrives. `simctl openurl` delivery was not delivered in the simulator and stays unverified.
 - `links` (`src/sdk/services.ts`), apple-tv: The probe only warns when the delegate hook is not live, so its check cannot fail.
 - `links` (`src/sdk/services.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
@@ -267,7 +273,6 @@ Notes:
 - `locale` (`src/sdk/i18n.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `colorScheme` (`src/sdk/theme.tsx`), apple-tv: The service answers. A simulator appearance change was not reported, so live updates stay unverified on tvOS.
 - `colorScheme` (`src/sdk/theme.tsx`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
-- `keyEvents` (`src/sdk/shortcuts.ts`), ios: iOS has no key input until a hardware-keyboard binding exists, so the host installs no `keyEvents` (the services probe requires it absent).
 - `keyEvents` (`src/sdk/shortcuts.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `audio` (`src/sdk/audio.ts`), web: No automated test: it plays sound.
 - `mediaSession` (`src/sdk/media.ts`), web: No automated test: it changes the system media controls.
@@ -548,7 +553,8 @@ Notes:
 - `keyEvents` (`src/sdk/shortcuts.ts`), web: packages/platform/tests/webgl/services-web.test.tsx (test.yml: browser; Control+K (Command+K on Apple) reaches `createShortcuts` on the default target)
 - `keyEvents` (`src/sdk/shortcuts.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: DPAD_DOWN raises ArrowDown on the key target and fires a `createShortcuts` handler, a digit and a colour key arrive by name, a key held on a USB keyboard (uhid) repeats with Android's own repeats and stops at its keyup, a held key is released when another activity takes the window, and nothing arrives after dispose)
 - `keyEvents` (`src/sdk/shortcuts.ts`), android-tv: packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); `verify --form tv` on an API 36 TV emulator: the same keyEvents checks as the phone's)
-- `keyEvents` (`src/sdk/shortcuts.ts`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the services probe requires the key target to be the host key bridge, then a MediaPlayPause tapped on the bridge reaches `bindMediaKeys` and an ArrowUp reaches `createShortcuts` in a simulator)
+- `keyEvents` (`src/sdk/shortcuts.ts`), ios: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the services probe requires the key target to be the host key bridge a hardware keyboard feeds, then a MediaPlayPause tapped on the bridge reaches `bindMediaKeys`, and an ArrowUp and a Command-K reach `createShortcuts` in a simulator)
+- `keyEvents` (`src/sdk/shortcuts.ts`), apple-tv: packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the services probe requires the key target to be the host key bridge, then a MediaPlayPause tapped on the bridge reaches `bindMediaKeys`, and an ArrowUp and a Command-K reach `createShortcuts` in a simulator)
 - `keyEvents` (`src/sdk/shortcuts.ts`), desktop-linux: packages/host-desktop/tests/host/run.mjs (desktop-runtime.yml: linux; a shortcut with the system modifier is raised)
 - `audio` (`src/sdk/audio.ts`), android: packages/platform/tests/native-device/android-probe.mjs (android.yml: android-services; `verify --form phone` on an API 35 phone emulator: audio focus held while playing, released on stop)
 - `audio` (`src/sdk/audio.ts`), android-tv: packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); verify --form tv checks audio on an API 36 TV emulator)

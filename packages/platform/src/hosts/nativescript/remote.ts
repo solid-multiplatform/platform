@@ -1,5 +1,7 @@
+import { flingDistance } from '../../sdk/scroll.js';
 import type { BackDispatcher } from '../../sdk/shortcuts.js';
 import type { KeyBridge } from './KeyBridge.js';
+import type { LifecycleEvents } from './lifecycle.js';
 
 /** A native view that takes gesture recognizers. */
 export interface RemoteContainer {
@@ -30,9 +32,10 @@ export interface RemotePress {
   /**
    * `down` and `up` for a button held and released, `tap` for a button that
    * raises a press with no hold (Menu, play/pause), `back` for Menu given to
-   * {@link RemoteOptions.back}, `swipe` for the touch surface.
+   * {@link RemoteOptions.back}, `glide` for a step of a finger moving on the
+   * touch surface and `coast` for a step raised after it lifted.
    */
-  phase: 'down' | 'up' | 'tap' | 'back' | 'swipe';
+  phase: 'down' | 'up' | 'tap' | 'back' | 'glide' | 'coast';
   /**
    * True when a listener called `preventDefault()`, or, for `back`, when
    * the dispatcher took the press.
@@ -71,6 +74,23 @@ export interface RemoteOptions {
   passThrough?: readonly string[];
   /** Called after every press the remote delivers, for logging. */
   onPress?: (press: RemotePress) => void;
+  /**
+   * Points of finger travel on the touch surface per arrow step. Default
+   * 300, a guess: not tuned on a Siri Remote.
+   */
+  stepDistance?: number;
+  /**
+   * How fast a flick's coast slows: the share of its velocity left after
+   * each millisecond. Default 0.998, `UIScrollView`'s normal deceleration
+   * rate (a time constant of about 500 ms). The coast ends, as UIKit's does,
+   * when its speed falls to the velocity floor (`UIKIT_PHYSICS`).
+   */
+  decay?: number;
+  /**
+   * The app's suspend event, `Application`: a coast still running when the
+   * app leaves the foreground stops there, and does not finish on return.
+   */
+  lifecycle?: Pick<LifecycleEvents, 'on' | 'off'>;
 }
 
 export interface RemoteBinding {
@@ -106,31 +126,28 @@ const PRESS_KEYS: readonly PressKey[] = [
   { type: 6, key: 'MediaPlayPause', tap: true },
 ];
 
-interface SwipeKey {
-  /** `UISwipeGestureRecognizerDirection`. */
-  direction: number;
-  key: string;
-}
-
-/**
- * The touch surface's swipes by direction, each a tap of an arrow. Swipes
- * are not supported: these are a courtesy, unverified, and nothing depends
- * on them.
- */
-const SWIPE_KEYS: readonly SwipeKey[] = [
-  { direction: 1, key: 'ArrowRight' },
-  { direction: 2, key: 'ArrowLeft' },
-  { direction: 4, key: 'ArrowUp' },
-  { direction: 8, key: 'ArrowDown' },
-];
-
 // UIGestureRecognizerState
 const STATE_BEGAN = 1;
+const STATE_CHANGED = 2;
 const STATE_ENDED = 3;
 const STATE_CANCELLED = 4;
 const STATE_FAILED = 5;
 
 const DEFAULT_PASS_THROUGH: readonly string[] = ['Backspace', 'MediaPlayPause'];
+
+/** `UITouchType.Indirect`: the Siri Remote's touch surface. */
+const TOUCH_INDIRECT = 1;
+const DEFAULT_STEP_DISTANCE = 300;
+/** `UIScrollView.DecelerationRate.normal`, per millisecond. */
+const DEFAULT_DECAY = 0.998;
+/** Points the finger travels before the glide picks its axis. */
+const AXIS_LOCK = 24;
+/**
+ * The least time between two steps of the touch surface, in ms: about a
+ * frame at 60 Hz. The focus manager drops an arrow repeat sooner than 16 ms
+ * after the last one it took (`REPEAT_COALESCE_MS`).
+ */
+const STEP_INTERVAL = 16;
 
 // The slice of the NativeScript iOS runtime this module touches, typed by
 // the members used so the package carries no dependency on its typings and
@@ -155,8 +172,17 @@ interface NativeRecognizer {
   state: number;
 }
 
-interface NativeSwipeRecognizer extends NativeRecognizer {
-  direction: number;
+interface NativePoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+interface NativePanRecognizer {
+  allowedTouchTypes: number[];
+  delegate: object | null;
+  readonly state: number;
+  translationInView(view: object): NativePoint;
+  velocityInView(view: object): NativePoint;
 }
 
 interface NativeClassOptions {
@@ -174,8 +200,9 @@ interface NativeClass<T extends object> {
 interface NativeRuntime {
   NSObject: NativeClass<object>;
   UIGestureRecognizer: NativeClass<NativeRecognizer>;
-  UISwipeGestureRecognizer: NativeClass<NativeSwipeRecognizer>;
+  UIPanGestureRecognizer: NativeClass<NativePanRecognizer>;
   UIGestureRecognizerDelegate: object;
+  UIAccessibilityIsReduceMotionEnabled(): boolean;
   interop: { types: { void: unknown; id: unknown } };
 }
 
@@ -184,7 +211,8 @@ function nativeRuntime(): NativeRuntime {
   if (
     host.NSObject === undefined ||
     host.UIGestureRecognizer === undefined ||
-    host.UISwipeGestureRecognizer === undefined ||
+    host.UIPanGestureRecognizer === undefined ||
+    host.UIAccessibilityIsReduceMotionEnabled === undefined ||
     host.UIGestureRecognizerDelegate === undefined ||
     host.interop === undefined
   ) {
@@ -201,10 +229,14 @@ function nativeRuntime(): NativeRuntime {
  * from `pressesBegan`, `pressesEnded` and `pressesCancelled`, and takes the
  * state each returns. A recognizer that fails leaves the press to the
  * responder chain and the system, and is not told when the press ends, so
- * a press that fails is over for the app when `began` returns.
+ * a press that fails is over for the app when `began` returns. A press
+ * stops the touch surface's glide before anything else, so a click on the
+ * surface never also steps.
  */
 class PressChannel {
   private down = false;
+  /** The recognizer took the press and its end has not come yet. */
+  pressed = false;
 
   constructor(
     readonly type: number,
@@ -214,9 +246,25 @@ class PressChannel {
     private readonly bridge: KeyBridge,
     private readonly back: Pick<BackDispatcher, 'handle'> | null,
     private readonly report: (press: RemotePress) => void,
+    private readonly interrupt: () => void,
   ) {}
 
   began(): number {
+    this.interrupt();
+    const state = this.press();
+    this.pressed = state === STATE_BEGAN;
+    return state;
+  }
+
+  ended(): number {
+    return this.release(STATE_ENDED);
+  }
+
+  cancelled(): number {
+    return this.release(STATE_CANCELLED);
+  }
+
+  private press(): number {
     if (this.back !== null) {
       // The dispatcher delivers the focus path's one Back itself. The focus
       // manager listens on the bridge, so a key there would be a second.
@@ -244,15 +292,8 @@ class PressChannel {
     return STATE_BEGAN;
   }
 
-  ended(): number {
-    return this.release(STATE_ENDED);
-  }
-
-  cancelled(): number {
-    return this.release(STATE_CANCELLED);
-  }
-
   private release(state: number): number {
+    this.pressed = false;
     if (this.down === false) {
       return state;
     }
@@ -263,20 +304,299 @@ class PressChannel {
   }
 }
 
+/**
+ * The touch surface. A finger moving on it steps an arrow for every
+ * `stepDistance` points of travel along the axis it moved along first, in
+ * either direction; a flick coasts on after the finger lifts. The arrow is
+ * held on the bridge while the glide lasts: the first step is a `keydown`,
+ * each later one a repeat, so a list follows it as it follows a held arrow,
+ * and the `keyup` comes once the finger is up, the coast is over and every
+ * step has been raised.
+ *
+ * The coast projects the release velocity `v` with exponential decay, as a
+ * `UIScrollView` decelerates: after `t` ms it has gone `v·τ·(1 − e^(−t/τ))`,
+ * and it ends where UIKit's does, when the speed has fallen to the velocity
+ * floor, `(|v| − floor)·τ` from the release (`flingDistance`). Each step is a
+ * one-shot timer set for the moment that distance crosses the step's
+ * boundary; once the last has fired no timer is left.
+ *
+ * Steps are raised one frame apart at the closest: a finger or a coast that
+ * passes two boundaries in one frame owes the second, which a one-shot timer
+ * raises a frame later. Two focus moves in one frame would draw one, and the
+ * focus manager drops an arrow repeat that comes sooner than that after the
+ * last, so without the pacing a fast glide would lose steps.
+ */
+class Glide {
+  /** 0 for x, 1 for y, -1 until the finger has gone far enough to tell. */
+  private axis = -1;
+  /** Travel along the axis at the last step boundary, in points. */
+  private origin = 0;
+  /** Travel along the axis now, in points. */
+  private position = 0;
+  /** A finger is on the surface: its steps are `glide`, later ones `coast`. */
+  private touching = false;
+  /** A button was pressed during this touch: its release does not coast. */
+  private pressed = false;
+  /** The arrow the glide holds on the bridge. */
+  private key: string | null = null;
+  /** Boundaries passed and not yet raised as steps, signed along the axis. */
+  private owed = 0;
+  /** `performance.now()` after the last step was raised. */
+  private last = -Infinity;
+  /** Raises the next owed step, a frame after the last. */
+  private pacer: ReturnType<typeof setTimeout> | null = null;
+  /** Fires when the coast crosses its next boundary. */
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  /** The coast's direction along the axis, 1 or -1. */
+  private direction = 0;
+  /** Points from the release to the coast's next step boundary. */
+  private next = 0;
+  /** Points the decay approaches and never reaches: `v·τ`. */
+  private span = 0;
+  /** Points from the release to where the coast ends. */
+  private reach = 0;
+  /** Milliseconds from the release to the step the timer is set for. */
+  private at = 0;
+  /** The decay's time constant, in milliseconds. */
+  private readonly tau: number;
+  private readonly tick = (): void => {
+    this.coastStep();
+  };
+  private readonly paced = (): void => {
+    this.pacer = null;
+    this.drain();
+  };
+
+  constructor(
+    private readonly bridge: KeyBridge,
+    private readonly report: (press: RemotePress) => void,
+    private readonly stepDistance: number,
+    /** The share of the coast's speed left after each millisecond. */
+    private readonly decay: number,
+    /** Whether a button is down: the glide steps only while none is. */
+    private readonly buttonDown: () => boolean,
+    private readonly reduceMotion: () => boolean,
+  ) {
+    this.tau = -1 / Math.log(decay);
+  }
+
+  /** A button press began: the glide stops, and this touch will not coast. */
+  interrupt(): void {
+    this.stop();
+    this.pressed = true;
+  }
+
+  /** The pan recognizer's action, for every state it reports. */
+  panned(recognizer: NativePanRecognizer, view: object): void {
+    const state = recognizer.state;
+    if (state === STATE_BEGAN) {
+      this.stop();
+      this.touching = true;
+      this.axis = -1;
+      this.origin = 0;
+      this.position = 0;
+      this.pressed = this.buttonDown();
+      this.move(recognizer.translationInView(view));
+    } else if (state === STATE_CHANGED) {
+      this.move(recognizer.translationInView(view));
+    } else if (state === STATE_ENDED) {
+      this.move(recognizer.translationInView(view));
+      this.touching = false;
+      this.coast(recognizer.velocityInView(view));
+    } else {
+      // Cancelled or failed: the touch is over, with nothing to coast.
+      this.touching = false;
+      this.stop();
+    }
+  }
+
+  /** Ends the glide at once: no further step, and the arrow is released. */
+  stop(): void {
+    if (this.timer !== null) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    if (this.pacer !== null) {
+      clearTimeout(this.pacer);
+      this.pacer = null;
+    }
+    this.owed = 0;
+    this.release();
+  }
+
+  private move(translation: NativePoint): void {
+    if (this.axis === -1) {
+      const across = Math.abs(translation.x);
+      const along = Math.abs(translation.y);
+      if (across < AXIS_LOCK && along < AXIS_LOCK) {
+        return;
+      }
+      this.axis = across >= along ? 0 : 1;
+    }
+    const position = this.axis === 0 ? translation.x : translation.y;
+    this.position = position;
+    if (this.buttonDown() === true) {
+      // A finger clicking the surface moves a little: no step for that.
+      this.origin = position;
+      return;
+    }
+    const step = this.stepDistance;
+    while (position - this.origin >= step) {
+      this.origin += step;
+      this.advance(1);
+    }
+    while (position - this.origin <= -step) {
+      this.origin -= step;
+      this.advance(-1);
+    }
+  }
+
+  private coast(velocity: NativePoint): void {
+    if (
+      this.axis === -1 ||
+      this.pressed === true ||
+      this.buttonDown() === true ||
+      this.reduceMotion() === true
+    ) {
+      this.settle();
+      return;
+    }
+    // Points per millisecond along the axis.
+    const speed = (this.axis === 0 ? velocity.x : velocity.y) / 1000;
+    const direction = speed > 0 ? 1 : -1;
+    const reach = Math.abs(flingDistance(speed, this.decay));
+    // The boundary ahead in the coast's direction, from where the finger
+    // lifted: the last boundary passed is `origin`, the next ones a step on
+    // either side of it.
+    const next = this.stepDistance - direction * (this.position - this.origin);
+    if (!(next < reach)) {
+      this.settle();
+      return;
+    }
+    this.direction = direction;
+    this.next = next;
+    this.span = Math.abs(speed) * this.tau;
+    this.reach = reach;
+    this.at = 0;
+    this.schedule();
+  }
+
+  private schedule(): void {
+    // When v·τ·(1 − e^(−t/τ)) reaches `next`.
+    const at = -this.tau * Math.log(1 - this.next / this.span);
+    this.timer = setTimeout(this.tick, at - this.at);
+    this.at = at;
+  }
+
+  private coastStep(): void {
+    this.timer = null;
+    this.next += this.stepDistance;
+    if (this.next < this.reach) {
+      this.schedule();
+    }
+    this.advance(this.direction);
+  }
+
+  /** A boundary passed: its step is raised now, or a frame after the last. */
+  private advance(direction: number): void {
+    this.owed += direction;
+    this.drain();
+  }
+
+  private drain(): void {
+    if (this.pacer !== null) {
+      return;
+    }
+    if (this.owed === 0) {
+      this.settle();
+      return;
+    }
+    const wait = this.last + STEP_INTERVAL - performance.now();
+    if (wait > 0) {
+      this.pacer = setTimeout(this.paced, Math.ceil(wait));
+      return;
+    }
+    const direction = this.owed > 0 ? 1 : -1;
+    this.owed -= direction;
+    this.step(direction);
+    // After the listeners ran: the focus manager times its repeats from
+    // when it took the key.
+    this.last = performance.now();
+    if (this.owed !== 0) {
+      this.pacer = setTimeout(this.paced, STEP_INTERVAL);
+    } else {
+      this.settle();
+    }
+  }
+
+  /** Lets the arrow go once the finger is up, the coast over and no step owed. */
+  private settle(): void {
+    if (
+      this.touching === false &&
+      this.timer === null &&
+      this.pacer === null &&
+      this.owed === 0
+    ) {
+      this.release();
+    }
+  }
+
+  private step(direction: number): void {
+    const phase = this.touching === true ? 'glide' : 'coast';
+    const key =
+      this.axis === 0
+        ? direction > 0
+          ? 'ArrowRight'
+          : 'ArrowLeft'
+        : direction > 0
+          ? 'ArrowDown'
+          : 'ArrowUp';
+    let handled: boolean;
+    if (key === this.key && this.bridge.isDown(key) === true) {
+      handled = this.bridge.raiseRepeat(key) === false;
+    } else {
+      // The first step, or the finger turned back: a fresh press.
+      this.release();
+      this.key = key;
+      handled = this.bridge.hold(key) === false;
+    }
+    this.report({ key, phase, handled, passed: false });
+  }
+
+  private release(): void {
+    const key = this.key;
+    if (key === null) {
+      return;
+    }
+    this.key = null;
+    // The bridge may have let it go already: its releaseAll on suspend.
+    if (this.bridge.isDown(key) === true) {
+      this.bridge.up(key);
+    }
+  }
+}
+
 interface PressRecognizer extends NativeRecognizer {
   channel?: PressChannel | null;
 }
 
-interface SwipeTarget {
-  onSwipe?: ((recognizer: NativeSwipeRecognizer) => void) | null;
+interface GlideTarget {
+  onPan?: ((recognizer: NativePanRecognizer) => void) | null;
+}
+
+interface RemoteDelegate {
+  /** The binding's pan recognizer. */
+  pan?: object | null;
+  /** A finger touched the surface. */
+  onTouch?: (() => void) | null;
 }
 
 interface RemoteClasses {
   /** The runtime the classes were made for. */
   base: NativeClass<NativeRecognizer>;
   press: NativeClass<PressRecognizer>;
-  swipeTarget: NativeClass<SwipeTarget>;
-  delegate: NativeClass<object>;
+  glideTarget: NativeClass<GlideTarget>;
+  delegate: NativeClass<RemoteDelegate>;
 }
 
 /**
@@ -357,62 +677,72 @@ function remoteClasses(runtime: NativeRuntime): RemoteClasses {
     name: 'SolidTVPressRecognizer',
   }) as NativeClass<PressRecognizer>;
 
-  const swipeMethods: ThisType<SwipeTarget> & {
-    swiped(recognizer: NativeSwipeRecognizer): void;
+  const glideMethods: ThisType<GlideTarget> & {
+    panned(recognizer: NativePanRecognizer): void;
   } = {
-    swiped(recognizer) {
-      const onSwipe = this.onSwipe;
-      if (onSwipe !== undefined && onSwipe !== null) {
-        onSwipe(recognizer);
+    panned(recognizer) {
+      const onPan = this.onPan;
+      if (onPan !== undefined && onPan !== null) {
+        onPan(recognizer);
       }
     },
   };
-  const swipeTarget = runtime.NSObject.extend(swipeMethods, {
-    name: 'SolidTVSwipeTarget',
+  const glideTarget = runtime.NSObject.extend(glideMethods, {
+    name: 'SolidTVGlideTarget',
     exposedMethods: {
-      swiped: {
+      panned: {
         returns: runtime.interop.types.void,
         params: [runtime.interop.types.id],
       },
     },
-  }) as NativeClass<SwipeTarget>;
+  }) as NativeClass<GlideTarget>;
 
-  const delegateMethods = {
-    // Two buttons at once, one held while another is pressed, recognize
-    // together. Swipes stay exclusive with everything, so a diagonal swipe
-    // raises one arrow, not two.
+  const delegateMethods: ThisType<RemoteDelegate> & {
     gestureRecognizerShouldRecognizeSimultaneouslyWithGestureRecognizer(
       recognizer: object,
       other: object,
-    ): boolean {
-      return (
-        isPressRecognizer(recognizer) === true &&
-        isPressRecognizer(other) === true
-      );
+    ): boolean;
+    gestureRecognizerShouldReceiveTouch(
+      recognizer: object,
+      touch: object,
+    ): boolean;
+  } = {
+    // The buttons recognize together, one held while another is pressed,
+    // and with the touch surface's pan. The pan never waits for a button:
+    // a button's recognizer stays undecided until a press comes, so the pan
+    // would wait for ever. A press that begins stops the glide instead.
+    gestureRecognizerShouldRecognizeSimultaneouslyWithGestureRecognizer(
+      recognizer,
+      other,
+    ) {
+      const pan = this.pan;
+      const ours = (each: object): boolean =>
+        isPressRecognizer(each) === true ||
+        (pan !== undefined && pan !== null && each === pan);
+      return ours(recognizer) === true && ours(other) === true;
+    },
+    // Asked as a finger lands, before any recognizer sees the touch: it
+    // stops a coast still running from the last flick.
+    gestureRecognizerShouldReceiveTouch(_recognizer, _touch) {
+      const onTouch = this.onTouch;
+      if (onTouch !== undefined && onTouch !== null) {
+        onTouch();
+      }
+      return true;
     },
   };
   const delegate = runtime.NSObject.extend(delegateMethods, {
     name: 'SolidTVRecognizerDelegate',
     protocols: [runtime.UIGestureRecognizerDelegate],
-  });
+  }) as NativeClass<RemoteDelegate>;
 
   classes = {
     base: runtime.UIGestureRecognizer,
     press,
-    swipeTarget,
+    glideTarget,
     delegate,
   };
   return classes;
-}
-
-function swipeKey(direction: number): string | null {
-  for (let i = 0; i < SWIPE_KEYS.length; i++) {
-    const entry = SWIPE_KEYS[i] as SwipeKey;
-    if (entry.direction === direction) {
-      return entry.key;
-    }
-  }
-  return null;
 }
 
 const noReport = (): void => {};
@@ -425,9 +755,23 @@ const noReport = (): void => {};
  * {@link KeyBridge.down} when the press begins and {@link KeyBridge.up}
  * when it ends, so a held arrow repeats through the bridge's timer. The
  * arrows are `ArrowUp` to `ArrowRight` and select is `Enter`. Play/pause
- * is a tap of `MediaPlayPause`. Four swipe recognizers tap the matching
- * arrow, but swipes on the touch surface are not supported: they need not
- * work and nothing depends on them.
+ * is a tap of `MediaPlayPause`.
+ *
+ * The touch surface moves focus with the finger, as tvOS's own focus does:
+ * a `UIPanGestureRecognizer` for indirect touches steps an arrow every
+ * {@link RemoteOptions.stepDistance} points the finger travels along the
+ * axis it moved along first, and a flick coasts on, slowing at
+ * {@link RemoteOptions.decay} until UIKit's velocity floor, for a finite
+ * number of further steps. Steps come a frame apart at the closest: one the
+ * finger or the coast passes sooner is raised a frame after the last, so
+ * the focus manager, which drops an arrow repeat sooner than that, takes
+ * every one. The arrow is held while the glide lasts: one `keydown`, then
+ * repeats, then one `keyup`. The next touch, any button press, Reduce Motion
+ * (no coast at all), {@link RemoteOptions.lifecycle}'s suspend and
+ * {@link RemoteBinding.unbind} each stop a coast; nothing is scheduled once
+ * the last step has fired. While a button is down the surface steps nothing,
+ * so a click is never also a step. The step distance and decay are
+ * unverified on a Siri Remote.
  *
  * Menu goes to {@link RemoteOptions.back}, the host's Back dispatcher: one
  * `handle()` per press runs the dispatcher's documented chain (handlers the
@@ -447,8 +791,7 @@ const noReport = (): void => {};
  * handles.
  *
  * tvOS only: it needs the runtime's `UIGestureRecognizer`, and throws
- * without it. Remote input on iOS is a hardware keyboard, which this does
- * not bind. The Canvas view raises `keydown` and `keyup` of its own for
+ * without it. The Canvas view raises `keydown` and `keyup` of its own for
  * the presses the recognizers leave to it. Keep nothing: the binding stays
  * alive until {@link RemoteBinding.unbind}.
  */
@@ -469,15 +812,55 @@ export function bindRemote(
       : options.onPress;
   const back =
     options === undefined || options.back === undefined ? null : options.back;
+  const stepDistance =
+    options === undefined || options.stepDistance === undefined
+      ? DEFAULT_STEP_DISTANCE
+      : options.stepDistance;
+  const decay =
+    options === undefined || options.decay === undefined
+      ? DEFAULT_DECAY
+      : options.decay;
+  const lifecycle =
+    options === undefined || options.lifecycle === undefined
+      ? null
+      : options.lifecycle;
+  // Either out of range would step for ever.
+  if (!(stepDistance > 0) || stepDistance === Infinity) {
+    throw new RangeError('bindRemote: stepDistance must be a positive number');
+  }
+  if (!(decay > 0 && decay < 1)) {
+    throw new RangeError('bindRemote: decay must be between 0 and 1');
+  }
   const container = view.rootViewController;
   const host: RemoteContainer = container === null ? view : container.view;
+
+  const channels: PressChannel[] = [];
+  const buttonDown = (): boolean => {
+    for (let i = 0; i < channels.length; i++) {
+      if ((channels[i] as PressChannel).pressed === true) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const glide = new Glide(
+    bridge,
+    report,
+    stepDistance,
+    decay,
+    buttonDown,
+    () => runtime.UIAccessibilityIsReduceMotionEnabled() === true,
+  );
+  const interrupt = (): void => {
+    glide.interrupt();
+  };
 
   const delegate = new native.delegate();
   const pressRecognizers: PressRecognizer[] = [];
   for (let i = 0; i < PRESS_KEYS.length; i++) {
     const entry = PRESS_KEYS[i] as PressKey;
     const recognizer = new native.press();
-    recognizer.channel = new PressChannel(
+    const channel = new PressChannel(
       entry.type,
       entry.key,
       entry.tap,
@@ -485,34 +868,36 @@ export function bindRemote(
       bridge,
       entry.type === MENU_PRESS ? back : null,
       report,
+      interrupt,
     );
+    channels.push(channel);
+    recognizer.channel = channel;
     recognizer.allowedPressTypes = [entry.type];
     recognizer.delegate = delegate;
     host.addGestureRecognizer(recognizer);
     pressRecognizers.push(recognizer);
   }
 
-  const swipeTarget = new native.swipeTarget();
-  swipeTarget.onSwipe = (recognizer: NativeSwipeRecognizer): void => {
-    const key = swipeKey(recognizer.direction);
-    if (key === null) {
-      return;
-    }
-    const handled = bridge.tap(key) === false;
-    report({ key, phase: 'swipe', handled, passed: false });
+  const glideTarget = new native.glideTarget();
+  const pan = runtime.UIPanGestureRecognizer.alloc().initWithTargetAction(
+    glideTarget,
+    'panned',
+  );
+  pan.allowedTouchTypes = [TOUCH_INDIRECT];
+  pan.delegate = delegate;
+  glideTarget.onPan = (recognizer: NativePanRecognizer): void => {
+    glide.panned(recognizer, host);
   };
-  const swipeRecognizers: NativeSwipeRecognizer[] = [];
-  for (let i = 0; i < SWIPE_KEYS.length; i++) {
-    const entry = SWIPE_KEYS[i] as SwipeKey;
-    const recognizer =
-      runtime.UISwipeGestureRecognizer.alloc().initWithTargetAction(
-        swipeTarget,
-        'swiped',
-      );
-    recognizer.direction = entry.direction;
-    recognizer.delegate = delegate;
-    host.addGestureRecognizer(recognizer);
-    swipeRecognizers.push(recognizer);
+  delegate.pan = pan;
+  delegate.onTouch = (): void => {
+    glide.stop();
+  };
+  host.addGestureRecognizer(pan);
+  const suspend = (): void => {
+    glide.stop();
+  };
+  if (lifecycle !== null) {
+    lifecycle.on('suspend', suspend);
   }
 
   const binding: RemoteBinding = {
@@ -527,12 +912,15 @@ export function bindRemote(
         recognizer.delegate = null;
         recognizer.channel = null;
       }
-      for (let i = 0; i < swipeRecognizers.length; i++) {
-        const recognizer = swipeRecognizers[i] as NativeSwipeRecognizer;
-        host.removeGestureRecognizer(recognizer);
-        recognizer.delegate = null;
+      host.removeGestureRecognizer(pan);
+      pan.delegate = null;
+      glideTarget.onPan = null;
+      delegate.pan = null;
+      delegate.onTouch = null;
+      glide.stop();
+      if (lifecycle !== null) {
+        lifecycle.off('suspend', suspend);
       }
-      swipeTarget.onSwipe = null;
     },
   };
   liveBindings.push(binding);

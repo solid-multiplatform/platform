@@ -197,13 +197,6 @@ function sceneFault(shot, system, navigationMode) {
   return undefined;
 }
 
-/** Window state can be fullscreen before the scene has expanded out of PiP. */
-export function phoneSceneFault(emulator) {
-  const display = systemDisplay(emulator);
-  if (!display) return 'no display in dumpsys';
-  return sceneFault(capture(emulator), display, currentNavigation(emulator));
-}
-
 /**
  * Runs the check and returns its one-line result; throws on the first
  * mismatch. `shared` leaves the device's rotation, navigation mode and
