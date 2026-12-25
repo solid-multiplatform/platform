@@ -89,7 +89,7 @@ export interface Config {
   inferKeyRepeat?: number;
   /**
    * The mapped key names whose auto-repeat key-downs reach handlers. Default
-   * the four arrows. A repeat of any other mapped key (Enter, Back, Space,
+   * the four arrows and Tab. A repeat of any other mapped key (Enter, Back, Space,
    * Escape, a media key) is consumed by the focus manager, so one press is
    * one action whatever the host's repeat behaviour. Unmapped keys always
    * repeat.
@@ -152,7 +152,7 @@ export const Config: Config = {
   },
   focusStateKey: '$focus',
   lockStyles: true,
-  repeatingKeys: ['Up', 'Down', 'Left', 'Right'],
+  repeatingKeys: ['Up', 'Down', 'Left', 'Right', 'Tab'],
   keyUpReliable: true,
   preventDefaultOnHandledKeys: false,
   overflowAudit: isDev ? 'warn' : false,

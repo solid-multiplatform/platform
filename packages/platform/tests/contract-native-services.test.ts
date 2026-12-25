@@ -630,7 +630,7 @@ v.describe('back dispatcher', () => {
     v.expect(back.handle()).toBe(true);
   });
 
-  v.it('binds Escape and GoBack; Backspace only on a remote', () => {
+  v.it('binds GoBack; Backspace on a remote; Escape without a keyboard', () => {
     const target = new EventTarget();
     let backs = 0;
     const back = createBackDispatcher();
@@ -639,20 +639,31 @@ v.describe('back dispatcher', () => {
       return true;
     });
     const dispose = bindBackKey(target, back);
-    for (const key of ['Escape', 'Backspace', 'GoBack']) {
-      target.dispatchEvent(
-        new KeyboardEvent('keydown', { key, cancelable: true }),
-      );
+    const press = (key: string) => {
+      backs = 0;
+      const event = new KeyboardEvent('keydown', { key, cancelable: true });
+      target.dispatchEvent(event);
+      // Back is swallowed; any other key is left as it is.
+      v.expect(event.defaultPrevented).toBe(backs === 1);
+      return backs;
+    };
+    // On a keyboard host Backspace edits and Escape is for the focus path.
+    for (const keyboard of ['web', 'ios', 'desktop'] as const) {
+      setCapabilities(keyboard);
+      v.expect(press('GoBack')).toBe(1);
+      v.expect(press('BrowserBack')).toBe(1);
+      v.expect(press('Escape')).toBe(0);
+      v.expect(press('Backspace')).toBe(0);
+      v.expect(press('x')).toBe(0);
     }
-    target.dispatchEvent(new KeyboardEvent('keydown', { key: 'x' }));
-    // On a keyboard host Backspace is a text-editing key, not Back.
-    v.expect(backs).toBe(2);
-    // On a remote it is the Back button.
-    setCapabilities('roku');
-    target.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Backspace', cancelable: true }),
-    );
-    v.expect(backs).toBe(3);
+    // On a remote both are the Back button.
+    setCapabilities('tizen');
+    v.expect(press('Escape')).toBe(1);
+    v.expect(press('Backspace')).toBe(1);
+    // The PS4 browser declares a mouse only: an Escape there is the console's.
+    setCapabilities('ps4');
+    v.expect(press('Escape')).toBe(1);
+    v.expect(press('Backspace')).toBe(0);
     dispose();
   });
 });

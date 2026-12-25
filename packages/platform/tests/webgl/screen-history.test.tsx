@@ -1,7 +1,7 @@
 // The screen-history regression in a real browser engine: focus a keyed card,
 // open a detail route, reorder the source data in `restore`, and go Back with
 // the host's Back key. The same card must be focused even though its index
-// changed. Back is delivered through the host dispatcher as a real Escape
+// changed. Back is delivered through the host dispatcher as a real BrowserBack
 // keydown, and the host history performs the traversal.
 import { expect, test, vi } from 'vitest';
 import { createSignal, Show } from 'solid-js';
@@ -92,12 +92,19 @@ test('Back restores focus to the same card key after reordering', async () => {
     await settle();
     expect(activeElement()?.id).toBe('detail');
 
-    // Back is the real Escape key, delivered to the host's dispatcher. The
+    // Escape is a keyboard's own key: nothing takes it, nothing navigates.
+    const press = (key: string) =>
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true }),
+      );
+    press('Escape');
+    await settle();
+    expect(screen.current().path).toBe('/detail');
+
+    // Back is the keyboard's Back key, delivered to the host's dispatcher. The
     // focus path declines, screen history pops the host history, and restore
     // reorders the data before focus is applied.
-    document.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-    );
+    press('BrowserBack');
     await vi.waitFor(() => {
       expect(screen.current().path).toBe('/cards');
       expect(activeElement()?.id).toBe('b');
