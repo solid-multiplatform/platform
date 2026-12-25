@@ -92,7 +92,7 @@ import {
   STYLE_ACCESSORS,
 } from './layoutProps.js';
 
-export { enqueueDelete } from './postMutation.js';
+export { enqueueDelete, onAfterLayout } from './postMutation.js';
 export { withoutTransitions } from './transitionScope.js';
 
 /**
@@ -670,6 +670,8 @@ const LightningRendererNumberProps = [
   'scale',
   'scaleX',
   'scaleY',
+  'translateX',
+  'translateY',
   'zIndex',
 ] as const;
 const TARGET_PROP_COUNT = LightningRendererNumberProps.length;

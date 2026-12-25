@@ -24,6 +24,8 @@ import {
   F_STRIDE,
   F_TEX_H,
   F_TEX_W,
+  F_TRANSLATE_X,
+  F_TRANSLATE_Y,
   F_W,
   F_WORLD_ALPHA,
   F_WTX,
@@ -319,6 +321,8 @@ export class NodeStore {
     f[p + F_MOUNT_Y] = 0;
     f[p + F_PIVOT_X] = 0.5;
     f[p + F_PIVOT_Y] = 0.5;
+    f[p + F_TRANSLATE_X] = 0;
+    f[p + F_TRANSLATE_Y] = 0;
     return id;
   }
 

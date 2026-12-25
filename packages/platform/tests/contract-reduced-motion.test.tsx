@@ -3,15 +3,15 @@
 // The HIG (Accessibility, "Motion"): replace movement with fades, and keep
 // motion that tracks people's gestures. One gate decides
 // (core/motion/policy.ts) for `ElementNode.animate()` (and so `chain()`,
-// `FadeInOut`, `Marquee`) and the `transition` prop: props that move land,
+// `Presence`, `Marquee`) and the `transition` prop: props that move land,
 // alpha and colours fade with the reducedFade token, focus scrolling (role
 // `scroll`) and gesture runs (role `gesture`) run as they would.
 import * as v from 'vitest';
 import * as lng from '@solid-multiplatform/platform';
 import {
   Column,
-  FadeInOut,
   Marquee,
+  Presence,
   Row,
 } from '@solid-multiplatform/platform/primitives';
 import { createSignal } from 'solid-js';
@@ -52,13 +52,14 @@ v.beforeEach(() => {
       return run;
     });
   const animate = lng.ElementNode.prototype.animate;
-  v.vi
-    .spyOn(lng.ElementNode.prototype, 'animate')
-    .mockImplementation(function (this: lng.ElementNode, ...args) {
-      const run = animate.apply(this, args);
-      started.push(run);
-      return run;
-    });
+  v.vi.spyOn(lng.ElementNode.prototype, 'animate').mockImplementation(function (
+    this: lng.ElementNode,
+    ...args
+  ) {
+    const run = animate.apply(this, args);
+    started.push(run);
+    return run;
+  });
   updateViewport({ ...viewport(), reducedMotion: true });
 });
 v.afterEach(() => {
@@ -226,22 +227,34 @@ v.describe('reduced motion', () => {
     dispose();
   });
 
-  v.it('FadeInOut fades in and out instead of moving', async () => {
+  v.it('Presence fades in and out instead of moving', async () => {
     const [shown, setShown] = createSignal(false);
     let parent!: lng.ElementNode;
     const dispose = renderer.render(() => (
       <view ref={parent}>
-        <FadeInOut when={shown()} width={10} height={10} />
+        <Presence when={shown()} motion="slide-up" width={10} height={10} />
       </view>
     ));
     setShown(true);
     await v.vi.waitFor(() => v.expect(parent.children.length).toBe(1));
     const child = parent.children[0] as lng.ElementNode;
-    // A fade, not a jump: alpha starts below 1 and arrives.
+    // A fade, not a jump: alpha starts below 1 and arrives, and the slide's
+    // offset stays at rest throughout, in and out.
+    v.expect(child.lng.alpha).toBeLessThan(1);
+    v.expect(child.lng.translateY).toBe(0);
+    await Promise.resolve();
+    v.expect(child.lng.translateY).toBe(0);
     v.expect(child.lng.alpha).toBeLessThan(1);
     await v.vi.waitFor(() => v.expect(child.lng.alpha).toBe(1));
     setShown(false);
-    await v.vi.waitFor(() => v.expect(parent.children.length).toBe(0));
+    v.expect(child.lng.translateY).toBe(0);
+    let fading = false;
+    while (parent.children.length > 0) {
+      if (child.lng.alpha > 0 && child.lng.alpha < 1) fading = true;
+      v.expect(child.lng.translateY).toBe(0);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    v.expect(fading).toBe(true);
     dispose();
   });
 

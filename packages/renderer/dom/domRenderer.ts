@@ -605,13 +605,16 @@ function updateNodeParent(node: DOMNode | DOMText) {
 }
 
 /**
- * Builds the CSS transform string from node props (x, y, rotation, scale, mount).
+ * Builds the CSS transform string from node props (x, y, translate, rotation,
+ * scale, mount).
  * Returns an empty string if no transform is needed.
  */
 function buildTransformCSS(props: IRendererNodeProps): string {
   const transforms: string[] = [];
 
-  const { x, y } = props;
+  // The visual offset moves the node before its rotation and scale.
+  const x = props.x + (props.translateX ?? 0);
+  const y = props.y + (props.translateY ?? 0);
   const hasMountX = props.mountX != null && props.mountX !== 0;
   const hasMountY = props.mountY != null && props.mountY !== 0;
 
@@ -1686,6 +1689,8 @@ function resolveNodeDefaults(
     pivot: props.pivot ?? 0.5,
     pivotX: props.pivotX ?? props.pivot ?? 0.5,
     pivotY: props.pivotY ?? props.pivot ?? 0.5,
+    translateX: props.translateX ?? 0,
+    translateY: props.translateY ?? 0,
     rotation: props.rotation ?? 0,
     placeholderColor: props.placeholderColor ?? 0,
     placeholderSrc: props.placeholderSrc || null,
@@ -2264,6 +2269,26 @@ export class DOMNode extends EventEmitter implements IRendererNode {
     this.markChildrenBoundsDirty();
     updateNodeStyles(this);
   }
+  get translateX() {
+    return this.props.translateX;
+  }
+  set translateX(v) {
+    if (this.props.translateX === v) return;
+    this.props.translateX = v;
+    this.boundsDirty = true;
+    this.markChildrenBoundsDirty();
+    updateTransformOnly(this);
+  }
+  get translateY() {
+    return this.props.translateY;
+  }
+  set translateY(v) {
+    if (this.props.translateY === v) return;
+    this.props.translateY = v;
+    this.boundsDirty = true;
+    this.markChildrenBoundsDirty();
+    updateTransformOnly(this);
+  }
   get rotation() {
     return this.props.rotation;
   }
@@ -2370,6 +2395,7 @@ export class DOMNode extends EventEmitter implements IRendererNode {
     return (
       this.x +
       -this.w * this.mountX +
+      this.props.translateX +
       (parent instanceof DOMNode ? parent.absX : 0)
     );
   }
@@ -2378,6 +2404,7 @@ export class DOMNode extends EventEmitter implements IRendererNode {
     return (
       this.y +
       -this.h * this.mountY +
+      this.props.translateY +
       (parent instanceof DOMNode ? parent.absY : 0)
     );
   }

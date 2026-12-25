@@ -635,7 +635,7 @@
         },
         {
           "id": "reduced-motion",
-          "feature": "Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving)",
+          "feature": "Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `Presence`, `Marquee`; scroll and gesture runs keep moving)",
           "default": {
             "status": "preview",
             "note": "One policy in core (`core/motion/policy.ts`): props that move land, alpha and colours fade with the `reducedFade` token (0 on Android phones), runs with role `scroll` or `gesture` run, `Marquee` shows ellipsized text. Covered by `packages/platform/tests/contract-reduced-motion.test.tsx` and `contract-motion-policy.test.tsx` in jsdom; no test turns the preference on on a target."
@@ -2430,7 +2430,12 @@
             "status": "preview",
             "note": "Device commands ran against faked tools only; no test installs and launches an app with `run`."
           },
-          "cells": {}
+          "cells": {
+            "vizio,ps4": {
+              "status": "preview",
+              "note": "Builds and serves `dist`; `--host` serves it on every network and prints a URL per address (`tests/cli/unit/device-commands.test.mjs` runs the real CLI). No Vizio TV or PS4 has opened it."
+            }
+          }
         },
         {
           "id": "cli-devices",
@@ -2439,7 +2444,12 @@
             "status": "preview",
             "note": "Device commands ran against faked tools only; no test lists a real device with this command."
           },
-          "cells": {}
+          "cells": {
+            "vizio,ps4": {
+              "status": "unavailable",
+              "note": "No device tool the CLI drives: `devices`, `logs` and `screenshot` exit 2. `run --host` serves the build for the device to open."
+            }
+          }
         },
         {
           "id": "cli-plugin-new",

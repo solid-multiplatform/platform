@@ -279,24 +279,65 @@ withoutTransitions(() => {
 });
 ```
 
-## Platform motion defaults
+## Render offsets
 
-`motionDefaults()` from `@solid-multiplatform/platform/motion` chooses a
-screen transition from the host and renderer capabilities. Pass it to the
-`motion` prop on `Screen`, `ScreenTransition` or `Presence`.
+`translateX` and `translateY` move a node where it is painted without moving
+it in layout: they add to `x` and `y` after `mountX`/`mountY`, before pivot,
+scale and rotation, and the node's children, `absX`/`absY` and hit testing
+move with it. Layout never reads or writes them, so a run on them and a
+layout pass never fight. They are physical: a right-to-left parent does not
+mirror them. Entrances, exits and `LayoutTransition` move them, not `x` and
+`y`.
+
+## Presence kinds
+
+`Presence`, `useTransition`, `ScreenTransition` and `Screen` take `motion`: a
+kind from `motion().presence`, or an object of their own. A view enters after
+layout from the kind's `from` pose and exits to its `to` pose (`from` when
+unset). A pose sets `alpha` and `scale` as a fraction of the view's own, and
+`translateX`/`translateY` in scene units or as a percentage of the view's
+size. A view sized by a text that is not measured yet fades in at once and
+starts its percentage slide when the text is measured, in the frame that
+first draws it.
+
+| Kind         | apple                               | material                                                                                 | tv                                                              | desktop                                                                 |
+| ------------ | ----------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `fade`       | alpha 0, `SPRINGS.smooth` both ways | alpha 0; in 220 ms `cubic-bezier(0.2, 0, 0, 1)`, out 150 ms `cubic-bezier(0.3, 0, 1, 1)` | alpha 0; in 150 ms `ease-out-cubic`, out 150 ms `ease-in-cubic` | alpha 0; in 150 ms `ease-out`, out 150 ms `ease-in`                     |
+| `scale`      | from 0.8, `SPRINGS.smooth`          | from 0.9 over 220 ms, alpha over 150 ms                                                  | the `fade`                                                      | from 0.96; in 200 ms `cubic-bezier(0.2, 0, 0, 1)`, out 150 ms `ease-in` |
+| `slide-up`   | from 100% of its height below       | from 20 below, out 10 up, on the `fade` timings                                          | the `fade`                                                      | from 24 below, on the `scale` timings                                   |
+| `slide-down` | from 100% of its height above       | from 20 above, out 10 down                                                               | the `fade`                                                      | from 24 above                                                           |
+
+Every kind fades from and to alpha 0. Apple's are SwiftUI's `.opacity`,
+`.scale` and `.move(edge:)` transitions under `withAnimation`; Material's are
+the platform's popup and grow/fade animations. On TV every kind is a
+crossfade, which Roku runs on its render thread.
 
 ```tsx
-import { motionDefaults } from '@solid-multiplatform/platform/motion';
+<Presence when={open()} motion="slide-up" width={400} height={240} />;
 
-<Screen motion={motionDefaults()}>{content}</Screen>;
+// For the app: replaces one kind, keeps the others.
+setMotion({
+  presence: {
+    fade: {
+      from: { alpha: 0 },
+      enter: motion().fade,
+      exit: { duration: 100, easing: 'ease-in' },
+    },
+  },
+});
+
+// For one view: replaces parts of the family's `fade`.
+<Presence when={open()} motion={{ from: { alpha: 0, translateY: 40 } }} />;
 ```
 
-The iOS preset uses a spring and TV uses a short fade. The Android preset
-uses Material's emphasized deceleration curve. [Material motion guidance](https://github.com/material-components/material-components-android/blob/master/docs/theming/Motion.md#curves-easing--duration)
+Reopening during an exit turns the same view round from where it is, at its
+speed; layout moving the view during a run moves where it lands.
 
-A renderer that advertises compositor alpha gets a fade with a named easing.
 On Roku an `x`, `y` or `alpha` run, with any easing or spring, plays on the
-render thread: the renderer bakes its curve into SceneGraph keyframes.
+render thread: the renderer bakes its curve into SceneGraph keyframes. Every
+TV kind animates alpha only, so it runs there; a `translateX`/`translateY`
+run (a custom pose, `LayoutTransition`) runs on the JavaScript clock until
+Roku runs the render offset natively.
 
 ## Reduced motion
 
@@ -304,13 +345,16 @@ When the user has asked their device for less motion, movement is replaced
 by fades, as Apple's Human Interface Guidelines ask, and motion that follows
 the user's own input keeps going:
 
-- Props that move (`x`, `y`, `width`, `height`, `scale`, `rotation`, `mount`,
-  `pivot`, `zIndex`, shader props) land at once. `alpha` and colours fade
+- Props that move (`x`, `y`, `translateX`, `translateY`, `width`, `height`,
+  `scale`, `rotation`, `mount`, `pivot`, `zIndex`, shader props) land at once. `alpha` and colours fade
   with the `reducedFade` token. On Android phones that is 0, as the system's
   "Remove animations" setting does: fades land too.
 - `animate()`, and so `chain()`, puts the moving props on their targets at
   `start()` and fades the rest; with nothing to fade the controller is already
   stopped, so `waitUntilStopped()` resolves and a chain goes on.
+- `Presence`, `useTransition` and `ScreenTransition` fade a view in and out
+  where layout puts it: every kind keeps only its poses' `alpha`, so a slide
+  or a scale never jumps to its offset before it fades.
 - An animation that repeats does not play: a `loop` or `stopMethod: 'reverse'`
   moves nothing, a `repeat` lands. `Marquee` does not scroll and shows its
   text ellipsized.
@@ -364,4 +408,14 @@ target.
 
 ## Fade a subtree on insertion and removal
 
-`FadeInOut` from `@solid-multiplatform/platform/primitives` animates its view's opacity as it enters and leaves the scene. Place the component inside the conditional that owns its lifetime. It accepts the same scene-node props as a view. For an existing element, `fadeIn(element)` starts the entrance and `await fadeOut(element)` waits for the exit before the caller removes it.
+`Presence` from `@solid-multiplatform/platform/app` fades its view in after
+layout and keeps it mounted until it has faded out. Toggle `when` instead of
+wrapping it in a conditional; it accepts the same scene-node props as a view.
+For an existing element, `useTransition` from
+`@solid-multiplatform/platform/transition` does the same through `ref`.
+
+```tsx
+<Presence when={shown()} motion="fade" width={400} height={240}>
+  <text>Saved</text>
+</Presence>
+```

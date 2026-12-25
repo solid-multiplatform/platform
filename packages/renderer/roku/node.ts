@@ -110,6 +110,9 @@ export class RokuNode extends Events {
   private _mountY = 0;
   private _pivotX = 0.5;
   private _pivotY = 0.5;
+  /** The visual offset (scene contract translateX/Y): added to translation, never written by layout. */
+  private _translateX = 0;
+  private _translateY = 0;
   private _rotation = 0;
   private _zIndex = 0;
   private _rtl: boolean | null = null;
@@ -278,6 +281,8 @@ export class RokuNode extends Events {
         case 'pivot': this._pivotX = this._pivotY = num(value, 0.5); break;
         case 'pivotX': this._pivotX = num(value, 0.5); break;
         case 'pivotY': this._pivotY = num(value, 0.5); break;
+        case 'translateX': this._translateX = num(value, 0); break;
+        case 'translateY': this._translateY = num(value, 0); break;
         case 'rotation': this._rotation = num(value, 0); break;
         case 'zIndex': this._zIndex = num(value, 0); this.markOrder(); break;
         case 'rtl': this._rtl = value === undefined ? null : !!value; break;
@@ -503,6 +508,13 @@ export class RokuNode extends Events {
   /** Sets both axes; reads `pivotX`. */
   get pivot(): number { return this._pivotX; }
   set pivot(v: number) { this._pivotX = this._pivotY = num(v, 0.5); this.markTransform(); }
+  // Like mount, the offset changes what x and y map to on the device: under a
+  // native run of x or y it lands when the run ends (motion/channel.ts R10).
+  // Running it natively is the roku track's.
+  get translateX() { return this._translateX; }
+  set translateX(v: number) { this._translateX = num(v, 0); this.markTransform(); }
+  get translateY() { return this._translateY; }
+  set translateY(v: number) { this._translateY = num(v, 0); this.markTransform(); }
   get rotation() { return this._rotation; }
   set rotation(v: number) { this._rotation = num(v, 0); this.markTransform(); }
   get zIndex() { return this._zIndex; }
@@ -535,8 +547,8 @@ export class RokuNode extends Events {
     this._worldRtl = this._rtl ?? parent?._worldRtl ?? false;
     const width = this.boxW;
     const localX = parent && this._worldRtl ? parent.boxW - this._x - width : this._x;
-    this._worldX = (parent?._worldX ?? 0) + localX - this._mountX * width;
-    this._worldY = (parent?._worldY ?? 0) + this._y - this._mountY * this.boxH;
+    this._worldX = (parent?._worldX ?? 0) + localX - this._mountX * width + this._translateX;
+    this._worldY = (parent?._worldY ?? 0) + this._y - this._mountY * this.boxH + this._translateY;
     this._worldEpoch = geometryEpoch;
   }
 
@@ -558,12 +570,12 @@ export class RokuNode extends Events {
     const width = this.boxW;
     const x = this.x;
     const local = parent && this.rtlResolved ? parent.boxW - x - width : x;
-    return (parent ? parent.presentedX() : 0) + local - this._mountX * width;
+    return (parent ? parent.presentedX() : 0) + local - this._mountX * width + this._translateX;
   }
 
   private presentedY(): number {
     const parent = this._parent;
-    return (parent ? parent.presentedY() : 0) + this.y - this._mountY * this.boxH;
+    return (parent ? parent.presentedY() : 0) + this.y - this._mountY * this.boxH + this._translateY;
   }
 
   // ---- native motion (motion/channel.ts) ---------------------------------
@@ -595,13 +607,13 @@ export class RokuNode extends Events {
     geometryEpoch++;
   }
 
-  /** The device field value of prop `key` at `value`: x and y through mount and RTL, as writeTransform maps them. */
+  /** The device field value of prop `key` at `value`: x and y through mount, RTL and the visual offset, as writeTransform maps them. */
   mapped(key: MotionKey, value: number): number {
     if (key === 'alpha') return value;
-    if (key === 'y') return value - this._mountY * this.boxH;
+    if (key === 'y') return value - this._mountY * this.boxH + this._translateY;
     const width = this.boxW;
     const local = this.rtlResolved && this._parent ? this._parent.boxW - value - width : value;
-    return local - this._mountX * width;
+    return local - this._mountX * width + this._translateX;
   }
 
   /** What the flush last wrote to translation and opacity; NaN for what it never wrote. */

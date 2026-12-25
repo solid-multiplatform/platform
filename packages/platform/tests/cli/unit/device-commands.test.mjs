@@ -3,9 +3,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { findTarget } from '../../../cli/targets/index.mjs';
 import { serve } from '../../../cli/serve.mjs';
-import { adbListing, config, machine, scratch } from './helpers.mjs';
+import {
+  adbListing,
+  cliMain,
+  config,
+  machine,
+  scratch,
+} from './helpers.mjs';
 
 const apk = (target) =>
   `/app/targets/${target}/platforms/android/app/build/outputs/apk/debug/app-debug.apk`;
@@ -328,6 +336,9 @@ test('the web server serves the build on localhost only', async (t) => {
   assert.equal((await fetch(server.url + 'settings/profile')).status, 200);
   const escaped = await fetch(server.url + '..%2f..%2f..%2fsecret.txt');
   assert.notEqual(await escaped.text(), 'outside the build');
+  // Loopback only: another address of this machine gets no answer.
+  if (process.platform === 'linux')
+    await assert.rejects(fetch(`http://127.0.0.2:${server.port}/`));
 });
 
 test('run web without a build says how to make one', async (t) => {
@@ -342,4 +353,134 @@ test('serve closes cleanly', async (t) => {
   assert.equal(await (await fetch(server.url)).text(), 'ok');
   await server.close();
   await assert.rejects(fetch(server.url));
+});
+
+test('run vizio --host serves on every network and prints a URL for each address', async (t) => {
+  const root = scratch(t, {
+    'targets/vizio/dist/index.html': '<!doctype html><title>tv</title>',
+  });
+  const m = machine({ root, exists: existsSync });
+  const server = await findTarget('vizio').run(m.ctx(), {
+    build: false,
+    port: 0,
+    host: '0.0.0.0',
+  });
+  t.after(() => server.close());
+  const { port } = server;
+  assert.deepEqual(m.out, [
+    'Serving targets/vizio/dist on every network (Ctrl+C to stop):',
+    `  http://192.0.2.20:${port}/`,
+    `  http://localhost:${port}/`,
+  ]);
+  assert.equal((await fetch(server.url)).status, 200);
+  // Linux routes all of 127.0.0.0/8 to loopback: a second address answers
+  // only when the server listens on every interface.
+  if (process.platform === 'linux')
+    assert.equal((await fetch(`http://127.0.0.2:${port}/`)).status, 200);
+});
+
+test('run ps4 serves on localhost by default and says how the PS4 reaches it', async (t) => {
+  const root = scratch(t, {
+    'targets/ps4/dist/index.html': '<!doctype html><title>ps4</title>',
+  });
+  const m = machine({ root, exists: existsSync });
+  const server = await findTarget('ps4').run(m.ctx(), { build: false, port: 0 });
+  t.after(() => server.close());
+  assert.deepEqual(m.out, [
+    `Serving targets/ps4/dist at ${server.url} (Ctrl+C to stop)`,
+    'Only this computer can open it: `solid-platform run ps4 --host` serves it to the PS4 on your network.',
+  ]);
+  if (process.platform === 'linux')
+    await assert.rejects(fetch(`http://127.0.0.2:${server.port}/`));
+});
+
+test('the real CLI: run vizio --no-build --host serves the build to the network', { skip: process.platform === 'win32' && 'kills the server with a POSIX signal' }, async (t) => {
+  const root = scratch(t, {
+    'solid-platform.config.json': JSON.stringify({
+      id: 'com.example.demo',
+      name: 'demo-app',
+      targets: ['vizio'],
+    }),
+    'targets/vizio/dist/index.html': '<!doctype html><title>tv</title>',
+  });
+  const child = spawn(
+    process.execPath,
+    [cliMain, 'run', 'vizio', '--no-build', '--host'],
+    { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  t.after(() => child.kill());
+  const lines = [];
+  createInterface({ input: child.stdout }).on('line', (line) => lines.push(line));
+  let stderr = '';
+  child.stderr.on('data', (chunk) => (stderr += chunk));
+  const deadline = Date.now() + 20_000;
+  while (!lines.some((line) => line.includes('localhost'))) {
+    assert.ok(Date.now() < deadline && child.exitCode === null, stderr);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal(lines[0], 'Serving targets/vizio/dist on every network (Ctrl+C to stop):');
+  const urls = lines.slice(1);
+  // This machine's own addresses are checked by shape, never printed.
+  assert.ok(urls.every((line) => /^ {2}http:\/\/[\d.]+:\d+\/$|^ {2}http:\/\/localhost:\d+\/$/.test(line)));
+  const local = /** @type {string} */ (urls.at(-1)).trim();
+  assert.equal(await (await fetch(local)).text(), '<!doctype html><title>tv</title>');
+});
+
+test('--host=<address> serves on that address; an empty one is refused', async (t) => {
+  const root = scratch(t, {
+    'targets/web/dist/index.html': '<!doctype html><title>web</title>',
+  });
+  const m = machine({ root, exists: existsSync });
+  const server = await findTarget('web').run(m.ctx(), {
+    build: false,
+    port: 0,
+    host: '127.0.0.1',
+  });
+  t.after(() => server.close());
+  assert.deepEqual(m.out, [`Serving targets/web/dist at ${server.url} (Ctrl+C to stop)`]);
+  const empty = machine({ root, exists: existsSync });
+  assert.equal(await empty.cli('run', 'web', '--no-build', '--host='), 1);
+  assert.deepEqual(empty.err, [
+    '--host expects an address, or no value for every network',
+  ]);
+  const taken = machine({ root, exists: existsSync });
+  assert.equal(
+    await taken.cli('run', 'web', '--no-build', '--port', String(server.port), '--host=127.0.0.1'),
+    1,
+  );
+  assert.deepEqual(taken.err, [
+    `Cannot serve on 127.0.0.1 port ${server.port}: EADDRINUSE`,
+  ]);
+});
+
+test('the server types the media, subtitle and image files an app ships', async (t) => {
+  const files = {
+    'poster.webp': 'x',
+    'poster.avif': 'x',
+    'POSTER.JPEG': 'x',
+    'spinner.gif': 'x',
+    'favicon.ico': 'x',
+    'clip.webm': 'x',
+    'subtitles.vtt': 'WEBVTT',
+    'stream.m3u8': '#EXTM3U',
+    'stream.mpd': '<MPD/>',
+    'licence.txt': 'x',
+    'fonts/Lato-Regular.otf': 'x',
+  };
+  const root = scratch(t, files);
+  const server = await serve(root);
+  t.after(() => server.close());
+  const type = async (file) =>
+    (await fetch(server.url + file)).headers.get('content-type');
+  assert.equal(await type('poster.webp'), 'image/webp');
+  assert.equal(await type('poster.avif'), 'image/avif');
+  assert.equal(await type('POSTER.JPEG'), 'image/jpeg');
+  assert.equal(await type('spinner.gif'), 'image/gif');
+  assert.equal(await type('favicon.ico'), 'image/x-icon');
+  assert.equal(await type('clip.webm'), 'video/webm');
+  assert.equal(await type('subtitles.vtt'), 'text/vtt; charset=utf-8');
+  assert.equal(await type('stream.m3u8'), 'application/vnd.apple.mpegurl');
+  assert.equal(await type('stream.mpd'), 'application/dash+xml');
+  assert.equal(await type('licence.txt'), 'text/plain; charset=utf-8');
+  assert.equal(await type('fonts/Lato-Regular.otf'), 'font/otf');
 });

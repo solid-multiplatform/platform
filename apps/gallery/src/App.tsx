@@ -25,7 +25,6 @@ import {
   useViewport,
   type SharedElementBounds,
 } from '@solid-multiplatform/platform/app';
-import { motionDefaults } from '@solid-multiplatform/platform/motion';
 import { Column, Row } from '@solid-multiplatform/platform/primitives';
 import { zeroInsets } from '@solid-multiplatform/platform/viewport';
 import { Cover } from './components/Cover';
@@ -383,7 +382,7 @@ export function App(): JSX.Element {
             />
           </Show>
           <Show when={route() === 'create'}>
-            <ScreenTransition motion={motionDefaults()}>
+            <ScreenTransition motion="fade">
               <Create
                 family={family()}
                 width={contentWidth()}
@@ -394,13 +393,7 @@ export function App(): JSX.Element {
           </Show>
           <Show when={album()} keyed>
             {(selected) => (
-              <ScreenTransition
-                motion={
-                  flight()?.returning === false
-                    ? { type: 'fade' }
-                    : motionDefaults()
-                }
-              >
+              <ScreenTransition motion="fade">
                 <AlbumScreen
                   album={selected}
                   family={family()}
@@ -415,7 +408,7 @@ export function App(): JSX.Element {
             )}
           </Show>
           <Show when={route() === 'settings'}>
-            <ScreenTransition motion={motionDefaults()}>
+            <ScreenTransition motion="fade">
               <SettingsScreen
                 family={family()}
                 topNav={tv() ? topNav() : undefined}
@@ -426,7 +419,7 @@ export function App(): JSX.Element {
             </ScreenTransition>
           </Show>
           <Show when={route() === 'performance'}>
-            <ScreenTransition motion={motionDefaults()}>
+            <ScreenTransition motion="fade">
               <Performance
                 family={family()}
                 topNav={tv() ? topNav() : undefined}
