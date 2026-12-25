@@ -88,10 +88,46 @@ test('a full-window surface shows the scene again when released', () => {
   const canvas = appleCanvas();
   const surface = nativeVideoSurface(fakeRoot(), canvas).create();
   surface.fullWindow(true);
-  assert.equal(canvas.opacity, 0);
+  assert.equal(canvas.visibility, 'hidden');
   surface.release();
-  assert.equal(canvas.opacity, 1);
+  assert.equal(canvas.visibility, 'visible');
+  assert.equal(canvas.opacity, 1, 'opacity is not how the scene hides');
   assert.deepEqual(opacity(canvas), { view: true, layer: true });
+});
+
+test("an Android SurfaceView scene is hidden by the SurfaceView's own visibility", () => {
+  globalThis.android = { view: { View: { VISIBLE: 0, INVISIBLE: 4 } } };
+  const shown = [];
+  const surfaceView = {
+    getParent: () => ({}),
+    setVisibility: (value) => shown.push(value),
+  };
+  const canvas = { opacity: 1, android: { getSurfaceView: () => surfaceView } };
+  const surface = nativeVideoSurface(fakeRoot(), canvas).create();
+  surface.fullWindow(true);
+  // Below Android 10 a SurfaceView ignores its alpha: the scene would draw
+  // over the video in the small window.
+  assert.deepEqual(shown, [4]);
+  surface.fullWindow(true);
+  surface.fullWindow(false);
+  assert.deepEqual(shown, [4, 0]);
+  surface.fullWindow(true);
+  surface.release();
+  assert.deepEqual(shown, [4, 0, 4, 0], 'shown again when released');
+  assert.deepEqual(canvas.opacity, 1);
+  assert.equal(canvas.visibility, undefined);
+  delete globalThis.android;
+});
+
+test('an Android TextureView scene hides its canvas view', () => {
+  const canvas = {
+    android: { getSurfaceView: () => ({ getParent: () => null }) },
+  };
+  const surface = nativeVideoSurface(fakeRoot(), canvas).create();
+  surface.fullWindow(true);
+  assert.equal(canvas.visibility, 'hidden');
+  surface.fullWindow(false);
+  assert.equal(canvas.visibility, 'visible');
 });
 
 test('an Android canvas has no layer to change', () => {

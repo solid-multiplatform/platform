@@ -7,7 +7,8 @@ export function runAndroidTV(
     canvas: object;
   }) => Promise<{ mount(): () => void }>,
   options?: {
-    surface?: 'texture-view' | 'surface-view';
+    /** The view the scene draws into; a SurfaceView by default. */
+    surface?: 'surface-view' | 'texture-view';
     /** The settings namespace, the app's background jobs, preview services. */
     services?: Pick<AndroidServicesOptions, 'namespace' | 'jobs' | 'preview'>;
   },
