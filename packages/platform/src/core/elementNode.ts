@@ -56,42 +56,182 @@ import type {
   SceneNodeProps,
 } from '@solid-multiplatform/renderer/contracts';
 import { NodeType, TextNode } from './nodeTypes.js';
-import {
-  ForwardFocusHandler,
-  restoreFocusAfterRemoval,
-  setActiveElementCore,
-  FocusNode,
-} from './focusManager.js';
+import { ForwardFocusHandler, FocusNode } from './focusManager.js';
 import { initClickInspector } from './clickInspector.js';
 import {
   ACCESSIBILITY_PROPS,
   semanticsHook,
   type AccessibilityProps,
 } from './accessibility.js';
-import { runDevOverflowAudit } from './overflowAudit.js';
+import {
+  layoutQueue,
+  laidOut,
+  queueActiveElement,
+  queueDeferredFocus,
+  schedulePostMutation,
+} from './postMutation.js';
+import {
+  beginLayout,
+  endLayout,
+  inLayout,
+  markNeedsLayout,
+  requestLayout,
+} from './layout.js';
+import {
+  DEFAULT_STYLE,
+  LayoutBox,
+  LF_LOADED,
+  LF_TEXT,
+  num,
+  type LayoutStyle,
+} from './layoutBox.js';
+import {
+  GEOMETRY_ACCESSORS,
+  markBoth,
+  ownStyle,
+  STYLE_ACCESSORS,
+} from './layoutProps.js';
 
+export { enqueueDelete } from './postMutation.js';
 export { withoutTransitions } from './transitionScope.js';
 
-// Unified post-mutation scheduler.
-//
-// Three phases run in one microtask (or one renderer-tick callback):
-//   1. delete-flush — destroy nodes that were removed and not re-inserted
-//   2. layout       — recompute flex layout for any dirty subtree
-//   3. focus        — resolve forwardFocus on deferred elements, then apply
-//
-// Order matters: layout reads the rendered tree (so destroyed nodes must be
-// gone), and focus reads the laid-out tree.
-let postMutationQueued = false;
-let nextActiveElement: ElementNode | null = null;
-let deferredFocusElement: ElementNode | null = null;
-const layoutQueue = new Set<ElementNode>();
 /**
- * Development builds: the nodes laid out since the last flush, for the
- * overflow audit. updateLayout records them, so the layouts a text's
- * `loaded` event and Virtual run outside phase 2 are audited at the next
- * flush too.
+ * The numeric props whose targets live in `ElementNode._targets`, by slot.
+ * x, y, w and h keep theirs in `_lbox`.
  */
-const laidOut: ElementNode[] = [];
+const TARGET_SLOT = Object.create(null) as Record<string, number>;
+
+/** NaN-filled: a slot is set once the prop has a target. */
+function newTargets(): Float64Array {
+  return new Float64Array(TARGET_PROP_COUNT).fill(NaN);
+}
+
+/**
+ * Records `value` as the target of `node`'s numeric prop `name`: what its
+ * getter returns from now on, wherever a running animation has the backend.
+ */
+function setTarget(node: ElementNode, name: string, value: unknown): void {
+  const b = node._lbox;
+  switch (name) {
+    case 'x':
+      b.x = num(value);
+      return;
+    case 'y':
+      b.y = num(value);
+      return;
+    case 'w':
+    case 'width':
+      b.w = num(value);
+      return;
+    case 'h':
+    case 'height':
+      b.h = num(value);
+      return;
+  }
+  const slot = TARGET_SLOT[name];
+  if (slot !== undefined) (node._targets ??= newTargets())[slot] = num(value);
+}
+
+/**
+ * Gives `name` a target before an animation moves the backend: the value it
+ * has now, unless one is already recorded. A run that does not land (a
+ * loop, `stopMethod: 'reverse'`) leaves it there.
+ */
+function pinTarget(node: ElementNode, name: string): void {
+  const b = node._lbox;
+  const lng = node.lng as Record<string, unknown>;
+  switch (name) {
+    case 'x':
+      if (b.x !== b.x) b.x = num(lng.x);
+      return;
+    case 'y':
+      if (b.y !== b.y) b.y = num(lng.y);
+      return;
+    case 'w':
+      if (b.w !== b.w) b.w = num(lng.w);
+      return;
+    case 'h':
+      if (b.h !== b.h) b.h = num(lng.h);
+      return;
+  }
+  const slot = TARGET_SLOT[name];
+  if (slot === undefined) return;
+  const t = (node._targets ??= newTargets());
+  if (t[slot] !== t[slot]) t[slot] = num(lng[name]);
+}
+
+/**
+ * render()'s positions and implicit sizes (anchors, filling the parent)
+ * become the node's targets, never authored values.
+ */
+function snapshotTargets(
+  node: ElementNode,
+  props: { x?: unknown; y?: unknown; w?: unknown; h?: unknown },
+) {
+  const box = node._lbox;
+  box.x = num(props.x);
+  box.y = num(props.y);
+  box.w = num(props.w);
+  box.h = num(props.h);
+}
+
+/** Whether a run with these settings ends on its props' new values. */
+const landsOnTarget = (settings: AnimationSettings) =>
+  !settings.loop && settings.stopMethod !== 'reverse';
+
+/**
+ * `animate()`'s controller: the backend's run, which also keeps the node's
+ * targets. Starting a run that lands makes its end values the targets;
+ * stopping or restoring a run makes the values it left the backend at the
+ * targets, since the props stay there.
+ */
+class NodeAnimation implements SceneAnimationController {
+  constructor(
+    private readonly node: ElementNode,
+    private readonly run: SceneAnimationController,
+    private readonly props: Partial<AnimateProps>,
+    private readonly lands: boolean,
+  ) {}
+  get state() {
+    return this.run.state;
+  }
+  get progress() {
+    return this.run.progress;
+  }
+  get velocity() {
+    return this.run.velocity;
+  }
+  start() {
+    if (this.lands) {
+      const props = this.props as Record<string, unknown>;
+      for (const name in props) setTarget(this.node, name, props[name]);
+    }
+    this.run.start();
+    return this;
+  }
+  stop() {
+    const moving = this.run.state !== 'stopped';
+    this.run.stop();
+    if (moving) this.settle();
+    return this;
+  }
+  pause() {
+    this.run.pause();
+    return this;
+  }
+  restore() {
+    this.run.restore();
+    this.settle();
+    return this;
+  }
+  waitUntilStopped() {
+    return this.run.waitUntilStopped();
+  }
+  private settle() {
+    const lng = this.node.lng as Record<string, unknown>;
+    for (const name in this.props) setTarget(this.node, name, lng[name]);
+  }
+}
 
 /**
  * What `animate()` returns for a node that is not rendered: nothing animates,
@@ -117,18 +257,21 @@ const stoppedAnimation: SceneAnimationController = {
  * (a loop, `stopMethod: 'reverse'`) moves nothing.
  */
 function landedAnimation(
-  node: SceneNode,
+  element: ElementNode,
   props: Partial<AnimateProps>,
   settings: AnimationSettings,
 ): SceneAnimationController {
-  const lands = !settings.loop && settings.stopMethod !== 'reverse';
+  const node = element.lng as SceneNode;
+  const lands = landsOnTarget(settings);
   const target = node as unknown as Record<string, unknown>;
   let before: Record<string, unknown> | undefined;
   const write = (values: Record<string, unknown>) => {
     for (const name in values) {
       const value = values[name];
-      if (name !== 'shaderProps') target[name] = value;
-      else if (node.shader?.props) Object.assign(node.shader.props, value);
+      if (name !== 'shaderProps') {
+        target[name] = value;
+        setTarget(element, name, value);
+      } else if (node.shader?.props) Object.assign(node.shader.props, value);
     }
   };
   const controller: SceneAnimationController = {
@@ -205,81 +348,6 @@ function splitAnimation(
   };
   return controller;
 }
-const elementDeleteQueue: ElementNode[] = [];
-
-export function enqueueDelete(node: ElementNode, n: number): void {
-  if (node._queueDelete === undefined) {
-    node._queueDelete = n;
-    if (elementDeleteQueue.push(node) === 1) {
-      schedulePostMutation();
-    }
-  } else {
-    node._queueDelete += n;
-  }
-}
-
-function schedulePostMutation() {
-  if (postMutationQueued) return;
-  postMutationQueued = true;
-  (renderer as SceneRenderer).reprocessUpdates?.(runPostMutation);
-  queueMicrotask(runPostMutation);
-}
-
-function runPostMutation() {
-  postMutationQueued = false;
-
-  // Phase 1: delete-flush
-  if (elementDeleteQueue.length > 0) {
-    for (const el of elementDeleteQueue) {
-      if ((el._queueDelete ?? 0) < 0) {
-        el.destroy();
-      }
-      el._queueDelete = undefined;
-    }
-    elementDeleteQueue.length = 0;
-    // The focused node may have been removed. A pending programmatic focus
-    // (a new screen's autofocus) is about to apply and owns the slot.
-    if (nextActiveElement === null && deferredFocusElement === null) {
-      restoreFocusAfterRemoval();
-    }
-  }
-
-  // Phase 2: layout
-  while (layoutQueue.size > 0) {
-    const queue = [...layoutQueue];
-    layoutQueue.clear();
-    for (let i = queue.length - 1; i >= 0; i--) {
-      const node = queue[i] as ElementNode;
-      node.updateLayout();
-    }
-  }
-  // Development builds report what this layout left outside its clip or
-  // panel (core/overflowAudit.ts). The guard is spelled out, not isDev:
-  // Vite 8 does not fold isDev across modules, so with isDev here the
-  // audit would ship in production bundles (checks/prod-strip.mjs).
-  if (import.meta.env && import.meta.env.DEV && laidOut.length > 0) {
-    if (Config.overflowAudit) runDevOverflowAudit(laidOut);
-    laidOut.length = 0;
-  }
-
-  // Phase 3: focus.  setFocus() may have evaluated forwardFocus pre-render
-  // (when no children existed yet); deferredFocusElement re-runs setFocus
-  // here once the subtree has rendered, then setActiveElementCore is applied.
-  if (deferredFocusElement !== null) {
-    const el = deferredFocusElement;
-    deferredFocusElement = null;
-    el.setFocus();
-  } else if (nextActiveElement !== null) {
-    const element = nextActiveElement;
-    nextActiveElement = null;
-    setActiveElementCore(element);
-  }
-}
-
-function addToLayoutQueue(node: ElementNode) {
-  layoutQueue.add(node);
-  schedulePostMutation();
-}
 
 /** A text may exceed the box its parent reserved by this much, in design pixels. */
 const TEXT_FIT_TOLERANCE = 1;
@@ -306,54 +374,76 @@ function constrainTextChildren(node: ElementNode): boolean {
   let changed = false;
   for (let i = 0; i < children.length; i++) {
     const child = children[i]!;
-    if (!isElementText(child)) continue;
-    const measured = child.lng as { w?: number; h?: number };
-    const width = measured.w;
-    const height = measured.h;
-    if (!(typeof width === 'number' && width > 0)) continue;
-    // A backend reports `contain: 'none'` when the app gave none. A bound the
-    // app set is its own box; a bound this helper wrote is its to revise.
-    const contain = child.contain;
-    const containWidth = contain === 'width' || contain === 'both';
-    const containHeight = contain === 'height' || contain === 'both';
-    const appWidth =
-      containWidth || (!!child.maxWidth && child.maxWidth !== child._fitWidth);
-    const appHeight =
-      containHeight ||
-      (!!child.maxHeight && child.maxHeight !== child._fitHeight);
-    // Alignment can place an oversized child at a negative offset (a centred
-    // item wider than its line): the whole box is then the most it may take.
-    const availableWidth =
-      parentWidth -
-      Math.max(0, child.x || 0) -
-      paddingRight -
-      (child.marginRight || 0);
-    const availableHeight =
-      parentHeight -
-      Math.max(0, child.y || 0) -
-      paddingBottom -
-      (child.marginBottom || 0);
     if (
-      appWidth === false &&
-      availableWidth > 0 &&
-      width > availableWidth + TEXT_FIT_TOLERANCE &&
-      child.maxWidth !== availableWidth
-    ) {
-      child.maxWidth = availableWidth;
-      child._fitWidth = availableWidth;
+      isElementText(child) &&
+      constrainText(
+        child,
+        parentWidth,
+        parentHeight,
+        paddingRight,
+        paddingBottom,
+      )
+    )
       changed = true;
-    }
-    if (
-      appHeight === false &&
-      availableHeight > 0 &&
-      typeof height === 'number' &&
-      height > availableHeight + TEXT_FIT_TOLERANCE &&
-      child.maxHeight !== availableHeight
-    ) {
-      child.maxHeight = availableHeight;
-      child._fitHeight = availableHeight;
-      changed = true;
-    }
+  }
+  return changed;
+}
+
+/** One text of constrainTextChildren, in a parent of this box and padding. */
+function constrainText(
+  child: ElementText,
+  parentWidth: number,
+  parentHeight: number,
+  paddingRight: number,
+  paddingBottom: number,
+): boolean {
+  const measured = child.lng as { w?: number; h?: number };
+  const width = measured.w;
+  const height = measured.h;
+  if (!(typeof width === 'number' && width > 0)) return false;
+  // A backend reports `contain: 'none'` when the app gave none. A bound the
+  // app set is its own box; a bound this helper wrote is its to revise.
+  const contain = child.contain;
+  const containWidth = contain === 'width' || contain === 'both';
+  const containHeight = contain === 'height' || contain === 'both';
+  const appWidth =
+    containWidth || (!!child.maxWidth && child.maxWidth !== child._fitWidth);
+  const appHeight =
+    containHeight ||
+    (!!child.maxHeight && child.maxHeight !== child._fitHeight);
+  // Alignment can place an oversized child at a negative offset (a centred
+  // item wider than its line): the whole box is then the most it may take.
+  const availableWidth =
+    parentWidth -
+    Math.max(0, child.x || 0) -
+    paddingRight -
+    (child.marginRight || 0);
+  const availableHeight =
+    parentHeight -
+    Math.max(0, child.y || 0) -
+    paddingBottom -
+    (child.marginBottom || 0);
+  let changed = false;
+  if (
+    appWidth === false &&
+    availableWidth > 0 &&
+    width > availableWidth + TEXT_FIT_TOLERANCE &&
+    child.maxWidth !== availableWidth
+  ) {
+    child.maxWidth = availableWidth;
+    child._fitWidth = availableWidth;
+    changed = true;
+  }
+  if (
+    appHeight === false &&
+    availableHeight > 0 &&
+    typeof height === 'number' &&
+    height > availableHeight + TEXT_FIT_TOLERANCE &&
+    child.maxHeight !== availableHeight
+  ) {
+    child.maxHeight = availableHeight;
+    child._fitHeight = availableHeight;
+    changed = true;
   }
   return changed;
 }
@@ -568,7 +658,6 @@ const LightningRendererNumberProps = [
   'colorTr',
   'colorBl',
   'colorBr',
-  'h',
   'fontSize',
   'lineHeight',
   'mount',
@@ -581,14 +670,16 @@ const LightningRendererNumberProps = [
   'scale',
   'scaleX',
   'scaleY',
-  'w',
-  'x',
-  'y',
   'zIndex',
 ] as const;
+const TARGET_PROP_COUNT = LightningRendererNumberProps.length;
 
 type ImmediateProp =
   | (typeof LightningRendererNumberProps)[number]
+  | 'x'
+  | 'y'
+  | 'w'
+  | 'h'
   | 'width'
   | 'height';
 // Setters run synchronously. Keep the scope local to the element, including
@@ -599,7 +690,6 @@ const LightningRendererNonAnimatingProps = [
   'absX',
   'absY',
   'atlasGroup',
-  'autosize',
   'clipping',
   'contain',
   'componentName',
@@ -614,9 +704,7 @@ const LightningRendererNonAnimatingProps = [
   'ignoreParentAlpha',
   'imageType',
   'letterSpacing',
-  'maxHeight',
   'maxLines',
-  'maxWidth',
   'offsetY',
   'overflowSuffix',
   'placeholderColor',
@@ -665,6 +753,12 @@ export interface ElementNode
   extends RendererNode, FocusNode, AccessibilityProps {
   [key: string]: unknown;
 
+  /** @internal authored geometry and the targets of x/y/w/h (layoutBox.ts) */
+  _lbox: LayoutBox;
+  /** @internal flex and box-model inputs; the shared default until the first write */
+  _lstyle: LayoutStyle;
+  /** @internal targets of the other numeric props, from the first animated write */
+  _targets: Float64Array | null;
   // Properties
   /** @internal for managing series of insertions and deletions */
   _queueDelete?: number;
@@ -714,7 +808,6 @@ export interface ElementNode
   _lastAnyKeyPressTime?: number;
   _type: 'element' | 'textNode';
   _undoStyles?: string[];
-  _display?: 'flex' | 'block';
   _onLayout?: (this: ElementNode, target: ElementNode) => void;
   _requiresLayout: boolean;
   /**
@@ -1239,8 +1332,12 @@ export interface ScenePoint {
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class ElementNode {
   constructor(name: string) {
-    this._type = name === 'text' ? NodeType.TextNode : NodeType.Element;
+    const isText = name === 'text';
+    this._type = isText ? NodeType.TextNode : NodeType.Element;
     this.rendered = false;
+    this._lbox = new LayoutBox(isText ? LF_TEXT : 0);
+    this._lstyle = DEFAULT_STYLE;
+    this._targets = null;
     // initialize lng with standard properties for v8 optimization
     this.lng = {
       w: undefined,
@@ -1275,6 +1372,10 @@ export class ElementNode {
     this._calcWidth = undefined;
     this._calcHeight = undefined;
     this._containsFlexGrow = undefined;
+    this._flexSized = undefined;
+    this._flexBase = undefined;
+    this.preFlexwidth = undefined;
+    this.preFlexheight = undefined;
     this._hasRenderedChildren = undefined;
     this._effects = undefined;
     this._shaderProps = undefined;
@@ -1290,7 +1391,6 @@ export class ElementNode {
     this._fitHeight = undefined;
     this._lastAnyKeyPressTime = undefined;
     this._undoStyles = undefined;
-    this._display = undefined;
     this._onLayout = undefined;
     this._requiresLayout = false;
     this._inFocusPath = false;
@@ -1398,8 +1498,14 @@ export class ElementNode {
     }
   }
 
+  /**
+   * `h`. A text reads its `maxHeight` when it has one, its bound before it
+   * is measured.
+   */
   get height(): number {
-    return this.maxHeight || this.h;
+    return (this._lbox.flags & LF_TEXT) !== 0
+      ? (this.maxHeight as number) || this.h
+      : this.h;
   }
 
   set height(h: number) {
@@ -1407,8 +1513,14 @@ export class ElementNode {
     if (this._aspectRatio && !this.w) this.w = h * this._aspectRatio;
   }
 
+  /**
+   * `w`. A text reads its `maxWidth` when it has one, its bound before it
+   * is measured.
+   */
   get width(): number {
-    return this.maxWidth || this.w;
+    return (this._lbox.flags & LF_TEXT) !== 0
+      ? (this.maxWidth as number) || this.w
+      : this.w;
   }
 
   /**
@@ -1420,7 +1532,11 @@ export class ElementNode {
     if (ratio !== undefined && (!Number.isFinite(ratio) || ratio <= 0)) {
       return;
     }
-    this._aspectRatio = ratio;
+    if (ratio !== this._aspectRatio) {
+      this._aspectRatio = ratio;
+      ownStyle(this).aspect = num(ratio);
+      markBoth(this);
+    }
     if (this._aspectRatio) {
       if (this.w && !this.h) this.h = this.w / this._aspectRatio;
       else if (this.h && !this.w) this.w = this.h * this._aspectRatio;
@@ -1556,9 +1672,7 @@ export class ElementNode {
         if (semanticsHook !== undefined && this.rendered) semanticsHook(node);
       }
 
-      if (this.requiresLayout()) {
-        addToLayoutQueue(this);
-      }
+      markNeedsLayout(this);
     }
   }
 
@@ -1601,6 +1715,17 @@ export class ElementNode {
     }
   }
 
+  /**
+   * Moves x or y by `delta` at once from where the backend has it now, mid-run
+   * too, and makes that the target, without starting a transition. The getter
+   * reads a run's target, so a Virtual window shift uses this to keep what is
+   * drawn in place. Where the backend keeps a run's start value until it stops
+   * (the Roku compositor), it moves from that.
+   */
+  shiftImmediate(name: 'x' | 'y', delta: number): void {
+    this.setImmediate(name, ((this.lng as SceneNode)[name] || 0) + delta);
+  }
+
   _sendToLightningAnimatable(name: string, value: number) {
     const transition = this.transition;
     if (this.rendered && transition && immediateNode !== this) {
@@ -1613,6 +1738,12 @@ export class ElementNode {
         ? planProp(name, setting === true ? this.animationSettings : setting)
         : null;
       if (settings !== null) {
+        // The first animated write: from now on the getter reads the target,
+        // not the backend's value on its way there.
+        if (this._targets === null) {
+          const slot = TARGET_SLOT[name];
+          if (slot !== undefined) (this._targets = newTargets())[slot] = value;
+        }
         const result = (this.lng as SceneNode).animateProp(
           name,
           value,
@@ -1657,13 +1788,20 @@ export class ElementNode {
     }
     const settings = animationSettings || this.animationSettings;
     // The motion policy decides what runs and what lands.
-    const node = this.lng as SceneNode;
     const plan = planRun(props, settings);
     const { land, run } = plan;
-    if (run === null) return landedAnimation(node, props, settings);
-    const controller = node.animate(run, plan.settings);
+    const runSettings = plan.settings;
+    if (run === null) return landedAnimation(this, props, settings);
+    // Reads return targets from here on, never the backend's value mid-run.
+    for (const name in run) pinTarget(this, name);
+    const controller = new NodeAnimation(
+      this,
+      (this.lng as SceneNode).animate(run, runSettings),
+      run,
+      landsOnTarget(runSettings),
+    );
     if (land === null) return controller;
-    return splitAnimation(landedAnimation(node, land, settings), controller);
+    return splitAnimation(landedAnimation(this, land, settings), controller);
   }
 
   chain(props: Partial<AnimateProps>, animationSettings?: AnimationSettings) {
@@ -1734,17 +1872,50 @@ export class ElementNode {
       }
       // Delay setting focus so children can render (useful for Row + Column).
       // The post-mutation scheduler applies setActiveElement in its focus phase.
-      nextActiveElement = this;
-      schedulePostMutation();
+      queueActiveElement(this);
     } else {
       this._autofocus = true;
     }
   }
 
+  /**
+   * Lays the parent out again when the backend has measured this text or
+   * sized this image. One listener per node; it only marks the parent, so
+   * the texts a frame measures cost their container one layout, in that
+   * frame (the scheduler arms the renderer's `reprocessUpdates`).
+   *
+   * A text in a parent that is not flex keeps its place, so its room is
+   * known now: it is cut to it here, before the app's own `loaded` handlers
+   * read its size (a Marquee would start its run at the uncut width, then
+   * again at the cut one). The parent's layout finds nothing more to cut.
+   */
   _layoutOnLoad() {
+    const box = this._lbox;
+    if ((box.flags & LF_LOADED) !== 0) return;
+    box.flags |= LF_LOADED;
     (this.lng as SceneNode).on('loaded', () => {
-      schedulePostMutation();
-      this.parent!.updateLayout();
+      const parent = this._parent;
+      if (parent === undefined) return;
+      if (isElementText(this) && parent.display !== 'flex') {
+        const parentWidth = parent.width || 0;
+        if (parentWidth > 0) {
+          const [, paddingRight, paddingBottom] = paddingOf(parent);
+          // Every backend emits `loaded` after its own flush, outside layout.
+          beginLayout();
+          try {
+            constrainText(
+              this,
+              parentWidth,
+              parent.height || 0,
+              paddingRight,
+              paddingBottom,
+            );
+          } finally {
+            endLayout();
+          }
+        }
+      }
+      requestLayout(parent);
     });
   }
 
@@ -1938,10 +2109,7 @@ export class ElementNode {
     this._autofocus = val;
     // Defer setFocus so children render first (forwardFocus needs them).
     // The post-mutation focus phase calls setFocus on this element.
-    if (val) {
-      deferredFocusElement = this;
-      schedulePostMutation();
-    }
+    if (val) queueDeferredFocus(this);
   }
 
   get autofocus() {
@@ -1955,12 +2123,14 @@ export class ElementNode {
    * @see docs/flow/layout.md
    */
   get display(): 'flex' | 'block' | undefined {
-    return this._display;
+    return this._lstyle.display;
   }
 
   set display(v: 'flex' | 'block' | undefined) {
-    this._display = v;
+    if (this._lstyle.display === v) return;
+    ownStyle(this).display = v;
     this._requiresLayout = v === 'flex' || this._onLayout !== undefined;
+    if (!inLayout) markNeedsLayout(this);
   }
 
   /**
@@ -1978,15 +2148,20 @@ export class ElementNode {
     fn: ((this: ElementNode, target: ElementNode) => void) | undefined,
   ) {
     this._onLayout = fn;
-    this._requiresLayout = this._display === 'flex' || fn !== undefined;
+    this._requiresLayout = this._lstyle.display === 'flex' || fn !== undefined;
   }
 
   requiresLayout() {
     return this._requiresLayout;
   }
 
+  /**
+   * Lays the node out again in this microtask whenever the value changes.
+   * Layout inputs already do that on their own; this is for what layout
+   * cannot see.
+   */
   set updateLayoutOn(_v: unknown) {
-    this.updateLayout();
+    requestLayout(this);
   }
 
   get updateLayoutOn() {
@@ -2001,30 +2176,43 @@ export class ElementNode {
         return;
       }
 
-      const flexChanged = this.display === 'flex' && calculateFlex(this);
-      // After flex has placed the children: a text wider than the room left in
-      // its parent is cut to that room instead of painting over the edge.
-      const textConstrained = constrainTextChildren(this);
+      // The engine's own writes store targets only and mark nothing.
+      let changed: boolean;
+      beginLayout();
+      try {
+        const flexChanged = this.display === 'flex' && calculateFlex(this);
+        // After flex has placed the children: a text wider than the room left
+        // in its parent is cut to that room instead of painting over the edge.
+        changed = constrainTextChildren(this) || flexChanged;
+      } finally {
+        endLayout();
+      }
       layoutQueue.delete(this);
       if (isDev && Config.overflowAudit && laidOut[laidOut.length - 1] !== this)
         laidOut.push(this);
-      const onLayoutChanged =
-        isFunction(this.onLayout) && this.onLayout.call(this, this);
+      // Its return value is ignored: a write it makes to a layout input
+      // queues that layout itself.
+      if (isFunction(this.onLayout)) this.onLayout.call(this, this);
 
-      if ((flexChanged || textConstrained || onLayoutChanged) && this.parent) {
-        addToLayoutQueue(this.parent);
-      }
+      if (changed && this._parent !== undefined) requestLayout(this._parent);
 
       if (this._containsFlexGrow === true) {
         // Need to reprocess children
-        this.children.forEach((c) => {
+        const children = this.children;
+        for (let i = 0; i < children.length; i++) {
+          const c = children[i]!;
           if (c.display === 'flex' && isElementNode(c)) {
             // calculating directly to prevent infinite loops recalculating parents
-            calculateFlex(c);
-            isFunction(c.onLayout) && c.onLayout.call(c, c);
-            addToLayoutQueue(this);
+            beginLayout();
+            try {
+              calculateFlex(c);
+            } finally {
+              endLayout();
+            }
+            if (isFunction(c.onLayout)) c.onLayout.call(c, c);
+            requestLayout(this);
           }
-        });
+        }
       }
     }
   }
@@ -2147,6 +2335,9 @@ export class ElementNode {
       return;
     }
 
+    // An insert or a move changes the parent's layout. The inserting call
+    // schedules the flush (render(true) below, or the delete queue for a
+    // move), so the texts measured before it are laid out in it.
     if (parent.requiresLayout()) {
       layoutQueue.add(parent);
     }
@@ -2267,6 +2458,7 @@ export class ElementNode {
       node.lng = (renderer as SceneRenderer).createTextNode(
         props as Partial<SceneTextProps>,
       );
+      snapshotTargets(node, props);
 
       if (parent.requiresLayout()) {
         if (!textProps.maxWidth || !textProps.maxHeight) {
@@ -2345,6 +2537,7 @@ export class ElementNode {
       node.lng = (renderer as SceneRenderer).createNode(
         props as Partial<SceneNodeProps>,
       );
+      snapshotTargets(node, props);
 
       if (node._hasRenderedChildren) {
         node._hasRenderedChildren = false;
@@ -2413,21 +2606,34 @@ export class ElementNode {
   }
 }
 
-LightningRendererNumberProps.forEach((key) => {
+LightningRendererNumberProps.forEach((key, slot) => {
+  TARGET_SLOT[key] = slot;
+  const isColor = key.startsWith('color');
   Object.defineProperty(ElementNode.prototype, key, {
-    get(): number {
-      return this.lng[key];
+    // The target once the node has animated, else the backend's value.
+    get(this: ElementNode): number {
+      const targets = this._targets;
+      if (targets !== null) {
+        const target = targets[slot]!;
+        if (target === target) return target;
+      }
+      return (this.lng as Record<string, number>)[key]!;
     },
     set(this: ElementNode, v: number | string) {
-      const color = key.startsWith('color');
       const value =
-        typeof v === 'string' && color && v.startsWith('#') ? hexColor(v) : v;
+        isColor && typeof v === 'string' && v.startsWith('#') ? hexColor(v) : v;
       // The app's colour from now on (the src setter puts its flag back).
-      if (color) this._autoColor = false;
+      if (isColor) this._autoColor = false;
+      const targets = this._targets;
+      if (targets !== null) targets[slot] = num(value);
       this._sendToLightningAnimatable(key, value as number);
     },
   });
 });
+
+// Layout inputs and x/y/w/h (layoutProps.ts).
+Object.defineProperties(ElementNode.prototype, STYLE_ACCESSORS);
+Object.defineProperties(ElementNode.prototype, GEOMETRY_ACCESSORS);
 
 LightningRendererNonAnimatingProps.forEach((key) => {
   Object.defineProperty(ElementNode.prototype, key, {

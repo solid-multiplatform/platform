@@ -203,11 +203,13 @@ export function VirtualGrid<T>(props: VirtualGridProps<T>): s.JSX.Element {
   function applyShift() {
     const view = shiftView;
     const active = shiftActive;
-    const prevRowY = view.y + active.y;
+    const prevActiveY = active.y;
     // One flex pass per window shift: lay out here only if the post-mutation
     // layout has not already run since the window changed.
     if (layoutPending) view.updateLayout();
-    view.setImmediate('y', prevRowY - active.y);
+    // The grid moves back as far as the window moved the row, from where it
+    // is drawn, so nothing jumps on screen.
+    view.shiftImmediate('y', prevActiveY - active.y);
     columnScroll(shiftIdx, view, active, shiftLastIdx);
   }
 

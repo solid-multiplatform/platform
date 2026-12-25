@@ -13,7 +13,7 @@ import {
 import type { ElementNode } from '@solid-multiplatform/platform';
 import { Row, ScreenTransition } from '@solid-multiplatform/platform/app';
 import { rokuHost } from '@solid-multiplatform/platform/roku';
-import { BG, FADE, MOVE, SCREEN, U02 } from './motion-cases.mjs';
+import { BG, FADE, MOVE, SCREEN, U02, U03 } from './motion-cases.mjs';
 
 let armed = 0;
 const testTimeout = globalThis.setTimeout;
@@ -45,6 +45,144 @@ interface U02Nodes {
 
 const xRead = (el: ElementNode) =>
   (el.lng as unknown as { x: number }).x.toFixed(2);
+
+/** The scene node of `el`, whose animate() the renderer answers. */
+const scene = (el: ElementNode) =>
+  el.lng as unknown as {
+    x: number;
+    animate(
+      props: Record<string, number>,
+      settings: Record<string, unknown>,
+    ): {
+      start(): { stop(): void; pause(): void; start(): void; state: string };
+      waitUntilStopped(): Promise<void>;
+    };
+    animateProp(
+      name: string,
+      value: number,
+      settings: Record<string, unknown>,
+    ): { stop(): void };
+  };
+
+const clock = () =>
+  typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
+
+/** The roku-u03 nodes: a node that is never seen, two curve boxes and a loop box. */
+interface U03Nodes {
+  probe?: ElementNode;
+  curves: ElementNode[];
+  loop?: ElementNode;
+}
+
+/**
+ * roku-u03: what baking a curve costs on this JavaScript engine (a timing's
+ * first run bakes it; a second finds it baked), then curves SceneGraph has no
+ * name for, played on the render thread where JS reads them.
+ */
+async function sequenceU03(u: U03Nodes): Promise<void> {
+  const probe = scene(u.probe!);
+  const timings: [string, Record<string, unknown>, number][] = [
+    [
+      'row-left-180',
+      { duration: 180, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' },
+      330,
+    ],
+    ['ease-out-back-300', { duration: 300, easing: 'ease-out-back' }, 330],
+    ['ease-1000', { duration: 1000, easing: 'ease' }, 330],
+    ['spring-330', { spring: {} }, 330],
+    ['spring-331', { spring: {} }, 331],
+    [
+      'spring-400-20-v2000',
+      { spring: { stiffness: 400, damping: 20, velocity: 2000 } },
+      900,
+    ],
+    [
+      'function-1000',
+      { duration: 1000, easing: (p: number) => p * p * (3 - 2 * p) },
+      330,
+    ],
+    [
+      'repeat-3-delay',
+      { duration: 300, delay: 100, repeat: 3, repeatDelay: 50, easing: 'ease' },
+      330,
+    ],
+  ];
+  for (const [label, settings, to] of timings) {
+    const costs: number[] = [];
+    for (let i = 0; i < 2; i++) {
+      probe.x = 0;
+      const t0 = clock();
+      const run = probe.animate({ x: to }, settings).start();
+      costs.push(clock() - t0);
+      run.stop();
+      await sleep(100);
+    }
+    log(
+      `U03_BAKE ${label} first=${costs[0]!.toFixed(2)} again=${costs[1]!.toFixed(2)}`,
+    );
+  }
+  // A held key's leg: linear, the time since the last press, carrying the speed.
+  for (const duration of [213, 214]) {
+    probe.x = 0;
+    probe.animateProp('x', 2000, { duration: 1000, easing: 'linear' });
+    await sleep(200);
+    const t0 = clock();
+    const leg = probe.animateProp('x', 3000, { duration, easing: 'linear' });
+    const first = clock() - t0;
+    await sleep(100);
+    probe.animateProp('x', 2000, { duration: 1000, easing: 'linear' });
+    await sleep(200);
+    const t1 = clock();
+    probe.animateProp('x', 3000, { duration, easing: 'linear' });
+    log(
+      `U03_BAKE carried-linear-${duration} first=${first.toFixed(2)} again=${(clock() - t1).toFixed(2)}`,
+    );
+    leg.stop();
+    await sleep(300);
+  }
+
+  const runs = U03.curves.map((curve, i) =>
+    scene(u.curves[i]!)
+      .animate({ x: U03.x1 }, { duration: U03.duration, easing: curve.easing })
+      .start(),
+  );
+  const { loop } = U03;
+  const lap = scene(u.loop!)
+    .animate(
+      { x: loop.x1 },
+      {
+        duration: loop.duration,
+        delay: loop.delay,
+        loop: true,
+        stopMethod: 'reverse',
+        easing: 'ease-in-out',
+      },
+    )
+    .start();
+  await sleep(loop.stopAt);
+  lap.stop();
+  await sleep(U03.at - loop.stopAt);
+  for (const run of runs) run.pause();
+  log(
+    `U03_PAUSED ${u.curves.map((el, i) => `c${i}=${xRead(el)}`).join(' ')} loop=${xRead(u.loop!)}`,
+  );
+  await sleep(5000);
+  for (const run of runs) run.start();
+  await Promise.all(
+    U03.curves.map((_, i) =>
+      (
+        runs[i] as unknown as { waitUntilStopped(): Promise<void> }
+      ).waitUntilStopped(),
+    ),
+  );
+  await sleep(300);
+  log(
+    `U03_DONE ${u.curves.map((el, i) => `c${i}=${xRead(el)}`).join(' ')} loop=${xRead(u.loop!)}`,
+  );
+  await sleep(4000);
+}
 
 /**
  * roku-u02: a run starts from the value JS wrote in the same turn, x maps
@@ -111,7 +249,9 @@ async function sequence(
   move: ElementNode,
   fade: ElementNode,
   u02: U02Nodes,
+  u03: U03Nodes,
 ): Promise<void> {
+  await sequenceU03(u03);
   log('START');
   // Start, pause mid-way and resume: the paused position is stable for the
   // screenshot probe (half of the linear run).
@@ -208,6 +348,7 @@ export function launch(): void {
     let fade: ElementNode | undefined;
     const [entered, setEntered] = createSignal(false);
     const u02: U02Nodes = { enter: setEntered };
+    const u03: U03Nodes = { curves: [] };
     render(() => (
       <view width={SCREEN.w} height={SCREEN.h} color={BG}>
         <Show when={entered()}>
@@ -302,6 +443,35 @@ export function launch(): void {
           ))}
         </Row>
         <view
+          width={0}
+          height={0}
+          onCreate={(el) => {
+            u03.probe = el;
+          }}
+        />
+        {U03.curves.map((curve, i) => (
+          <view
+            x={U03.x0}
+            y={curve.y}
+            width={U03.w}
+            height={U03.h}
+            color={curve.color}
+            onCreate={(el) => {
+              u03.curves[i] = el;
+            }}
+          />
+        ))}
+        <view
+          x={U03.loop.x0}
+          y={U03.loop.y}
+          width={U03.loop.w}
+          height={U03.loop.h}
+          color={U03.loop.color}
+          onCreate={(el) => {
+            u03.loop = el;
+          }}
+        />
+        <view
           x={MOVE.x0}
           y={MOVE.y}
           width={MOVE.w}
@@ -328,7 +498,7 @@ export function launch(): void {
     // the runner's side.
     testTimeout(() => {
       if (move && fade)
-        void sequence(move, fade, u02).catch((error) =>
+        void sequence(move, fade, u02, u03).catch((error) =>
           log('ERROR ' + String(error)),
         );
     }, 300);

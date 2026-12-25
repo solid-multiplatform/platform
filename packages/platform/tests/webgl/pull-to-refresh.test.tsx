@@ -26,6 +26,9 @@ test('touch Columns refresh only when a leading-edge pull is released past the t
     </view>
   ));
   const pointer = createScenePointer(rootNode);
+  // core-engine-04 (flipped in layout-u01): column.y reads where the rebound
+  // is heading at once; the backend's y says when it is back.
+  const shown = () => (column.lng as unknown as { y: number }).y;
 
   async function pull(distance: number, cancel = false) {
     const start = { x: 100, y: 100 };
@@ -43,15 +46,15 @@ test('touch Columns refresh only when a leading-edge pull is released past the t
     await settle();
     await pull(56);
     expect(refresh).not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(column.y).toBe(0), { timeout: 5_000 });
+    await vi.waitFor(() => expect(shown()).toBe(0), { timeout: 5_000 });
 
     await pull(220, true);
     expect(refresh).not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(column.y).toBe(0), { timeout: 5_000 });
+    await vi.waitFor(() => expect(shown()).toBe(0), { timeout: 5_000 });
 
     await pull(220);
     expect(refresh).toHaveBeenCalledTimes(1);
-    await vi.waitFor(() => expect(column.y).toBe(0), { timeout: 5_000 });
+    await vi.waitFor(() => expect(shown()).toBe(0), { timeout: 5_000 });
     expect(refresh).toHaveBeenCalledTimes(1);
     await settle();
     const before = frameCount();

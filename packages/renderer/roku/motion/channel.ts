@@ -1,6 +1,6 @@
 /**
- * Native motion on Roku: the renderer decides which runs the render thread
- * plays and sends them itself.
+ * Native motion on Roku: the renderer sends the runs the render thread plays,
+ * every x, y and alpha run of a motion node.
  *
  * A node that the render thread animates is a `SolidMotionGroup`
  * (packages/platform/hosts/roku/components): one SceneGraph Animation per
@@ -8,11 +8,18 @@
  * (`opacity`), driven by `<channel>Request` and reporting through
  * `<channel>State`.
  *
+ * Every run is sent with its curve baked into keys (motion/curve.ts): the
+ * device computes `keyValue[i] = to + (from - to) * a[i] + v * b[i]` and plays
+ * them linearly, so every easing, bezier, function, spring, delay, repeat,
+ * reverse and loop runs on the render thread, and a run that takes a moving
+ * prop over goes on at its speed.
+ *
  * Model and presentation. The JS node keeps the model; the device keeps the
  * presentation. While a run is attached to a channel, reads of its prop return
  * an estimate of the presentation: the run's curve at the renderer's turn
- * clock, measured from the flush that sent it (`t0`), or a write made since the
- * last flush. The rules, numbered as in the design (R1-R10):
+ * clock (at the last JavaScript frame while that clock steps other props, see
+ * readTime), measured from the flush that sent it (`t0`), or a write made
+ * since the last flush. The rules, numbered as in the design (R1-R10):
  *
  * - R1 A run starts from the JS model (sent as `from`), unless the device
  *   holds a value JS does not know (the channel's `truth`: a run of it was
@@ -30,14 +37,15 @@
  *   are equal from then on) and holds the device where it is on screen. Its
  *   reply never writes the model, nor does any report of a run that is no
  *   longer attached. A write after stop() reaches the device.
- * - R4 The end report (or the run's lost-report deadline) puts the model at
- *   the target and lets the flush write it from then on.
+ * - R4 The end report (or the run's lost-report deadline) puts the model where
+ *   the timeline ends (the target, or the start after `stopMethod: 'reverse'`)
+ *   and lets the flush write it from then on.
  * - R5 pause/resume map to the device's; the estimate holds at the pause and
  *   resumes with `t0` moved on by its length. `renderer.pause()` holds every
  *   run the same way without changing its controller's state.
  * - R6 A run that takes a channel from another starts from the device's live
- *   value (its estimate is the old run's), and the old run lets go of that
- *   channel.
+ *   value (its estimate is the old run's) at the old run's speed, and the old
+ *   run lets go of that channel.
  * - R8 A node's runs end with it.
  * - R9 A run of no length lands at once: a plain write.
  * - R10 A change of what a prop maps to on the device (mount, RTL, the box or
@@ -50,6 +58,7 @@ import type { RokuNode } from '../node.js';
 import { LOST_REPORT_MARGIN_MS, nowMs } from './flight.js';
 import type { Flight } from './flight.js';
 import { RokuMotionController } from './controller.js';
+import { bake, basesAt, type BakedCurve, type Motion, type Timing } from './curve.js';
 
 export type MotionKey = 'x' | 'y' | 'alpha';
 
@@ -62,13 +71,20 @@ export interface Leg {
   /** Where the run starts: the value sent, or the estimate of the live value. */
   from: number;
   to: number;
+  /** The run's timing, its speed in the bases (units per second), and its baked curve. */
+  readonly timing: Timing;
+  readonly v: number;
+  readonly curve: BakedCurve;
   /** The device starts from its own value: no `from` is sent. */
   live: boolean;
   /** The serial of the last request sent for this leg; 0 before its start goes out. */
   serial: number;
-  /** The device value `to` was sent as. */
-  sentTo: number;
+  /** The device value the timeline ends at, as sent. */
+  sentEnd: number;
 }
+
+/** Where `leg`'s timeline ends, in prop space. */
+const endOf = (leg: Leg) => leg.to + (leg.from - leg.to) * leg.curve.end;
 
 type Op =
   | { action: 'start'; leg: Leg }
@@ -126,6 +142,8 @@ const clean = (c: Channel) => !c.active && !c.truth && (c.op === undefined || c.
 /** What the motion system needs of the renderer. */
 export interface MotionHost {
   markDirty(node: RokuNode): void;
+  /** While the JavaScript clock steps runs, the time of its last frame if that is current at `now`; else null. */
+  frameTime(now: number): number | null;
 }
 
 export class MotionSystem {
@@ -161,6 +179,19 @@ export class MotionSystem {
     return this.turn;
   }
 
+  /**
+   * The time reads see: the turn clock, or while the JavaScript clock steps
+   * runs (props not yet on the render thread), its last frame, the time of
+   * every value it stepped, as long as that frame is current (under two
+   * frames old). So a scene reads at one time whichever clock runs a prop: an
+   * x on the render thread and a colour on the JavaScript clock started
+   * together read the same progress. A run is not read before it was sent.
+   */
+  readTime(): number {
+    const now = this.now();
+    return this.host.frameTime(now) ?? now;
+  }
+
   /** The channels of `node`, made on its first native run from what the flush last wrote. */
   channels(node: RokuNode): NodeMotion {
     let motion = node.motion;
@@ -175,21 +206,22 @@ export class MotionSystem {
     return motion;
   }
 
-  /** A run of `targets` on `node`, not started. */
-  create(node: RokuNode, targets: { key: MotionKey; to: number }[], duration: number, easing: string): RokuMotionController {
-    return new RokuMotionController(this, node, targets, duration, easing);
+  /** A run of `key` on `node` to `to`, with a call's settings; not started. */
+  create(node: RokuNode, key: MotionKey, to: number, motion: Motion): RokuMotionController {
+    return new RokuMotionController(this, node, key, to, motion);
   }
 
   // ---- legs ----------------------------------------------------------------
 
   /**
-   * Attaches a leg of `run` to `key` on `node` (R1, R6). `from` given: the run
-   * starts there (a replay). The run that had the channel lets go of it.
+   * Attaches a leg of `run` to `key` on `node` (R1, R6), on `timing` at speed
+   * `v`. `from` given: the run starts there (a replay). The run that had the
+   * channel lets go of it.
    */
-  attach(run: RokuMotionController, key: MotionKey, to: number, from?: number): Leg {
+  attach(run: RokuMotionController, key: MotionKey, to: number, timing: Timing, v: number, from?: number): Leg {
     const node = run.node;
     const c = this.channels(node)[key];
-    const leg: Leg = { run, key, from: 0, to, live: false, serial: 0, sentTo: NaN };
+    const leg: Leg = { run, key, from: 0, to, timing, v, curve: bake(timing), live: false, serial: 0, sentEnd: NaN };
     const prev = c.leg;
     if (from !== undefined) leg.from = from;
     else if (c.pendingFrom !== undefined) leg.from = c.pendingFrom;
@@ -251,11 +283,11 @@ export class MotionSystem {
     this.attached--;
     c.active = false;
     c.truth = false;
-    c.value = leg.sentTo;
+    c.value = leg.sentEnd;
     // A pause or resume of the leg still queued has nothing left to act on.
     c.op = undefined;
-    if (lost && !node.destroyed) this.queue(node, c, { action: 'snap', to: leg.sentTo });
-    node.setMotionModel(leg.key, leg.to);
+    if (lost && !node.destroyed) this.queue(node, c, { action: 'snap', to: leg.sentEnd });
+    node.setMotionModel(leg.key, endOf(leg));
     // The flush writes the mapped value if the mapping moved during the run (R10).
     node.markTransform(leg.key === 'alpha' ? 'alpha' : 'position');
   }
@@ -270,11 +302,14 @@ export class MotionSystem {
     this.attached--;
   }
 
-  /** The presentation of `leg` now, in prop space. */
+  /** The presentation of `leg` now, in prop space: its curve at the read time. */
   estimate(leg: Leg): number {
     const run = leg.run;
     if (!run.sent) return leg.from;
-    return leg.from + (leg.to - leg.from) * run.eased(run.fraction(this.now()));
+    const at = basesAt(leg.timing, run.elapsed(this.readTime()));
+    const value = leg.to + (leg.from - leg.to) * at.a + leg.v * at.b;
+    // The device holds opacity in 0..1 (a spring or a back curve overshoots).
+    return leg.key === 'alpha' ? (value < 0 ? 0 : value > 1 ? 1 : value) : value;
   }
 
   // ---- reads and writes ------------------------------------------------------
@@ -401,12 +436,19 @@ export class MotionSystem {
     if (op.action === 'start') {
       const leg = op.leg;
       const run = leg.run;
+      const curve = leg.curve;
       leg.serial = serial;
-      leg.sentTo = node.mapped(c.key, leg.to);
-      request.to = leg.sentTo;
+      leg.sentEnd = node.mapped(c.key, endOf(leg));
+      request.to = node.mapped(c.key, leg.to);
       if (!leg.live) request.from = node.mapped(c.key, leg.from);
-      request.duration = run.duration / 1000;
-      request.easing = run.easing;
+      // The keys of the curve: the device computes its values from from, to and v.
+      request.key = curve.key;
+      request.a = curve.a;
+      if (curve.b !== null) request.b = curve.b;
+      // Speeds map with the slope of the mapping (-1 for x under RTL).
+      request.v = leg.v === 0 ? 0 : leg.v * (node.mapped(c.key, 1) - node.mapped(c.key, 0));
+      request.ms = curve.ms;
+      request.loop = curve.loop;
       c.active = true;
       c.truth = false;
       c.value = NaN;
@@ -453,8 +495,8 @@ export class MotionSystem {
     this.outbox.length = 0;
   }
 
-  /** A run's deadline, for the flight registry. */
-  deadline(t0: number, duration: number): number {
-    return t0 + duration + LOST_REPORT_MARGIN_MS;
+  /** A run's deadline, for the flight registry: Infinity for a loop. */
+  deadline(t0: number, total: number): number {
+    return t0 + total + LOST_REPORT_MARGIN_MS;
   }
 }
