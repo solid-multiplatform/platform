@@ -134,6 +134,15 @@ interface SolidFileEntry {
 
 type SolidDone<T> = (error: Error | null, result?: T) => void;
 
+/** `fetch`'s cache modes, which the runtime's HTTP cache implements. */
+type SolidCacheMode =
+  | 'default'
+  | 'no-store'
+  | 'reload'
+  | 'no-cache'
+  | 'force-cache'
+  | 'only-if-cached';
+
 interface SolidNative {
   /** The directory of the running script: relative asset paths start here. */
   readonly appDir: string;
@@ -300,6 +309,7 @@ interface SolidNative {
       headers: string[],
       body: Uint8Array | undefined,
       follow: boolean,
+      cache: SolidCacheMode,
       done: (
         error: Error | null,
         status?: number,
@@ -311,6 +321,22 @@ interface SolidNative {
       ) => void,
     ): number;
     abort(id: number): void;
+    /** The app's HTTP cache, in memory and on disk (native/src/http_cache.rs). */
+    readonly cache: {
+      /** Until it is called nothing is cached. Defaults: 32 MB, 256 MB. */
+      configure(
+        id: string,
+        budgets?: { memoryBytes?: number; diskBytes?: number },
+      ): void;
+      clear(done: SolidDone<void>): void;
+      /** `disk` is null until the first write has read the directory. */
+      stats(): {
+        memory: { bytes: number; entries: number };
+        disk: { bytes: number; entries: number } | null;
+        /** Disk writes queued or under way. */
+        writing: number;
+      };
+    };
   };
   /**
    * The scene's semantics for assistive technology (native/src/a11y.rs);
