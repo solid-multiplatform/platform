@@ -291,6 +291,7 @@ function desktopHost(): Host {
         headers: string[],
         _body: unknown,
         _follow: boolean,
+        _cache: string,
         done: (error: Error | null, ...rest: unknown[]) => void,
       ) {
         const id = sent.length + 1;

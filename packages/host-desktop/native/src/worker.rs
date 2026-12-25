@@ -15,7 +15,9 @@ use std::time::Duration;
 
 /// Runs on the JavaScript thread with the result of a job.
 pub type Completion = Box<dyn FnOnce(napi_env) + Send>;
-type Job = Box<dyn FnOnce() -> Completion + Send>;
+/// A job, and what it hands the JavaScript thread: nothing for work nobody
+/// waits for, which then does not wake the event loop.
+type Job = Box<dyn FnOnce() -> Option<Completion> + Send>;
 
 /// Decodes are CPU-bound and a scene loads many images at once, but a pool
 /// as wide as the machine would starve the frame of cores: one core is left
@@ -80,7 +82,9 @@ impl Pool {
                     queue.idle -= 1;
                 }
             };
-            complete(job());
+            if let Some(completion) = job() {
+                complete(completion);
+            }
         }
     }
 }
@@ -132,17 +136,24 @@ pub fn submit(job: impl FnOnce() -> Completion + Send + 'static) {
     static WIDTH: OnceLock<usize> = OnceLock::new();
     let width =
         *WIDTH.get_or_init(|| compute_width(std::thread::available_parallelism().map_or(1, |n| n.get())));
-    COMPUTING.submit(Box::new(job), width);
+    COMPUTING.submit(Box::new(move || Some(job())), width);
 }
 
 /// Queues work that waits on the disk for a thread of the file pool.
 pub fn submit_waiting(job: impl FnOnce() -> Completion + Send + 'static) {
+    WAITING.submit(Box::new(move || Some(job())), MAX_WAITING_THREADS);
+}
+
+/// Queues disk work for a thread of the file pool that may have nothing for
+/// JavaScript (the HTTP cache's writes, a lookup that leaves the request to
+/// the network): then it wakes nothing when it ends.
+pub fn submit_waiting_optional(job: impl FnOnce() -> Option<Completion> + Send + 'static) {
     WAITING.submit(Box::new(job), MAX_WAITING_THREADS);
 }
 
 /// Queues a network request for a thread of its pool.
 pub fn submit_request(job: impl FnOnce() -> Completion + Send + 'static) {
-    REQUESTING.submit(Box::new(job), MAX_REQUESTING_THREADS);
+    REQUESTING.submit(Box::new(move || Some(job())), MAX_REQUESTING_THREADS);
 }
 
 /// Hands a completion to the event loop and wakes it. For any thread: the
