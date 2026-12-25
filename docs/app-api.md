@@ -174,11 +174,17 @@ export function SignIn() {
 - `editOnFocus`: start editing whenever the field takes focus, however it got it: for a search screen that wants the keyboard at once.
 - `width`: defaults to the width of the theme's other controls, a `Select`'s: the UI family's `metrics.menuWidth` (280 on Android and the desktop, 250 on iOS, 420 on a TV, larger with the OS text size), never wider than the window's safe width less a `gutter` on each side. The field does not grow with its value.
 - `height`: at least the label's line, the value's line and the padding; a smaller one is raised to that.
-- `multiline`, `autofocus`, `disabled`, `onSubmit` and `purpose` are also taken.
+- `autocapitalize` (`none`, `sentences`, `words`, `characters`) and `autocorrect`: an email, username, password, one-time-code or number field is neither capitalised nor corrected unless these say so; other fields take the platform's default.
+- `returnKey`: what the keyboard's Return key says (`done`, `next`, `go`, `search`, `send`; `search` for a `SearchField`). With `next`, submitting moves to the next field of the enclosing `FocusGroup` and starts editing it, keeping the phone keyboard up; give the fields a `ref` and list them in the group's `items`.
+- `blurOnSubmit`: Return ends the edit, on every host. Left unset, a browser field keeps editing, and a native single-line field closes its keyboard on Done.
+- `maxLength`: the most characters the field takes.
+- `multiline`, `autofocus`, `disabled`, `onSubmit`, `purpose` and `ref` are also taken.
 
 The field never draws outside its box. The label is one line that ends in `…` when it is too long. The value (and a password's bullets) is one line clipped to the field's content box; while it is wider than the box its end stays in view, as a platform field keeps the caret in view, and a placeholder shows its start. A host editor that draws over the scene (the web input, the phone's native field) is placed on that value line, wherever the field is drawn (scaled ancestors included), and is told which part of it clipping ancestors leave visible. While it edits the field hides only its own value text; the label stays.
 
 On a host without an editor the field still draws its label, placeholder and value; pressing Enter does nothing. The host editor is the `text` of `HostContext`, so a web build shows a real input and Roku opens its native keyboard dialog.
+
+The web input takes the field's font size and colour, with no background, border or padding of its own; on a touch screen its text is never below 16 CSS pixels, so iOS Safari does not zoom the page. On a browser TV it is placed on the scaled, centred stage. A remote can always leave it: Up and Down (in a single-line field) and Tab end the edit and move focus on; Back, Escape and the TV keyboard's Done and Cancel end the edit and do nothing else. Text keys, Left, Right, Home, End, Backspace, Delete, Enter and anything the IME is composing stay in the input; other keys (media keys, function keys) reach the scene while the edit goes on.
 
 ### Spacer, Row and Column
 

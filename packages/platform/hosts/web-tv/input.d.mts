@@ -8,6 +8,8 @@ export function bindTVViewport(
   height?: number,
 ): {
   attach(): void;
+  /** The stage's scale and its centring offset in the root, in CSS pixels. */
+  sceneToPage(): { scale: number; x: number; y: number };
   point(event: MouseEvent): Point;
   dispose(): void;
 };
