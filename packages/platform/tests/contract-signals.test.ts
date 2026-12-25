@@ -170,7 +170,16 @@ function androidDevice(sdk = 35) {
         NetworkCallback: { extend },
       },
       NetworkCapabilities: capability,
-      NetworkRequest: {},
+      NetworkRequest: {
+        Builder: class {
+          addCapability() {
+            return this;
+          }
+          build() {
+            return {};
+          }
+        },
+      },
     },
   });
   return capability;
@@ -306,6 +315,11 @@ v.describe('Android connectivity quality', () => {
       getNetworkCapabilities: () => state.capabilities,
       getRestrictBackgroundStatus: () => state.restrict,
       registerDefaultNetworkCallback(callback: never) {
+        counts.callbacks++;
+        callbacks.add(callback);
+      },
+      // Before API 24: every network with internet.
+      registerNetworkCallback(_request: unknown, callback: never) {
         counts.callbacks++;
         callbacks.add(callback);
       },
@@ -469,6 +483,11 @@ v.describe('Android connectivity quality', () => {
       restrict: 3,
     });
     v.expect(phone.port.quality!().saveData).toBe(false);
+    // Nor a receiver for it while subscribed.
+    const stop = phone.port.subscribe(() => {});
+    v.expect(phone.live()).toEqual({ callbacks: 1, receivers: 0 });
+    stop();
+    v.expect(phone.live()).toEqual({ callbacks: 0, receivers: 0 });
   });
 });
 
@@ -573,8 +592,23 @@ v.describe('Apple connectivity quality', () => {
       ]);
       stop();
       v.expect(device.counts).toEqual({ started: 1, cancelled: 1 });
-      // The last path seen, with no monitor running.
-      v.expect(port.quality!()?.type).toBe('none');
+      // No monitor runs: the last path seen may be out of date (the device
+      // can be back online while nothing watches), so it is not reported.
+      v.expect(port.quality!()).toBeUndefined();
+      // A new subscriber's monitor reports its first path again.
+      seen.length = 0;
+      const again = port.subscribe((online) =>
+        seen.push([online, port.quality!()]),
+      );
+      device.update(path);
+      again();
+      v.expect(device.counts).toEqual({ started: 2, cancelled: 2 });
+      v.expect(seen).toEqual([
+        [
+          true,
+          { metered: false, saveData: false, constrained: false, type: 'wifi' },
+        ],
+      ]);
     },
   );
 });

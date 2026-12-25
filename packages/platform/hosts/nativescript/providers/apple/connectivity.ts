@@ -64,8 +64,9 @@ const sameQuality = (
 /**
  * `NWPathMonitor` while anything is subscribed: started by the first listener
  * and cancelled when the last one leaves. Without a listener `online()` is a
- * single reachability read, and `quality()` the last path the monitor saw,
- * or undefined: a read starts no monitor.
+ * single reachability read and `quality()` undefined: a read starts no
+ * monitor, and a path no monitor watches any more is not reported, since
+ * the network may have changed since.
  */
 export function connectivity(): ConnectivityPort {
   const listeners = new Set<(online: boolean) => void>();
@@ -97,7 +98,7 @@ export function connectivity(): ConnectivityPort {
         if (listeners.size || !monitor) return;
         nw_path_monitor_cancel(monitor);
         monitor = undefined;
-        last = undefined;
+        last = quality = undefined;
       };
     },
   };
