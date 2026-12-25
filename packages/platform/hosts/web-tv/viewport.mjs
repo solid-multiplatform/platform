@@ -26,7 +26,14 @@ export function bindTVViewport(root, width = 1920, height = 1080) {
   };
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let density;
+  // The drawn stage's client box, read at the first pointer event after a
+  // fit: a TV page does not scroll, so it moves only when the stage is
+  // fitted again.
+  let box;
+  // One point for every event: the scene reads it during the call.
+  const point = { x: 0, y: 0 };
   const fit = () => {
+    box = undefined;
     const w = root.clientWidth,
       h = root.clientHeight;
     if (!w || !h) return;
@@ -78,11 +85,10 @@ export function bindTVViewport(root, width = 1920, height = 1080) {
       fit();
     },
     point(event) {
-      const rect = (canvas || root).getBoundingClientRect();
-      return {
-        x: ((event.clientX - rect.left) * width) / rect.width,
-        y: ((event.clientY - rect.top) * height) / rect.height,
-      };
+      if (!box) box = (canvas || root).getBoundingClientRect();
+      point.x = ((event.clientX - box.left) * width) / box.width;
+      point.y = ((event.clientY - box.top) * height) / box.height;
+      return point;
     },
     dispose() {
       observer?.disconnect();
