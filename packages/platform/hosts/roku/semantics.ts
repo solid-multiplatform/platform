@@ -2,7 +2,8 @@
  * Audio Guide, Roku's screen reader, for the scene's accessibility semantics
  * (`src/sdk/semantics.ts`). When the focus moves to a control, the sink
  * speaks it through the firmware's `AudioGuide`: its name, its kind, its
- * state and its value ("Subtitles, switch, on").
+ * state and its value ("Subtitles, switch, on"), after the dialog it is in
+ * when the focus enters one. Live regions speak as they appear and change.
  *
  * With Audio Guide off it costs nothing: `rokuSemantics()` asks the
  * firmware's `TextToSpeech` once, as the app starts, and returns no sink, so
@@ -75,42 +76,52 @@ function valueOf(item: Semantics): string | undefined {
   return String(now);
 }
 
+/** What is there of `parts`, comma-separated so that the voice pauses between them. */
+const join = (...parts: (string | undefined)[]): string =>
+  parts.filter((part) => part).join(', ');
+
 /** A control's states and value, as spoken after its name and kind. */
 function stateOf(item: Semantics): string {
-  const parts: string[] = [];
-  if (item.selected === true) parts.push('selected');
-  if (item.checked !== undefined)
-    parts.push(
-      item.role === 'switch'
-        ? item.checked
-          ? 'on'
-          : 'off'
-        : item.checked
-          ? 'checked'
-          : 'not checked',
-    );
+  let checked: string | undefined;
+  if (item.checked !== undefined) {
+    if (item.role === 'switch') checked = item.checked ? 'on' : 'off';
+    else checked = item.checked ? 'checked' : 'not checked';
+  }
+  let expanded: string | undefined;
   if (item.expanded !== undefined)
-    parts.push(item.expanded ? 'expanded' : 'collapsed');
-  if (item.disabled === true) parts.push('disabled');
-  const value = valueOf(item);
-  if (value) parts.push(value);
-  return parts.join(', ');
+    expanded = item.expanded ? 'expanded' : 'collapsed';
+  return join(
+    item.selected === true ? 'selected' : undefined,
+    checked,
+    expanded,
+    item.disabled === true ? 'disabled' : undefined,
+    valueOf(item),
+  );
 }
 
 /**
- * What Audio Guide says for a control the focus moved to: its name, the word
- * for its role, its states, its value and its description, comma-separated
- * so that the voice pauses between them. English only.
+ * What Audio Guide says for an item: its name, the word for its role, its
+ * states, its value and its description. English only.
  */
 export function rokuUtterance(item: Semantics): string {
-  const parts = [item.label, ROLE_WORDS[item.role], stateOf(item)];
-  if (item.description) parts.push(item.description);
-  return parts.filter((part) => part).join(', ');
+  return join(
+    item.label,
+    ROLE_WORDS[item.role],
+    stateOf(item),
+    item.description,
+  );
 }
 
 /** A sink that speaks to Audio Guide; `dispose` stops listening to the firmware. */
 export interface RokuSemantics extends SemanticsSink {
   dispose(): void;
+}
+
+/** One registered item, and the handle core has of it. */
+interface Item extends SemanticsHandle {
+  node: Semantics;
+  /** The dialog it is, or is in. */
+  dialog: Item | undefined;
 }
 
 /**
@@ -122,20 +133,20 @@ export function rokuSemantics(): RokuSemantics | undefined {
   const runtime = (globalThis as unknown as { roku?: SpeechRuntime }).roku;
   // A firmware without TextToSpeech has no Audio Guide for an app.
   if (typeof runtime?.TextToSpeechHostFunc !== 'function') return undefined;
+  let on = true;
   let tts: TextToSpeech;
   let guide: AudioGuide;
   try {
     tts = runtime.TextToSpeechHostFunc();
     if (!tts.isEnabled()) return undefined;
     guide = runtime.AudioGuideHostFunc();
+    tts.setEventHandler((event) => {
+      if (event?.subtype === ENABLED) on = tts.isEnabled();
+    });
   } catch (error) {
     reportError('ROKU_A11Y Audio Guide unavailable', error);
     return undefined;
   }
-  let on = true;
-  tts.setEventHandler((event) => {
-    if (event?.subtype === ENABLED) on = tts.isEnabled();
-  });
   // Called from core's semantics flush: a firmware failure is reported here
   // rather than thrown into it, where it would stop the flush half-way.
   const say = (text: string, flush: boolean) => {
@@ -146,40 +157,77 @@ export function rokuSemantics(): RokuSemantics | undefined {
       reportError('ROKU_A11Y AudioGuide.say failed', error);
     }
   };
-  /** The item the scene's focus is on. */
-  let focused: SemanticsHandle | undefined;
+
+  // Live regions speak in the next task. The focus speaks with a flush, and
+  // it moves a few microtasks after the change that moved it (a closing
+  // dialog gives it back, an opening one takes it): said at once, the toast
+  // that dialog shows would be cut off. One shot, armed by a region that
+  // appears or changes and by nothing else.
+  const news = new Set<Item>();
+  const sayNews = () => {
+    for (const { node } of news) say(node.label, node.live === 'assertive');
+    news.clear();
+  };
+  const announce = (item: Item) => {
+    if (item.node.live === undefined || item.node.label === '') return;
+    if (news.add(item).size === 1) setTimeout(sayNews, 0);
+  };
+
+  /** The item the scene's focus is on, and the dialog it is in. */
+  let focused: Item | undefined;
+  let inside: Item | undefined;
   return {
-    register(node) {
-      let current = node;
-      const handle: SemanticsHandle = {
+    // Core gives back the handles it got from here.
+    register(node, parent?: SemanticsHandle) {
+      const item: Item = {
+        node,
+        dialog: (parent as Item | undefined)?.dialog,
         update(next) {
-          const renamed = next.label !== current.label && next.label !== '';
-          const live = next.live !== undefined && renamed;
-          const isFocused = focused === handle;
-          const said: string[] = [];
-          // A live region's new name, and what changed on the focused
-          // control (a checkbox checked, a slider moved, Play now Pause).
-          if (live || (isFocused && renamed)) said.push(next.label);
-          if (isFocused) {
-            const state = stateOf(next);
-            if (state !== '' && state !== stateOf(current)) said.push(state);
-          }
-          current = next;
-          say(said.join(', '), isFocused || next.live === 'assertive');
+          const { node: last } = item;
+          item.node = next;
+          const renamed = next.label !== last.label;
+          if (renamed) announce(item);
+          if (focused !== item) return;
+          // What changed on the focused control: a checkbox checked, a
+          // slider moved, Play now Pause.
+          const state = stateOf(next);
+          say(
+            join(
+              renamed && next.live === undefined ? next.label : undefined,
+              state !== stateOf(last) ? state : undefined,
+            ),
+            true,
+          );
         },
         focus() {
-          focused = handle;
-          say(rokuUtterance(current), true);
+          // A dialog the focus enters is said before the control in it: the
+          // question before its answer.
+          const { dialog } = item;
+          const entered =
+            dialog !== undefined && dialog !== item && dialog !== inside;
+          focused = item;
+          inside = dialog;
+          say(
+            join(
+              entered ? rokuUtterance(dialog.node) : undefined,
+              rokuUtterance(item.node),
+            ),
+            true,
+          );
         },
         dispose() {
-          if (focused === handle) focused = undefined;
+          if (focused === item) focused = undefined;
         },
       };
-      return handle;
+      if (node.role === 'dialog' || node.role === 'alertdialog')
+        item.dialog = item;
+      // A live region that appears has something to say: a toast.
+      announce(item);
+      return item;
     },
     dispose() {
       on = false;
-      focused = undefined;
+      focused = inside = undefined;
       tts.setEventHandler(null);
     },
   };

@@ -21,6 +21,7 @@ import {
   type Disposer,
   type HostContext,
 } from '@solid-multiplatform/platform/host';
+import type { SemanticsSink } from '@solid-multiplatform/platform/semantics';
 import {
   installServices,
   loadService,
@@ -79,7 +80,11 @@ export interface RokuHostOptions {
 function showBootError(
   root: ReturnType<typeof createElement>,
   error: unknown,
+  semantics: SemanticsSink | undefined,
 ): void {
+  const text = 'This app could not start';
+  // The firmware's reading of the screen is muted while there is a sink.
+  semantics?.register({ role: 'status', label: text, live: 'assertive' });
   const message =
     error instanceof Error ? error.stack || error.message : String(error);
   reportError('ROKU_BOOT_ERROR', error);
@@ -91,7 +96,7 @@ function showBootError(
   const title = createElement('label');
   setProp(title, 'translation', [120, 120]);
   setProp(title, 'color', '0xFFFFFFFF');
-  setProp(title, 'text', 'This app could not start');
+  setProp(title, 'text', text);
   insertNode(root, title);
   const detail = createElement('label');
   setProp(detail, 'translation', [120, 220]);
@@ -195,7 +200,7 @@ export function createAnchor(
         // The error screen is the first screen, in either launch mode.
         launched = true;
         failed = true;
-        showBootError(root, error);
+        showBootError(root, error, semantics);
         launch.complete();
       };
       onMount(() => {

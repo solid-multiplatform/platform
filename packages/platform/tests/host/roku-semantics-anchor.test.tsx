@@ -3,9 +3,10 @@
 // device fake, with the remote's keys going through the host's key source.
 // With Audio Guide on, the focused control is spoken as the focus moves;
 // off, the host supplies no sink, the scene keeps no semantics and nothing
-// is registered with the firmware.
+// is registered with the firmware. The framework's Alert and Toast, and the
+// error screen, are spoken too.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { createSignal } from 'solid-js';
+import { createSignal, type JSX } from 'solid-js';
 import type { HostContext, HostDefinition } from '../../src/host.js';
 import type { RokuSurface } from '../../hosts/roku/anchor.js';
 // `@roku-sdk/components` is this stub (vitest.config.ts).
@@ -34,7 +35,7 @@ vi.mock('@roku-sdk/rsg-ts/runtime', async () => {
 const { createRoot } = await import('solid-js');
 const { createAnchor } = await import('../../hosts/roku/anchor.js');
 const { startApp } = await import('../../src/host.js');
-const { Column } = await import('../../src/primitives/index.js');
+const { Alert, Column, Toast } = await import('../../src/primitives/index.js');
 // A namespace: `semanticsHook` is a live binding.
 const accessibility = await import('../../src/core/accessibility.js');
 
@@ -123,31 +124,35 @@ function rokuTestHost(
   };
 }
 
-/** Starts an app of three controls; returns the remote. */
-async function start() {
-  let context!: HostContext<RokuSurface>;
+function ThreeControls() {
   const [checked, setChecked] = createSignal(false);
+  return (
+    <Column autofocus>
+      <view width={400} height={100} onEnter={() => {}}>
+        <text>One</text>
+      </view>
+      <view width={400} height={100} onEnter={() => {}}>
+        <text>Two</text>
+      </view>
+      <view
+        width={400}
+        height={100}
+        role="checkbox"
+        ariaChecked={checked()}
+        onEnter={() => setChecked((now) => !now)}
+      >
+        <text>Autoplay</text>
+      </view>
+    </Column>
+  );
+}
+
+/** Starts an app; returns the remote. */
+async function start(App: () => JSX.Element = ThreeControls) {
+  let context!: HostContext<RokuSurface>;
   startApp(
     rokuTestHost((given) => (context = given)),
-    () => (
-      <Column autofocus>
-        <view width={400} height={100} onEnter={() => {}}>
-          <text>One</text>
-        </view>
-        <view width={400} height={100} onEnter={() => {}}>
-          <text>Two</text>
-        </view>
-        <view
-          width={400}
-          height={100}
-          role="checkbox"
-          ariaChecked={checked()}
-          onEnter={() => setChecked((now) => !now)}
-        >
-          <text>Autoplay</text>
-        </view>
-      </Column>
-    ),
+    () => <App />,
     { renderer: { appWidth: 1920, appHeight: 1080 } },
   );
   await turns();
@@ -232,4 +237,59 @@ test('an AudioGuide that refuses to speak is reported, and the scene keeps its s
     ['Autoplay, checkbox, not checked', true, false],
     ['checked', true, false],
   ]);
+});
+
+test('an Alert says its question before its action, and the Toast it leaves is not cut off', async () => {
+  enabled = true;
+  const app = await start(() => {
+    const [asking, setAsking] = createSignal(false);
+    const [deleted, setDeleted] = createSignal(false);
+    return (
+      <>
+        <Column autofocus>
+          <view
+            width={400}
+            height={100}
+            onEnter={() => {
+              setAsking(true);
+              return true;
+            }}
+          >
+            <text>Delete</text>
+          </view>
+        </Column>
+        <Alert
+          visible={asking()}
+          title="Delete profile?"
+          confirmLabel="Yes"
+          onConfirm={() => setDeleted(true)}
+          onRequestClose={() => setAsking(false)}
+        />
+        <Toast visible={deleted()} message="Profile deleted" duration={0} />
+      </>
+    );
+  });
+  await app.press('OK');
+  await app.press('left');
+  await app.press('right');
+  // The toast appears and the focus goes back, in one press.
+  await app.press('OK');
+  expect(said).toEqual([
+    ['Delete, button', true, false],
+    ['Delete profile?, alert, Yes, button', true, false],
+    ['Cancel, button', true, false],
+    ['Yes, button', true, false],
+    ['Delete, button', true, false],
+    ['Profile deleted', false, false],
+  ]);
+  expect(reported).toEqual([]);
+});
+
+test('an app that cannot start says so: the firmware is not reading the error screen', async () => {
+  enabled = true;
+  await start(() => {
+    throw new Error('boom');
+  });
+  expect(said).toEqual([['This app could not start', true, false]]);
+  expect(reported.join()).toMatch(/ROKU_BOOT_ERROR .*boom/);
 });

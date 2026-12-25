@@ -1,8 +1,9 @@
 // Audio Guide on Roku (hosts/roku/semantics.ts): what is said for a control,
-// when the focus moving to it, a live region and a change of the focused
-// control speak, and that with Audio Guide off the host supplies no sink and
-// registers nothing with the firmware. The firmware's TextToSpeech and
-// AudioGuide are faked through the `roku` global the host reads them from.
+// when the focus moving to it (and into a dialog), a live region and a change
+// of the focused control speak, and that with Audio Guide off the host
+// supplies no sink and registers nothing with the firmware. The firmware's
+// TextToSpeech and AudioGuide are faked through the `roku` global the host
+// reads them from.
 import * as v from 'vitest';
 import { vi } from 'vitest';
 import { rokuSemantics, rokuUtterance } from '../../hosts/roku/semantics.js';
@@ -19,9 +20,14 @@ let handler: ((event: { subtype: number }) => void) | null | undefined;
 let handlerCalls: number;
 let guides: number;
 let reported: string[];
-let timers: ReturnType<typeof vi.fn>[];
+/** One-shots a test expects: one for each batch of live region changes. */
+let shots: number;
 
 v.beforeEach(() => {
+  vi.useFakeTimers();
+  vi.spyOn(globalThis, 'setTimeout');
+  vi.spyOn(globalThis, 'setInterval');
+  shots = 0;
   said = [];
   enabled = true;
   handler = undefined;
@@ -49,18 +55,24 @@ v.beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation((text: unknown) => {
     reported.push(String(text));
   });
-  timers = [
-    vi.spyOn(globalThis, 'setTimeout'),
-    vi.spyOn(globalThis, 'setInterval'),
-  ] as unknown as ReturnType<typeof vi.fn>[];
 });
 
 v.afterEach(() => {
-  // Nothing here waits or polls.
-  for (const timer of timers) v.expect(timer).not.toHaveBeenCalled();
+  // Only a live region arms a timer, once, and nothing repeats or is left.
+  v.expect(setTimeout).toHaveBeenCalledTimes(shots);
+  v.expect(setInterval).not.toHaveBeenCalled();
+  v.expect(vi.getTimerCount()).toBe(0);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
+
+/** The next task, in which live regions speak; `shots` counts its timer. */
+const nextTask = () => {
+  shots++;
+  v.expect(vi.getTimerCount()).toBe(1);
+  vi.runOnlyPendingTimers();
+};
 
 const item = (semantics: Partial<Semantics>): Semantics => ({
   role: 'button',
@@ -195,6 +207,21 @@ v.describe('the host decides at launch', () => {
     v.expect(reported[0]).toMatch(/^ROKU_A11Y .*no speech engine/);
   });
 
+  v.test('an Enabled event that cannot be listened for gets no sink', () => {
+    vi.stubGlobal('roku', {
+      TextToSpeechHostFunc: () => ({
+        isEnabled: () => true,
+        setEventHandler() {
+          throw new Error('no events');
+        },
+      }),
+      AudioGuideHostFunc: () => ({ say: () => 0 }),
+    });
+    v.expect(rokuSemantics()).toBeUndefined();
+    v.expect(reported).toHaveLength(1);
+    v.expect(reported[0]).toMatch(/^ROKU_A11Y .*no events/);
+  });
+
   v.test(
     'with Audio Guide on it supplies a sink and listens for it being turned off',
     () => {
@@ -255,6 +282,7 @@ v.describe('what is spoken', () => {
       assertive.update(
         item({ role: 'status', label: 'Connection lost', live: 'assertive' }),
       );
+      nextTask();
       v.expect(said).toEqual([
         ['3 results', false, false],
         ['Connection lost', true, false],
@@ -265,6 +293,88 @@ v.describe('what is spoken', () => {
       );
       polite.update(item({ role: 'status', label: '', live: 'polite' }));
       v.expect(said).toHaveLength(2);
+    },
+  );
+
+  v.test('a live region that appears with its text (a toast) speaks it', () => {
+    const sink = rokuSemantics()!;
+    sink.register(item({ role: 'status', label: 'Saved', live: 'polite' }));
+    // One that changes again before it is said, says only the last.
+    const count = sink.register(
+      item({ role: 'status', label: '1 result', live: 'polite' }),
+    );
+    count.update(item({ role: 'status', label: '2 results', live: 'polite' }));
+    // Not live: a status that only shows.
+    sink.register(item({ role: 'status', label: '60 fps' }));
+    nextTask();
+    v.expect(said).toEqual([
+      ['Saved', false, false],
+      ['2 results', false, false],
+    ]);
+  });
+
+  v.test(
+    'a live region is said after the focus that moved with it, not cut off by it',
+    () => {
+      const sink = rokuSemantics()!;
+      const remove = sink.register(item({ label: 'Delete' }));
+      sink.register(item({ role: 'status', label: 'Deleted', live: 'polite' }));
+      remove.focus!();
+      nextTask();
+      v.expect(said).toEqual([
+        ['Delete, button', true, false],
+        ['Deleted', false, false],
+      ]);
+    },
+  );
+
+  v.test('a focused live region says its new name once', () => {
+    const sink = rokuSemantics()!;
+    const timer = sink.register(
+      item({ label: 'Next episode in 5', live: 'polite' }),
+    );
+    nextTask();
+    timer.focus!();
+    said.length = 0;
+    timer.update(item({ label: 'Next episode in 4', live: 'polite' }));
+    nextTask();
+    v.expect(said).toEqual([['Next episode in 4', false, false]]);
+  });
+
+  v.test(
+    'a dialog the focus enters is said before the control, and once',
+    () => {
+      const sink = rokuSemantics()!;
+      const remove = sink.register(item({ label: 'Delete' }));
+      const dialog = sink.register(
+        item({
+          role: 'alertdialog',
+          label: 'Delete profile?',
+          description: 'This cannot be undone.',
+        }),
+      );
+      const actions = sink.register(item({ role: 'list' }), dialog);
+      const cancel = sink.register(item({ label: 'Cancel' }), actions);
+      const yes = sink.register(item({ label: 'Yes' }), actions);
+      const inner = sink.register(
+        item({ role: 'dialog', label: 'Options' }),
+        dialog,
+      );
+      const first = sink.register(item({ label: 'First' }), inner);
+      for (const step of [remove, yes, cancel, first, cancel, remove, yes])
+        step.focus!();
+      // Focused itself, a dialog is said once, not twice.
+      dialog.focus!();
+      v.expect(said.map(([text]) => text)).toEqual([
+        'Delete, button',
+        'Delete profile?, alert, This cannot be undone., Yes, button',
+        'Cancel, button',
+        'Options, dialog, First, button',
+        'Delete profile?, alert, This cannot be undone., Cancel, button',
+        'Delete, button',
+        'Delete profile?, alert, This cannot be undone., Yes, button',
+        'Delete profile?, alert, This cannot be undone.',
+      ]);
     },
   );
 
@@ -342,6 +452,7 @@ v.describe('what is spoken', () => {
       status.update(
         item({ role: 'status', label: 'Saved', live: 'assertive' }),
       );
+      nextTask();
       v.expect(said).toEqual([]);
       enabled = true;
       handler!({ subtype: ENABLED });
@@ -394,8 +505,10 @@ v.describe('what is spoken', () => {
   v.test('nothing is said after the sink is disposed', () => {
     const sink = rokuSemantics()!;
     const play = sink.register(item({ label: 'Play' }));
+    sink.register(item({ role: 'status', label: 'Saved', live: 'polite' }));
     sink.dispose();
     play.focus!();
+    nextTask();
     v.expect(said).toEqual([]);
     v.expect(handler).toBeNull();
   });
