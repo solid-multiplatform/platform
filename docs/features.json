@@ -547,6 +547,10 @@
             "desktop-windows,desktop-macos": {
               "status": "unavailable",
               "note": "No accessibility adapter is implemented for these systems: the runtime builds and runs its headless tests, but `__solid.a11y` is absent."
+            },
+            "roku": {
+              "status": "preview",
+              "note": "Audio Guide speaks the focused control (name, role, states, value) and live regions through the firmware's AudioGuide (`hosts/roku/semantics.ts`); `tests/host-roku/semantics.test.ts` and `tests/host/roku-semantics-anchor.test.tsx` (test.yml: unit) run it on a faked firmware. The host asks TextToSpeech once as the app starts: Audio Guide turned on later takes effect at the next launch. No list position ('3 of 20'), and the words are English. Not heard on a TV."
             }
           }
         },

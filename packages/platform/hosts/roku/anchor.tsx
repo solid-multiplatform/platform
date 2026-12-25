@@ -33,6 +33,7 @@ import { createKeySource, type RokuKeyRepeat } from './keys';
 import { createNativeTextEntry } from './native-text-entry';
 import { reportError } from './report';
 import { createRokuMotionHost } from './native-motion';
+import { rokuSemantics, type RokuSemantics } from './semantics';
 import {
   createRokuLaunch,
   createRokuMediaQuery,
@@ -166,6 +167,7 @@ export function createAnchor(
       };
       let stop: Disposer | undefined;
       let removeServices: (() => void) | undefined;
+      let semantics: RokuSemantics | undefined;
       // Whether the app's first screen is up (the error screen counts), so a
       // later failure is reported, not drawn over the app.
       let launched = false;
@@ -235,6 +237,10 @@ export function createAnchor(
           loadService('lifecycle').catch((error: unknown) =>
             reportError('ROKU_LIFECYCLE unavailable', error),
           );
+        // Audio Guide speaks the focused control when the user has it on as
+        // the app starts; off, there is no sink and the scene keeps no
+        // semantics.
+        semantics = rokuSemantics();
         let scene: SceneGraphRenderer | undefined;
         try {
           // The SDK renders this component in its own `ErrorBoundary`, which
@@ -249,6 +255,7 @@ export function createAnchor(
                 surface: root,
                 native: root,
                 keys,
+                semantics,
                 history,
                 back,
                 exit,
@@ -298,6 +305,7 @@ export function createAnchor(
         } finally {
           keys.dispose();
           text.dispose();
+          semantics?.dispose();
           removeServices?.();
           setTaskRoot(undefined);
         }
