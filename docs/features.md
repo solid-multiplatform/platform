@@ -12,31 +12,31 @@ A cell says `tested` only when an automated test in this repository runs that fe
 
 ## Counts
 
-1326 cells: 102 features on 13 targets.
+1339 cells: 103 features on 13 targets.
 
 | Status      | Cells |
 | ----------- | ----- |
 | tested      | 228   |
-| device      | 28    |
+| device      | 29    |
 | preview     | 570   |
 | in progress | 12    |
-| no          | 488   |
+| no          | 500   |
 
 | Target            | tested | device | preview | in progress | no  |
 | ----------------- | ------ | ------ | ------- | ----------- | --- |
-| `web`             | 42     | 0      | 36      | 0           | 24  |
-| `tizen`           | 5      | 0      | 62      | 0           | 35  |
-| `webos`           | 6      | 0      | 62      | 0           | 34  |
-| `vizio`           | 5      | 0      | 61      | 0           | 36  |
-| `ps4`             | 6      | 0      | 61      | 0           | 35  |
-| `roku`            | 7      | 17     | 21      | 0           | 57  |
-| `android`         | 44     | 6      | 32      | 0           | 20  |
-| `android-tv`      | 27     | 5      | 34      | 0           | 36  |
-| `ios`             | 31     | 0      | 41      | 0           | 30  |
-| `apple-tv`        | 19     | 0      | 33      | 0           | 50  |
-| `desktop-linux`   | 36     | 0      | 22      | 4           | 40  |
-| `desktop-windows` | 0      | 0      | 53      | 4           | 45  |
-| `desktop-macos`   | 0      | 0      | 52      | 4           | 46  |
+| `web`             | 42     | 0      | 36      | 0           | 25  |
+| `tizen`           | 5      | 0      | 62      | 0           | 36  |
+| `webos`           | 6      | 0      | 62      | 0           | 35  |
+| `vizio`           | 5      | 0      | 61      | 0           | 37  |
+| `ps4`             | 6      | 0      | 61      | 0           | 36  |
+| `roku`            | 7      | 18     | 21      | 0           | 57  |
+| `android`         | 44     | 6      | 32      | 0           | 21  |
+| `android-tv`      | 27     | 5      | 34      | 0           | 37  |
+| `ios`             | 31     | 0      | 41      | 0           | 31  |
+| `apple-tv`        | 19     | 0      | 33      | 0           | 51  |
+| `desktop-linux`   | 36     | 0      | 22      | 4           | 41  |
+| `desktop-windows` | 0      | 0      | 53      | 4           | 46  |
+| `desktop-macos`   | 0      | 0      | 52      | 4           | 47  |
 
 ## Rendering backends
 
@@ -194,6 +194,7 @@ One row per port declared on `ServiceProviders` (`src/sdk/*.ts`, and `videoPlaye
 | `locale` (`src/sdk/i18n.ts`)                       | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `colorScheme` (`src/sdk/theme.tsx`)                | tested  | preview | preview | preview | preview | no      | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
 | `keyEvents` (`src/sdk/shortcuts.ts`)               | tested  | preview | preview | preview | preview | device  | tested  | tested     | tested  | tested   | tested        | preview         | preview       |
+| `launch` (`src/sdk/launch.ts`)                     | no      | no      | no      | no      | no      | device  | no      | no         | no      | no       | no            | no              | no            |
 | `audio` (`src/sdk/audio.ts`)                       | preview | preview | preview | preview | preview | no      | tested  | tested     | no      | no       | no            | no              | no            |
 | `mediaSession` (`src/sdk/media.ts`)                | preview | preview | preview | preview | preview | preview | tested  | tested     | tested  | tested   | no            | no              | no            |
 | `fullscreen` (`src/sdk/media.ts`)                  | preview | preview | preview | preview | preview | no      | tested  | no         | no      | no       | no            | no              | no            |
@@ -274,6 +275,8 @@ Notes:
 - `colorScheme` (`src/sdk/theme.tsx`), apple-tv: The service answers. A simulator appearance change was not reported, so live updates stay unverified on tvOS.
 - `colorScheme` (`src/sdk/theme.tsx`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
 - `keyEvents` (`src/sdk/shortcuts.ts`), desktop-windows, desktop-macos: The desktop host installs this provider on every system (`packages/host-desktop/src/services/manifest.ts`); only Linux runs the host suite.
+- `launch` (`src/sdk/launch.ts`), roku: The certification beacons: `AppLaunchComplete` once the scene has written the app's first render, or with `rokuHost({ launch: 'manual' })` on the app's `launchReady()` (or on the video's first `playing` state with `after: 'playback'`), and `AppDialogInitiate`/`AppDialogComplete` for `launchDialog()`. The firmware times the beacon to the scene's next render pass, so a screen that does not change as playback starts leaves it pending. Also tested on fakes: `tests/host-roku/launch.test.ts`, `tests/host/roku-launch-anchor.test.tsx` and `tests/host/roku-launch-scene.test.tsx` (the real SceneGraph backend: a looping spinner does not hold the default beacon).
+- `launch` (`src/sdk/launch.ts`), android, android-tv: Not provided yet: `Activity.reportFullyDrawn()` would back `ready()`.
 - `audio` (`src/sdk/audio.ts`), web: No automated test: it plays sound.
 - `mediaSession` (`src/sdk/media.ts`), web: No automated test: it changes the system media controls.
 - `mediaSession` (`src/sdk/media.ts`), roku: `rokuServices` installs it (`packages/platform/hosts/roku/services.ts`); no device run has checked it.
@@ -649,6 +652,7 @@ Notes:
 - `memory` (`src/sdk/device.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; lowMemory and levels; HOST RESULT passed=48 failed=0)
 - `locale` (`src/sdk/i18n.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; a BCP 47 tag from the device; HOST RESULT passed=48 failed=0)
 - `keyEvents` (`src/sdk/shortcuts.ts`), roku: docs/evidence/2026-11-18-roku-host.md (TCL 50S435; the keyEvents service raises ArrowRight on keyup; HOST RESULT passed=48 failed=0)
+- `launch` (`src/sdk/launch.ts`), roku: docs/evidence/2026-12-24-roku-launch-beacons.md (TCL 50S435, Roku OS 16.1.4; manual mode timed after the app's content, Duration 3709 ms; AppDialogInitiate and AppDialogComplete before AppLaunchComplete, which carried DialogTime 933 ms; a deep link signalled on the first playing state, not on buffering; the default mode, Duration 2544 ms)
 - `mediaCapabilities` (`src/sdk/drm.ts`), roku: docs/evidence/2026-12-24-roku-host-capabilities.md (TCL 50S435, Roku OS 16.1.4; PlayReady, Widevine, HEVC, VP9, AC-3, E-AC-3 and HDR as roDeviceInfo reports them, no FairPlay, answered in 25 ms)
 - Background audio through the player (`setBackgroundAudio`), android: docs/evidence/2026-12-03-android-video-background-phone.md (API 36 phone emulator; position advances after Home, Media3 provides the foreground service and now-playing metadata, and Home pauses playback when background audio is off)
 - Playback adapter (`packages/video`), roku: docs/evidence/2026-12-24-roku-video.md (TCL 50S435, Roku OS 16.1.4; VIDEO RESULT passed=19 failed=0 -- createRokuPlayer on the host's bridge: a paused open is muted and hidden until ready and never reports playing, play and pause through the media session, the end and a restart from 0, a 404 as not-found with status and errorInfo, five loads in a second ending on the last, caption and audio track selection on HLS, dispose with no timer left and nothing drawn while paused)
