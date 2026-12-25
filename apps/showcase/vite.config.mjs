@@ -1,5 +1,5 @@
 // The web build of the showcase. It mirrors what `solid-platform build web`
-// generates for an app (cli/templates/web/vite.config.mjs): the CLI itself
+// generates for an app (cli/vite-config.mjs): the CLI itself
 // builds only projects that `solid-platform init` laid out (targets/<name>),
 // so a workspace app carries the same settings in its own config.
 //

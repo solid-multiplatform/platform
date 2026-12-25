@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { available, validateName } from './files.mjs';
+import { engines } from './vite-config.mjs';
 
 export const configFiles = [
   'solid-platform.config.mjs',
@@ -31,7 +32,8 @@ const known = new Set([
   'webos',
 ]);
 const appKeys = ['fonts', 'designSize', 'theme'];
-const tizenKeys = ['packageId', 'access', 'privileges'];
+const tizenKeys = ['packageId', 'access', 'privileges', 'minVersion'];
+const webosKeys = ['vendor', 'minVersion'];
 // A Tizen access origin: scheme://host[:port], where `*.` before the host
 // adds its subdomains. The host is a DNS name, an IPv4 address or a single
 // label such as localhost.
@@ -292,6 +294,16 @@ export function validateConfig(raw, source = 'config', allowed = available) {
         'expected "*" or an origin such as https://api.example.com, https://*.example.com or http://192.0.2.1:8080',
       );
   });
+  /** @type {(key: 'tizen' | 'webos', value: unknown) => void} */
+  const minVersion = (key, value) => {
+    const versions = engines[key].map(([version]) => version);
+    if (value !== undefined && !versions.includes(/** @type {string} */ (value)))
+      fail(
+        key + '.minVersion',
+        `expected one of ${versions.map((v) => JSON.stringify(v)).join(', ')}`,
+      );
+  };
+  minVersion('tizen', tizen.minVersion);
   const privileges = strings('tizen.privileges', tizen.privileges);
   privileges.forEach((value, i) => {
     if (!/^https?:\/\/[a-z0-9.-]+\/privilege\/[\w.-]+$/i.test(value))
@@ -301,10 +313,16 @@ export function validateConfig(raw, source = 'config', allowed = available) {
       );
   });
   const webos = config.webos ?? {};
-  if (!isObject(webos)) fail('webos', 'expected { vendor }');
+  if (!isObject(webos))
+    fail('webos', 'expected { ' + webosKeys.join(', ') + ' }');
   for (const key of Object.keys(webos))
-    if (key !== 'vendor') fail('webos.' + key, 'unknown key (known: vendor)');
+    if (!webosKeys.includes(key))
+      fail(
+        'webos.' + key,
+        'unknown key (known: ' + webosKeys.join(', ') + ')',
+      );
   text('webos.vendor', webos.vendor);
+  minVersion('webos', webos.minVersion);
 
   const app = config.app ?? {};
   if (!isObject(app)) fail('app', 'expected { fonts, designSize, theme }');
@@ -376,8 +394,9 @@ export function validateConfig(raw, source = 'config', allowed = available) {
       packageId: tizen.packageId,
       access: tizen.access === undefined ? undefined : access,
       privileges,
+      minVersion: tizen.minVersion,
     },
-    webos: { vendor: webos.vendor },
+    webos: { vendor: webos.vendor, minVersion: webos.minVersion },
     source,
   };
 }

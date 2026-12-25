@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { config, machine } from './helpers.mjs';
 
-const build = ['build', 'desktop', false, false];
+const build = ['build', 'desktop', { dev: false }];
 
 test('build desktop goes through the desktop target', async () => {
   const m = machine();

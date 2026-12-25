@@ -32,7 +32,7 @@
             },
             "tizen,webos,vizio": {
               "status": "preview",
-              "note": "Same backend as web. The generated Tizen build is only smoke-run in desktop Chromium; no TV hardware."
+              "note": "Same backend as web; the default backend of a TV build. The generated builds are smoke-run in desktop Chromium, and the WebGL build at the webOS 3 floor (`webos.minVersion: \"3\"`) in Chromium 38 under Xvfb; no TV hardware."
             },
             "ps4": {
               "status": "tested",
@@ -85,11 +85,11 @@
             },
             "tizen,webos,vizio": {
               "status": "preview",
-              "note": "`build <target> --legacy`. The Tizen legacy build is only smoke-run in desktop Chromium."
+              "note": "`build <target> --backend canvas`, or `--legacy` for Chromium 38. The generated builds are smoke-run in desktop Chromium, and the Tizen and webOS legacy builds in Chromium 38 under Xvfb with their font loaded; no TV hardware."
             },
             "ps4": {
               "status": "preview",
-              "note": "`build ps4 --legacy` produces the Canvas 2D variant. No test drives a generated PS4 legacy build; the backend itself is tested on web."
+              "note": "`build ps4 --backend canvas` or `--legacy` produces the Canvas 2D variant. No test drives a generated PS4 Canvas build; the backend itself is tested on web."
             }
           }
         },
@@ -266,7 +266,11 @@
             },
             "ios": {
               "status": "preview",
-              "note": "Keys are injected from JavaScript (`host.keys.tap`); no hardware key path yet (input track)."
+              "note": "A hardware keyboard (an iPad's, any Bluetooth one) reaches the scene through the scene controller, the first responder (`hosts/ios/keys.ts`): arrows, Enter, Tab and Shift+Tab, Page Up/Down, Home, End, letters and digits with their modifiers; Escape is Back through the dispatcher; a press no listener consumed goes on to the system. `tests/ios-keys.test.tsx` checks it against UIKit stand-ins. `packages/platform/tests/native-device/apple-probe/KeyboardTests.swift` (test.yml: apple (ios), Check iPad hardware keyboard) drives it with `typeKey` on an iPad simulator but has not run in CI yet."
+            },
+            "apple-tv": {
+              "status": "preview",
+              "note": "The Siri Remote's buttons are keys on the host's key bridge, and a held arrow repeats; the touch surface moves focus one arrow per step of finger travel and coasts after a flick, decelerating as a `UIScrollView` does (`src/hosts/nativescript/remote.ts`). `tests/apple-remote.test.tsx` checks both against tvOS stand-ins; `TVRemoteTests.swift` (test.yml: apple (apple-tv), Check tvOS remote) presses the buttons in a simulator but has not run in CI yet. XCUIRemote has no touch surface: the glide's step distance and deceleration are untuned and not verified on a Siri Remote."
             },
             "desktop-linux": {
               "status": "tested",
@@ -619,10 +623,10 @@
         },
         {
           "id": "reduced-motion",
-          "feature": "Reduced motion (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`)",
+          "feature": "Reduced motion as fades (the `transition` prop, `animate()`, `chain()`, `FadeInOut`, `Marquee`; scroll and gesture runs keep moving)",
           "default": {
             "status": "preview",
-            "note": "Decided in core, in one place, and covered by `packages/platform/tests/contract-reduced-motion.test.tsx` in jsdom; no test turns the preference on on a target."
+            "note": "One policy in core (`core/motion/policy.ts`): props that move land, alpha and colours fade with the `reducedFade` token (0 on Android phones), runs with role `scroll` or `gesture` run, `Marquee` shows ellipsized text. Covered by `packages/platform/tests/contract-reduced-motion.test.tsx` and `contract-motion-policy.test.tsx` in jsdom; no test turns the preference on on a target."
           },
           "cells": {
             "desktop-linux": {
@@ -1593,12 +1597,12 @@
               "evidence": "packages/platform/tests/native-device/android-probe.mjs (android.yml: android (android-tv); `verify --form tv` on an API 36 TV emulator: the same keyEvents checks as the phone's)"
             },
             "ios": {
-              "status": "unavailable",
-              "note": "iOS has no key input until a hardware-keyboard binding exists, so the host installs no `keyEvents` (the services probe requires it absent)."
+              "status": "tested",
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (ios); the services probe requires the key target to be the host key bridge a hardware keyboard feeds, then a MediaPlayPause tapped on the bridge reaches `bindMediaKeys`, and an ArrowUp and a Command-K reach `createShortcuts` in a simulator)"
             },
             "apple-tv": {
               "status": "tested",
-              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the services probe requires the key target to be the host key bridge, then a MediaPlayPause tapped on the bridge reaches `bindMediaKeys` and an ArrowUp reaches `createShortcuts` in a simulator)"
+              "evidence": "packages/platform/tests/cli/apple-smoke.sh (test.yml: apple (apple-tv); the services probe requires the key target to be the host key bridge, then a MediaPlayPause tapped on the bridge reaches `bindMediaKeys`, and an ArrowUp and a Command-K reach `createShortcuts` in a simulator)"
             },
             "desktop-linux": {
               "status": "tested",

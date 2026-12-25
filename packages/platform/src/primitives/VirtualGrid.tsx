@@ -10,6 +10,7 @@ import * as utils from '../utils.js';
 import { withScrolling } from './utils/withScrolling.js';
 import { followingFocus } from '../core/focusManager.js';
 import { queueInTransitionScope } from '../core/transitionScope.js';
+import { motion } from '../core/motion/tokens.js';
 import {
   keyIndex,
   registerFocusKey,
@@ -24,8 +25,12 @@ const columnScroll = withScrolling(false);
 const rowStyles: lng.NodeStyles = {
   display: 'flex',
   flexWrap: 'wrap',
+  // Scrolling between rows runs the platform's scroll token, read when the
+  // grid scrolls.
   transition: {
-    y: true,
+    get y() {
+      return motion().scroll;
+    },
   },
 };
 

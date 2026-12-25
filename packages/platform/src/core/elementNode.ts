@@ -31,7 +31,8 @@ import {
 } from './utils.js';
 import { isDev, SHADERS_ENABLED } from './env.js';
 import { Config } from './config.js';
-import { wantsReducedMotion } from './motionPreference.js';
+import { planProp, planRun } from './motion/policy.js';
+import { motion } from './motion/tokens.js';
 import type {
   RendererMain,
   INode,
@@ -68,7 +69,6 @@ import {
   type AccessibilityProps,
 } from './accessibility.js';
 import { runDevOverflowAudit } from './overflowAudit.js';
-import { transitionsSuspended } from './transitionScope.js';
 
 export { withoutTransitions } from './transitionScope.js';
 
@@ -109,11 +109,12 @@ const stoppedAnimation: SceneAnimationController = {
   waitUntilStopped: () => Promise.resolve(),
 };
 /**
- * What `animate()` returns while the user's reduced-motion preference is on:
- * `start()` puts the props on their targets at once and the run counts as
- * stopped, so `chain().start()` and any `waitUntilStopped()` caller go on.
- * An animation that ends where it began (a loop, `stopMethod: 'reverse'`)
- * moves nothing.
+ * What `animate()` returns when the motion policy lands its props (the app
+ * turned animations off, Reduced Motion for props that move, inside
+ * withoutTransitions): `start()` puts the props on their targets at once and
+ * the run counts as stopped, so `chain().start()` and any
+ * `waitUntilStopped()` caller go on. An animation that ends where it began
+ * (a loop, `stopMethod: 'reverse'`) moves nothing.
  */
 function landedAnimation(
   node: SceneNode,
@@ -160,6 +161,47 @@ function landedAnimation(
       return controller;
     },
     waitUntilStopped: () => Promise.resolve(),
+  };
+  return controller;
+}
+/**
+ * What `animate()` returns when Reduced Motion splits a run: the props that
+ * move land at `start()` and the fading ones run. The controller is the
+ * run's, with the landed props written and restored alongside it.
+ */
+function splitAnimation(
+  landed: SceneAnimationController,
+  run: SceneAnimationController,
+): SceneAnimationController {
+  const controller: SceneAnimationController = {
+    get state() {
+      return run.state;
+    },
+    get progress() {
+      return run.progress;
+    },
+    get velocity() {
+      return run.velocity;
+    },
+    start() {
+      landed.start();
+      run.start();
+      return controller;
+    },
+    stop() {
+      run.stop();
+      return controller;
+    },
+    pause() {
+      run.pause();
+      return controller;
+    },
+    restore() {
+      run.restore();
+      landed.restore();
+      return controller;
+    },
+    waitUntilStopped: () => run.waitUntilStopped(),
   };
   return controller;
 }
@@ -1543,31 +1585,25 @@ export class ElementNode {
   }
 
   _sendToLightningAnimatable(name: string, value: number) {
-    if (
-      this.rendered &&
-      this.transition &&
-      immediateNode !== this &&
-      !transitionsSuspended() &&
-      Config.animationsEnabled &&
-      (this.transition === true ||
-        this.transition[name] ||
-        this.transition[getPropertyAlias(name)])
-    ) {
-      const animationSettings =
-        this.transition === true || this.transition[name] === true
-          ? undefined
-          : this.transition[name] ||
-            (this.transition[getPropertyAlias(name)] as
-              | undefined
-              | AnimationSettings);
-
-      const result = (this.lng as SceneNode).animateProp(
-        name,
-        value,
-        animationSettings || this.animationSettings || {},
-      );
-      this._fireAnimationEvents(name, value, result);
-      return result;
+    const transition = this.transition;
+    if (this.rendered && transition && immediateNode !== this) {
+      const setting =
+        transition === true
+          ? true
+          : transition[name] || transition[getPropertyAlias(name)];
+      // `true` animates with the node's settings, else the standard token.
+      const settings = setting
+        ? planProp(name, setting === true ? this.animationSettings : setting)
+        : null;
+      if (settings !== null) {
+        const result = (this.lng as SceneNode).animateProp(
+          name,
+          value,
+          settings,
+        );
+        this._fireAnimationEvents(name, value, result);
+        return result;
+      }
     }
 
     (this.lng as Record<string, unknown>)[name] = value;
@@ -1602,15 +1638,15 @@ export class ElementNode {
       if (isDev) console.log('NOT RENDERED! CANNOT ANIMATE');
       return stoppedAnimation;
     }
-    const settings = animationSettings || this.animationSettings || {};
-    // The one place the reduced-motion preference reaches a direct
-    // animation; the `transition` prop is gated by Config.animationsEnabled.
-    // A gesture's continuation (fling, bounce, snap glide) keeps its motion,
-    // as UIKit and Android keep scroll momentum. Motion's planRun replaces
-    // this check.
-    if (wantsReducedMotion() && settings.role !== 'gesture')
-      return landedAnimation(this.lng as SceneNode, props, settings);
-    return (this.lng as SceneNode).animate(props, settings);
+    const settings = animationSettings || this.animationSettings;
+    // The motion policy decides what runs and what lands.
+    const node = this.lng as SceneNode;
+    const plan = planRun(props, settings);
+    const { land, run } = plan;
+    if (run === null) return landedAnimation(node, props, settings);
+    const controller = node.animate(run, plan.settings);
+    if (land === null) return controller;
+    return splitAnimation(landedAnimation(node, land, settings), controller);
   }
 
   chain(props: Partial<AnimateProps>, animationSettings?: AnimationSettings) {
@@ -1841,8 +1877,12 @@ export class ElementNode {
     return this._states;
   }
 
-  get animationSettings(): AnimationSettings | undefined {
-    return this._animationSettings || Config.animationSettings;
+  /**
+   * The settings `transition: true` and `animate()` without settings use:
+   * the node's own, else the platform's standard motion token.
+   */
+  get animationSettings(): AnimationSettings {
+    return this._animationSettings || motion().standard;
   }
 
   set animationSettings(animationSettings: AnimationSettings | undefined) {
