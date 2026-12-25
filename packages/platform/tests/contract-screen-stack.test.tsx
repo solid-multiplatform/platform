@@ -656,7 +656,8 @@ v.describe('changes during a change', () => {
     v.expect(s.built['/c']).toBe(1);
   });
 
-  v.it('a screen that redirects as it mounts', async () => {
+  v.it('a screen that redirects as it mounts comes with the push', async () => {
+    setCapabilities('ios');
     const s = await mountStack({
       screen: (entry) => {
         onMount(() => {
@@ -665,10 +666,28 @@ v.describe('changes during a change', () => {
         return undefined;
       },
     });
+    animate.mockClear();
     s.history.push('/private');
     v.expect(s.screens()).toEqual(['/a', '/login']);
     v.expect(s.host.read().path).toBe('/login');
+    v.expect(live(s.layer('/login')).translateX).toBe(W);
+    await afterLayout();
+    // One change to the user, a push; Back plays its reverse.
+    v.expect(played().map(([name, props]) => [name, props])).toEqual([
+      ['layer:/login', { translateX: 0 }],
+      ['layer:/a', { translateX: -0.3 * W }],
+      ['dim:layer:/a', { alpha: 0.1 }],
+    ]);
     await settled(s);
+    // A replace of a screen that was seen is a replace.
+    s.history.push('/b');
+    await afterLayout();
+    s.history.replace('/c');
+    v.expect(live(s.layer('/c'))).toMatchObject({ alpha: 0, translateX: 0 });
+    await settled(s);
+    s.history.back();
+    await settled(s);
+    v.expect(s.screens()).toEqual(['/login']);
     s.history.back();
     v.expect(s.host.read().path).toBe('/a');
     await settled(s);
@@ -725,6 +744,57 @@ v.describe('changes during a change', () => {
       ]);
       await settled(s);
       v.expect(s.screens()).toEqual(['/fallback']);
+    },
+  );
+
+  v.it.each(['ios', 'android', 'roku'] as const)(
+    'any order of changes ends in one focused screen at rest (%s)',
+    async (target) => {
+      setCapabilities(target);
+      // The same sequence each run.
+      let seed = 7919;
+      const random = (n: number) => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return Math.floor((seed / 2 ** 32) * n);
+      };
+      let restored = 0;
+      const s = await mountStack({
+        restore: () => (++restored % 6 === 0 ? 'gone' : Promise.resolve()),
+      });
+      const { history } = s;
+      let next = 0;
+      const changes = [
+        () => history.push(`/${++next}`),
+        () => history.push(`/${++next}`),
+        () => history.canGoBack() && history.back(),
+        () => history.canGoBack() && history.back(),
+        () => history.forward(),
+        () => history.replace(`/${++next}`),
+      ];
+      const count = (of: Record<string, number>) =>
+        Object.values(of).reduce((sum, n) => sum + n, 0);
+      for (let i = 0; i < 40; i++) {
+        changes[random(changes.length)]!();
+        const at = `change ${i}, at ${history.current().path}`;
+        v.expect(s.screens().length, at).toBeLessThanOrEqual(2);
+        v.expect(count(s.built) - count(s.gone), at).toBe(s.screens().length);
+        // Some follow in the same task, some within the motion.
+        if (random(4) === 0) continue;
+        await flush();
+        const { path } = history.current();
+        v.expect(s.host.read().path, at).toBe(path);
+        v.expect(activeElement()?.id, at).toBe(path);
+        v.expect(s.layer(path).skipFocus, at).toBe(false);
+        await frames(random(5));
+      }
+      await settled(s);
+      await flush();
+      const { path } = history.current();
+      v.expect(s.screens()).toEqual([path]);
+      v.expect(live(s.layer(path))).toMatchObject({ alpha: 1, translateX: 0 });
+      v.expect(s.dim(path)).toBeUndefined();
+      v.expect(s.stack.color).toBe(0);
+      v.expect(activeElement()?.id).toBe(path);
     },
   );
 });

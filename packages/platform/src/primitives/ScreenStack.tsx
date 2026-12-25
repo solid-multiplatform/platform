@@ -103,6 +103,8 @@ export function ScreenStack<T>(props: ScreenStackProps<T>): JSX.Element {
   let leaving: Layer | undefined;
   /** Bumped by every change: a run's end counts for its own change only. */
   let turn = 0;
+  /** The kind of the last change. */
+  let last: ScreenChange['kind'] | undefined;
 
   const root = (
     <view
@@ -196,6 +198,10 @@ export function ScreenStack<T>(props: ScreenStackProps<T>): JSX.Element {
     if (entry.id === current.id) return;
     const mine = ++turn;
     const focus = focusPath();
+    // A pushed screen that replaced itself before it was drawn (a redirect to
+    // a sign-in, say): what the user sees is the push.
+    if (kind === 'replace' && last === 'push' && !current.drawn) kind = 'push';
+    last = kind;
     const as = KIND[kind];
     const motion =
       as !== undefined && props.motion !== false && root.rendered

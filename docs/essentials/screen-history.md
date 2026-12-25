@@ -174,6 +174,8 @@ const history = createScreenHistory<{ scroll: number }>({ capture, restore });
 - At most two screens are mounted. Back during a push, or Forward during a
   Back, turns the two round from where they are, at their speed. A change to a
   third screen unmounts the older of the two at once.
+- A screen that calls `replace` as it mounts (a redirect to a sign-in) is never
+  shown: the one it goes to arrives with the push.
 - `reset()`, the first screen, `motion={false}`, `withoutTransitions` and
   animations turned off change screens at once. A restore that reports `'gone'`
   plays `replace`.
