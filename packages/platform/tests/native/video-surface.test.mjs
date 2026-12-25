@@ -133,8 +133,11 @@ test('an Android TextureView scene hides its canvas view', () => {
 
 test('the video is cut off where the node is clipped, and hidden when none of it is seen', () => {
   // A 1920-unit stage drawn at 960 dp: half a dp per scene unit.
-  globalThis.videoSurfaceRenderer.root = { w: 1920 };
-  const root = { ...fakeRoot(), getActualSize: () => ({ width: 960 }) };
+  globalThis.videoSurfaceRenderer.root = { w: 1920, h: 1080 };
+  const root = {
+    ...fakeRoot(),
+    getActualSize: () => ({ width: 960, height: 540 }),
+  };
   const surface = nativeVideoSurface(root, { android: {} }).create();
   const [clip] = root.children;
   assert.deepEqual(clip.children, [surface.container]);

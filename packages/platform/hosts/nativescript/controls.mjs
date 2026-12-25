@@ -1,5 +1,7 @@
 import { Button, Switch, Slider, Progress, Label } from '@nativescript/core';
+import { getRenderer } from '@solid-multiplatform/platform';
 import { nativeEditorHost } from './editors.mjs';
+import { sceneToHost } from './scene-units.mjs';
 const views = {
   button: Button,
   switch: Switch,
@@ -7,9 +9,14 @@ const views = {
   progress: Progress,
   label: Label,
 };
+/**
+ * Native controls and text fields laid over the scene, inside `root`. Their
+ * bounds are in scene units, as every other target's are, and are placed at
+ * the scene's scale (scene-units.mjs).
+ */
 export function nativeControls(root, target) {
   return {
-    ...nativeEditorHost(root, target),
+    ...nativeEditorHost(root, target, getRenderer),
     create(kind) {
       const view = new views[kind]();
       view.horizontalAlignment = 'left';
@@ -36,10 +43,11 @@ export function nativeControls(root, target) {
           updating = true;
           try {
             const { x, y, width, height } = props.bounds;
-            view.marginLeft = x;
-            view.marginTop = y;
-            view.width = width;
-            view.height = height;
+            const scale = sceneToHost(root, getRenderer);
+            view.marginLeft = x * scale;
+            view.marginTop = y * scale;
+            view.width = width * scale;
+            view.height = height * scale;
             view.accessibilityLabel = props.label;
             view.isEnabled = !props.disabled;
             if (kind === 'label' || kind === 'button') view.text = props.label;

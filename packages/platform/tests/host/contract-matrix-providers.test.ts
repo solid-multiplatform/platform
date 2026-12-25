@@ -120,6 +120,9 @@ vi.mock('../../hosts/apple/platform.ts', () => ({
 vi.mock('../../hosts/nativescript/providers/apple/accessibility.ts', () => ({
   bindAppleTextPreferences: () => () => {},
 }));
+vi.mock('../../hosts/nativescript/providers/android/text-scale.ts', () => ({
+  bindAndroidTextScale: () => () => {},
+}));
 vi.mock('../../hosts/android-tv/input.android.ts', () => ({
   bindAndroidInput: () => () => {},
 }));
