@@ -54,7 +54,9 @@ corepack pnpm build ps4 --legacy  # targets/ps4/dist-legacy (Canvas 2D)
 
 Each build writes its Vite project into `targets/ps4/work`, and the generated
 `work/main.ts` starts the app through `ps4Host(...)`. Serve `targets/ps4/dist`
-from the page the console browser opens.
+from the page the console browser opens: `corepack pnpm platform run ps4
+--host` builds it and serves it on every network of this computer, printing a
+URL per address for the console's browser.
 
 ## What is not supported
 

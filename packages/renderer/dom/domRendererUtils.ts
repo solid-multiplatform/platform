@@ -219,11 +219,11 @@ export function normalizeBoundsMargin(
  * as WebGL's ScenePass.classify derives it: the node's box against the
  * viewport (the root's box) intersected with the clip window of every
  * clipping ancestor; a clipping ancestor rotated in place does not clip.
- * Geometry is this backend's: translation and mount, as `absX` (scale and
- * rotation are not applied). Clip windows intersect as the WebGL clip store
- * does: windows that do not meet leave one of no area where they cross, and
- * nothing is InViewport through a window of no area. A node not attached
- * to the root is `Init`; the root is `InViewport`.
+ * Geometry is this backend's: position, render offset and mount, as `absX`
+ * (scale and rotation are not applied). Clip windows intersect as the WebGL
+ * clip store does: windows that do not meet leave one of no area where they
+ * cross, and nothing is InViewport through a window of no area. A node not
+ * attached to the root is `Init`; the root is `InViewport`.
  */
 export function computeRenderStateForNode(
   node: DOMNode,
@@ -257,8 +257,8 @@ export function computeRenderStateForNode(
     const props = chain[i]!.props;
     const w = props.w ?? 0;
     const h = props.h ?? 0;
-    ax += (props.x ?? 0) - w * (props.mountX ?? 0);
-    ay += (props.y ?? 0) - h * (props.mountY ?? 0);
+    ax += (props.x ?? 0) + (props.translateX ?? 0) - w * (props.mountX ?? 0);
+    ay += (props.y ?? 0) + (props.translateY ?? 0) - h * (props.mountY ?? 0);
     const clipping = props.clipping;
     if (!clipping || (props.rotation ?? 0) !== 0) continue;
     let x1 = ax;
@@ -304,8 +304,13 @@ export function computeRenderStateForNode(
   const props = node.props;
   const width = props.w ?? 0;
   const height = props.h ?? 0;
-  const left = ax + (props.x ?? 0) - width * (props.mountX ?? 0);
-  const top = ay + (props.y ?? 0) - height * (props.mountY ?? 0);
+  const left =
+    ax + (props.x ?? 0) + (props.translateX ?? 0) - width * (props.mountX ?? 0);
+  const top =
+    ay +
+    (props.y ?? 0) +
+    (props.translateY ?? 0) -
+    height * (props.mountY ?? 0);
   const right = left + width;
   const bottom = top + height;
 

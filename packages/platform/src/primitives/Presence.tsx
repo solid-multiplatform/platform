@@ -1,15 +1,22 @@
 import { Show, splitProps, type JSX } from 'solid-js';
 import type { NodeProps } from '../core/intrinsicTypes.js';
-import { useTransition, type TransitionOptions } from '../sdk/transition.js';
+import {
+  createPresence,
+  type PresenceMotionOption,
+} from '../core/motion/presence.js';
 import { chainRefs } from './utils/chainFunctions.js';
 
 export interface PresenceProps extends NodeProps {
   when: boolean;
-  motion?: Omit<TransitionOptions, 'when' | 'onExited'>;
+  /** A kind of the host's family (`'fade'` by default), or a motion of its own. */
+  motion?: PresenceMotionOption;
   onExited?(): void;
 }
 
-/** A scene view that keeps its children mounted through its exit. */
+/**
+ * A scene view that enters after layout and keeps its children mounted
+ * through its exit.
+ */
 export function Presence(props: PresenceProps): JSX.Element {
   const [local, view] = splitProps(props, [
     'when',
@@ -17,29 +24,15 @@ export function Presence(props: PresenceProps): JSX.Element {
     'onExited',
     'ref',
   ]);
-  const transition = useTransition({
+  const presence = createPresence({
     when: () => local.when,
-    get type() {
-      return local.motion?.type;
-    },
-    get duration() {
-      return local.motion?.duration;
-    },
-    get distance() {
-      return local.motion?.distance;
-    },
-    get easing() {
-      return local.motion?.easing;
-    },
-    get spring() {
-      return local.motion?.spring;
-    },
+    motion: () => local.motion,
     onExited: () => local.onExited?.(),
   });
 
   return (
-    <Show when={transition.mounted()}>
-      <view {...view} ref={/* @once */ chainRefs(transition.ref, local.ref)} />
+    <Show when={presence.mounted()}>
+      <view {...view} ref={/* @once */ chainRefs(presence.ref, local.ref)} />
     </Show>
   );
 }

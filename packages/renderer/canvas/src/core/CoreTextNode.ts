@@ -145,7 +145,10 @@ export class CoreTextNode extends CoreNode implements CoreTextNodeProps {
 
   override updateLocalTransform() {
     const p = this.props;
-    let { x, y, w, h } = p;
+    let { w, h } = p;
+    // The visual offset moves the node before its pivot, scale and rotation.
+    const x = p.x + p.translateX;
+    const y = p.y + p.translateY;
     const mountX = p.mountX;
     const mountY = p.mountY;
     let mountTranslateX = p.mountX * w;

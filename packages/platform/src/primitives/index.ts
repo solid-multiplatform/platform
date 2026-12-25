@@ -13,7 +13,6 @@ export * from './Column.jsx';
 export * from './Row.jsx';
 export * from './Grid.jsx';
 export * from './FPSCounter.jsx';
-export * from './FadeInOut.jsx';
 export * from './Presence.jsx';
 export * from './AnimatedNumber.jsx';
 export * from './LayoutTransition.jsx';

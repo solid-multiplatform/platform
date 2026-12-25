@@ -76,7 +76,7 @@ Take `<view x={40} color={0x253040ff} />`.
 3. `setProp` assigns `node.x = 40`. Before the node is rendered, the value is stored in that pending object.
 4. `insertNode` attaches the element to its parent. When the parent is already rendered, the element renders: it calls `createNode(props)` on the `SceneRenderer` (`createTextNode` for `<text>`) and replaces `lng` with the backend's node.
 5. From then on a prop write goes straight to the backend node: `lng.x = 40`. If the element has a `transition` for that prop, the write becomes `lng.animateProp('x', 40, settings)`.
-6. Inserts and removals queue one post-mutation pass per tick. It runs in this order: destroy removed nodes, recompute flex layout for dirty subtrees, apply focus. Layout writes `x`, `y`, `w` and `h` on the backend nodes.
+6. Inserts and removals queue one post-mutation pass per tick. It runs in this order: destroy removed nodes, recompute flex layout for dirty subtrees, apply focus, then run the one-shot `onAfterLayout` callbacks (entrances start there, from poses sized to the laid-out view). Layout writes `x`, `y`, `w` and `h` on the backend nodes; motion moves `translateX`/`translateY`, which layout never touches.
 
 `ElementNode.lng` is a legacy name. It is the backend node, typed by the scene contract. It will be renamed before 1.0.
 

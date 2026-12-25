@@ -98,6 +98,12 @@ export function applyNodeProps(node: Node, props: Partial<INodeProps>): void {
       case 'pivotY':
         node.pivotY = value as number;
         break;
+      case 'translateX':
+        node.translateX = value as number;
+        break;
+      case 'translateY':
+        node.translateY = value as number;
+        break;
       case 'zIndex':
         node.zIndex = value as number;
         break;

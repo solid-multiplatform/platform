@@ -12,7 +12,7 @@ A build makes two choices, separately: the oldest engine the bundle must parse o
 - Backend: WebGL by default, or Canvas 2D with `--backend canvas`. The generated entry starts the app on `tvHost(webHost, { target })` for WebGL and on `tvHost(canvasHost, { target })` for Canvas 2D; `canvasHost` comes from `@solid-multiplatform/platform/browser-tv/canvas`, and a Canvas 2D build also resolves the `canvas` package condition. WebGL draws text from the MSDF atlases in `assets/fonts`. Canvas 2D draws it with the font files there (`.ttf`, `.otf`, `.woff`, `.woff2`), which the build copies and the app loads before drawing text; the family is the file name up to its first hyphen (`Lato-Regular.ttf`: `Lato`), or the `family` of a `fonts` entry with a `file` in the config. `init` copies `Lato-Regular.ttf` and its licence there. Without a font file the build prints one warning and text is drawn in the TV's sans-serif.
 - `--legacy`: Canvas 2D at the Chromium 38 floor, into `dist-legacy`. It is the build for webOS 3 TVs (2016 and 2017) and for engines without a usable WebGL. It cannot be combined with `--backend webgl`: for WebGL on an older TV, set `minVersion` instead.
 - Host: the browser host with the TV's `target`. The capability defaults differ per TV: `tizen` and `vizio` declare a remote only; `webos` declares a remote and a pointer. Router history comes from the host over `window.history`.
-- CLI target: `targets/<target>` holds the target's `package.json`, its install and `public/`. Every build writes its Vite project into `targets/<target>/work`: `vite.config.mjs` from the target, floor and backend, `index.html` and `main.ts`, and then runs `vite build --config work/vite.config.mjs`. A `vite.config.mjs`, `index.html` or `manifest.webmanifest` that an older `init` wrote in `targets/<target>` is not read, and the build prints one line naming it. The generated `work/main.ts` binds the TV viewport (`bindTVViewport`) and remote input (`bindBrowserTV`) from `@solid-multiplatform/platform/browser-tv/input`. The scene is a 1920×1080 logical stage, scaled to fit the display and centred.
+- CLI target: `targets/<target>` holds the target's `package.json`, its install and `public/`. Every build writes its Vite project into `targets/<target>/work`: `vite.config.mjs` from the target, floor and backend, `index.html` and `main.ts`, and then runs `vite build --config work/vite.config.mjs`. A `vite.config.mjs`, `index.html` or `manifest.webmanifest` that an older `init` wrote in `targets/<target>` is not read, and the build prints one line naming it. The generated `work/main.ts` starts the app on `tvHost` from `@solid-multiplatform/platform/browser-tv/input` (`ps4Host` for the PS4), which fits the scene's 1920×1080 logical stage to the display, centred (`bindTVViewport`), and binds the remote (`bindBrowserTV`).
 
 ## The remote
 
@@ -41,7 +41,27 @@ corepack pnpm platform package webos --legacy   # build, then appinfo.json and t
 - webOS: `appinfo.json`, then `ares-package --no-minify` (Vite has minified the bundle already). The `.ipk` lands in `dist-package` (or `dist-legacy-package`).
 - Vizio: the output is the web assets in `dist`. There is no packaging step.
 
-`dev` is not available for these targets. Package, then install with the vendor's tools.
+`dev` is not available for these targets; `run` is.
+
+## Run on a TV
+
+```sh
+corepack pnpm platform devices tizen                # the TVs and emulators sdb is connected to
+corepack pnpm platform run tizen --device <serial>  # package, install with Tizen Studio's CLI, launch
+corepack pnpm platform logs webos                   # the app's console, until Ctrl-C
+corepack pnpm platform screenshot webos shot.png    # a PNG of the app's page
+corepack pnpm platform run vizio --host             # serve the build to the network
+```
+
+With one device connected (Tizen) or one TV set up (webOS), `--device` is not needed. `run` takes `--legacy` and `--backend` as `build` does, and `--no-build` installs the last package.
+
+- Samsung (Tizen): install Tizen Studio with Samsung's TV extension, then put its `tools` and `tools/ide/bin` directories on `PATH` or set `TIZEN_STUDIO_HOME` to the Tizen Studio directory. Turn on developer mode on the TV with this computer's address, connect it with `sdb connect <tv-address>`, and make a Samsung certificate profile for it in Tizen Studio's Certificate Manager; name the profile in `signing.tizen.profile`. `run tizen` stops before anything else when no profile is set. It packages the signed `.wgt`, then runs `tizen install -n <file>.wgt -s <serial> -- <dir>` and `tizen run -p <application id> -s <serial>` ([Samsung's CLI](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/command-line-interface.html): `-s` is the serial `sdb devices` prints, `-p` the application id in `config.xml`). A failure the Tizen CLI prints stops the command even when the CLI exits with 0.
+- LG (webOS): turn on Dev Mode with LG's Developer Mode app and add the TV once with LG's CLI, which the first build installs in `targets/webos` (`corepack pnpm --dir targets/webos exec ares-setup-device`, then `ares-novacom --device <name> --getkey`; [LG's guide](https://webostv.developer.lge.com/develop/getting-started/developer-mode-app)). `devices webos` lists what `ares-setup-device` knows; the `emulator` entry, which LG's CLI always lists, is used only when `--device emulator` names it. With several TVs, the one marked default (`ares-setup-device --default <name>`) is used. `run webos` packages the `.ipk`, then runs `ares-install -d <device> <ipk>` and `ares-launch -d <device> <id>`. The CLI runs LG's scripts with Node itself, so no `.cmd` wrapper is involved on Windows.
+- Vizio and PS4: `run` serves the build on localhost; `--host` serves it on every network of this computer and prints a URL per address for the TV or the PS4 to open. Neither has a device tool the CLI drives, so they have no `devices`, `logs` or `screenshot`.
+
+`logs` and `screenshot` read the app through the TV's web inspector, the Chrome DevTools protocol both vendors give a developer-mode app; LG's own `ares-log` and `ares-device --capture-screen` are for webOS OSE and Auto, not webOS TV (their help in LG's CLI lists them for those profiles only). On webOS, `ares-inspect -d <device> -a <id>` launches the app if it is not running and tunnels its inspector to this computer while the command runs. On Tizen, `sdb shell 0 debug <application id>` launches the app in debug mode and prints its inspector port, as Samsung's Web Inspector tool (Wits) reads it; the CLI reaches a TV connected over the network at the TV's own address and the emulator through `sdb forward`, which it removes afterwards. A Tizen `logs` or `screenshot` therefore shows a fresh launch of the app. `logs` prints each console call with its level, the page's uncaught errors and, on engines from Chromium 55, the engine's own messages such as a failed image load; older engines (Tizen 3.0, webOS 3 and 4) report the console only. It stops on Ctrl-C, after `--timeout <seconds>`, or when the app closes.
+
+On Windows, Tizen Studio's `tizen` is a `.bat` file: the CLI runs it through `cmd.exe` with each argument quoted, so a path with a space or a `%` reaches it intact.
 
 ### What the manifests declare
 
@@ -106,7 +126,7 @@ None of this is television hardware: it runs the same bundles in a desktop brows
 
 What this does not cover:
 
-- No test runs on Tizen, webOS or Vizio hardware, or in a vendor emulator. Remote key codes, the signed Tizen package, old-engine behaviour, the network access the Tizen manifest grants and Back with `disableBackHistoryAPI` on a real TV are unverified by this project. The generated builds run in desktop browsers, which is why the feature matrix keeps their scene, input and service cells `preview`.
+- No test runs on Tizen, webOS or Vizio hardware, or in a vendor emulator. Remote key codes, the signed Tizen package, old-engine behaviour, the network access the Tizen manifest grants and Back with `disableBackHistoryAPI` on a real TV are unverified by this project. So are `run`, `devices`, `logs` and `screenshot` against a TV: `tests/cli/unit/browser-tv-devices.test.mjs` drives them with the output of the vendors' tools faked, and `tests/cli/tv-inspector-smoke.mjs` (in the `projects` job) runs the inspector client against the DevTools endpoint of current Chromium and of Chromium 38, the engine of webOS 3. `tests/cli/unit/spawn.test.mjs` checks the Windows command line of `tizen.bat` by simulating Windows; it has not run on Windows. The generated builds run in desktop browsers, which is why the feature matrix keeps their scene, input and service cells `preview`.
 
 ## Launch links
 
