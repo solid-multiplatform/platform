@@ -21,6 +21,16 @@ export function isBackKey(event: DesktopKeyboardEvent, os: Os): boolean {
 }
 
 /**
+ * Whether a pointer event is the mouse's back button (X1, the DOM's button
+ * 3: the runtime numbers SDL's buttons as the DOM does).
+ */
+export function isBackButton(
+  event: Pick<SolidInputEvent, 'pointerType' | 'button'>,
+): boolean {
+  return event.pointerType === 'mouse' && event.button === 3;
+}
+
+/**
  * The Back keys for `back`. `keydown` and `keyup` say whether the key is
  * theirs; a key that is goes no further. One press is one Back: the
  * repeats of a held key that Back took are swallowed without acting, and so

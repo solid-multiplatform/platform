@@ -254,10 +254,10 @@ const gated: Scenario[] = [
     },
   },
   toggleScenario('presence.fade', (shown) => (
-    <Presence when={shown()} motion={{ type: 'fade' }} x={80} y={80} width={400} height={240} color={0x3c9d5dff} />
+    <Presence when={shown()} motion="fade" x={80} y={80} width={400} height={240} color={0x3c9d5dff} />
   )),
   toggleScenario('presence.slide', (shown) => (
-    <Presence when={shown()} motion={{ type: 'slide-up' }} x={80} y={80} width={400} height={240} color={0x3c9d5dff} />
+    <Presence when={shown()} motion="slide-up" x={80} y={80} width={400} height={240} color={0x3c9d5dff} />
   )),
 ];
 

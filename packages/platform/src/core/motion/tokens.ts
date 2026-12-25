@@ -32,6 +32,45 @@ export type MotionSpec = (
   | { spring: SceneSpring; duration?: undefined; easing?: undefined }
 ) & { delay?: number; role?: MotionRole };
 
+/**
+ * A length a pose moves by: scene units, or a percentage of the node's own
+ * laid-out width (X) or height (Y).
+ */
+export type PoseValue = number | `${number}%`;
+
+/**
+ * How a view looks before it enters or after it exits, as offsets from its
+ * rest (core/motion/pose.ts): `alpha` and `scale` multiply the view's own,
+ * `translateX`/`translateY` move it by a render offset that layout never
+ * touches.
+ */
+export interface Pose {
+  readonly alpha?: number;
+  readonly translateX?: PoseValue;
+  readonly translateY?: PoseValue;
+  readonly scale?: number;
+}
+
+/**
+ * A view's entrance and exit: from `from` to rest with `enter`, from rest to
+ * `to` (`from` when unset) with `exit`. `fadeEnter`/`fadeExit` time alpha on
+ * its own (Android's quick fades); without them alpha moves with the rest.
+ */
+export interface PresenceMotion {
+  readonly from: Pose;
+  readonly enter: MotionSpec;
+  readonly to?: Pose;
+  readonly exit: MotionSpec;
+  readonly fadeEnter?: MotionSpec;
+  readonly fadeExit?: MotionSpec;
+}
+
+/**
+ * The entrances and exits every family has. A slide is named by the way the
+ * view moves as it enters: `slide-up` comes from below.
+ */
+export type PresenceKind = 'fade' | 'scale' | 'slide-up' | 'slide-down';
+
 export interface MotionTokens {
   readonly family: MotionFamily;
   /** Opacity-only changes and focus rings. */
@@ -51,16 +90,21 @@ export interface MotionTokens {
    * of each, then rests on its ellipsized text.
    */
   readonly marquee: { readonly cycles: number; readonly hold: number };
+  /** `Presence`, `useTransition` and `ScreenTransition` by kind. */
+  readonly presence: Readonly<Record<PresenceKind, PresenceMotion>>;
 }
 
 /**
  * An app's overrides for `setMotion`: a spec replaces the family's spec of
  * that name (a `scroll` or `release` without a role keeps its slot's role);
- * `marquee` is merged field by field.
+ * `marquee` is merged field by field, `presence` kind by kind.
  */
 export type MotionOverrides = Partial<
-  Omit<MotionTokens, 'family' | 'marquee'>
-> & { marquee?: Partial<MotionTokens['marquee']> };
+  Omit<MotionTokens, 'family' | 'marquee' | 'presence'>
+> & {
+  marquee?: Partial<MotionTokens['marquee']>;
+  presence?: Partial<Record<PresenceKind, PresenceMotion>>;
+};
 
 /** SwiftUI's spring presets, in the Apple form the scene contract takes. */
 export const SPRINGS = {
@@ -85,12 +129,15 @@ export const TRACKING = {
   lead: 1.5,
 } as const;
 
+// SwiftUI `.smooth`: what withAnimation animates with, transitions included, since iOS 17.
+const appleSmooth: MotionSpec = { spring: SPRINGS.smooth };
+
 const apple: MotionTokens = {
   family: 'apple',
   // CATransaction's default duration (0.25 s) with kCAMediaTimingFunctionDefault, which is CSS `ease`.
   fade: { duration: 250, easing: 'ease' },
   // SwiftUI `.smooth`, the default spring of withAnimation.
-  standard: { spring: SPRINGS.smooth },
+  standard: appleSmooth,
   // SwiftUI `.snappy`.
   emphasized: { spring: SPRINGS.snappy },
   // approx., unverified: UIScrollView setContentOffset(_:animated:); an out-curve that carries a held key's speed (design 2.2).
@@ -101,6 +148,29 @@ const apple: MotionTokens = {
   reducedFade: { duration: 200, easing: 'ease-out' },
   // approx., unverified: tvOS and Music marquee titles scroll a few times, holding at the start.
   marquee: { cycles: 3, hold: 1500 },
+  // SwiftUI transitions under withAnimation's default, symmetric (removal reverses insertion).
+  presence: {
+    // SwiftUI `.opacity`.
+    fade: { from: { alpha: 0 }, enter: appleSmooth, exit: appleSmooth },
+    // approx., unverified: SwiftUI `.scale(0.8).combined(with: .opacity)` (`.scale` alone starts at 0).
+    scale: {
+      from: { alpha: 0, scale: 0.8 },
+      enter: appleSmooth,
+      exit: appleSmooth,
+    },
+    // SwiftUI `.move(edge: .bottom).combined(with: .opacity)`: by the view's own height.
+    'slide-up': {
+      from: { alpha: 0, translateY: '100%' },
+      enter: appleSmooth,
+      exit: appleSmooth,
+    },
+    // SwiftUI `.move(edge: .top).combined(with: .opacity)`.
+    'slide-down': {
+      from: { alpha: 0, translateY: '-100%' },
+      enter: appleSmooth,
+      exit: appleSmooth,
+    },
+  },
 };
 
 const material: MotionTokens = {
@@ -119,15 +189,57 @@ const material: MotionTokens = {
   reducedFade: { duration: 0, easing: 'linear' },
   // approx., unverified: TextView's marquee repeats marqueeRepeatLimit (3 by default) times.
   marquee: { cycles: 3, hold: 1500 },
+  // AOSP res/anim (android-37.2), config_activityDefaultDur 220 and config_activityShortDur 150.
+  presence: {
+    // AOSP popup_enter_material / popup_exit_material, alpha only: 220 interpolator/standard in, 150 standard_accelerate out.
+    fade: {
+      from: { alpha: 0 },
+      enter: { duration: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
+      exit: { duration: 150, easing: 'cubic-bezier(0.3, 0, 1, 1)' },
+    },
+    // AOSP grow_fade_in_center / shrink_fade_out_center: scale 0.9 over 220 decelerate_quint (approximated), alpha over 150 decelerate_cubic.
+    scale: {
+      from: { alpha: 0, scale: 0.9 },
+      enter: { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      exit: { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      fadeEnter: { duration: 150, easing: 'ease-out-cubic' },
+      fadeExit: { duration: 150, easing: 'ease-out-cubic' },
+    },
+    // AOSP popup_enter_material (translateY 20dp to 0, 220 standard) and popup_exit_material (0 to -10dp, 150 standard_accelerate): it leaves the way it came.
+    'slide-up': {
+      from: { alpha: 0, translateY: 20 },
+      to: { alpha: 0, translateY: -10 },
+      enter: { duration: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
+      exit: { duration: 150, easing: 'cubic-bezier(0.3, 0, 1, 1)' },
+    },
+    // approx.: popup_enter_material / popup_exit_material mirrored.
+    'slide-down': {
+      from: { alpha: 0, translateY: -20 },
+      to: { alpha: 0, translateY: 10 },
+      enter: { duration: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
+      exit: { duration: 150, easing: 'cubic-bezier(0.3, 0, 1, 1)' },
+    },
+  },
 };
 
 // The tv column runs on Roku's compositor without the JS clock: eased
 // curves SceneGraph has (outCubic, inOutCubic), no spring, delay, loop or
 // repeat (tests/contract-motion-tokens.test.ts).
+// SceneGraph outCubic; duration approx., unverified (the previous TV screen fade).
+const tvFade: MotionSpec = { duration: 150, easing: 'ease-out-cubic' };
+// SceneGraph inCubic; approx., unverified: a fade out that leaves quickly.
+const tvFadeOut: MotionSpec = { duration: 150, easing: 'ease-in-cubic' };
+// Every kind is a crossfade on alpha, which Roku's render thread runs.
+const tvPresence: PresenceMotion = {
+  from: { alpha: 0 },
+  enter: tvFade,
+  exit: tvFadeOut,
+};
+
 const tv: MotionTokens = {
   family: 'tv',
   // SceneGraph outCubic; duration approx., unverified (the previous TV screen fade).
-  fade: { duration: 150, easing: 'ease-out-cubic' },
+  fade: tvFade,
   // SceneGraph outCubic; approx., unverified.
   standard: { duration: 200, easing: 'ease-out-cubic' },
   // SceneGraph inOutCubic; approx., unverified.
@@ -140,14 +252,30 @@ const tv: MotionTokens = {
   reducedFade: { duration: 150, easing: 'ease-out-cubic' },
   // approx., unverified: TV title marquees scroll a few times, holding at the start.
   marquee: { cycles: 3, hold: 1500 },
+  // Alpha only, on curves SceneGraph runs natively: until Roku runs translate and scale natively, a TV view fades in place.
+  presence: {
+    fade: tvPresence,
+    scale: tvPresence,
+    'slide-up': tvPresence,
+    'slide-down': tvPresence,
+  },
 };
+
+// approx., unverified: a short web UI fade.
+const desktopFade: MotionSpec = { duration: 150, easing: 'ease-out' };
+// The M3 standard easing.
+const m3Standard = 'cubic-bezier(0.2, 0, 0, 1)';
+// approx., unverified: the M3 standard curve at a desktop pace.
+const desktopStandard: MotionSpec = { duration: 200, easing: m3Standard };
+// approx., unverified: an exit shorter than its entrance that speeds up as it leaves.
+const desktopExit: MotionSpec = { duration: 150, easing: 'ease-in' };
 
 const desktop: MotionTokens = {
   family: 'desktop',
   // approx., unverified: a short web UI fade.
-  fade: { duration: 150, easing: 'ease-out' },
+  fade: desktopFade,
   // approx., unverified: the M3 standard curve at a desktop pace.
-  standard: { duration: 200, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
+  standard: desktopStandard,
   // approx., unverified: the M3 standard curve, longer.
   emphasized: { duration: 300, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
   // approx., unverified: an out-curve that carries a held key's speed.
@@ -158,6 +286,25 @@ const desktop: MotionTokens = {
   reducedFade: { duration: 150, easing: 'ease-out' },
   // approx., unverified: a few cycles, holding at the start.
   marquee: { cycles: 3, hold: 1500 },
+  // approx., unverified: short web UI entrances; dialogs and popovers grow from 0.96, slides move 24 units.
+  presence: {
+    fade: { from: { alpha: 0 }, enter: desktopFade, exit: desktopExit },
+    scale: {
+      from: { alpha: 0, scale: 0.96 },
+      enter: desktopStandard,
+      exit: desktopExit,
+    },
+    'slide-up': {
+      from: { alpha: 0, translateY: 24 },
+      enter: desktopStandard,
+      exit: desktopExit,
+    },
+    'slide-down': {
+      from: { alpha: 0, translateY: -24 },
+      enter: desktopStandard,
+      exit: desktopExit,
+    },
+  },
 };
 
 /** Each family's tokens, as shipped. */
@@ -228,6 +375,7 @@ export function setMotion(choice: MotionFamily | MotionOverrides): void {
             ...overrides,
             ...choice,
             marquee: { ...overrides.marquee, ...choice.marquee },
+            presence: { ...overrides.presence, ...choice.presence },
           };
   resolved = undefined;
 }
@@ -249,6 +397,10 @@ function override(base: MotionTokens, o: MotionOverrides): MotionTokens {
     release: o.release ? withRole(o.release, 'gesture') : base.release,
     reducedFade: o.reducedFade ?? base.reducedFade,
     marquee: { ...base.marquee, ...o.marquee },
+    presence:
+      o.presence === undefined
+        ? base.presence
+        : { ...base.presence, ...o.presence },
   };
 }
 
