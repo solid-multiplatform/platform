@@ -17,7 +17,7 @@ import { videoFixtures } from '../video/tests/media/server.mjs';
 // Every engine runs the same suite. Chromium's headless build has no GPU, so
 // it alone is launched on SwiftShader; Firefox and WebKit provide software
 // WebGL themselves and reject Chromium's switches. Firefox's launch is shared
-// with the showcase e2e (tests/webgl/firefox-launch.mjs), so the two cannot
+// with the showreel e2e (tests/webgl/firefox-launch.mjs), so the two cannot
 // drift apart.
 function launch(name: 'chromium' | 'firefox' | 'webkit') {
   if (name === 'chromium')

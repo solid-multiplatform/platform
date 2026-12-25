@@ -5,7 +5,9 @@
 // First the player conformance suite, against the engine the generated entry
 // installed (`videoPlayer`) on a surface of the host (`videoSurface`). Then a
 // red scene with one `<Video>` playing a clip that is plain green: the driver
-// looks for the green in a screenshot. Then picture-in-picture: entered and
+// looks for the green in a screenshot. Then the video half out of a clipping
+// parent, over a scene that draws nothing: the driver looks for green outside
+// that parent. Then picture-in-picture: entered and
 // left through the player, and entered by the system when the app is left.
 // Between those steps the app waits for the driver, which checks the device
 // from outside and then makes the file the app is waiting for.
@@ -63,6 +65,8 @@ interface Result {
     later?: number;
     errors: string[];
   };
+  /** The video is half out of its clipping parent. */
+  cut?: boolean;
   /** Each step as it is reached; the driver reads them in order. */
   pip?: { available: boolean; auto: boolean; steps: string[] };
   background?: { phase: string; before?: number; after?: number };
@@ -74,6 +78,7 @@ export default function App() {
   const viewport = useViewport;
   const box = () => videoBox(viewport().width);
   const [scene, setScene] = createSignal(false);
+  const [cut, setCut] = createSignal(false);
   const result: Result = { conformance: [] };
   const file = File.fromPath(knownFolders.documents().path + '/video.json');
   const save = () => file.writeTextSync(JSON.stringify(result));
@@ -219,6 +224,15 @@ export default function App() {
     result.scene.later = snapshot?.position ?? 0;
   }
 
+  async function cutOff() {
+    setCut(true);
+    await wait(500);
+    result.cut = true;
+    save();
+    await driver('cut-checked');
+    setCut(false);
+  }
+
   async function backgroundPlayback() {
     const current = player!;
     if (!current.capabilities.backgroundAudio) return;
@@ -274,6 +288,7 @@ export default function App() {
       ? watch().then(() => pipLoop(rounds))
       : conformance()
           .then(watch)
+          .then(cutOff)
           .then(pictureInPicture)
           .then(backgroundPlayback)
     )
@@ -287,24 +302,32 @@ export default function App() {
   });
 
   return (
-    <view width={viewport().width} height={viewport().height} color={RED}>
+    <view
+      width={viewport().width}
+      height={viewport().height}
+      color={cut() ? 0 : RED}
+    >
       <Show when={scene()}>
-        <Video
-          {...box()}
-          src={SOURCE}
-          autoplay
-          onPlayer={(created) => (player = created)}
-          onSnapshot={(next) => (snapshot = next)}
-          onError={(error) => errors.push(String(error))}
-        >
-          <view
-            x={box().width / 2 - 16}
-            y={12}
-            width={32}
-            height={32}
-            color={RED}
-          />
-        </Video>
+        <view {...box()} clipping={cut()}>
+          <Video
+            y={cut() ? -box().height / 2 : 0}
+            width={box().width}
+            height={box().height}
+            src={SOURCE}
+            autoplay
+            onPlayer={(created) => (player = created)}
+            onSnapshot={(next) => (snapshot = next)}
+            onError={(error) => errors.push(String(error))}
+          >
+            <view
+              x={box().width / 2 - 16}
+              y={12}
+              width={32}
+              height={32}
+              color={RED}
+            />
+          </Video>
+        </view>
       </Show>
     </view>
   );

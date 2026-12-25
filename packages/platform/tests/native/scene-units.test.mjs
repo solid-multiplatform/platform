@@ -44,6 +44,9 @@ export class Slider extends View {}
 export class Progress extends View {}
 export class Label extends View {}
 export class GridLayout {}
+export class AbsoluteLayout {
+  addChild(child) { (this.children ??= []).push(child); }
+}
 export class Color {}
 `;
 const stubs = {
@@ -229,12 +232,24 @@ test('a video surface is placed at the scene scale', () => {
   try {
     const surface = nativeVideoSurface(layout, { android: {} }).create();
     surface.place({ x: 100, y: 50, width: 400, height: 60 });
-    assert.deepEqual(placement(surface.container), {
+    // The clipping layout is where the node is seen (all of it here); the
+    // video fills it.
+    const [clip] = layout.children;
+    assert.deepEqual(placement(clip), {
       x: 50,
       y: 25,
       width: 200,
       height: 30,
     });
+    assert.deepEqual(
+      [
+        surface.container.left,
+        surface.container.top,
+        surface.container.width,
+        surface.container.height,
+      ],
+      [0, 0, 200, 30],
+    );
   } finally {
     delete globalThis.sceneRenderer;
   }
