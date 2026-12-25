@@ -184,7 +184,8 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
   /**
    * The TV scene's viewport: its 1920x1080 design at the display's pixels per
    * unit, and on each edge the inset of the visible system-bar sources the
-   * system reports, in scene units. Nothing else may reserve room on a TV.
+   * system reports, in scene units, with the overscan floor under the safe
+   * area. Nothing else may reserve room on a TV.
    */
   const tvViewport = async () => {
     const sizes = [
@@ -214,12 +215,18 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
     );
     expect(near(v.scale, scale, 1e-6), `scale ${v.scale}, display ${scale}`);
     for (const edge of Object.keys(px)) {
-      const expected = px[edge] / scale;
-      // What the TV measures is also its overscan kind.
-      for (const kind of ['safeArea', 'systemBars', 'overscan'])
+      const measured = px[edge] / scale;
+      // What the TV measures is also its overscan kind, which is never less
+      // than the SDK's floor: 5% of the 1920x1080 scene on each edge.
+      const floor = edge === 'top' || edge === 'bottom' ? 54 : 96;
+      for (const [kind, expected] of [
+        ['systemBars', measured],
+        ['overscan', Math.max(measured, floor)],
+        ['safeArea', Math.max(measured, floor)],
+      ])
         expect(
           near(v.insets[kind][edge], expected, 0.5),
-          `${kind}.${edge} ${v.insets[kind][edge]}, the window reports ${expected}`,
+          `${kind}.${edge} ${v.insets[kind][edge]}, expected ${expected} (the window reports ${measured})`,
         );
       expect(v.insets.ime[edge] === 0, `ime.${edge} ${v.insets.ime[edge]}`);
     }
@@ -341,7 +348,26 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
         `${info.deviceMemoryGb} GiB against MemTotal ${total.toFixed(2)} GiB`,
       );
       expect(typeof info.lowMemory === 'boolean', 'lowMemory is not a boolean');
-      return `${info.deviceMemoryGb} GiB, MemTotal ${total.toFixed(2)} GiB`;
+      expect(
+        Number.isInteger(info.appLimitMb) && info.appLimitMb > 0,
+        'appLimitMb is ' + info.appLimitMb,
+      );
+      // Leaving the app: the system's own UI_HIDDEN, which Android 14 and
+      // later still send, is moderate pressure. A HIDDEN trim sent by hand
+      // is another; Android refuses one to a process in the foreground.
+      const pressure = await record('memory-pressure-subscribe');
+      shell('input keyevent KEYCODE_HOME');
+      await until('moderate pressure after leaving the app', () =>
+        events(pressure).includes('moderate'),
+      );
+      shell(`am send-trim-memory ${id} HIDDEN`);
+      await until(
+        'moderate pressure after a HIDDEN trim',
+        () => events(pressure).filter((each) => each === 'moderate').length > 1,
+      );
+      await front();
+      await app.step('unsubscribe', { name: 'memory-pressure' });
+      return `${info.deviceMemoryGb} GiB, MemTotal ${total.toFixed(2)} GiB, appLimitMb ${info.appLimitMb}; leaving the app, then a HIDDEN trim: ${JSON.stringify(events(pressure))}`;
     },
     async display() {
       const info = await app.step('display');
@@ -615,6 +641,50 @@ export async function runChecks({ emulator, probe: app, form, shared, only }) {
           (await app.step('connectivity')) === true,
           'online() is not true',
         );
+      // The link the system reports for its default network, which can
+      // still be settling after the radios came back.
+      const linkOf = () => {
+        const dump = tryShell('dumpsys connectivity');
+        const current = /Active default network: (\d+)/.exec(dump)?.[1];
+        const transport = dump
+          .split('\n')
+          .find((line) => line.includes('network{' + current + '}'))
+          ?.match(/Transports: (\w+)/)?.[1];
+        return { WIFI: 'wifi', ETHERNET: 'ethernet', CELLULAR: 'cellular' }[
+          transport ?? ''
+        ];
+      };
+      const quality = await until(
+        "connectionQuality().type is the default network's transport",
+        async () => {
+          const read = await app.step('connection-quality');
+          const link = linkOf();
+          if (read && link && read.type === link) return read;
+          throw new Error(`${JSON.stringify(read)} on ${link}`);
+        },
+      );
+      detail += `; quality ${JSON.stringify(quality)}`;
+      if (!shared) {
+        // Data Saver on: saveData, and the subscribers hear of it.
+        const heard = events(name).length;
+        restoring('Data Saver', () =>
+          shell('cmd netpolicy set restrict-background false'),
+        );
+        shell('cmd netpolicy set restrict-background true');
+        await until(
+          'saveData after Data Saver on',
+          async () =>
+            (await app.step('connection-quality'))?.saveData === true &&
+            events(name).length > heard,
+        );
+        shell('cmd netpolicy set restrict-background false');
+        await until(
+          'no saveData after Data Saver off',
+          async () =>
+            (await app.step('connection-quality'))?.saveData === false,
+        );
+        detail += '; Data Saver on and off reached saveData and the subscriber';
+      }
       await app.step('unsubscribe', { name: 'connectivity' });
       await until('callback unregistered', () => callbacks() <= base);
       return `${detail}; callback registered while subscribed, none after dispose`;

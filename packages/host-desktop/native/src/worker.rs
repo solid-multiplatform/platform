@@ -8,6 +8,7 @@
 
 use crate::napi::*;
 use sdl3_sys::everything::*;
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
@@ -15,7 +16,9 @@ use std::time::Duration;
 
 /// Runs on the JavaScript thread with the result of a job.
 pub type Completion = Box<dyn FnOnce(napi_env) + Send>;
-type Job = Box<dyn FnOnce() -> Completion + Send>;
+/// A job, and what it hands the JavaScript thread: nothing for work nobody
+/// waits for, which then does not wake the event loop.
+type Job = Box<dyn FnOnce() -> Option<Completion> + Send>;
 
 /// Decodes are CPU-bound and a scene loads many images at once, but a pool
 /// as wide as the machine would starve the frame of cores: one core is left
@@ -57,17 +60,24 @@ impl Pool {
         }
         drop(queue);
         if start {
+            // A thread starts with the priority of the thread that started
+            // it: one a pool thread starts (a cache lookup on a file thread
+            // hands its request to a request thread) is low already.
+            let lowered = LOWERED.with(Cell::get);
             std::thread::Builder::new()
                 .name(self.name.into())
-                .spawn(move || self.work())
+                .spawn(move || self.work(lowered))
                 .expect("cannot start a worker thread");
         } else {
             self.has_job.notify_one();
         }
     }
 
-    fn work(&self) {
-        lower_priority();
+    fn work(&self, lowered: bool) {
+        if !lowered {
+            lower_priority();
+        }
+        LOWERED.with(|flag| flag.set(true));
         loop {
             let job = {
                 let mut queue = self.queue.lock().unwrap();
@@ -80,9 +90,16 @@ impl Pool {
                     queue.idle -= 1;
                 }
             };
-            complete(job());
+            if let Some(completion) = job() {
+                complete(completion);
+            }
         }
     }
+}
+
+thread_local! {
+    /// Whether this thread runs at a pool's lower priority.
+    static LOWERED: Cell<bool> = const { Cell::new(false) };
 }
 
 static COMPUTING: Pool = Pool::new("solid-worker");
@@ -106,8 +123,9 @@ pub unsafe fn wake_through_sdl() {
 
 /// Pool threads yield to the JavaScript thread, which makes the frames, and
 /// to the rest of the system's foreground work. On Linux their nice value is
-/// ten more than that of the thread that started them (the JavaScript
-/// thread), as Android's and Chromium's background threads have: SDL's
+/// ten more than the JavaScript thread's (once, also for a thread another
+/// pool's thread starts), as Android's and Chromium's background threads
+/// have: SDL's
 /// "low" there is nice 19, which on a busy machine leaves a decode a sliver
 /// of a core.
 fn lower_priority() {
@@ -132,17 +150,24 @@ pub fn submit(job: impl FnOnce() -> Completion + Send + 'static) {
     static WIDTH: OnceLock<usize> = OnceLock::new();
     let width =
         *WIDTH.get_or_init(|| compute_width(std::thread::available_parallelism().map_or(1, |n| n.get())));
-    COMPUTING.submit(Box::new(job), width);
+    COMPUTING.submit(Box::new(move || Some(job())), width);
 }
 
 /// Queues work that waits on the disk for a thread of the file pool.
 pub fn submit_waiting(job: impl FnOnce() -> Completion + Send + 'static) {
+    WAITING.submit(Box::new(move || Some(job())), MAX_WAITING_THREADS);
+}
+
+/// Queues disk work for a thread of the file pool that may have nothing for
+/// JavaScript (the HTTP cache's writes, a lookup that leaves the request to
+/// the network): then it wakes nothing when it ends.
+pub fn submit_waiting_optional(job: impl FnOnce() -> Option<Completion> + Send + 'static) {
     WAITING.submit(Box::new(job), MAX_WAITING_THREADS);
 }
 
 /// Queues a network request for a thread of its pool.
 pub fn submit_request(job: impl FnOnce() -> Completion + Send + 'static) {
-    REQUESTING.submit(Box::new(job), MAX_REQUESTING_THREADS);
+    REQUESTING.submit(Box::new(move || Some(job())), MAX_REQUESTING_THREADS);
 }
 
 /// Hands a completion to the event loop and wakes it. For any thread: the
@@ -218,5 +243,34 @@ mod tests {
         // Ten below the thread that started them, this one.
         let own = unsafe { libc::getpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t) };
         assert!(nice.iter().all(|&nice| nice > 0 && nice == (own + 10).min(19)), "{nice:?}, this thread {own}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_pool_thread_another_pool_starts_is_lowered_once() {
+        // Pools of the test's own, so that their first threads start here.
+        static FIRST: Pool = Pool::new("solid-test-a");
+        static SECOND: Pool = Pool::new("solid-test-b");
+        let nice = || unsafe { libc::getpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t) };
+        let (sender, received) = std::sync::mpsc::channel();
+        FIRST.submit(
+            Box::new(move || {
+                sender.send(nice()).unwrap();
+                // As a cache lookup on a file thread hands a request to a
+                // request thread.
+                SECOND.submit(
+                    Box::new(move || {
+                        sender.send(nice()).unwrap();
+                        None
+                    }),
+                    1,
+                );
+                None
+            }),
+            1,
+        );
+        let nice: Vec<i32> = received.iter().take(2).collect();
+        let own = unsafe { libc::getpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t) };
+        assert_eq!(nice, [(own + 10).min(19); 2], "this thread {own}");
     }
 }

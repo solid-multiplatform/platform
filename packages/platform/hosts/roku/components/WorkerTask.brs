@@ -23,6 +23,15 @@ sub runWorker()
     if op = "caption-mode" then
         info = CreateObject("roDeviceInfo")
         response = { ok: true, error: "", result: info.GetCaptionsMode() }
+    else if op = "network-info" then
+        ' Whether the internet is reachable, and the link: "WiFiConnection",
+        ' "WiredConnection", or "" without one.
+        try
+            info = CreateObject("roDeviceInfo")
+            response = { ok: true, error: "", result: { online: info.GetInternetStatus(), connection: info.GetConnectionType() } }
+        catch failure
+            response = { ok: false, error: "network info: " + failure.message, result: invalid }
+        end try
     else if op = "media-capabilities" then
         try
             response = { ok: true, error: "", result: mediaCapabilities() }

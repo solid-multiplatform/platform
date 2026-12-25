@@ -23,6 +23,7 @@ export { DesktopPlatform } from './platform.js';
 export type { FieldStyle } from './field.jsx';
 export type { DesktopEditor, DesktopEditorHost } from './editor.js';
 export type { DesktopFileSystemPort } from './services/files.js';
+export { clearHttpCache, type HttpCacheOptions } from './services/request.js';
 
 /**
  * Start an app that creates its renderer itself: `mount` renders the scene

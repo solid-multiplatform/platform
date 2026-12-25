@@ -42,6 +42,7 @@ Fonts, the design size and the theme come from the `app` section of `solid-platf
 - `fonts`: the fonts to load; the first family is the default. `atlas` names an MSDF atlas in `assets/fonts` without its extension. `file` names a font file in `targets/roku/fonts`, because Roku draws text from font files. When `fonts` is left out, every atlas in `assets/fonts` is loaded (on Roku, every font file in `targets/roku/fonts`), and the family is the file name up to its first hyphen or dot.
 - `designSize`: the coordinate space of the app's TV screens. `Screen` scales it to the device on TV targets (`roku`, `tizen`, `webos`, `vizio`, `android-tv`, `apple-tv`). Phones, desktop windows and the web keep the viewport's own units.
 - `theme`: `system` (the default) follows the device's light or dark appearance; `light` and `dark` fix it.
+- `overscan`: the room kept clear at each edge of a TV picture, which the set may crop. `auto` (the default) is 5% of the screen per edge (96 by 54 at 1920 by 1080) on Roku, Tizen, webOS, Vizio, PS4 and Android TV, and what tvOS measures on Apple TV. A number is that fraction of the screen on every TV, `{ "top", "right", "bottom", "left" }` exact insets in the screen's units, and `0` turns the floor off. Phones, desktop windows and the web ignore it. `Screen`, `SafeArea` and the overlays keep their content inside it (`insets('overscan')`, part of the safe area).
 
 `init` writes `designSize` and `theme`. The CLI rejects an unknown key or a wrong value and names it.
 
@@ -67,7 +68,7 @@ Every target, Roku included, starts the default export through `startApp` on its
 
 The root of a screen. It fills the viewport with the theme's background, keeps its children inside the safe area, lays them out as a column and moves focus between them with up and down. The geometry is computed when the viewport changes, never per frame. The software keyboard does not change it: when the keyboard comes up, the screen moves up with it just enough to keep the focused element in view, in one animation with the keyboard's timing.
 
-- `padding` (default `theme.spacing(8)`): space between the safe area and the content.
+- `padding` (default: `layoutMargin()` on the left and right, none at the top and bottom): space between the safe area and the content. A `padding` you give applies to all four edges. `layoutMargin()` is the platform's horizontal margin: on iOS 16 at compact width and 20 wider, on Android, the web and desktop 16 and 24 (Material's window margins), and 0 on a TV, where the overscan floor is the margin.
 - `gap` (default `theme.spacing(6)`): space between children.
 - `designSize` (default: the config's, on TV targets): lay the children out in this coordinate space and scale it to the viewport.
 - `fit` (default `extend`): what to do when the viewport's aspect ratio differs from the design's.
@@ -174,11 +175,17 @@ export function SignIn() {
 - `editOnFocus`: start editing whenever the field takes focus, however it got it: for a search screen that wants the keyboard at once.
 - `width`: defaults to the width of the theme's other controls, a `Select`'s: the UI family's `metrics.menuWidth` (280 on Android and the desktop, 250 on iOS, 420 on a TV, larger with the OS text size), never wider than the window's safe width less a `gutter` on each side. The field does not grow with its value.
 - `height`: at least the label's line, the value's line and the padding; a smaller one is raised to that.
-- `multiline`, `autofocus`, `disabled`, `onSubmit` and `purpose` are also taken.
+- `autocapitalize` (`none`, `sentences`, `words`, `characters`) and `autocorrect`: an email, username, password, one-time-code or number field is neither capitalised nor corrected unless these say so; other fields take the platform's default.
+- `returnKey`: what the keyboard's Return key says (`done`, `next`, `go`, `search`, `send`; `search` for a `SearchField`). With `next`, submitting moves to the next field of the enclosing `FocusGroup` and starts editing it, keeping the phone keyboard up; give the fields a `ref` and list them in the group's `items`.
+- `blurOnSubmit`: Return ends the edit, on every host. Left unset, a browser field keeps editing, and a native single-line field closes its keyboard on Done.
+- `maxLength`: the most characters the field takes.
+- `multiline`, `autofocus`, `disabled`, `onSubmit`, `purpose` and `ref` are also taken.
 
 The field never draws outside its box. The label is one line that ends in `…` when it is too long. The value (and a password's bullets) is one line clipped to the field's content box; while it is wider than the box its end stays in view, as a platform field keeps the caret in view, and a placeholder shows its start. A host editor that draws over the scene (the web input, the phone's native field) is placed on that value line, wherever the field is drawn (scaled ancestors included), and is told which part of it clipping ancestors leave visible. While it edits the field hides only its own value text; the label stays.
 
 On a host without an editor the field still draws its label, placeholder and value; pressing Enter does nothing. The host editor is the `text` of `HostContext`, so a web build shows a real input and Roku opens its native keyboard dialog.
+
+The web input takes the field's font size and colour, with no background, border or padding of its own; on a touch screen its text is never below 16 CSS pixels, so iOS Safari does not zoom the page. On a browser TV it is placed on the scaled, centred stage. A remote can always leave it: Up and Down (in a single-line field) and Tab end the edit and move focus on; Back, Escape and the TV keyboard's Done and Cancel end the edit and do nothing else. Text keys, modifiers, Left, Right, Home, End, Backspace, Delete, Enter and anything the IME is composing stay in the input (an Enter that commits a composition does not submit); other keys (media keys, function keys) reach the scene while the edit goes on.
 
 ### Spacer, Row and Column
 

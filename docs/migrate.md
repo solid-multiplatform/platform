@@ -293,6 +293,14 @@ Also changed:
 - **`KeyboardAvoidingView` makes room for the part of it the keyboard covers**, not the keyboard's whole height, and keeps its `y`. A view that ends above the keyboard does not change. `position` moves the children (in an inner box) with the keyboard; `padding` keeps the frame and ends the children's box at the keyboard (it was the same as `height`); `height` shrinks the frame. `keyboardVerticalOffset` now adds space between the content and the keyboard, as in React Native; it used to take space away. Inside a `Screen` (which avoids the keyboard already) it does nothing: put it in a `Screen` with `avoidKeyboard={false}`, or outside one.
 - **Removed: `revealAboveKeyboard`, `keyboardAwareBounds` and `useKeyboard().availableHeight` / `.insets`.** Nothing used them. `useKeyboard()` returns `visible`, `height` and `animation`; its type is now `SoftKeyboard`. For a field in a fixed layout, a `Screen` keeps it above the keyboard; for your own surface, read `keyboard()` and `keyboardAnimation()`.
 
+## Margins, TV overscan and system chrome
+
+- **`Screen` pads by the platform's margin, at the sides only.** Its default `padding` was 32 units on every edge of every target. It is now `layoutMargin()` on the left and right and nothing at the top and bottom: on iOS 16 at compact width and 20 wider, on Android, the web and desktop 16 at compact width and 24 wider, and 0 on a TV. A phone screen's content now starts right under the status bar and is 32 units wider. An explicit `padding` still applies to all four edges: pass `padding={32}` for the old look.
+- **TVs keep content inside a 5% overscan floor.** On Roku, Tizen, webOS, Vizio, PS4 and Android TV, `insets('overscan')`, and with it the safe area that `Screen`, `SafeArea` and the overlays apply, is at least 5% of the screen on each edge (96 by 54 at 1920 by 1080), whatever the host measures. Apple TV keeps the 60 by 80 safe area tvOS reports. Content a TV `Screen` drew at 32 now starts at 96 by 54. Set `app.overscan` in `solid-platform.config.json` (or `overscan` in the `options` export, or call `setOverscan`): a fraction, exact insets, or `0` to turn the floor off.
+- **Android: fullscreen is a system bar style.** `enterFullscreen()` applies a style that hides both bars and `exitFullscreen()` withdraws it, so leaving fullscreen no longer shows a bar another style hides (a player's status bar). Replacing one style with another no longer shows and hides again a bar both of them hide.
+- **`navigationBar.scrim: false`** (new) removes the scrim Android 10 and later draw behind three-button navigation.
+- **`excludeSystemGestures(node)`** (new) leaves an edge swipe that starts on `node` to the app, instead of Back, on Android 10 and later with gesture navigation.
+
 ## Theme: sizes per UI family, read live
 
 A breaking change to the theme's sizes and to the size of every framework control.

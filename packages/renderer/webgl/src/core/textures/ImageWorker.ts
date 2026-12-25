@@ -27,6 +27,10 @@ type Settle = [(value: DecodedImage) => void, (reason: Error) => void];
  * for the function rule that follows). `create` is called with
  * `createThis` as its receiver, so the main thread can pass
  * `platform.createImageBitmap` without binding it.
+ *
+ * No deadline: a decode waits for its turn on the platform's decoder, and
+ * a slow device's queue is no failure. A rejection is the decode's
+ * failure; nothing decodes the image again on the main thread.
  */
 export function decodeImageBlob(
   create: (...args: unknown[]) => Promise<ImageBitmap>,
@@ -40,7 +44,6 @@ export function decodeImageBlob(
   supportsOptions: boolean,
   supportsFull: boolean,
   premultiplyHonored: boolean | null,
-  timeoutMs?: number,
 ): Promise<DecodedImage> {
   var withAlphaChannel =
     premultiplyAlpha !== undefined && premultiplyAlpha !== null
@@ -58,17 +61,6 @@ export function decodeImageBlob(
     imageOrientation: 'none',
   };
   return new Promise<DecodedImage>(function (resolve, reject) {
-    var finished = false;
-    // The serialized worker needs a self-contained decode deadline.
-    var timer = setTimeout(
-      function () {
-        finished = true;
-        var error = new Error('Image bitmap decoding timed out');
-        error.name = 'ImageBitmapTimeoutError';
-        reject(error);
-      },
-      timeoutMs === undefined ? 2000 : timeoutMs,
-    );
     var pending: Promise<ImageBitmap>;
     try {
       if (supportsFull === true && sw !== null && sh !== null) {
@@ -90,29 +82,12 @@ export function decodeImageBlob(
         pending = create.call(createThis, blob, options);
       }
     } catch (error) {
-      clearTimeout(timer);
       reject(error);
       return;
     }
-    pending.then(
-      function (data) {
-        if (finished === true) {
-          try {
-            if (typeof data.close === 'function') data.close();
-          } catch (_error) {}
-          return;
-        }
-        finished = true;
-        clearTimeout(timer);
-        resolve({ data: data, premultiplyAlpha: useGlPremultiply });
-      },
-      function (error) {
-        if (finished === true) return;
-        finished = true;
-        clearTimeout(timer);
-        reject(error);
-      },
-    );
+    pending.then(function (data) {
+      resolve({ data: data, premultiplyAlpha: useGlPremultiply });
+    }, reject);
   });
 }
 
