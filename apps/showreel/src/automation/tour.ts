@@ -113,13 +113,14 @@ export async function runTour(
   const hold = context.hold ?? sleep;
   const failed: string[] = [];
   const pending: string[] = [];
+  const stopped = () => context.stopped?.() === true;
   for (const entry of tour.cases(params, context.routes ?? appRoutes)) {
     const name = tour.name + '/' + entry.name;
     const seen = new Map<string, number>();
     let ok = true;
     let waiting = false;
     for (const step of entry.steps) {
-      if (context.stopped?.() === true) return { ok: false, failed, pending };
+      if (stopped()) return { ok: false, failed, pending };
       const count = (seen.get(step.do) ?? 0) + 1;
       seen.set(step.do, count);
       const id = name + '/' + step.do + (count > 1 ? count : '');
@@ -129,6 +130,9 @@ export async function runTour(
       } catch (error) {
         result = { ok: false, reason: String(error) };
       }
+      // Stopped while the step ran (the app closed during a wait): its
+      // answer is about a scene that is gone.
+      if (stopped()) return { ok: false, failed, pending };
       if (step.do === 'expect' && result.ok) {
         const status = (result.data as { status?: string } | undefined)?.status;
         waiting ||= status === 'pending';

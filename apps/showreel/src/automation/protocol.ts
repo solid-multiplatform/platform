@@ -27,6 +27,18 @@ export function asciiJson(value: unknown): string {
   );
 }
 
+/**
+ * The console line every message goes out as. Production builds strip
+ * `console.*` calls: NativeScript's webpack (Android, Android TV, iOS, tvOS)
+ * with Terser's `drop_console`, and `rk build` on Roku with esbuild's
+ * `drop: ['console']`; both match a call on the global `console` itself.
+ * The protocol is an output a launch asks for (`automation`, `tour`,
+ * `probe`), not debug logging, so it reaches the console through
+ * `globalThis` and stays in every build (tests/unit/protocol.test.ts runs
+ * it through Terser to hold that).
+ */
+export const consoleLine = (line: string): void => globalThis.console.log(line);
+
 export interface Protocol {
   readonly run: string | undefined;
   event(type: string, fields?: Record<string, unknown>): void;
@@ -48,7 +60,7 @@ export function createProtocol(
     write?: (line: string) => void;
   } = {},
 ): Protocol {
-  const write = options.write ?? ((line: string) => console.log(line));
+  const write = options.write ?? consoleLine;
   const run = options.run;
   let seq = 0;
   const send = (kind: LineKind, fields: Record<string, unknown>) => {

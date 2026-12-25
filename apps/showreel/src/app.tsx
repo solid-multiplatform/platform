@@ -97,7 +97,9 @@ function Automation(props: {
 
 /**
  * Runs the tour the launch names once the scene has first gone still, and
- * reports its end. An unknown name ends at once, failed.
+ * reports its end. An unknown name, a tour module that does not load and a
+ * tour that throws all end at once, failed: a driver waiting for APP_DONE
+ * always gets one.
  */
 async function startTour(
   launch: LaunchParams,
@@ -106,20 +108,25 @@ async function startTour(
   stopped: () => boolean,
 ): Promise<void> {
   const name = launch.tour!;
-  const load = tours[name];
-  if (load === undefined) {
-    protocol.event('error', { reason: 'no tour called ' + name });
+  const fail = (reason: string) => {
+    protocol.event('error', { reason });
     protocol.done(name, false, [name]);
-    return;
+  };
+  const load = tours[name];
+  if (load === undefined) return fail('no tour called ' + name);
+  try {
+    const tour = await load();
+    await waitIdle();
+    if (stopped()) return;
+    const result = await runTour(tour, launch, {
+      commands: createCommands(handle, protocol),
+      protocol,
+      router: handle.router,
+      stopped,
+    });
+    if (!stopped())
+      protocol.done(name, result.ok, result.failed, result.pending);
+  } catch (error) {
+    if (!stopped()) fail('tour ' + name + ' threw: ' + String(error));
   }
-  const tour = await load();
-  await waitIdle();
-  if (stopped()) return;
-  const result = await runTour(tour, launch, {
-    commands: createCommands(handle, protocol),
-    protocol,
-    router: handle.router,
-    stopped,
-  });
-  if (!stopped()) protocol.done(name, result.ok, result.failed, result.pending);
 }

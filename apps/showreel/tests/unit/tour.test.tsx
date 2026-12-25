@@ -13,7 +13,7 @@ import { routes, pendingOf } from '../../src/routes';
 import { matchPath, useRouter, type Router } from '../../src/shell/router';
 import { ShellFrame } from '../../src/shell/Shell';
 import * as ios from '../../src/shell/Chrome.ios';
-import { check } from '../../src/automation/tour';
+import { check, tours, type Tour } from '../../src/automation/tour';
 import { mount, profile, until } from './harness';
 
 interface Line {
@@ -41,11 +41,18 @@ function launch(query: string) {
         body: JSON.parse(line.slice(space + 1)) as Record<string, unknown>,
       };
     });
+  let mountedNow = true;
+  /** Unmounts the app and keeps reading the console. */
+  const unmount = () => {
+    if (mountedNow) mounted.dispose();
+    mountedNow = false;
+  };
   return {
     read,
     done: () => read().find((line) => line.kind === 'APP_DONE'),
+    unmount,
     dispose() {
-      mounted.dispose();
+      unmount();
       spy.mockRestore();
     },
   };
@@ -120,6 +127,48 @@ v.test('an unknown tour ends at once, failed', async () => {
       ok: false,
       failed: ['nothing-like-it'],
     });
+  } finally {
+    app.dispose();
+  }
+});
+
+v.test('a tour that does not load ends at once, failed', async () => {
+  const table = tours as Record<string, () => Promise<Tour>>;
+  table['broken'] = () => Promise.reject(new Error('chunk failed'));
+  const app = launch('?tour=broken&run=t2');
+  try {
+    await until(() => app.done() !== undefined);
+    v.expect(app.done()!.body).toMatchObject({
+      tour: 'broken',
+      ok: false,
+      failed: ['broken'],
+      run: 't2',
+    });
+    v.expect(
+      app.read().find((line) => line.body['type'] === 'error')?.body,
+    ).toMatchObject({ reason: 'tour broken threw: Error: chunk failed' });
+  } finally {
+    delete table['broken'];
+    app.dispose();
+  }
+});
+
+v.test('an app closed mid-tour says nothing more', async () => {
+  const app = launch('?tour=smoke&run=t3&shotHoldMs=0');
+  try {
+    // The second route has opened: its waitIdle step is running.
+    const second = 'smoke/' + routes[1]!.id + '/go';
+    await until(
+      () => app.read().some((line) => line.body['step'] === second),
+      400,
+    );
+    const seen = app.read().length;
+    app.unmount();
+    // Longer than that wait's quiet window: a tour still running would
+    // have answered the step, and gone on, by now.
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    v.expect(app.read().slice(seen)).toEqual([]);
+    v.expect(app.done()).toBeUndefined();
   } finally {
     app.dispose();
   }

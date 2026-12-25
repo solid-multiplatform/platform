@@ -87,7 +87,7 @@ With `automation=1`:
 - `globalThis.__showreel` has `run(command)`, `state()` and `snapshot()` (Playwright's `evaluate` on the web);
 - a link with `op=` runs a command: `showreel://cmd?op=press&key=Down`, `op=go&route=%2Flabs`, `op=tap&id=labs.motion`, `op=focus&id=...`, `op=back`, `op=snapshot`, `op=state`, `op=waitIdle&ms=200`, `op=mark&name=...`. Each is answered with an `APP_RESULT` line, step `cmd:<n>`.
 
-The app reports on the console, one line per message (`src/automation/protocol.ts`):
+The app reports on the console, one line per message (`src/automation/protocol.ts`): the browser console, the desktop runtime's stdout, logcat (tag `JS`) on Android, the device log on iOS and the debug console (port 8085) on Roku. Production builds strip `console.*` calls on the NativeScript targets and Roku; the protocol writes through `globalThis.console`, which they keep (`tests/unit/protocol.test.ts` holds that through Terser):
 
 ```
 APP_EVENT  {"v":1,"run":"r1","seq":3,"type":"route","path":"/labs","id":"labs","pending":false}

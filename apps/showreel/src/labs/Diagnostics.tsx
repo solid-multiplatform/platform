@@ -214,7 +214,9 @@ function Poster(props: { width: number; base: string }): JSX.Element {
   onCleanup(() => (live = false));
   const id = 'diagnostics.art.' + props.width;
   // The card takes focus (on a remote, the route scrolls to it); its states
-  // reach the frame around the poster, which shows the focus.
+  // reach the frame around the poster, which shows the focus. The frame is a
+  // flex box so it hugs the poster and its padding: a plain view would take
+  // the card's size.
   return (
     <view
       id={id + '.card'}
@@ -227,6 +229,8 @@ function Poster(props: { width: number; base: string }): JSX.Element {
         {props.width + ' px wide'}
       </Text>
       <view
+        id={id + '.frame'}
+        display="flex"
         padding={theme().spacing(1)}
         style={{
           color: theme().colors.surfaceRaised,
