@@ -11,6 +11,10 @@ declare namespace android.net.ConnectivityManager.NetworkCallback {
   function extend(implementation: {
     onAvailable?(network: android.net.Network): void;
     onLost?(network: android.net.Network): void;
+    onCapabilitiesChanged?(
+      network: android.net.Network,
+      capabilities: android.net.NetworkCapabilities,
+    ): void;
   }): new () => android.net.ConnectivityManager.NetworkCallback;
 }
 

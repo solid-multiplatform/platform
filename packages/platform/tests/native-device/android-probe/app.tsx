@@ -50,6 +50,7 @@ import {
   type SensorType,
 } from '@solid-multiplatform/platform/sensors';
 import {
+  connectionQuality,
   installedServices,
   installServices,
   loadService,
@@ -261,6 +262,11 @@ export function mount(
     deviceInfo: () => device.deviceInfo(),
     battery: () => device.batteryState(),
     memory: () => device.deviceMemory(),
+    'memory-pressure-subscribe': (_args, id) => {
+      const record = recorder(id);
+      subscriptions.set('memory-pressure', device.onMemoryPressure(record));
+      return RECORDING;
+    },
     display: () => ({ ...displayInfo(), current: displayRefreshRate() }),
     // The keyboard with the host's animation of its last change.
     viewport: () => ({ ...viewport(), keyboard: keyboard() }),
@@ -352,6 +358,8 @@ export function mount(
       return RECORDING;
     },
     connectivity: async () => (await loadService('connectivity')).online(),
+    // The connectivity service is synchronous: the first read answers.
+    'connection-quality': () => connectionQuality() ?? null,
     'connectivity-subscribe': async (_args, id) => {
       const port = await loadService('connectivity');
       const record = recorder(id, { online: port.online() });
