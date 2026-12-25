@@ -25,7 +25,6 @@ export function rokuVideoHost({
   captionMode = 'Off',
   features,
   failures = {},
-  mediaSession,
 } = {}) {
   const listeners = new Set();
   // The arrays of commands as they were written, and of events.
@@ -72,6 +71,9 @@ export function rokuVideoHost({
     content: null,
     mute: false,
     visible: false,
+    translation: [0, 0],
+    width: 1920,
+    height: 1080,
     audioTrack: '',
     currentAudioTrack: '',
     subtitleTrack: '',
@@ -162,6 +164,8 @@ export function rokuVideoHost({
     videoMute: false,
     videoCaptionMode: 'Off',
     videoCaptions: undefined,
+    videoShown: false,
+    videoPicture: false,
   };
 
   function initSolidVideo() {
@@ -172,6 +176,19 @@ export function rokuVideoHost({
     observers.availableSubtitleTracks = onVideoTracks;
     observers.currentAudioTrack = onVideoTracks;
     observers.currentSubtitleTrack = onVideoTracks;
+  }
+
+  function showPicture(picture) {
+    m.videoPicture = picture;
+    node.visible = picture && m.videoShown;
+  }
+
+  function placeVideo(cmd) {
+    node.translation = [cmd.x, cmd.y];
+    node.width = cmd.width;
+    node.height = cmd.height;
+    m.videoShown = cmd.shown === true;
+    node.visible = m.videoPicture && m.videoShown;
   }
 
   function sendVideoEvents(list) {
@@ -265,7 +282,7 @@ export function rokuVideoHost({
   function videoReady(state) {
     m.videoOpening = '';
     node.mute = m.videoMute;
-    node.visible = true;
+    showPicture(true);
     sendVideoEvents([
       {
         type: 'ready',
@@ -301,6 +318,7 @@ export function rokuVideoHost({
   }
 
   function runVideoCommand(cmd) {
+    if (cmd.op === 'bounds') return placeVideo(cmd);
     if (cmd.op === 'open') return openVideo(cmd);
     if (cmd.source == null) return;
     if (cmd.source !== m.videoSource || m.videoSource === 0) return;
@@ -380,11 +398,11 @@ export function rokuVideoHost({
     if (cmd.paused === true) {
       m.videoOpening = 'paused';
       node.mute = true;
-      node.visible = false;
+      showPicture(false);
     } else {
       m.videoOpening = 'playing';
       node.mute = m.videoMute;
-      node.visible = true;
+      showPicture(true);
     }
     node.content = content;
     node.control = 'play';
@@ -396,14 +414,14 @@ export function rokuVideoHost({
     m.videoContent = null;
     node.control = 'stop';
     node.content = null;
-    node.visible = false;
+    showPicture(false);
     node.mute = m.videoMute;
   }
 
   initSolidVideo();
 
   return {
-    // The bridge, as hosts/roku/anchor.tsx installs it.
+    // The bridge, as hosts/roku/anchor.tsx gives it to the video surface.
     send(json) {
       writes.push(JSON.parse(json));
       // The anchor's output field: the render thread reads it a turn later.
@@ -414,7 +432,6 @@ export function rokuVideoHost({
       return () => listeners.delete(listener);
     },
     features: () => features,
-    mediaSession,
 
     writes,
     events,

@@ -1,9 +1,9 @@
 /**
  * A player in the system's media controls (a lock screen, a notification,
  * headset keys, a remote's transport keys), through a W3C-shaped media
- * session port: the host's `mediaSession` service. It uses the player
- * contract only, so it serves every engine: `<Video>` (`scene.mjs`) and the
- * Roku player (`roku.mjs`).
+ * session port: the host's `mediaSession` service. `<Video>` (`scene.mjs`)
+ * binds its player with it. It uses the player contract only, so it serves
+ * every engine, Roku's included.
  */
 
 const STEP = 10;

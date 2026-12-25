@@ -22,7 +22,7 @@ import {
   type Driver,
   type SourcePatch,
 } from '../player.mjs';
-import { createRokuPlayer } from '../roku.mjs';
+import { createRokuPlayer, rokuVideo } from '../roku.mjs';
 import { Video, type VideoPlayerPort } from '../scene.mjs';
 import { createWebVideo, loadWebVideo, webVideo } from '../web.mjs';
 import { loadService } from '@solid-multiplatform/platform/services';
@@ -53,10 +53,7 @@ export const players: Player[] = [
   createPlayer(driver),
   adaptPlayer(createAndroidPlayer({})),
   adaptPlayer(createApplePlayer({})),
-  createRokuPlayer({
-    host: { send() {}, subscribe: () => () => {} },
-    mediaSession: { title: 'A film' },
-  }),
+  createRokuPlayer({ send() {}, subscribe: () => () => {} }),
   createFakePlayer({ capabilities: { pip: false } }),
 ];
 
@@ -100,6 +97,7 @@ export const protectedWeb: Promise<VideoPlayerPort> = loadWebVideo();
 // @ts-expect-error -- no such HLS path
 createWebVideo({ hls: 'shaka' });
 export const android: VideoPlayerPort = androidVideo;
+export const roku: VideoPlayerPort = rokuVideo;
 void createAndroidPlayer({}).setRate(2);
 export const video = Video({
   src: { src: 'https://media.test/a.mp4', startAt: 2 },
@@ -113,5 +111,7 @@ export const video = Video({
 });
 // @ts-expect-error -- no such service
 void loadService('videoPlayers');
+// @ts-expect-error -- a Roku player needs the bridge of a surface
+void createRokuPlayer();
 // @ts-expect-error -- the Roku player is the contract's, with no trick play of its own
-void createRokuPlayer().rewind(2);
+void createRokuPlayer({ send() {}, subscribe: () => () => {} }).rewind(2);

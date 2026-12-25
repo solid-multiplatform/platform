@@ -4,6 +4,7 @@
  * and mounts it as the shell would. Each mount sets the target and the
  * viewport and puts them back when disposed.
  */
+import * as v from 'vitest';
 import { createComponent, type JSX } from 'solid-js';
 import * as lng from '@solid-multiplatform/platform';
 import { useFocusManager } from '@solid-multiplatform/platform/focusManager';
@@ -21,6 +22,9 @@ import {
   type Profile,
 } from '../../../../packages/platform/tests/verify/profiles';
 import { ShellFrame } from '../../src/shell/Shell';
+import { Showreel } from '../../src/app';
+import { parseLaunch } from '../../src/automation/launch';
+import { readLines } from '../../src/automation/protocol';
 import type { ChromeVariant } from '../../src/shell/nav';
 import type { RouteDef } from '../../src/routes';
 import {
@@ -166,4 +170,51 @@ export function safeRect(p: Profile): Rect {
     p.width - s.left - s.right,
     p.height - s.top - s.bottom,
   ];
+}
+
+export interface Line {
+  kind: string;
+  body: Record<string, unknown>;
+}
+
+/**
+ * Mounts the whole app with `query` as its launch (at `at`, the phone by
+ * default) and collects its protocol lines.
+ */
+export function launch(query: string, at: Profile = profile('phone')) {
+  const lines: string[] = [];
+  const spy = v.vi
+    .spyOn(console, 'log')
+    .mockImplementation((...args: unknown[]) => {
+      if (typeof args[0] === 'string' && args[0].startsWith('APP_'))
+        lines.push(args[0]);
+    });
+  const mounted = mount(
+    () => createComponent(Showreel, { launch: parseLaunch(query) }),
+    { profile: at },
+  );
+  const read = (): Line[] =>
+    readLines(lines).map((line) => {
+      const space = line.indexOf(' ');
+      return {
+        kind: line.slice(0, space),
+        body: JSON.parse(line.slice(space + 1)) as Record<string, unknown>,
+      };
+    });
+  let mountedNow = true;
+  /** Unmounts the app and keeps reading the console. */
+  const unmount = () => {
+    if (mountedNow) mounted.dispose();
+    mountedNow = false;
+  };
+  return {
+    read,
+    done: () => read().find((line) => line.kind === 'APP_DONE'),
+    unmount,
+    mounted,
+    dispose() {
+      unmount();
+      spy.mockRestore();
+    },
+  };
 }

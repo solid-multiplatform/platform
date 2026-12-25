@@ -25,7 +25,6 @@ import type { SemanticsSink } from '@solid-multiplatform/platform/semantics';
 import {
   installServices,
   loadService,
-  peekService,
   serviceAvailable,
 } from '@solid-multiplatform/platform/services';
 import { SceneGraphRenderer } from '@solid-multiplatform/renderer/roku';
@@ -116,9 +115,10 @@ export function createAnchor(
     {
       componentName: 'SolidApp',
       extends: 'Group' as const,
-      // The video player talks to the scene's Video layer through these
-      // (components/SolidVideo.brs): a JSON array of commands out, a JSON
-      // array of events back in. Both are inert when the app plays no video.
+      // The video surface's player talks to the scene's Video layer through
+      // these (components/SolidVideo.brs): a JSON array of commands out, a
+      // JSON array of events back in. Both are inert when the app plays no
+      // video.
       inputFields: { videoevent: FieldType.String('') },
       // Set when Back was pressed and nothing in the app handled it. The
       // scene observes it and the channel's main loop closes the screen.
@@ -209,38 +209,22 @@ export function createAnchor(
         // how the key source learns whether Back was consumed.
         Config.preventDefaultOnHandledKeys = true;
         // One query of what the device plays, shared by the service and the
-        // video adapter; nothing is asked until one of them wants it.
+        // video player; nothing is asked until one of them wants it.
         const media = createRokuMediaQuery();
-        removeServices = installServices(
-          rokuServices(options.namespace ?? 'app', keys, media, launch),
-        );
-        // The video player's seam (packages/video/roku.mjs): its commands go
-        // out through the anchor's output field, the host's events arrive on
-        // its input field.
-        const videoHost = {
-          send: (command: string) => outputs.videocommand(command),
+        // The scene's Video layer, as the `videoSurface` service has it: the
+        // player's commands go out through the anchor's output field, the
+        // host's events arrive on its input field.
+        const video = {
+          send: (commands: string) => outputs.videocommand(commands),
           subscribe: subscribeVideo,
           // Every key true or false, from the device's answers; undefined
           // until they are in (the first call asks).
           features: () => media.videoFeatures(),
-          // The provider is installed by `rokuServices`; its port type is
-          // declared in `src/sdk/media.ts`, which this host build does not
-          // pull in (see `rokuMediaSession`).
-          mediaSession: (
-            peekService as unknown as (
-              name: string,
-            ) => Record<string, unknown> | undefined
-          )('mediaSession'),
         };
-        (globalThis as Record<string, unknown>).__smpRokuVideoHost = videoHost;
-        onCleanup(() => {
-          if (
-            (globalThis as Record<string, unknown>).__smpRokuVideoHost ===
-            videoHost
-          )
-            delete (globalThis as Record<string, unknown>).__smpRokuVideoHost;
-          videoListeners.clear();
-        });
+        removeServices = installServices(
+          rokuServices(options.namespace ?? 'app', keys, media, launch, video),
+        );
+        onCleanup(() => videoListeners.clear());
         // A channel that opted in to Instant Resume must answer the
         // firmware's suspend and resume whether or not the app listens.
         if (serviceAvailable('lifecycle') === 'available')

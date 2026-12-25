@@ -15,7 +15,8 @@
 // generated entry installed, on a surface of the host. Checked from outside,
 // in a screenshot of a red scene with one `<Video>` playing a plain green
 // clip: the green is there, it is the size of the node, and it fills the hole
-// the scene cut for it. Then picture-in-picture, which the app's config asks
+// the scene cut for it. Then half out of a clipping parent: none of the green
+// is outside the parent. Then picture-in-picture, which the app's config asks
 // for: `enterPip` pins the task (`dumpsys activity`) and the small window
 // shows the clip and nothing of the scene; `exitPip` brings the scene back
 // with the clip in its hole; and with `setAutoPip`, Home pins the task. The
@@ -463,6 +464,22 @@ async function drive({ serial, app, out, form, rounds }) {
       ),
       'a scene child is visible over the playing clip',
     );
+
+    // Scrolled up by half in a clipping parent that has the node's old
+    // place, the scene drawing nothing around it: the lower half is there,
+    // and nothing of the clip is above the parent.
+    await until(() => failure()?.cut, 30000, 'the clipped video');
+    const half = bounds(capture(emulator), (pixel) => near(pixel, GREEN, 60));
+    save('cut');
+    assert(
+      half &&
+        Math.abs(half.top - green.top) <= 2 &&
+        Math.abs(half.left - green.left) <= 2 &&
+        Math.abs(half.width - green.width) <= 3 &&
+        Math.abs(half.height - green.height / 2) <= 3,
+      `a clipping parent cuts the clip off: ${half?.width} x ${half?.height} px at ${half?.left},${half?.top} in the parent at ${green.left},${green.top}`,
+    );
+    go('cut-checked');
 
     const finish = async () => {
       const result = await until(

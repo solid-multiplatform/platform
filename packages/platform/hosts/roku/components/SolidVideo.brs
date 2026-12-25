@@ -8,8 +8,10 @@
 '
 ' A source is the seq of its open. Every other command names the source it is
 ' for and does nothing once that source is gone; every event names the source
-' it is about. BaseAppScene.xml includes this script; init() calls
-' initSolidVideo().
+' it is about. A `bounds` command is the app's video surface
+' (hosts/roku/video-surface.ts): where the node is, and whether any of it is
+' seen; it names no source. BaseAppScene.xml includes this script; init()
+' calls initSolidVideo().
 
 sub initSolidVideo()
     m.video = m.top.findNode("videoLayer")
@@ -37,6 +39,10 @@ sub initSolidVideo()
     m.videoCaptionMode = "Off"
     ' invalid: captions follow the device setting; true or false: the app chose.
     m.videoCaptions = invalid
+    ' The node is seen when both are true: the surface placed it where some of
+    ' it is seen, and the source has a picture to show.
+    m.videoShown = false
+    m.videoPicture = false
     if m.video = invalid or m.videoApp = invalid then return
     m.video.notificationInterval = 1
     m.video.enableUI = false
@@ -48,6 +54,26 @@ sub initSolidVideo()
     m.video.observeField("currentAudioTrack", "onVideoTracks")
     m.video.observeField("currentSubtitleTrack", "onVideoTracks")
     m.videoApp.observeField("videocommand", "onVideoCommand")
+end sub
+
+' The source has a picture to show, or not: the node is seen when the surface
+' shows it too.
+sub showPicture(picture as boolean)
+    m.videoPicture = picture
+    m.video.visible = picture and m.videoShown
+end sub
+
+' Where the app's surface is, in the scene's UI coordinates (the renderer's
+' units). The video plane cannot be clipped: a node partly cut off by the app
+' shows whole, and one with nothing of it seen is hidden.
+sub placeVideo(cmd as object)
+    m.video.translation = [cmd.x, cmd.y]
+    m.video.width = cmd.width
+    m.video.height = cmd.height
+    m.videoShown = (cmd.shown = true)
+    m.video.visible = m.videoPicture and m.videoShown
+    ' tests/roku-device/run-video.mjs reads this line.
+    print "VIDEOBS bounds translation="; m.video.translation[0]; ","; m.video.translation[1]; " width="; m.video.width; " height="; m.video.height; " shown="; m.videoShown; " visible="; m.video.visible
 end sub
 
 ' ---- events -----------------------------------------------------------------
@@ -164,7 +190,7 @@ sub videoReady(state as string)
     print "VIDEOBS ready "; state; " source="; m.videoSource; " position="; m.video.position; " mute="; m.video.mute; " visible="; m.video.visible
     m.videoOpening = ""
     m.video.mute = m.videoMute
-    m.video.visible = true
+    showPicture(true)
     sendVideoEvents([{ type: "ready", state: state, position: m.video.position, duration: m.video.duration }, videoTracks()])
 end sub
 
@@ -198,6 +224,10 @@ end sub
 
 sub runVideoCommand(cmd as object)
     print "VIDEOBS cmd seq="; cmd.seq; " op="; cmd.op; " source="; cmd.source
+    if cmd.op = "bounds"
+        placeVideo(cmd)
+        return
+    end if
     if cmd.op = "open"
         openVideo(cmd)
         return
@@ -288,11 +318,11 @@ sub openVideo(cmd as object)
         ' unseen and unheard, until it has paused where it starts.
         m.videoOpening = "paused"
         m.video.mute = true
-        m.video.visible = false
+        showPicture(false)
     else
         m.videoOpening = "playing"
         m.video.mute = m.videoMute
-        m.video.visible = true
+        showPicture(true)
     end if
     m.video.content = content
     m.video.control = "play"
@@ -304,6 +334,6 @@ sub stopVideo()
     m.videoContent = invalid
     m.video.control = "stop"
     m.video.content = invalid
-    m.video.visible = false
+    showPicture(false)
     m.video.mute = m.videoMute
 end sub

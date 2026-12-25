@@ -294,6 +294,26 @@ export function visibleSceneRect(
 }
 
 /**
+ * Whether nothing of `node` is drawn for its alpha: its own, or one it
+ * inherits, is 0 now. A fade out counts once it has ended, a fade in no
+ * longer from its start.
+ */
+export function isFadedOut(node: ElementNode): boolean {
+  for (
+    let current: ElementNode | undefined = node;
+    current != null;
+    current = current.parent
+  ) {
+    // The getter gives what a fade is heading to, the backend's node what it
+    // draws (or, where the compositor runs the fade, where that started).
+    const drawn = current.lng as Partial<SceneNode> | undefined;
+    if (current.alpha === 0 && drawn?.alpha === 0) return true;
+    if (current.ignoreParentAlpha) return false;
+  }
+  return false;
+}
+
+/**
  * Whether the element is on the focus path: focused itself, or containing the
  * focused element. True whether or not the focus is drawn: a pointer-first
  * host hides the ring (the `$focus` state) after a click, and the element
