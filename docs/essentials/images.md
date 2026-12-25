@@ -168,6 +168,64 @@ An image no node wants any more stays in memory for a while. When the texture
 budget needs room, the backend frees the images that were wanted least
 recently. It never frees an image a node is showing.
 
+## Memory and frame budget
+
+These are WebGL's. Canvas and Roku have their own (see
+[Capabilities](#capabilities)).
+
+**Uploads keep the frame.** A decoded image goes to the GPU after a frame is
+drawn. A frame in which something moves is busy: a renderer animation runs,
+or a node was moved by a write (a finger drag writes positions every frame).
+An image that arrives and sizes its node (`contain`, `autosize`) moves
+nothing, so a still screen of such images fills at the idle rate.
+A busy frame uploads at most `busyUploadPixels` pixels (default 262144, a
+512 x 512 image). Its first upload may be twice that. A larger image waits at
+most 8 busy frames, then goes up alone in its frame. A frame in which nothing
+moves uploads until `textureProcessingTimeLimit` ms have passed (default 25),
+but never for more than three quarters of a frame (12.5 ms at 60 Hz). So a
+poster wall that scrolls under a finger gets two 256 x 384 posters a frame,
+and the rest go up within a few frames once it stops.
+
+**Decodes cannot run ahead of uploads.** Images decoded and not yet uploaded
+count in `memoryInfo().memUsed` and are reported as `decodedBytes`. While they
+exceed `textureMemory.decodedBacklogBytes`, no new image load starts. The
+default is a quarter of the budget, at most 32 MB. Loads already decoding
+still finish, so the backlog can pass the limit by up to
+`imageDecodeConcurrency` images (14 by default).
+
+**Decoding stays off the UI thread.** Images decode in the image worker or
+with the platform's `createImageBitmap`. A decode has no deadline. One that
+fails fails the image (`reason: 'decode'`); it is never decoded again through
+an `<img>` element, whose decode would run on the UI thread. Only a platform
+with no `createImageBitmap` at all uses `<img>`.
+
+**The budget follows the device.** `textureMemory.criticalThreshold` is the
+budget (default 200 MB); past it a cleanup frees unwanted images down to
+`targetThresholdLevel` of it. If the app sets no
+`textureMemory.criticalThreshold`, `mountApp` sets the budget once to
+`imageMemoryBudget()` from `@solid-multiplatform/platform`, when that is lower:
+
+- When the host reports the memory the app may use (`appLimitMb`; no host
+  reports it yet), 30 % of it, 20 % on a low-memory device, from 48 MiB to
+  512 MiB.
+- Otherwise, when it reports the device's memory (`deviceMemoryGb`), 48 MiB a
+  GiB, from 64 MiB to 512 MiB, three quarters of that on a low-memory device.
+- Otherwise the renderer's default stays.
+
+Both slopes are starting points that device measurements will settle.
+
+**Memory pressure frees memory.** When the host's memory service reports
+pressure (iOS and tvOS memory warnings today; Android does not report it
+yet), `mountApp` calls `trimImageMemory(level)` on a backend that implements
+`trimMemory`. You can call it yourself, or the renderer's methods:
+
+- `renderer.trimMemory('moderate')` frees every uploaded image no node wants
+  now, without waiting for the grace period that holds a cleanup back for
+  2 s. `'critical'` also drops the decoded images nobody waits for any more.
+  Neither frees an image a node shows.
+- `renderer.setImageMemoryBudget(bytes)` sets the budget and frees down to
+  it. It is kept: a later `setOptions({ textureMemory })` leaves it.
+
 ## The image contract
 
 `SceneNodeProps` and `SceneRenderer` in
@@ -178,18 +236,20 @@ conformance suite has image fixtures: WebGL today. Every
 member added for images is optional, and a backend says which it implements in
 `renderer.capabilities.images`.
 
-The contract also declares these members. No backend implements them yet:
+`renderer.trimMemory(level)` and `renderer.setImageMemoryBudget(bytes)` free
+memory and set the texture budget on WebGL (see
+[Memory and frame budget](#memory-and-frame-budget)). The contract also
+declares these members. No backend implements them yet:
 
 - `'thumbhash:<base64>'` as a `placeholderSrc`.
 - `renderer.prefetchImage(src, box)` warms the cache.
-- `renderer.trimMemory(level)` and `renderer.setImageMemoryBudget(bytes)` free
-  memory and set the texture budget.
 - `renderer.retryImages()` loads again the images whose last failure was
   transient.
 
 `renderer.memoryInfo()` returns the texture budget and its use. On WebGL it
-also counts `pending`: the images queued, loading, decoded or waiting for a
-retry. `imageStats()` from `@solid-multiplatform/platform` returns it with
+also counts `pending`, the images queued, loading, decoded or waiting for a
+retry, and `decodedBytes`, the decoded images waiting for upload (part of
+`memUsed`). `imageStats()` from `@solid-multiplatform/platform` returns it with
 `available: true`, or `{ available: false, reason }` on a backend that reports
 no image memory (Canvas, jsdom). Roku reports the channel's memory, not its
 textures', and counts no `pending`.
@@ -210,7 +270,7 @@ holds it to it. Today:
 | `decodeToSize`    | false | false  | absent | false       |
 | `cancel`          | false | false  | absent | false       |
 | `prefetch`        | false | false  | absent | false       |
-| `trim`            | false | false  | absent | false       |
+| `trim`            | true  | false  | absent | false       |
 
 "Absent" means the backend has no `capabilities.images` yet: treat every flag
 as false.

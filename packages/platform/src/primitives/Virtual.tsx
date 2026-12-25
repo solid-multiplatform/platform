@@ -478,7 +478,7 @@ function createVirtual<T>(
     // still moves takes that run over at its speed; with animations off it
     // lands.
     const moved = shiftPrevChildPos - active[axis];
-    view.setImmediate(axis, view[axis] + moved);
+    view.shiftImmediate(axis, moved);
     targetPosition = shiftPrevTarget + moved + childSize * slice.shiftBy;
     view[axis] = targetPosition;
   }
