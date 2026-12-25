@@ -170,6 +170,31 @@ jobs:
         run: xvfb-run -a "$(ls -d ~/.cache/ms-playwright/firefox-*/firefox/glxtest)" glx -f 1 >/dev/null
       - if: matrix.engine == 'firefox'
         run: xvfb-run -a pnpm --dir apps/showcase run test:firefox
+  # The reference app as the CLI builds it: the web and Tizen builds take the
+  # smoke tour (every route, two seconds without a frame after each settles,
+  # the staged media loading on the Diagnostics lab).
+  showreel:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm --dir apps/showreel run check
+      - run: pnpm --dir apps/showreel exec solid-platform build web
+      - run: pnpm --dir apps/showreel exec solid-platform build tizen
+      - run: |
+          set -euo pipefail
+          install() {
+            sudo apt-get update -o Acquire::Retries=5 ||
+              sleep 15 && sudo apt-get update -o Acquire::Retries=5
+            pnpm --dir apps/showreel exec playwright install --with-deps chromium
+          }
+          install || { sleep 20; install; }
+      - run: node apps/showreel/tests/web.e2e.mjs chromium
   projects:
     runs-on: ubuntu-24.04
     defaults:
@@ -252,6 +277,29 @@ jobs:
         with:
           name: ios-edge-back
           path: ${{ runner.temp }}/ios-edge-back
+          if-no-files-found: ignore
+      # An iPad's hardware keyboard through XCUIElement.typeKey, on an iPad
+      # simulator the script boots: an arrow and Tab move scene focus, Escape
+      # goes Back through the dispatcher, Cmd-K reaches createShortcuts. A
+      # simulator that raises no UIPress for typeKey skips the test, and the
+      # step says so.
+      - name: Check iPad hardware keyboard
+        if: matrix.target == 'ios'
+        timeout-minutes: 15
+        run: |
+          mkdir -p "$RUNNER_TEMP/ipad-keyboard"
+          bash tests/cli/apple-ui-test.sh ipad \
+            "$RUNNER_TEMP/solid-swift-ios/swift-probe/targets/ios/platforms/ios" \
+            tests/native-device/apple-probe/KeyboardTests.swift "$RUNNER_TEMP/ipad-keyboard" \
+            | tee "$RUNNER_TEMP/ipad-keyboard/xcodebuild.log"
+          if grep -q SOLID_TYPEKEY_NOT_DELIVERED "$RUNNER_TEMP/ipad-keyboard/xcodebuild.log"; then
+            echo "::warning::iPad simulator: typeKey raised no UIPress, so the hardware keyboard stays unverified"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.target == 'ios'
+        with:
+          name: ipad-keyboard
+          path: ${{ runner.temp }}/ipad-keyboard
           if-no-files-found: ignore
       # The Siri Remote through XCUIRemote: focus, Select, Menu as Back through
       # the dispatcher (one screen per press, Home at the root) and play/pause.

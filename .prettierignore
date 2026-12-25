@@ -22,6 +22,9 @@ packages/platform/examples/**/platforms
 packages/platform/examples/**/dist-*
 packages/platform/examples/**/hooks
 
+# Target projects the solid-platform CLI generates inside an app (git-ignored).
+apps/*/targets
+
 packages/video/core
 packages/video/core.mjs
 

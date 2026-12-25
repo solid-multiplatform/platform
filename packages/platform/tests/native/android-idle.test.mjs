@@ -171,6 +171,16 @@ test("the scene's SurfaceView buffer layer and its new frames", () => {
     [`SurfaceView - ${PKG}/com.tns.NativeScriptActivity#0`],
   );
   assert.deepEqual(sceneSurfaceLayers('Wallpaper#2', PKG), []);
+  // API 36: the handle and id stay in the name `--latency` takes.
+  const api36 = [
+    `RequestedLayerState{fceec04 SurfaceView[${PKG}/com.tns.NativeScriptActivity](BLAST)#3182 parentId=3181}`,
+    `RequestedLayerState{fceec04 SurfaceView[${PKG}/com.tns.NativeScriptActivity]#3181 parentId=3180 relativeParentId=3177 z=-1}`,
+    `RequestedLayerState{Background for fceec04 SurfaceView[${PKG}/com.tns.NativeScriptActivity]#3183 parentId=3181 relativeParentId=3177 z=-2147483648}`,
+    `RequestedLayerState{53424f3 ${PKG}/com.tns.NativeScriptActivity#3176 parentId=3169}`,
+  ].join('\n');
+  assert.deepEqual(sceneSurfaceLayers(api36, PKG), [
+    `fceec04 SurfaceView[${PKG}/com.tns.NativeScriptActivity](BLAST)#3182`,
+  ]);
   const before = latencyTimes(latency([1000000000, 1016666666, 0, 0]));
   assert.deepEqual(before, [1000000000n, 1016666666n]);
   assert.equal(framesSince(before, before), 0);

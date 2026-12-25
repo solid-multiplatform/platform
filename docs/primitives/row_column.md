@@ -22,21 +22,21 @@ style is `display: 'flex'` with `gap: 30`; `Column` also sets
 
 ## Props
 
-| Prop                                 | Type                                                                         | Description                                                                |
-| ------------------------------------ | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `selected`                           | `number`                                                                     | Index of the child that takes focus. Defaults to `0`.                      |
-| `scroll`                             | `'auto' \| 'edge' \| 'always' \| 'center' \| 'bounded' \| 'none' \| 'touch'` | When the container shifts its children. See below.                         |
-| `scrollIndex`                        | `number`                                                                     | With `auto`, the child index at which scrolling starts.                    |
-| `scrollStopLast`                     | `boolean`                                                                    | With `edge` or `auto`, do not scroll to remove space after the last child. |
-| `offset`                             | `number`                                                                     | Shifts the start position on the scroll axis.                              |
-| `wrap`                               | `boolean`                                                                    | Moving past the last child goes to the first, and the reverse.             |
-| `plinko`                             | `boolean`                                                                    | A sibling row takes the selected index of the row focus came from.         |
-| `onSelectedChanged`                  | `OnSelectedChanged`                                                          | Called with `(selectedIndex, container, activeChild, lastSelectedIndex)`.  |
-| `onScrolled`                         | `(elm, offset, isInitial) => void`                                           | Called when the container scrolls; `isInitial` when it is at its start.    |
-| `onLeft` / `onRight`                 | `KeyHandler`                                                                 | `Row` only. Runs before the built-in navigation; return `true` to stop it. |
-| `onUp` / `onDown`                    | `KeyHandler`                                                                 | `Column` only. Runs before the built-in navigation.                        |
-| `transitionLeft` / `transitionRight` | `NodeStyles['transition']`                                                   | `Row` only. Transition used when scrolling in that direction.              |
-| `transitionUp` / `transitionDown`    | `NodeStyles['transition']`                                                   | `Column` only. Transition used when scrolling in that direction.           |
+| Prop                                 | Type                                                                         | Description                                                                         |
+| ------------------------------------ | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `selected`                           | `number`                                                                     | Index of the child that takes focus. Defaults to `0`.                               |
+| `scroll`                             | `'auto' \| 'edge' \| 'always' \| 'center' \| 'bounded' \| 'none' \| 'touch'` | When the container shifts its children. See below.                                  |
+| `scrollIndex`                        | `number`                                                                     | With `auto`, the child index at which scrolling starts.                             |
+| `scrollStopLast`                     | `boolean`                                                                    | With `edge` or `auto`, do not scroll to remove space after the last child.          |
+| `offset`                             | `number`                                                                     | Shifts the start position on the scroll axis.                                       |
+| `wrap`                               | `boolean`                                                                    | Moving past the last child goes to the first, and the reverse.                      |
+| `plinko`                             | `boolean`                                                                    | A sibling row takes the selected index of the row focus came from.                  |
+| `onSelectedChanged`                  | `OnSelectedChanged`                                                          | Called with `(selectedIndex, container, activeChild, lastSelectedIndex)`.           |
+| `onScrolled`                         | `(elm, offset, isInitial) => void`                                           | Called when the container scrolls; `isInitial` when it is at its start.             |
+| `onLeft` / `onRight`                 | `KeyHandler`                                                                 | `Row` only. Runs before the built-in navigation; return `true` to stop it.          |
+| `onUp` / `onDown`                    | `KeyHandler`                                                                 | `Column` only. Runs before the built-in navigation.                                 |
+| `transitionLeft` / `transitionRight` | `NodeStyles['transition']`                                                   | `Row` only. Transition used when scrolling that way. Default: `motion().scroll`.    |
+| `transitionUp` / `transitionDown`    | `NodeStyles['transition']`                                                   | `Column` only. Transition used when scrolling that way. Default: `motion().scroll`. |
 
 ## Scroll modes
 
