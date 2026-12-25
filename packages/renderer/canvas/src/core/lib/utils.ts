@@ -103,39 +103,24 @@ export function intersectRect<T extends Rect = Rect>(
   b: Rect,
   out: T,
 ): T;
+/**
+ * The intersection of `a` and `b`. A pair that does not overlap gives a rect
+ * of no area where the two meet (its width or height 0): it clips
+ * everything away, and culling reads it as an empty window that keeps its
+ * position for the bounds margin (1.10 moved it to the origin, where a node
+ * at the screen's corner read InViewport).
+ */
 export function intersectRect(a: Rect, b: Rect, out?: Rect): Rect {
   const x = Math.max(a.x, b.x);
   const y = Math.max(a.y, b.y);
   const w = Math.min(a.x + a.w, b.x + b.w) - x;
   const h = Math.min(a.y + a.h, b.y + b.h) - y;
-  if (w > 0 && h > 0) {
-    if (out) {
-      out.x = x;
-      out.y = y;
-      out.w = w;
-      out.h = h;
-      return out;
-    }
-    return {
-      x,
-      y,
-      w,
-      h,
-    };
-  }
-  if (out) {
-    out.x = 0;
-    out.y = 0;
-    out.w = 0;
-    out.h = 0;
-    return out;
-  }
-  return {
-    x: 0,
-    y: 0,
-    w: 0,
-    h: 0,
-  };
+  const r = out ?? ({} as Rect);
+  r.x = x;
+  r.y = y;
+  r.w = w > 0 ? w : 0;
+  r.h = h > 0 ? h : 0;
+  return r;
 }
 
 export function copyRect(a: Rect): Rect;
