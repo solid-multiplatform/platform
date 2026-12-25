@@ -18,7 +18,10 @@
  *   ended; a play after a forward one starts again from the start (a jump);
  * - the way back follows the way out mirrored (A becomes 1 - A, B stays);
  * - a loop is one lap (delay, forward, and with reverse the wait and the way
- *   back) that the device repeats (`Animation.repeat`).
+ *   back) that the device repeats (`Animation.repeat`); `repeat: Infinity`
+ *   is a loop whose lap ends with `repeatDelay` held where the play ended
+ *   (exact without a `delay`: with one, every lap waits it, where the
+ *   stepper waits it once).
  *
  * A forward play is `A = 1 - E(p)` for an easing E at progress p; an eased run
  * that carries a speed adds the Hermite term (common/carry.ts:
@@ -29,12 +32,11 @@
  * increasing progress, so a function easing is called once per sample, only
  * here, and only with progress in 0..1. The samples are simplified greedily
  * (a sample goes when the segment over it stays within `EPSILON` of it, in A
- * and, relative to its largest value, in B; one segment spans at most 256
- * samples), then laid out on the timeline. Linear and the steps are exact
+ * and, relative to its largest value, in B), then laid out on the timeline. Linear and the steps are exact
  * without sampling. A jump (a step easing, a spring's cut, the restart of a
  * repeat) is two keys 1e-6 of the timeline apart. At most 240 keys: a
- * timeline of many plays is simplified more loosely until it fits (past 120
- * plays it cannot, and has more).
+ * timeline of many plays is simplified more loosely until it fits, or until
+ * every play is one segment (past 120 plays it cannot fit, and has more).
  *
  * Reads (`basesAt`) are analytic for names, beziers and springs, and use the
  * baked table for a function easing: a getter never calls app code.
@@ -57,7 +59,7 @@ export interface Timing {
   readonly delay: number;
   /** One play, ms: the settings' duration, or a spring's rest time for this run. */
   readonly duration: number;
-  /** How many plays, 1 or more (`repeat`). */
+  /** How many plays, 1 or more (`repeat`); Infinity for `repeat: Infinity`, which loops. */
   readonly plays: number;
   /** ms */
   readonly repeatDelay: number;
@@ -109,8 +111,11 @@ const MAX_SAMPLES = 2000;
 export const MAX_KEYS = 240;
 /** The gap between the two keys of a jump, in key time. */
 const JUMP = 1e-6;
-/** The most samples one key stands for: a bound on the cost of simplifying a nearly straight curve. */
-const MAX_SPAN = 256;
+/**
+ * A tolerance past which every segment fits (A and B, over their largest
+ * values, stay within about 2 of each other): loosening stops there.
+ */
+const LOOSEST = 4;
 
 const isStep = (easing: string | Easing | undefined) => easing === 'step-start' || easing === 'step-end';
 const isLinear = (t: Timing) => t.spring === null && !t.carry && (t.easing === undefined || t.easing === 'linear');
@@ -140,8 +145,8 @@ export function springOf(spec: SpringSpec): TimingSpring {
 /** A play and what follows it in a lap: forward, and with reverse the wait and the way back. */
 const playMs = (t: Timing) => t.duration + (t.reverse ? t.delay + t.duration : 0);
 
-/** One lap of a loop, ms. */
-const lapMs = (t: Timing) => t.delay + playMs(t);
+/** One lap of a loop, ms: with `repeat: Infinity`, the wait after the play too. */
+const lapMs = (t: Timing) => t.delay + playMs(t) + (t.plays === Infinity ? t.repeatDelay : 0);
 
 /** The whole timeline, ms; Infinity for a loop. */
 export function totalMs(t: Timing): number {
@@ -231,6 +236,12 @@ function locate(t: Timing, ms: number, endF: number): number {
   }
   m -= t.delay;
   const play = playMs(t);
+  // The wait of a lap of `repeat: Infinity`, where the play ended.
+  if (t.loop && m >= play) {
+    located = Leg.Hold;
+    holdAt = endPlay;
+    return 0;
+  }
   if (m >= play && !t.loop) {
     m -= play;
     const cycle = t.repeatDelay + play;
@@ -374,34 +385,38 @@ function sampleForward(t: Timing, carry: CarryCurve | null): Points {
 
 /**
  * The indices of `points` a polyline keeps so that every sample is within
- * `eps` of it in A and `epsB` in B: greedy, from the start.
+ * `eps` of it in A and `epsB` in B: greedy, from the start. The segment from
+ * the last kept sample `i` reaches sample `j` when its slope passes within
+ * the tolerance of every sample between them, which bounds the slope from
+ * below and above: the bounds are narrowed once per sample, so this is one
+ * pass over the samples.
  */
 function simplify(points: Points, eps: number, epsB: number): number[] {
   const { u, a, b } = points;
   const n = u.length - 1;
   const keep = [0];
   let i = 0;
-  let j = 2;
-  while (j <= n) {
-    const span = u[j]! - u[i]!;
-    let fits = j - i <= MAX_SPAN;
-    for (let k = i + 1; k < j; k++) {
-      const s = (u[k]! - u[i]!) / span;
-      if (
-        Math.abs(a[i]! + (a[j]! - a[i]!) * s - a[k]!) > eps ||
-        Math.abs(b[i]! + (b[j]! - b[i]!) * s - b[k]!) > epsB
-      ) {
-        fits = false;
-        break;
-      }
+  let lowA = -Infinity;
+  let highA = Infinity;
+  let lowB = -Infinity;
+  let highB = Infinity;
+  for (let j = 1; j <= n; j++) {
+    let du = u[j]! - u[i]!;
+    const slopeA = (a[j]! - a[i]!) / du;
+    const slopeB = (b[j]! - b[i]!) / du;
+    if (slopeA < lowA || slopeA > highA || slopeB < lowB || slopeB > highB) {
+      // The segment ends at the last sample it reached; the next starts there.
+      i = j - 1;
+      keep.push(i);
+      lowA = lowB = -Infinity;
+      highA = highB = Infinity;
+      du = u[j]! - u[i]!;
     }
-    if (fits) {
-      j++;
-      continue;
-    }
-    keep.push(j - 1);
-    i = j - 1;
-    j = i + 2;
+    // Sample j lies between i and every later end: the slope must pass by it.
+    lowA = Math.max(lowA, (a[j]! - eps - a[i]!) / du);
+    highA = Math.min(highA, (a[j]! + eps - a[i]!) / du);
+    lowB = Math.max(lowB, (b[j]! - epsB - b[i]!) / du);
+    highB = Math.min(highB, (b[j]! + epsB - b[i]!) / du);
   }
   if (n > 0) keep.push(n);
   return keep;
@@ -480,6 +495,7 @@ function lay(t: Timing, keys: Points): Timeline {
       line.play(keys, t.duration, true);
     }
   }
+  if (t.loop && t.plays === Infinity) line.wait(t.repeatDelay);
   return line;
 }
 
@@ -516,7 +532,7 @@ function build(t: Timing): BakedCurve {
     const keep = samples === null ? null : simplify(samples, eps, eps * maxB);
     keys = forwardKeys(t, samples, keep);
     line = lay(t, keys);
-    if (line.t.length <= MAX_KEYS || keep === null || keep.length <= 2) break;
+    if (line.t.length <= MAX_KEYS || keep === null || keep.length <= 2 || eps > LOOSEST) break;
     eps *= 1.25;
   }
   const total = line.t[line.t.length - 1]!;
@@ -628,7 +644,8 @@ export class Motion {
     this.repeatDelay = ms(settings.repeatDelay);
     const repeat = Number(settings.repeat) || 0;
     this.loop = !!settings.loop || repeat === Infinity;
-    this.plays = this.loop ? 1 : 1 + Math.ceil(Math.max(0, repeat - 1));
+    // A loop plays one lap; `repeat: Infinity` loops with `repeatDelay` after each play.
+    this.plays = settings.loop ? 1 : repeat === Infinity ? Infinity : 1 + Math.ceil(Math.max(0, repeat - 1));
     this.reverse = settings.stopMethod === 'reverse';
     this.easing = settings.easing ?? settings.timingFunction;
     this.spring = settings.spring ? springOf(settings.spring) : null;

@@ -108,7 +108,7 @@ function legsOf(c, play, laps) {
       legs.push({ kind: 'back', ms: play });
     }
   };
-  const plays = c.loop ? laps : c.repeat ?? 1;
+  const plays = c.loop || c.repeat === Infinity ? laps : c.repeat ?? 1;
   for (let i = 0; i < plays; i++) one(i === 0);
   return legs.filter((leg) => leg.ms > 0 || leg.kind !== 'wait');
 }
@@ -231,6 +231,7 @@ const TIMINGS = [
   { label: 'repeat 3, repeatDelay 50', repeat: 3, repeatDelay: 50 },
   { label: "stopMethod 'reverse'", reverse: true },
   { label: 'loop with reverse and delay 100', loop: true, reverse: true, delay: 100 },
+  { label: 'repeat Infinity, repeatDelay 50', repeat: Infinity, repeatDelay: 50 },
 ];
 
 function cases() {
@@ -285,7 +286,7 @@ test('baked keys follow the stepper and the reference within 1/1000 of the range
   let worst = 0;
   for (const c of cases()) {
     const { timing, v, curve, carry, play } = prepare(c);
-    const end = c.loop ? 2.5 * curve.ms : totalMs(timing);
+    const end = curve.loop ? 2.5 * curve.ms : totalMs(timing);
     assert.ok(Number.isFinite(end) && end > 0, c.label + ': no timeline');
     const skip = jumps(curve);
     const values = [];
@@ -301,7 +302,7 @@ test('baked keys follow the stepper and the reference within 1/1000 of the range
     let worstStep = 0;
     let worstRef = 0;
     for (const [ms, step, ref, keys] of values) {
-      const within = c.loop ? ms % curve.ms : ms;
+      const within = curve.loop ? ms % curve.ms : ms;
       if (skip.some(([a, b]) => within >= a - 1e-9 && within <= b + 1e-9)) continue;
       worstStep = Math.max(worstStep, Math.abs(keys - step) / range);
       worstRef = Math.max(worstRef, Math.abs(keys - ref) / range);
@@ -321,8 +322,8 @@ test('reads are analytic: basesAt is the reference at every ms, and its slopes a
   const failures = [];
   for (const c of cases()) {
     const { timing, v, carry, play } = prepare(c);
-    const lap = c.delay + play + (c.reverse ? c.delay + play : 0);
-    const end = c.loop ? 2.5 * lap : totalMs(timing);
+    const lap = c.delay + play + (c.reverse ? c.delay + play : 0) + (c.repeat === Infinity ? c.repeatDelay : 0);
+    const end = c.loop || c.repeat === Infinity ? 2.5 * lap : totalMs(timing);
     let low = Math.min(c.from, c.to);
     let high = Math.max(c.from, c.to);
     for (let ms = 0; ms <= end; ms++) {
@@ -377,6 +378,25 @@ test('linear bakes to 2 keys, no curve has more than 240, and a timing bakes onc
   // A 300 ms ease-out curve takes a few dozen keys, not one per frame.
   const easeOut = prepare({ from: 0, to: 1000, duration: 300, delay: 0, repeat: 1, repeatDelay: 0, reverse: false, loop: false, easing: 'ease-out', carried: NaN });
   assert.ok(easeOut.curve.key.length < 80, easeOut.curve.key.length + ' keys for a 300 ms ease-out');
+});
+
+test('a timeline of more plays than 240 keys hold bakes in one pass, every play one segment at most', () => {
+  // 81 plays of 300 ms (and 61 of 600 ms) took a key past every 256 samples and
+  // loosened the tolerance for ever, freezing the JavaScript thread.
+  for (const [repeat, duration] of [
+    [81, 300],
+    [61, 600],
+    [200, 1000],
+  ]) {
+    const started = performance.now();
+    const motion = new Motion({ duration, easing: 'ease', repeat });
+    const curve = bake(motion.plan(0, 1000, NaN, REST).timing);
+    assert.ok(performance.now() - started < 1000, `${repeat} plays of ${duration} ms baked in ${performance.now() - started} ms`);
+    // Two keys a play at most (its start, after the jump back, and its end).
+    assert.ok(curve.key.length <= Math.max(MAX_KEYS, 2 * repeat), `${repeat} plays: ${curve.key.length} keys`);
+    assert.equal(curve.ms, repeat * duration);
+    assert.equal(curve.a.at(-1), 0);
+  }
 });
 
 test('a function easing is called only while its curve bakes, with progress in 0..1, in increasing order', () => {

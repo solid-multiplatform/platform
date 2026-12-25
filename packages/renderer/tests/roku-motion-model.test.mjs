@@ -627,3 +627,92 @@ test('while the JS clock steps a prop, a native run reads at its last frame: a s
   // With nothing on the JS clock, x reads at the turn clock again.
   assert.ok(Math.abs(node.x - (Date.now() - 50_000)) < 1e-9, `x ${node.x} at ${Date.now() - 50_000} ms`);
 });
+
+/** Steps the one clock `ms` at a time for `total` ms; at each step, the device's x and what JS reads. */
+async function walk(advance, node, total, ms = 1) {
+  const out = [];
+  for (let t = 0; t < total; t += ms) {
+    advance(ms);
+    await turn();
+    out.push([translation(node)[0], node.x]);
+  }
+  return out;
+}
+
+for (const rtl of [false, true])
+  test(`baked curves: Row's Right then Left inside its run, the device goes on in place and at speed where JS reads it${rtl ? ' (RTL)' : ''}`, async (t) => {
+    const { renderer, advance } = setup(t);
+    const parent = renderer.createNode({ x: 0, y: 0, w: 1920, h: 200, parent: renderer.root, rtl });
+    const node = renderer.createNode({ x: 0, y: 0, w: 3000, h: 50, parent });
+    renderer.flush();
+    await turn();
+    // Device space: mirrored in the parent under RTL.
+    const device = (x) => (rtl ? 1920 - x - 3000 : x);
+    assert.equal(translation(node)[0], device(0));
+    // Row's default curves (handleNavigation.ts): neither has a SceneGraph name.
+    node.animateProp('x', -330, { duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+    renderer.flush();
+    await turn();
+    const out = await walk(advance, node, 60);
+    for (const [shown, read] of out) assert.ok(Math.abs(shown - device(read)) < 0.5, `the device presents ${shown}, a read gives ${device(read)}`);
+    const [d1] = out.at(-1);
+    const speed = d1 - out.at(-2)[0];
+    node.animateProp('x', 0, { duration: 180, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' });
+    renderer.flush();
+    await turn();
+    const back = await walk(advance, node, 240);
+    // The first ms after the takeover moves as the last one before it did: no jump, no stop.
+    assert.ok(Math.abs(back[0][0] - d1 - speed) < 0.6, `${d1} then ${back[0][0]}, moving ${speed} a ms`);
+    assert.ok(Math.abs(back[1][0] - back[0][0] - speed) < 0.6, `${speed} a ms, then ${back[1][0] - back[0][0]}`);
+    for (const [shown, read] of back) assert.ok(Math.abs(shown - device(read)) < 0.5, `the device presents ${shown}, a read gives ${device(read)}`);
+    assert.equal(node.x, 0);
+    assert.equal(translation(node)[0], device(0));
+  });
+
+test('baked curves: a loop with a delay each way plays where JS reads it, holds where stop() leaves it, and takes a write', async (t) => {
+  const { renderer, advance } = setup(t);
+  const node = box(renderer);
+  renderer.flush();
+  await turn();
+  const run = node.animate({ x: 500 }, { duration: 300, delay: 100, loop: true, stopMethod: 'reverse', easing: 'ease-in-out' }).start();
+  renderer.flush();
+  await turn();
+  // Two and a half laps of 800 ms.
+  for (const [shown, read] of await walk(advance, node, 2000, 7)) assert.ok(Math.abs(shown - read) < 0.5, `the device presents ${shown}, a read gives ${read}`);
+  assert.equal(run.state, 'running');
+  run.stop();
+  const held = node.x;
+  renderer.flush();
+  await turn();
+  advance(1000);
+  await turn();
+  assert.equal(node.x, held);
+  assert.ok(Math.abs(translation(node)[0] - held) < 0.5, `stopped at ${held}, the device holds ${translation(node)[0]}`);
+  node.x = 42;
+  renderer.flush();
+  await turn();
+  assert.equal(translation(node)[0], 42);
+});
+
+test('baked curves: an underdamped spring on alpha plays where JS reads it, held in 0..1', async (t) => {
+  const { renderer, advance } = setup(t);
+  const node = box(renderer, { alpha: 1 });
+  renderer.flush();
+  await turn();
+  const run = node.animateProp('alpha', 0, { spring: { stiffness: 400, damping: 10 } });
+  renderer.flush();
+  await turn();
+  let low = 1;
+  for (let ms = 0; ms < 2000 && run.state === 'running'; ms++) {
+    advance(1);
+    await turn();
+    const shown = device(node.dom).opacity;
+    low = Math.min(low, shown);
+    assert.ok(shown >= 0 && shown <= 1, 'opacity ' + shown);
+    assert.ok(Math.abs(shown - node.alpha) < 2e-3, `the device presents ${shown}, a read gives ${node.alpha}`);
+  }
+  // It overshot to 0 and was held there.
+  assert.equal(low, 0);
+  assert.equal(run.state, 'stopped');
+  assert.equal(node.alpha, 0);
+});
