@@ -2,8 +2,9 @@
 
 How to prove a screen keeps its content in view, that a settled screen
 schedules nothing, that a framework animation runs natively on Roku, how to
-read and burn down a list of expected failures, and what the fast lab gates
-check. Paths are from the repository root.
+read and burn down a list of expected failures, how to compare motion with a
+platform's reference trace, and what the fast lab gates check. Paths are from
+the repository root.
 
 ## Assert no overflow
 
@@ -398,6 +399,117 @@ Pitfalls:
   has no geometry: a report counts it in `textUnmeasured` and judges it only
   by its box.
 
+## Add a reference trace
+
+A reference trace is what a platform does with a gesture or an animation,
+sampled on every frame: a model's prediction, or a recording from a device or
+a simulator. An implementation trace is compared with it frame by frame. The
+files are under `packages/platform/tests/verify/`:
+
+| File                               | Holds                                                                                                                                              |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reference/provenance.mjs`         | the grades and the gating rule                                                                                                                     |
+| `reference/uikit-scroll.mjs`       | UIScrollView: deceleration, the rubber band, the bounce, the hand-off frame, catching, the minimum fling, staleness and the axis lock              |
+| `reference/springs.mjs`            | SwiftUI's springs: the damped oscillator, `Spring(duration:bounce:)`, `.spring(response:dampingFraction:)` and the presets                         |
+| `reference/android-scroll.mjs`     | Android's OverScroller, EdgeEffect stretch and ViewConfiguration, in Java float arithmetic (goldens only until the scroll track's Android profile) |
+| `traces/format.mjs`                | the `smp-trace/1` format, `validateTrace` and `makeTrace`                                                                                          |
+| `traces/scripts.mjs`               | twelve gesture scripts, with event times apart from arrival times, and the display rates (60, 90, 120 Hz and 60 Hz with one 50 ms frame in five)   |
+| `traces/tolerances.mjs`            | the tolerances                                                                                                                                     |
+| `traces/compare.mjs`               | `compareTraces`, the CLI and its `--self-test`                                                                                                     |
+| `traces/harness.ts`                | harness A: a fake display clock that replays a script into a scroller frame by frame                                                               |
+| `traces/subjects/scroll-engine.ts` | the adapter for `createScrollEngine` (the scroll track owns it)                                                                                    |
+| `traces/recorder.ts`               | `recordProp`: a node prop on every renderer frame                                                                                                  |
+
+The models, `format.mjs`, `scripts.mjs`, `tolerances.mjs` and `compare.mjs` are
+plain Node ESM: a device agent runs them without vitest or a TypeScript
+loader.
+
+Every model and every component of it has a grade:
+
+| Grade         | Source                                                                       | Fails a test |
+| ------------- | ---------------------------------------------------------------------------- | ------------ |
+| `primary`     | the platform's source or documentation (AOSP, Apple's SDK and documentation) | yes          |
+| `decoded`     | a cited reverse engineering of the platform runtime, naming the symbol       | yes          |
+| `measured`    | fitted to a committed device or simulator trace                              | yes          |
+| `provisional` | plausible, awaiting a trace                                                  | no: reports  |
+
+A comparison is gated only if every component it used is gated. These are
+provisional today and want a trace: in `uikit-scroll`, a catch out of bounds,
+the snap curve, the repeated-flick multiplier and the clamp of a scroller
+that does not bounce.
+
+### A model or a component
+
+1. Write it from the cited source, never from the implementation
+   (`src/sdk/scroll.ts`, a renderer's solver), and never tune it to make the
+   implementation pass: a model that shares the implementation's constants
+   proves nothing.
+2. Export `{ id, title, provenance: { grade, cite }, constants, components }`.
+   Each cite names a `source`; a decoded grade's first cite names the symbol
+   (`at`). `validateModel` checks the shape.
+3. Give it a `referenceFor(trace, o)` that returns `{ model, valueAt(t),
+rest, restAt, components, gated, events }`, with `gated` from
+   `isGated(model, used)`, and register it in `MODELS` in `compare.mjs`.
+4. Add goldens to `packages/platform/tests/verify/reference.test.ts`. Compute
+   each with a `python3 -c` transcription of the source, not of the model
+   (emulate Java `float` with `struct` for AOSP), and paste the command and
+   what it printed beside the expectation. Goldens hold within 1e-6
+   relative.
+5. Add the model to the self-test (`validateModel` and a golden) and run it:
+
+```sh
+node packages/platform/tests/verify/traces/compare.mjs --self-test
+cd packages/platform && npx vitest run tests/verify/reference.test.ts
+```
+
+### A device or simulator trace
+
+Write it as `smp-trace/1`: samples `[t ms, value]` from the anchor event, the
+unit, the script it replays and `meta` with the device model and OS but never
+a serial, a UDID or an address (`validateTrace` refuses them). Commit it under
+`traces/fixtures/` with its evidence record and compare:
+
+```sh
+node packages/platform/tests/verify/traces/compare.mjs --reference <device.json> --input <impl.json> [--json]
+node packages/platform/tests/verify/traces/compare.mjs --model uikit-scroll --input <impl.json> [--layout content,viewport,start] [--json]
+node packages/platform/tests/verify/traces/compare.mjs --models
+```
+
+Exit 0: within tolerance, or not gated (`"gated": false`, the provisional
+components listed). Exit 1: a gated comparison failed. Exit 2: bad arguments
+or an invalid trace. A device trace gates unless its `meta.grade` is
+`provisional`; once it does, it can replace a provisional component (grade
+`measured`, citing the fixture).
+
+| Comparison        | RMS                | Rest               | Settle   |
+| ----------------- | ------------------ | ------------------ | -------- |
+| scroll, harness A | 1 unit             | 1 unit             | 1 frame  |
+| scroll, harness B | 3 units            | 2 units            | 2 frames |
+| springs           | 0.5% of the travel | 0.5% of the travel | 1 frame  |
+
+Times are aligned on the actual trace's anchor, the reference is evaluated at
+the actual sample times (a dropped frame never counts against the
+implementation), and settle is counted in the actual trace's frames.
+
+### Harness A and the renderer's springs
+
+```sh
+cd packages/platform
+npx vitest run tests/verify/traces-scroll.test.ts
+npx vitest run --config=vitest.webgl.config.ts --project=chromium tests/webgl/verify/spring-trace.test.tsx
+```
+
+`traces-scroll.test.ts` replays every script into the scroll engine at each
+rate, with input delivered on frame boundaries and the clock at the frame's
+time, and compares the drawn offset with `uikit-scroll`. A two-axis script
+also runs a rail nested in the scroller and compares the locked axis with 0.
+A gated failure is a `traces` key, `<script>@<rate>:uikit-scroll:<track>`
+(rates `60`, `90`, `120`, `60d`; tracks `offset`, `cross`, `rest`), owned by
+scroll. `spring-trace.test.tsx` records a spring on the WebGL renderer on
+every frame; its key is `spring.<case>@webgl:springs:x`, owned by motion.
+Each comparison that differs, gated or not, is a test annotation with its
+numbers (`--reporter=verbose` prints them).
+
 ## What gates.sh runs
 
 ```sh
@@ -411,11 +523,12 @@ bash scripts/lab/gates.sh
 warns, a step over 120 s is stopped and fails. Add a step with
 `step <name> <command>`.
 
-| Step             | Proves                                                                                                                        | Time on the lab host |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------- |
-| `prod-strip`     | the development overflow audit is not in a production app bundle built by Vite (rolldown)                                     | about 0.4 s          |
-| `burndown-check` | every burn-down list is valid: owners are tracks, findings are ids, keys are sorted, one entry per line                       | under 0.1 s          |
-| `burndown-test`  | `node --test packages/platform/tests/verify/burndown.test.mjs`: the lists are strict both ways and the CLI keeps their format | about 0.1 s          |
+| Step               | Proves                                                                                                                                                                                | Time on the lab host |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `prod-strip`       | the development overflow audit is not in a production app bundle built by Vite (rolldown)                                                                                             | about 0.4 s          |
+| `burndown-check`   | every burn-down list is valid: owners are tracks, findings are ids, keys are sorted, one entry per line                                                                               | under 0.1 s          |
+| `burndown-test`    | `node --test packages/platform/tests/verify/burndown.test.mjs`: the lists are strict both ways and the CLI keeps their format                                                         | about 0.1 s          |
+| `traces-self-test` | `compare.mjs --self-test`: every model's provenance and goldens, every script, the trace format, each script at each rate against itself and a shifted copy, and the CLI's exit codes | under 0.1 s          |
 
 `prod-strip` (`scripts/lab/checks/prod-strip.mjs`) builds
 `packages/platform/tests/verify/fixtures/prod-app`, an app that overflows on
