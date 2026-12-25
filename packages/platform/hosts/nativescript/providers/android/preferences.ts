@@ -63,7 +63,8 @@ export function preferences(app: AndroidApp): PreferencesPort {
   const get = (): Preferences => {
     const config = context.getResources().getConfiguration();
     const result: Preferences = {
-      textScale: config.fontScale,
+      // A Java float: 1.3 arrives as 1.2999999523162842.
+      textScale: Math.round(config.fontScale * 1000) / 1000,
       highContrast:
         (sdk() >= 34 && uiMode().getContrast() > 0) || highTextContrast(),
       reducedMotion:

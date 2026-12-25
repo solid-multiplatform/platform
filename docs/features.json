@@ -672,9 +672,14 @@
               "status": "preview",
               "note": "Contrast only: `prefers-contrast: more` sets `useHighContrast()` through the `preferences` service (checked in Chromium by `tests/webgl/services-web.test.tsx`). A browser does not tell a page the system's text size or bold text."
             },
-            "android,android-tv": {
+            "android": {
               "status": "preview",
               "note": "Font scale, bold text (API 31+) and contrast from the `preferences` service (`hosts/nativescript/providers/android/preferences.ts`), at start and on every change. The activity is recreated on a font-scale change (its `configChanges` do not list `fontScale`). Tested with stand-ins in jsdom; not run on an emulator yet. No primitive reads `useBoldText()` yet."
+            },
+            "android-tv": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-android-tv-preferences.md (API 36 TV emulator: font scale 1.5 at launch, then 1.3 and 1 while running, reached `useTextScale()` and resized the theme's title text)",
+              "note": "Bold text and contrast were not changed on the device (jsdom stand-ins only). No primitive reads `useBoldText()` yet."
             },
             "ios": {
               "status": "preview",
@@ -1638,9 +1643,14 @@
               "status": "unavailable",
               "note": "No provider: the Roku host reads none of these settings."
             },
-            "android,android-tv": {
+            "android": {
               "status": "preview",
-              "note": "Font scale, bold text (API 31+), contrast (API 34+, and high-contrast text) and an animator scale of 0 as reduced motion, observed only while bound (`hosts/nativescript/providers/android/preferences.ts`). Tested with stand-ins in jsdom (`tests/contract-preferences.test.ts`); not run on an emulator yet."
+              "note": "Font scale, bold text (API 31+), contrast (API 34+, and high-contrast text) and an animator scale of 0 as reduced motion, observed only while bound (`hosts/nativescript/providers/android/preferences.ts`). Tested with stand-ins in jsdom (`tests/contract-preferences.test.ts`); the TV run below has not been repeated on a phone."
+            },
+            "android-tv": {
+              "status": "device",
+              "evidence": "docs/evidence/2026-12-24-android-tv-preferences.md (API 36 TV emulator: the font scale at launch and two live changes reached `useTextScale()` through the binding, and the bound app stayed idle)",
+              "note": "Font scale, bold text (API 31+), contrast (API 34+, and high-contrast text) and an animator scale of 0 as reduced motion, observed only while bound (`hosts/nativescript/providers/android/preferences.ts`). Only the font scale was changed on the device; the other settings are covered with stand-ins in jsdom (`tests/contract-preferences.test.ts`)."
             },
             "ios,apple-tv": {
               "status": "preview",

@@ -436,7 +436,8 @@ v.describe('the Android provider', () => {
       reducedMotion: false,
     });
     Object.assign(system.state, {
-      fontScale: 1.3,
+      // The Java float 1.3f, as a device hands it over.
+      fontScale: Math.fround(1.3),
       fontWeightAdjustment: 300,
       contrast: 0.5,
       animatorScale: 0,
