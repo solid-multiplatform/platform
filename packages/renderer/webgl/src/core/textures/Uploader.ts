@@ -1,5 +1,9 @@
 import { NULL } from '../nodes/NodeFlags.js';
-import { F_GL_PREMULTIPLY, type TextureStore } from './TextureStore.js';
+import {
+  F_GL_PREMULTIPLY,
+  UPGRADE_DECODED,
+  type TextureStore,
+} from './TextureStore.js';
 import type { MemoryManager } from './MemoryManager.js';
 import type { AtlasPages } from './AtlasPages.js';
 import type { CompressedData } from './compressed.js';
@@ -13,12 +17,23 @@ export interface TextureSink {
    * at startup); 0 when unknown.
    */
   readonly maxTextureSize: number;
+  /**
+   * Mipmaps can be generated for any texture size (WebGL2; WebGL1 needs
+   * power-of-two sides). Absent reads as false.
+   */
+  readonly canMipmap?: boolean;
+  /**
+   * Upload `source` as texture `id` (re-specifying it when it exists), with
+   * its mipmaps generated and sampled when `mipmap` is set (canMipmap
+   * only), else sampled LINEAR from level 0.
+   */
   uploadTexture(
     id: number,
     source: TexImageSource | ArrayBufferView,
     w: number,
     h: number,
     premultiply: boolean,
+    mipmap?: boolean,
   ): void;
   /** False when the device cannot take the compressed format. */
   uploadCompressed(id: number, data: CompressedData): boolean;
@@ -27,10 +42,17 @@ export interface TextureSink {
 
 /**
  * GPU bytes of an upload, 1.10's estimate: RGBA plus 10% driver padding
- * for an image, 4 bytes a pixel for raw bytes (a ColorTexture).
+ * for an image, 4 bytes a pixel for raw bytes (a ColorTexture); a third
+ * more with mipmaps.
  */
-export function uploadBytes(data: unknown, w: number, h: number): number {
-  return ArrayBuffer.isView(data) === true ? w * h * 4 : w * h * 4 * 1.1;
+export function uploadBytes(
+  data: unknown,
+  w: number,
+  h: number,
+  mipmap = false,
+): number {
+  const bytes = ArrayBuffer.isView(data) === true ? w * h * 4 : w * h * 4 * 1.1;
+  return mipmap === true ? (bytes * 4) / 3 : bytes;
 }
 
 /**
@@ -68,9 +90,10 @@ function tryUpload(
   w: number,
   h: number,
   premultiply: boolean,
+  mipmap: boolean,
 ): Error | null {
   try {
-    sink.uploadTexture(id, source, w, h, premultiply);
+    sink.uploadTexture(id, source, w, h, premultiply, mipmap);
     return null;
   } catch (error) {
     return error instanceof Error ? error : new Error(String(error));
@@ -144,6 +167,8 @@ export class Uploader {
   private readonly atlas: AtlasPages | null;
   /** The sink's maxTextureSize, Infinity when unknown. */
   private readonly maxSize: number;
+  /** The sink generates mipmaps (WebGL2). */
+  private readonly canMipmap: boolean;
   /**
    * Busy frames that sent a large texture back since the last large
    * upload, or since the queue was last empty.
@@ -173,6 +198,7 @@ export class Uploader {
     this.atlas = atlas;
     const max = sink.maxTextureSize;
     this.maxSize = max > 0 ? max : Infinity;
+    this.canMipmap = sink.canMipmap === true;
   }
 
   /**
@@ -253,7 +279,11 @@ export class Uploader {
     const store = this.store;
     let rec = store.nextDecoded();
     while (rec !== NULL) {
-      store.closeDecoded(rec);
+      if (store.upgrade[rec] === UPGRADE_DECODED) {
+        store.dropUpgrade(rec);
+      } else {
+        store.closeDecoded(rec);
+      }
       rec = store.nextDecoded();
     }
   }
@@ -279,7 +309,7 @@ export class Uploader {
       if (rec === NULL) {
         break;
       }
-      const size = store.w[rec]! * store.h[rec]!;
+      const size = store.uploadPixels(rec);
       if (uploaded === 0 ? size <= large : pixels + size <= budget) {
         store.nextDecoded();
         this.upload(rec);
@@ -313,10 +343,15 @@ export class Uploader {
   /**
    * Upload `rec`, or fail it for good: larger than the device takes (WebGL
    * would refuse it without an exception, and it would sample black), or
-   * refused by the upload (it throws).
+   * refused by the upload (it throws). An upgrade goes up in place of the
+   * texture the record draws (uploadUpgrade).
    */
   private upload(rec: number): void {
     const store = this.store;
+    if (store.upgrade[rec] === UPGRADE_DECODED) {
+      this.uploadUpgrade(rec);
+      return;
+    }
     const data = store.data[rec];
     const w = store.w[rec]!;
     const h = store.h[rec]!;
@@ -342,8 +377,14 @@ export class Uploader {
       this.uploadCompressed(rec, data as CompressedData);
       return;
     }
+    // A source decode drawn at under half its size: mipmaps, or it aliases.
+    const mipmap = this.canMipmap === true && store.wantsMipmap(rec, w, h);
     const atlas = this.atlas;
-    if (atlas !== null && atlas.accepts(rec, w, h) === true) {
+    if (
+      mipmap === false &&
+      atlas !== null &&
+      atlas.accepts(rec, w, h) === true
+    ) {
       this.uploadToPage(atlas, rec, data as TexImageSource | ArrayBufferView);
       return;
     }
@@ -354,12 +395,59 @@ export class Uploader {
       w,
       h,
       (store.flags[rec]! & F_GL_PREMULTIPLY) !== 0,
+      mipmap,
     );
     if (error !== null) {
       this.failUpload(rec, error);
       return;
     }
-    store.uploaded(rec, uploadBytes(data, w, h));
+    store.uploaded(rec, uploadBytes(data, w, h, mipmap));
+    if (this.memory !== null) {
+      this.memory.checkCritical();
+    }
+  }
+
+  /**
+   * `rec`'s upgrade, a larger decode, goes up in place of the texture the
+   * record draws (texImage2D re-specifies it; a record on an atlas page
+   * gets a texture of its own and leaves the page), so that no frame draws
+   * it blank. One no larger than the texture is refused, and one the
+   * upload refuses is dropped: the record keeps drawing what it had.
+   */
+  private uploadUpgrade(rec: number): void {
+    const store = this.store;
+    const loaded = store.upgradeData[rec]!;
+    const w = loaded.w;
+    const h = loaded.h;
+    if (
+      (w <= store.w[rec]! && h <= store.h[rec]!) ||
+      w > this.maxSize ||
+      h > this.maxSize
+    ) {
+      store.refuseUpgrade(rec);
+      return;
+    }
+    const mipmap = this.canMipmap === true && store.wantsMipmap(rec, w, h);
+    const onPage = store.drawId[rec] !== rec;
+    const error = tryUpload(
+      this.sink,
+      rec,
+      loaded.data as TexImageSource | ArrayBufferView,
+      w,
+      h,
+      store.upgradePremultiply(rec),
+      mipmap,
+    );
+    if (error !== null) {
+      // A new texture of its own the failed upload may have made goes; a
+      // texture it drew keeps what it had (the upload threw first).
+      if (onPage === true) {
+        this.sink.deleteTexture(rec);
+      }
+      store.dropUpgrade(rec);
+      return;
+    }
+    store.upgradeUploaded(rec, uploadBytes(loaded.data, w, h, mipmap));
     if (this.memory !== null) {
       this.memory.checkCritical();
     }

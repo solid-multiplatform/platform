@@ -50,10 +50,25 @@ const add = (map, key) => map.set(key, (map.get(key) ?? 0) + 1);
 const count = (key) => counts.get(key) ?? 0;
 const held = new Set();
 let serial = 0;
+/** When each path was first asked for, and with which `Accept`. */
+const arrived = new Map();
+const accepts = new Map();
+/** Paths whose connection closed before their body was sent. */
+const cut = new Set();
 
 function serve(request, response) {
   const at = new URL(request.url, 'http://x').pathname;
   add(counts, `${request.method} ${at}`);
+  if (!arrived.has(at)) arrived.set(at, performance.now());
+  accepts.set(at, request.headers.accept);
+  response.on('close', () => {
+    if (!response.writableFinished) cut.add(at);
+  });
+  if (at === '/cut') {
+    const asked = new URL(request.url, 'http://x').searchParams.get('path');
+    response.writeHead(200, { 'cache-control': 'no-store' });
+    return response.end(cut.has(asked) ? 'yes' : 'no');
+  }
   const condition = request.headers['if-none-match'];
   if (condition !== undefined) add(conditional, at);
   const send = (status, headers, body = '') => {
@@ -255,7 +270,41 @@ try {
       `a stored response came ${Math.round(stall.report.storedMs)} ms after they started`,
   );
 
-  // 2. One read's limit and the whole body's.
+  // 2. Image loads (the asset loader's requests): four at a time, behind
+  // the app's own requests, 1 s an exchange here (30 s normally); one
+  // cancelled while it waits never connects, one cancelled during its body
+  // closes its connection.
+  const assets = await phase('assets', {
+    headless: true,
+    env: { SOLID_DESKTOP_HTTP_TIMEOUTS_MS: '5000,5000,5000,5000,1000' },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(
+    count('GET /seen-asset.png'),
+    0,
+    'the cancelled image load reached the server',
+  );
+  const stalledAt = [0, 1, 2, 3, 4, 5]
+    .map((i) => arrived.get(`/stall/asset-${i}.png`))
+    .sort((a, b) => a - b);
+  assert.ok(
+    stalledAt[4] - stalledAt[3] > 700,
+    `six image loads did not run four at a time: ${stalledAt.map((t) => Math.round(t - stalledAt[0]))} ms`,
+  );
+  assert.equal(
+    accepts.get('/stall/asset-0.png'),
+    'image/webp,image/png,image/jpeg,image/gif,*/*;q=0.8',
+    'an image GET names the formats the runtime decodes',
+  );
+  assert.equal(accepts.get('/ok'), '*/*', "the app's request keeps its Accept");
+  assert.ok(cut.has('/trickle/asset-long'), 'the cancelled body was read on');
+  console.log(
+    `network: image loads ran four at a time (the fifth reached the server ${Math.round(stalledAt[4] - stalledAt[0])} ms after the first), ` +
+      `the app's request completed in ${Math.round(assets.report.ok.ms)} ms behind them, a stalled image load failed with "${assets.report.stalls[0][0]}" after ${Math.round(assets.report.stalls[0][1])} ms, ` +
+      `a 1.5 s trickle took ${Math.round(assets.report.trickle.ms)} ms through fetch, and cancelled loads never connected or closed their connection`,
+  );
+
+  // 3. One read's limit and the whole body's.
   const read = await phase('read', {
     headless: true,
     env: { SOLID_DESKTOP_HTTP_TIMEOUTS_MS: '2000,2000,3000,1000' },
@@ -266,7 +315,7 @@ try {
     `network: a silent body failed after ${stalledMs} ms (1 s per read), a 1.5 s trickle arrived in ${shortMs} ms, a 6 s one failed after ${longMs} ms (3 s per body), an upload the server stopped reading failed after ${uploadMs} ms (${read.report.read.upload})`,
   );
 
-  // 3. The cache, then the warm cache at rest.
+  // 4. The cache, then the warm cache at rest.
   let before;
   let after;
   const warm = await phase('cache', {
@@ -343,7 +392,7 @@ try {
       `${idle.wakeups} wakeup, ${Object.keys(before).length} worker threads without a wakeup`,
   );
 
-  // 4. A new process of the same app: the disk.
+  // 5. A new process of the same app: the disk.
   const snapshot = new Map(counts);
   const delta = (key) => count(key) - (snapshot.get(key) ?? 0);
   let directoryAfterClear;
@@ -393,7 +442,7 @@ try {
     'network: a second process got the posters, a redirect target and a 301 from the disk, revalidated a no-cache response, and clearHttpCache() emptied the directory',
   );
 
-  // 5. The disk's budget.
+  // 6. The disk's budget.
   const budget = await phase('budget', { headless: true });
   const left = files('solid.test.budget');
   const total = left.reduce((sum, file) => sum + file.size, 0);

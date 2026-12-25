@@ -31,30 +31,71 @@ const MAX_WAITING_THREADS: usize = 8;
 /// Apart from the file threads, so that a server that never answers cannot
 /// hold up a file.
 const MAX_REQUESTING_THREADS: usize = 6;
+/// Of those, the most the asset loader's requests (images, font atlases)
+/// take at once: a wall of posters leaves two to the app's own requests,
+/// which are also served first.
+const MAX_ASSET_REQUESTS: usize = MAX_REQUESTING_THREADS - 2;
+
+/// Which of a pool's two queues a job waits in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lane {
+    /// Served first, on any of the pool's threads.
+    First,
+    /// Served when `First` is empty, on at most the pool's `lane_limit`
+    /// threads at once.
+    Limited,
+}
 
 struct Queue {
     jobs: VecDeque<Job>,
+    limited: VecDeque<Job>,
+    /// Jobs of the limited lane running now.
+    limited_running: usize,
     threads: usize,
     idle: usize,
+}
+
+impl Queue {
+    /// The queued jobs a thread may take now.
+    fn runnable(&self, lane_limit: usize) -> usize {
+        self.jobs.len() + self.limited.len().min(lane_limit.saturating_sub(self.limited_running))
+    }
 }
 
 struct Pool {
     queue: Mutex<Queue>,
     has_job: Condvar,
     name: &'static str,
+    /// The most jobs of the limited lane that run at once.
+    lane_limit: usize,
 }
 
 impl Pool {
-    const fn new(name: &'static str) -> Pool {
-        Pool { queue: Mutex::new(Queue { jobs: VecDeque::new(), threads: 0, idle: 0 }), has_job: Condvar::new(), name }
+    const fn new(name: &'static str, lane_limit: usize) -> Pool {
+        Pool {
+            queue: Mutex::new(Queue {
+                jobs: VecDeque::new(),
+                limited: VecDeque::new(),
+                limited_running: 0,
+                threads: 0,
+                idle: 0,
+            }),
+            has_job: Condvar::new(),
+            name,
+            lane_limit,
+        }
     }
 
-    /// Queues `job`. Threads start on demand, up to `limit`, and then live
-    /// for the process, blocked while the queue is empty.
-    fn submit(&'static self, job: Job, limit: usize) {
+    /// Queues `job` in `lane`. Threads start on demand, up to `limit`, and
+    /// then live for the process, blocked while nothing can run.
+    fn submit(&'static self, job: Job, limit: usize, lane: Lane) {
         let mut queue = self.queue.lock().unwrap();
-        queue.jobs.push_back(job);
-        let start = queue.jobs.len() > queue.idle && queue.threads < limit;
+        match lane {
+            Lane::First => queue.jobs.push_back(job),
+            Lane::Limited => queue.limited.push_back(job),
+        }
+        let runnable = queue.runnable(self.lane_limit);
+        let start = runnable > queue.idle && queue.threads < limit;
         if start {
             queue.threads += 1;
         }
@@ -68,7 +109,7 @@ impl Pool {
                 .name(self.name.into())
                 .spawn(move || self.work(lowered))
                 .expect("cannot start a worker thread");
-        } else {
+        } else if runnable > 0 {
             self.has_job.notify_one();
         }
     }
@@ -79,11 +120,17 @@ impl Pool {
         }
         LOWERED.with(|flag| flag.set(true));
         loop {
-            let job = {
+            let (job, lane) = {
                 let mut queue = self.queue.lock().unwrap();
                 loop {
                     if let Some(job) = queue.jobs.pop_front() {
-                        break job;
+                        break (job, Lane::First);
+                    }
+                    if queue.limited_running < self.lane_limit {
+                        if let Some(job) = queue.limited.pop_front() {
+                            queue.limited_running += 1;
+                            break (job, Lane::Limited);
+                        }
                     }
                     queue.idle += 1;
                     queue = self.has_job.wait(queue).unwrap();
@@ -92,6 +139,10 @@ impl Pool {
             };
             if let Some(completion) = job() {
                 complete(completion);
+            }
+            // This thread takes the next limited job itself, if one waits.
+            if lane == Lane::Limited {
+                self.queue.lock().unwrap().limited_running -= 1;
             }
         }
     }
@@ -102,9 +153,9 @@ thread_local! {
     static LOWERED: Cell<bool> = const { Cell::new(false) };
 }
 
-static COMPUTING: Pool = Pool::new("solid-worker");
-static WAITING: Pool = Pool::new("solid-io");
-static REQUESTING: Pool = Pool::new("solid-http");
+static COMPUTING: Pool = Pool::new("solid-worker", 0);
+static WAITING: Pool = Pool::new("solid-io", 0);
+static REQUESTING: Pool = Pool::new("solid-http", MAX_ASSET_REQUESTS);
 static DONE: Mutex<Vec<Completion>> = Mutex::new(Vec::new());
 static HAS_DONE: Condvar = Condvar::new();
 /// The SDL event type that wakes a windowed loop; 0 without a window.
@@ -145,29 +196,34 @@ fn compute_width(cores: usize) -> usize {
     cores.saturating_sub(1).clamp(1, MAX_THREADS)
 }
 
-/// Queues work that computes (a decode) for a pool thread.
-pub fn submit(job: impl FnOnce() -> Completion + Send + 'static) {
+/// Queues work that computes (a decode) for a pool thread. It may have
+/// nothing for JavaScript (a decode cancelled before it began): then it
+/// wakes nothing when it ends.
+pub fn submit(job: impl FnOnce() -> Option<Completion> + Send + 'static) {
     static WIDTH: OnceLock<usize> = OnceLock::new();
     let width =
         *WIDTH.get_or_init(|| compute_width(std::thread::available_parallelism().map_or(1, |n| n.get())));
-    COMPUTING.submit(Box::new(move || Some(job())), width);
+    COMPUTING.submit(Box::new(job), width, Lane::First);
 }
 
 /// Queues work that waits on the disk for a thread of the file pool.
 pub fn submit_waiting(job: impl FnOnce() -> Completion + Send + 'static) {
-    WAITING.submit(Box::new(move || Some(job())), MAX_WAITING_THREADS);
+    WAITING.submit(Box::new(move || Some(job())), MAX_WAITING_THREADS, Lane::First);
 }
 
 /// Queues disk work for a thread of the file pool that may have nothing for
 /// JavaScript (the HTTP cache's writes, a lookup that leaves the request to
 /// the network): then it wakes nothing when it ends.
 pub fn submit_waiting_optional(job: impl FnOnce() -> Option<Completion> + Send + 'static) {
-    WAITING.submit(Box::new(job), MAX_WAITING_THREADS);
+    WAITING.submit(Box::new(job), MAX_WAITING_THREADS, Lane::First);
 }
 
-/// Queues a network request for a thread of its pool.
-pub fn submit_request(job: impl FnOnce() -> Completion + Send + 'static) {
-    REQUESTING.submit(Box::new(move || Some(job())), MAX_REQUESTING_THREADS);
+/// Queues a network request for a thread of its pool. An asset's (`asset`:
+/// an image or a font atlas the renderer loads) waits behind every other
+/// request, and at most `MAX_ASSET_REQUESTS` of them run at once.
+pub fn submit_request(job: impl FnOnce() -> Completion + Send + 'static, asset: bool) {
+    let lane = if asset { Lane::Limited } else { Lane::First };
+    REQUESTING.submit(Box::new(move || Some(job())), MAX_REQUESTING_THREADS, lane);
 }
 
 /// Hands a completion to the event loop and wakes it. For any thread: the
@@ -235,9 +291,10 @@ mod tests {
                 Box::new(|_| {})
             }
         };
-        submit(job(sender.clone()));
+        let decode = job(sender.clone());
+        submit(move || Some(decode()));
         submit_waiting(job(sender.clone()));
-        submit_request(job(sender));
+        submit_request(job(sender), false);
         let nice: Vec<i32> = received.iter().take(3).collect();
         take_completions();
         // Ten below the thread that started them, this one.
@@ -245,12 +302,59 @@ mod tests {
         assert!(nice.iter().all(|&nice| nice > 0 && nice == (own + 10).min(19)), "{nice:?}, this thread {own}");
     }
 
+    #[test]
+    fn the_limited_lane_leaves_threads_to_the_other() {
+        use std::sync::mpsc;
+        use std::sync::Arc;
+        static POOL: Pool = Pool::new("solid-test-lane", 2);
+        let (started, starts) = mpsc::channel::<String>();
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let wait = |gate: &(Mutex<bool>, Condvar)| {
+            let mut open = gate.0.lock().unwrap();
+            while !*open {
+                open = gate.1.wait(open).unwrap();
+            }
+        };
+        // Four assets for a pool of four threads: two of them run.
+        for i in 0..4 {
+            let (started, gate) = (started.clone(), gate.clone());
+            let job = move || {
+                started.send(format!("asset {i}")).unwrap();
+                wait(&gate);
+                None
+            };
+            POOL.submit(Box::new(job), 4, Lane::Limited);
+        }
+        let second = Duration::from_secs(5);
+        let mut running = vec![starts.recv_timeout(second).unwrap(), starts.recv_timeout(second).unwrap()];
+        running.sort();
+        assert_eq!(running, ["asset 0", "asset 1"]);
+        assert!(starts.recv_timeout(Duration::from_millis(200)).is_err(), "a third asset ran");
+        // Another request runs at once, on a thread the assets leave.
+        let other = started.clone();
+        POOL.submit(
+            Box::new(move || {
+                other.send("other".to_owned()).unwrap();
+                None
+            }),
+            4,
+            Lane::First,
+        );
+        assert_eq!(starts.recv_timeout(second).unwrap(), "other");
+        // The assets that waited run once the first two end.
+        *gate.0.lock().unwrap() = true;
+        gate.1.notify_all();
+        let mut rest = vec![starts.recv_timeout(second).unwrap(), starts.recv_timeout(second).unwrap()];
+        rest.sort();
+        assert_eq!(rest, ["asset 2", "asset 3"]);
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn a_pool_thread_another_pool_starts_is_lowered_once() {
         // Pools of the test's own, so that their first threads start here.
-        static FIRST: Pool = Pool::new("solid-test-a");
-        static SECOND: Pool = Pool::new("solid-test-b");
+        static FIRST: Pool = Pool::new("solid-test-a", 0);
+        static SECOND: Pool = Pool::new("solid-test-b", 0);
         let nice = || unsafe { libc::getpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t) };
         let (sender, received) = std::sync::mpsc::channel();
         FIRST.submit(
@@ -264,10 +368,12 @@ mod tests {
                         None
                     }),
                     1,
+                    Lane::First,
                 );
                 None
             }),
             1,
+            Lane::First,
         );
         let nice: Vec<i32> = received.iter().take(2).collect();
         let own = unsafe { libc::getpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t) };

@@ -11,6 +11,16 @@
 //                                as the `<img>` fallback of the host does:
 //                                the copies are the collector's own, so a
 //                                few of them at once, not all 40
+//   memory.js photos             200 decodes of a 3000 x 2000 PNG (24 MB of
+//                                pixels each), six at a time, each closed
+//                                when it arrives: resident memory ends where
+//                                it began, since freed pixels go back to the
+//                                system rather than to the allocator's heaps
+//   memory.js cancel             50 decodes of that PNG to 1024 x 1024,
+//                                each cancelled, every other one before it
+//                                can start and the rest 10 ms into it: none
+//                                calls back after its cancel, and resident
+//                                memory ends where it began
 //
 // Linux only: resident memory comes from /proc/self/status.
 var phase = __solid.args[0];
@@ -82,11 +92,7 @@ function decodeLoop(started, copy) {
       (function next() {
         __solid.decodeImage(
           encoded,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          false,
+          { premultiply: false },
           function (error, image) {
             if (error) return fail(error);
             check('decoded size', image.data.length === 64 * MB);
@@ -106,10 +112,100 @@ function decodeLoop(started, copy) {
   );
 }
 
+function photoLoop(started) {
+  __solid.readFile(
+    __solid.appDir + '/fixtures/quadrants.png',
+    function (error, encoded) {
+      if (error) return fail(error);
+      var left = 200;
+      var running = 0;
+      function next() {
+        if (left === 0) {
+          if (running > 0) return;
+          return memory(function (now) {
+            check(
+              'resident memory ends within 32 MB of where it began',
+              now.rss - started.rss < 32,
+              Math.round(started.rss) +
+                ' MB, then ' +
+                Math.round(now.rss) +
+                ' MB',
+            );
+            finish(400, started);
+          });
+        }
+        left--;
+        running++;
+        __solid.decodeImage(encoded, {}, function (error, image) {
+          if (error) return fail(error);
+          check('decoded size', image.data.length === 24000000);
+          image.close();
+          running--;
+          next();
+        });
+      }
+      for (var i = 0; i < 6; i++) next();
+    },
+  );
+}
+
+function cancelLoop(started) {
+  __solid.readFile(
+    __solid.appDir + '/fixtures/solid-4096.png',
+    function (error, encoded) {
+      if (error) return fail(error);
+      var left = 50;
+      var called = 0;
+      var before = 0;
+      function step() {
+        if (--left > 0) return next();
+        // Decodes cancelled while they ran end on their own; then their
+        // pixels are gone.
+        setTimeout(function () {
+          memory(function (now) {
+            check('no cancelled decode calls back', called === 0, called);
+            // A decode that ended before its cancel is not one cancelled
+            // while it ran: most must not.
+            check('decodes are cancelled while they run', before < 5, before);
+            check(
+              'resident memory ends within 32 MB of where it began',
+              now.rss - started.rss < 32,
+              Math.round(started.rss) +
+                ' MB, then ' +
+                Math.round(now.rss) +
+                ' MB',
+            );
+            finish(600, started);
+          });
+        }, 1500);
+      }
+      function next() {
+        var cancelled = false;
+        var options = { resizeWidth: 1024, resizeQuality: 'high' };
+        var id = __solid.decodeImage(encoded, options, function (e, image) {
+          if (cancelled) called++;
+          else before++;
+          if (image) image.close();
+        });
+        function cancel() {
+          cancelled = true;
+          __solid.cancelDecode(id);
+          step();
+        }
+        if (left % 2 === 0) cancel();
+        else setTimeout(cancel, 10);
+      }
+      next();
+    },
+  );
+}
+
 memory(function (started) {
   started.at = Date.now();
   if (phase === 'read') readLoop(started);
   else if (phase === 'decode') decodeLoop(started, false);
   else if (phase === 'copy') decodeLoop(started, true);
-  else fail('usage: memory.js read <file> | decode | copy');
+  else if (phase === 'photos') photoLoop(started);
+  else if (phase === 'cancel') cancelLoop(started);
+  else fail('usage: memory.js read <file> | decode | copy | photos | cancel');
 });

@@ -489,7 +489,7 @@ export class Animator {
   private readonly countRun = () => {
     this.runs++;
   };
-  /** `motion` plays x, y and alpha of SolidMotionGroup nodes on the render thread; null when the host has no such component. */
+  /** `motion` plays x, y and alpha on the render thread (motion/channel.ts); null: every prop runs on the JavaScript clock. */
   constructor(private readonly motion: MotionSystem | null = null) {}
 
   /**
@@ -518,8 +518,8 @@ export class Animator {
   /**
    * The runs of a leg: one per numeric prop. Its controller's `start()` takes
    * each prop from the run that drives it, with the value and the speed it
-   * has. With the motion component, x, y and alpha of a motion root run on
-   * the render thread, whatever their timing (motion/curve.ts bakes it).
+   * has. x, y and alpha run on the render thread, whatever their timing
+   * (motion/curve.ts bakes it).
    */
   create(node: any, props: any, settings: AnimationSettings, wake: () => void): AnimationController {
     // A node that is gone draws nothing, and its runs were stopped with it: a
@@ -530,7 +530,7 @@ export class Animator {
     const keys: string[] = [];
     const removes: boolean[] = [];
     const remove = !!settings.remove;
-    const system = this.motion !== null && node.nativeMotionRoot ? this.motion : null;
+    const system = this.motion;
     let motion: Motion | null = null;
     for (const key in props) {
       const target = props[key];

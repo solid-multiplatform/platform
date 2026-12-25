@@ -31,7 +31,6 @@ import { rokuEditorHost } from './editor';
 import { createKeySource, type RokuKeyRepeat } from './keys';
 import { createNativeTextEntry } from './native-text-entry';
 import { reportError } from './report';
-import { createRokuMotionHost } from './native-motion';
 import {
   createRokuLaunch,
   createRokuMediaQuery,
@@ -48,11 +47,6 @@ export interface RokuHostOptions {
    * The registry section this app's settings live in. Defaults to `app`.
    */
   namespace?: string;
-  /**
-   * Run `x`, `y` and `alpha` animations on SceneGraph's render thread.
-   * Defaults to true; `false` keeps every property on the JS clock.
-   */
-  nativeMotion?: boolean;
   /**
    * How a held key repeats. SceneGraph sends one press and one release for
    * a held key, so the host repeats it: a `keydown` with `repeat` set after
@@ -239,16 +233,10 @@ export function createAnchor(
                 text: rokuEditorHost(text, (reason) =>
                   reportError('ROKU_EDITOR', reason),
                 ),
+                // x, y and alpha run on the render thread, in the
+                // SolidMotion component main.ts registers.
                 createRenderer: (settings) =>
-                  (scene = new SceneGraphRenderer(
-                    settings,
-                    root,
-                    // Native motion is on unless the app turns it off; a host
-                    // without it falls back to the JS clock for every property.
-                    options.nativeMotion === false
-                      ? {}
-                      : createRokuMotionHost(),
-                  )),
+                  (scene = new SceneGraphRenderer(settings, root)),
                 // Each font file the app imported is registered with the scene.
                 // An entry for another backend (an SDF atlas) has no file here.
                 loadFonts: (fonts) =>
