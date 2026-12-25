@@ -132,14 +132,14 @@ installServices({
 
 Written as a function, the engine is loaded when the first `<Video>` mounts, not at start-up. On the web, hls.js is loaded later still: with the first HLS source that needs it.
 
-| Target                    | `videoSurface`               | `videoPlayer`                                                                              |
-| ------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------ |
-| Web (WebGL and Canvas 2D) | `webHost`, `canvasHost`      | `webVideo` from `@solid-multiplatform/video/web`                                           |
-| Android, Android TV       | `runAndroid`, `runAndroidTV` | `androidVideo` from `@solid-multiplatform/video/android` (Media3)                          |
-| Tizen, webOS, Vizio, PS4  | the same host as web         | `webVideo` through the TV browser's `<video>` element (TV hardware preview)                |
-| iOS, tvOS                 | `runIOS`, `runAppleTV`       | `appleVideo` or `appleTVVideo` from `@solid-multiplatform/video/apple` (AVPlayer, preview) |
-| Roku                      | not yet                      | not yet. Use the engine directly, [as below](#get-a-player).                               |
-| Desktop                   | not yet                      | no engine yet                                                                              |
+| Target                    | `videoSurface`               | `videoPlayer`                                                                               |
+| ------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------- |
+| Web (WebGL and Canvas 2D) | `webHost`, `canvasHost`      | `webVideo` from `@solid-multiplatform/video/web`                                            |
+| Android, Android TV       | `runAndroid`, `runAndroidTV` | `androidVideo` from `@solid-multiplatform/video/android` (Media3)                           |
+| Tizen, webOS, Vizio, PS4  | the same host as web         | `webVideo` through the TV browser's `<video>` element (TV hardware preview)                 |
+| iOS, tvOS                 | `runIOS`, `runAppleTV`       | `appleVideo` or `appleTVVideo` from `@solid-multiplatform/video/apple` (AVPlayer, preview)  |
+| Roku                      | not yet                      | not yet. `createRokuPlayer()` from `@solid-multiplatform/video/roku`, [as below](#on-roku). |
+| Desktop                   | not yet                      | no engine yet                                                                               |
 
 ### On the web
 
@@ -152,6 +152,31 @@ The browser engine plays every source in one `<video>` element per player, kept 
 - DRM (`loadWebVideo`) is for media files. HLS or DASH with `drm` rejects with `unsupported`.
 - The element has no `crossOrigin`, so a media file plays from a server that sends no CORS headers. hls.js fetches with CORS: an HLS stream it plays needs them.
 - Nothing runs per frame, and a paused HLS stream stops loading and holds no hls.js timer.
+
+### On Roku
+
+`createRokuPlayer()` returns a player for the scene's SceneGraph `Video` node, the layer under the app's tree. `createRokuPlayer({ mediaSession: { title } })` also gives the remote's Play, Rev and Fwd keys to it. It speaks to the node through the Roku host (`hosts/roku/components/SolidVideo.brs`): the commands of one turn go in one write, each numbered, and the host runs every one of them in order, so a quick channel change or two track selections in a row lose nothing.
+
+- The stream format comes from `type`, else from the extension: HLS, DASH, Smooth Streaming (`.ism`), MP4 (`.mp4`, `.m4v`, `.mov`, `.m4a`), Matroska (`.mkv`, `.mka`) and MP3. Any other file, or a URL that names no format and has no `type`, rejects with `unsupported-format`.
+- `headers` go with every request of the source, and so do the licence's headers: the node has one set for both.
+- `drm.widevine` and `drm.playready` reach the node with their licence URL. `capabilities.drm` lists those the device reports, and both when it has not said. FairPlay is not a Roku key system, and Roku uses no `certificateUrl`.
+- `startAt` is where the node opens; there is no seek after the open. The node starts at the key frame at or before it: a file with key frames 8 seconds apart opens at 0 for a `startAt` of 3.
+- A paused `load` plays the source muted and hidden until it can play, then pauses it there and shows it: the node's `prebuffer` opens no stream on Roku OS 16. Nothing of it is seen or heard, and the player does not report `playing`.
+- `play` at the end plays the source again from its start.
+- A live source (`live: true`) has no window and no live edge yet: `seek` and `seekToLive` reject with `unsupported`.
+- There is no `rate` and no volume; `setMuted` mutes.
+- Captions follow the TV's caption setting until the app selects. `snapshot.textTrack` is the track that shows, or `null`. `selectTextTrack(id)` shows that track and sets the node's `globalCaptionMode`, the device's caption mode, to **On**, as Roku's own player does when a viewer turns captions on; the player does not set it back, on `dispose` or later. `selectTextTrack(null)` hides captions for this source and leaves the setting.
+
+A Video node error is typed by its `errorCode` and `errorInfo`; `error.cause` is `{ errorCode, errorInfo }`:
+
+| Video node error                                                | Code                          |
+| --------------------------------------------------------------- | ----------------------------- |
+| `errorCode` -6, or a `drmerrcode` in `errorInfo`                | `drm`                         |
+| An HTTP status 401 or 403 in the `errorInfo` of category `http` | `unauthorized`, with `status` |
+| An HTTP status 404 or 410                                       | `not-found`, with `status`    |
+| `errorCode` -1 (HTTP) or -2 (timeout), another status or none   | `network`, with any `status`  |
+| `errorCode` -5                                                  | `unsupported-format`          |
+| Anything else (-3, -4)                                          | `load-failed`                 |
 
 ### Limits
 
@@ -171,9 +196,9 @@ import { createAndroidPlayer } from '@solid-multiplatform/video/android';
 const player = adaptPlayer(createAndroidPlayer(host.root));
 ```
 
-The same call takes `createApplePlayer` (`/apple`) and `createRokuPlayer` (`/roku`). The engine belongs to the player from then on: use it and dispose it through the player only.
+The same call takes `createApplePlayer` (`/apple`). The engine belongs to the player from then on: use it and dispose it through the player only.
 
-On the web the service is already a player: `webVideo.create(surface)` (`/web`) returns one.
+On the web the service is already a player: `webVideo.create(surface)` (`/web`) returns one. On Roku, so is `createRokuPlayer()` (`/roku`).
 
 A new engine implements a `Driver` and gets the contract from `createPlayer` (`/player`): the snapshot, the capability checks, the order of loads, and the errors. The driver reports what changed; what it reports for a source that a later `load`, `stop` or `dispose` replaced is ignored.
 
@@ -267,11 +292,12 @@ A live stream has `live` true and `duration` null. With DVR, `seekableRange` is 
 
 A paused live stream loads nothing, so its snapshot keeps the window and the live edge it had when it paused; `seekToLive()` still goes to the edge as it is now. When it plays again after the window has moved past the paused position, it plays from inside the window: the browser engine from the live edge, the fake player from the window's start. The browser engine reads such a stream again (hls.js 1.7.3 cannot follow its alternate audio into a window that has left everything it held), and the timeline then starts again from the window it reads: `position`, `seekableRange` and `liveEdge` jump together.
 
-| Engine                 | Live, window and live edge                                                                                                                          |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Browser (HLS)          | Read from hls.js's playlist (`liveSyncPosition`, the first fragment). Chromium's `video.seekable` keeps the buffered start, so it is not used.      |
-| Browser, file          | `duration` Infinity marks a live stream; the window is `video.seekable`.                                                                            |
-| Media3, AVPlayer, Roku | Through `adaptPlayer`: a file has `{ 0, duration }`, a live stream no window and no live edge yet, so `seek` and `seekToLive` reject `unsupported`. |
+| Engine           | Live, window and live edge                                                                                                                          |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Browser (HLS)    | Read from hls.js's playlist (`liveSyncPosition`, the first fragment). Chromium's `video.seekable` keeps the buffered start, so it is not used.      |
+| Browser, file    | `duration` Infinity marks a live stream; the window is `video.seekable`.                                                                            |
+| Media3, AVPlayer | Through `adaptPlayer`: a file has `{ 0, duration }`, a live stream no window and no live edge yet, so `seek` and `seekToLive` reject `unsupported`. |
+| Roku             | A file has `{ 0, duration }`, a live stream no window and no live edge yet, so `seek` and `seekToLive` reject `unsupported`.                        |
 
 ### Playback callback cadence
 
@@ -289,8 +315,8 @@ clip (or, for HLS, the local test stream) started playing.
 
 The browser engine follows the media element's time events. Media3 polls once
 per second during playback. The AVPlayer bridge registers a half-second
-observer, and the Roku adapter requests one-second position notifications.
-Apple and Roku still need runtime measurements.
+observer, and the Roku host reports the position once a second while the node
+plays. Apple and Roku still need runtime measurements.
 
 ## Capabilities
 
@@ -405,4 +431,4 @@ import { playerConformance } from '@solid-multiplatform/video/conformance';
 for (const c of playerConformance(harness)) test(c.name, c.run);
 ```
 
-The harness gives a fresh player, a source that plays, one that cannot be loaded, and `elapse(seconds)`: wait that long on a real engine, step the clock on a simulated one. With `scheduled()`, the suite also checks that a paused player holds no timer. With `missingCode`, it checks the code of the source that cannot be loaded. With `live`, a live source with DVR, it checks the moving window, seeks held in it, the live edge and a pause longer than the window. With `outage: { begin, end }`, it checks that an outage during playback ends in `network` and that `retry` resumes near the position with the tracks kept. In this repository the cases run against the fake player, against the browser engine in Chromium and Firefox with a media file and with an HLS stream (`packages/platform/tests/webgl/video.test.tsx`, `video-stream.test.tsx`), against `NativePlayer` with a simulated driver (`packages/video/tests/contract.test.mjs`) and against the Roku adapter with a simulated host bridge (`packages/platform/tests/roku-video-contract.test.mjs`).
+The harness gives a fresh player, a source that plays, one that cannot be loaded, and `elapse(seconds)`: wait that long on a real engine, step the clock on a simulated one. With `scheduled()`, the suite also checks that a paused player holds no timer. With `missingCode`, it checks the code of the source that cannot be loaded. With `live`, a live source with DVR, it checks the moving window, seeks held in it, the live edge and a pause longer than the window. With `outage: { begin, end }`, it checks that an outage during playback ends in `network` and that `retry` resumes near the position with the tracks kept. In this repository the cases run against the fake player, against the browser engine in Chromium and Firefox with a media file and with an HLS stream (`packages/platform/tests/webgl/video.test.tsx`, `video-stream.test.tsx`), against `NativePlayer` with a simulated driver (`packages/video/tests/contract.test.mjs`) and against the Roku player with a model of the host's BrightScript bridge (`packages/platform/tests/roku-video-contract.test.mjs`, the model in `roku-video-host.mjs`).

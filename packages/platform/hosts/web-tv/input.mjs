@@ -2,75 +2,136 @@ import { Config } from '@solid-multiplatform/platform';
 import { createInputScope } from '@solid-multiplatform/platform/input';
 import { pressKey } from '@solid-multiplatform/platform/focusManager';
 import { bindTVViewport } from './viewport.mjs';
+import { standardKeys, tizenMediaKeys, vendorKeys } from './keys.mjs';
 
 export { bindTVViewport };
 
-// Vendor key events on old TV browsers may only contain keyCode.
-const remoteKeys = {
-  10009: 'Backspace',
-  461: 'Backspace',
-  13: 'Enter',
-  37: 'ArrowLeft',
-  38: 'ArrowUp',
-  39: 'ArrowRight',
-  40: 'ArrowDown',
-  415: 'MediaPlay',
-  19: 'MediaPause',
-  413: 'MediaStop',
-  10252: 'MediaPlayPause',
-};
 /**
- * The remote of a browser TV: key names for firmware that only sends key
- * codes, the media keys Tizen hands out on request, and, unless `pointer` is
- * false, the mouse events of a pointer remote as the host's pointer source
- * (`input`). A remote-only build passes false and listens for no mouse.
+ * Mouse events as scene points, written into one object: the scene reads a
+ * point during the call and keeps nothing, so a move allocates nothing.
+ * Without `toScene` the root is a 1920×1080 stage.
  */
-export function bindBrowserTV(target, root, toScene, pointer = true) {
-  const scope = pointer ? createInputScope() : undefined;
+function scenePoints(root, toScene) {
+  const point = { x: 0, y: 0 };
+  return (e) => {
+    if (toScene) {
+      const p = toScene(e);
+      point.x = p.x;
+      point.y = p.y;
+    } else {
+      const box = root.getBoundingClientRect();
+      point.x = ((e.clientX - box.left) * 1920) / box.width;
+      point.y = ((e.clientY - box.top) * 1080) / box.height;
+    }
+    return point;
+  };
+}
+
+/**
+ * Gives a remote key event its W3C name. Engines before Chromium 51 (webOS 3,
+ * Tizen 3.0) send a keyCode and no `key`, and every engine names a vendor
+ * button its own way.
+ */
+function nameKey(e) {
+  const code = e.keyCode;
+  const key = e.key;
+  const name =
+    vendorKeys[code] ??
+    (key && key !== 'Unidentified' ? undefined : standardKeys[code]);
+  if (!name || key === name) return;
+  try {
+    Object.defineProperty(e, 'key', { configurable: true, value: name });
+  } catch {
+    /* Firmware keyCode remains available. */
+  }
+}
+
+/**
+ * Registers the Tizen keys the app takes from the system: the media keys and
+ * `extra`, each only where the TV lists it. A key the TV refuses stays the
+ * system's. Runs once, at launch; `release` unregisters them.
+ */
+function registerTizenKeys(extra, release) {
+  const device = globalThis.tizen?.tvinputdevice;
+  if (!device) return;
+  let supported;
+  try {
+    supported = device.getSupportedKeys().map((k) => k.name);
+  } catch {
+    return;
+  }
+  for (const key of new Set([...tizenMediaKeys, ...extra])) {
+    if (!supported.includes(key)) continue;
+    try {
+      device.registerKey(key);
+    } catch {
+      continue;
+    }
+    release.push(() => {
+      try {
+        device.unregisterKey(key);
+      } catch {
+        /* The app is closing: the TV takes its keys back. */
+      }
+    });
+  }
+}
+
+/**
+ * The remote of a browser TV: W3C names for its keys (see {@link nameKey}),
+ * the Tizen keys the app registers, and, unless `pointer` is false, the mouse
+ * events of a pointer remote as the host's pointer source (`input`). A
+ * remote-only build passes `pointer: false` and listens for no mouse.
+ *
+ * On webOS the pointer is LG's Magic Remote, which has two modes
+ * (https://webostv.developer.lge.com/develop/guides/magic-remote): with the
+ * cursor shown, what the pointer is over takes focus; an arrow key hides the
+ * cursor and the keys move focus from there. webOS reports the switch as
+ * `cursorStateChange` on the document, with `event.detail.visibility`
+ * (https://webostv.developer.lge.com/develop/guides/system-ui-visibility).
+ * Focus already sits where the pointer left it, so a hidden cursor only
+ * takes its hover state away; the next move after it shows focuses again.
+ *
+ * Nothing here runs while the remote is still: the Tizen keys are registered
+ * once, and the listeners act only on input.
+ */
+export function bindBrowserTV(target, root, toScene, options = {}) {
+  const webos = target === 'webos';
+  const scope =
+    options.pointer === false
+      ? undefined
+      : createInputScope({ hoverFocus: webos });
   const release = [];
   const on = (el, type, fn, opts) => {
     el.addEventListener(type, fn, opts);
     release.push(() => el.removeEventListener(type, fn, opts));
   };
   if (scope) {
-    const point =
-      toScene ??
-      ((e) => {
-        const box = root.getBoundingClientRect();
-        return {
-          x: ((e.clientX - box.left) * 1920) / box.width,
-          y: ((e.clientY - box.top) * 1080) / box.height,
-        };
-      });
+    const at = scenePoints(root, toScene);
     on(root, 'mousedown', (e) => {
-      if (e.button === 0) scope.down(1, point(e));
+      if (e.button === 0) scope.down(1, at(e));
     });
-    on(window, 'mousemove', (e) => scope.move(1, point(e)));
+    on(window, 'mousemove', (e) => scope.move(1, at(e)));
     on(window, 'mouseup', (e) => {
-      if (e.button === 0) scope.up(1, point(e));
+      if (e.button === 0) scope.up(1, at(e));
     });
     on(
       root,
       'wheel',
       (e) => {
-        if (scope.wheel(point(e), e.deltaX, e.deltaY)) e.preventDefault();
+        if (scope.wheel(at(e), e.deltaX, e.deltaY)) e.preventDefault();
       },
       { passive: false },
     );
     on(window, 'blur', scope.cancelAll);
+    if (webos)
+      on(document, 'cursorStateChange', (e) => {
+        if (e.detail?.visibility === false) scope.leave();
+      });
   }
-  const fixKey = (e) => {
-    const name = remoteKeys[e.keyCode];
-    if (!name || e.key === name) return;
-    try {
-      Object.defineProperty(e, 'key', { configurable: true, value: name });
-    } catch {
-      /* Firmware keyCode remains available. */
-    }
-  };
-  on(document, 'keydown', fixKey, true);
-  on(document, 'keyup', fixKey, true);
-  if (target === 'webos') {
+  on(document, 'keydown', nameKey, true);
+  on(document, 'keyup', nameKey, true);
+  if (webos) {
     // LG's OK button can swallow its key-up: a key with no key-up yet is not
     // known to be held until it repeats (useHold resolves such a press as a
     // tap).
@@ -78,19 +139,7 @@ export function bindBrowserTV(target, root, toScene, pointer = true) {
     Config.keyUpReliable = false;
     release.push(() => (Config.keyUpReliable = keyUpReliable));
   }
-  if (target === 'tizen' && globalThis.tizen?.tvinputdevice) {
-    const device = tizen.tvinputdevice;
-    const keys = device
-      .getSupportedKeys()
-      .map((k) => k.name)
-      .filter((k) =>
-        ['MediaPlay', 'MediaPause', 'MediaStop', 'MediaPlayPause'].includes(k),
-      );
-    for (const key of keys) {
-      device.registerKey(key);
-      release.push(() => device.unregisterKey(key));
-    }
-  }
+  if (target === 'tizen') registerTizenKeys(options.remoteKeys ?? [], release);
   return {
     input: scope,
     dispose() {
@@ -117,23 +166,7 @@ export function bindPS4(root, toScene) {
     el.addEventListener(type, fn, opts);
     release.push(() => el.removeEventListener(type, fn, opts));
   };
-  const projected =
-    toScene ??
-    ((e) => {
-      const box = root.getBoundingClientRect();
-      return {
-        x: ((e.clientX - box.left) * 1920) / box.width,
-        y: ((e.clientY - box.top) * 1080) / box.height,
-      };
-    });
-  // One point for every event: the sink reads it during the call.
-  const point = { x: 0, y: 0 };
-  const at = (e) => {
-    const p = projected(e);
-    point.x = p.x;
-    point.y = p.y;
-    return point;
-  };
+  const at = scenePoints(root, toScene);
   // A press that missed every target: on release, Enter goes to the focus.
   let missed = false;
   on(root, 'mousedown', (e) => {
@@ -203,8 +236,10 @@ const ENTER = Object.freeze({
  * A browser TV's host. `create` is the web host of the build's backend
  * (`webHost`, or `canvasHost` for Canvas 2D); around it this fits
  * the fixed TV stage in the window and binds the remote. `options` are the
- * web host's; `pointer: false` leaves the pointer remote out. `ps4: true`
- * binds the PS4's pointer-only input instead (see {@link bindPS4}).
+ * web host's; `pointer: false` leaves the pointer remote out, and
+ * `remoteKeys` names the Tizen keys the app takes besides the media keys
+ * (see {@link bindBrowserTV}). `ps4: true` binds the PS4's pointer-only input
+ * instead (see {@link bindPS4}).
  */
 export function tvHost(create, options = {}) {
   let display;
@@ -222,12 +257,10 @@ export function tvHost(create, options = {}) {
       return host.launch((context) => {
         const tv = options.ps4
           ? bindPS4(context.surface, display.point)
-          : bindBrowserTV(
-              context.target,
-              context.surface,
-              display.point,
-              options.pointer !== false,
-            );
+          : bindBrowserTV(context.target, context.surface, display.point, {
+              pointer: options.pointer,
+              remoteKeys: options.remoteKeys,
+            });
         let stop;
         try {
           stop = run({ ...context, pointer: tv.input });
