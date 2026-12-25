@@ -13,9 +13,11 @@ import type { ImageTextureProps } from './Texture.js';
 import type { CreateImageBitmapSupport } from './probes.js';
 import {
   decodeImageBlob,
+  type DecodeBox,
   type DecodedImage,
   type ImageWorkerManager,
 } from './ImageWorker.js';
+import { decodeScale, sniffImage } from './sniff.js';
 import { failAfterTimeout, isSvgImage, loadSvg, settled } from './svg.js';
 import {
   isCompressedTextureContainer,
@@ -23,12 +25,20 @@ import {
 } from './compressed.js';
 import { ENABLE_COMPRESSED_TEXTURES } from '../../common/flags.js';
 
-/** A finished load: its data, its pixel size, and whether WebGL premultiplies it. */
+/**
+ * A finished load: its data, its pixel size, whether WebGL premultiplies
+ * it, and the source's size after the crop (`srcW` x `srcH`: larger than
+ * the data's for an image decoded at its box).
+ */
 export interface LoadedImage {
   data: unknown;
   w: number;
   h: number;
   premultiply: boolean;
+  srcW: number;
+  srcH: number;
+  /** An SVG raster: sized by its box, not limited by a source size. */
+  vector?: boolean;
 }
 
 /** The decode strategy the startup probes chose (Loader). */
@@ -47,6 +57,8 @@ const toLoaded = (decoded: DecodedImage): LoadedImage => ({
   w: decoded.data.width,
   h: decoded.data.height,
   premultiply: decoded.premultiplyAlpha,
+  srcW: decoded.srcW,
+  srcH: decoded.srcH,
 });
 
 /**
@@ -57,10 +69,16 @@ const toLoaded = (decoded: DecodedImage): LoadedImage => ({
  * (its decode runs on the UI thread, inside the upload): a decode that is
  * slow or fails is never decoded again through it. A data URI, a Blob,
  * ImageData and an ImageData function are their own source kinds.
+ *
+ * `box` is the record's (TextureStore: the boxes its owners draw it in,
+ * device pixels): a createImageBitmap decode is made at it where the
+ * platform resizes (`support.resize`), an SVG is rasterized at it, and
+ * every other kind loads at its own size.
  */
 export function loadImage(
   ctx: SourceContext,
   props: ImageTextureProps,
+  box: DecodeBox,
 ): Promise<LoadedImage> {
   const src = props.src;
   const premultiply = props.premultiplyAlpha ?? true;
@@ -75,11 +93,11 @@ export function loadImage(
   }
   if (typeof src !== 'string') {
     if (typeof Blob !== 'undefined' && src instanceof Blob) {
-      return decodeBlob(ctx, src, props, premultiply);
+      return decodeBlob(ctx, src, props, premultiply, box);
     }
     return Promise.resolve(imageData(src as ImageData, premultiply));
   }
-  return loadUrl(ctx, src, props, premultiply);
+  return loadUrl(ctx, src, props, premultiply, box);
 }
 
 /** ImageData is straight alpha: WebGL premultiplies it when asked to. */
@@ -88,13 +106,26 @@ const imageData = (data: ImageData, premultiply: boolean): LoadedImage => ({
   w: data.width,
   h: data.height,
   premultiply,
+  srcW: data.width,
+  srcH: data.height,
 });
+
+/**
+ * `box` where the platform's createImageBitmap resizes, else null (source
+ * size). A source decode keeps its box too: MAX_TEXTURE_SIZE (`box[4]`)
+ * still scales a larger image down.
+ */
+function resizeBox(ctx: SourceContext, box: DecodeBox): DecodeBox | null {
+  const support = ctx.support;
+  return support !== null && support.resize === true ? box : null;
+}
 
 function loadUrl(
   ctx: SourceContext,
   src: string,
   props: ImageTextureProps,
   premultiply: boolean,
+  box: DecodeBox,
 ): Promise<LoadedImage> {
   const base64 = isBase64Image(src);
   const url = base64 === true ? src : convertUrlToAbsolute(src);
@@ -111,6 +142,7 @@ function loadUrl(
       props.sy ?? null,
       props.sw ?? null,
       props.sh ?? null,
+      box,
     );
   }
   if (
@@ -133,21 +165,22 @@ function loadUrl(
         props.sy ?? null,
         props.sw ?? null,
         props.sh ?? null,
+        resizeBox(ctx, box),
       )
       .then(toLoaded, (error: unknown) => {
         // A crash decodes on the main thread with createImageBitmap. Other
         // worker errors and destruction fail the load.
         if (worker.crashed === true) {
-          return fetchAndDecode(ctx, url, props, premultiply);
+          return fetchAndDecode(ctx, url, props, premultiply, box);
         }
         throw error;
       });
   }
   if (base64 === true) {
     // A malformed URI throws here: the Loader calls this inside a promise.
-    return decodeBlob(ctx, dataURIToBlob(src), props, premultiply);
+    return decodeBlob(ctx, dataURIToBlob(src), props, premultiply, box);
   }
-  return fetchAndDecode(ctx, url, props, premultiply);
+  return fetchAndDecode(ctx, url, props, premultiply, box);
 }
 
 /**
@@ -161,9 +194,10 @@ function fetchAndDecode(
   url: string,
   props: ImageTextureProps,
   premultiply: boolean,
+  box: DecodeBox,
 ): Promise<LoadedImage> {
   return (ctx.platform.fetch(url, 'blob') as Promise<Blob>).then(
-    (b) => decodeBlob(ctx, b, props, premultiply),
+    (b) => decodeBlob(ctx, b, props, premultiply, box),
     (error: unknown) => {
       const status = (error as { status?: unknown } | null)?.status;
       if (typeof status !== 'number' || status <= 0) {
@@ -178,30 +212,71 @@ function fetchAndDecode(
   );
 }
 
+/**
+ * Decode `blob` on the main thread, at its box where the platform resizes:
+ * its bytes are read first, so that its header gives its size
+ * (decodeImageBlob).
+ */
 function decodeBlob(
   ctx: SourceContext,
   blob: Blob,
   props: ImageTextureProps,
   premultiply: boolean,
+  box: DecodeBox,
 ): Promise<LoadedImage> {
   const support = ctx.support;
   if (support === null) {
     return loadElement(ctx.platform, blob, premultiply);
   }
   const platform = ctx.platform;
-  return decodeImageBlob(
-    platform.createImageBitmap as (...args: unknown[]) => Promise<ImageBitmap>,
-    platform,
-    blob,
-    premultiply,
-    props.sx ?? null,
-    props.sy ?? null,
-    props.sw ?? null,
-    props.sh ?? null,
-    support.options,
-    support.full,
-    support.premultiplyHonored,
-  ).then(toLoaded);
+  const resized = resizeBox(ctx, box);
+  const decode = (bytes: Uint8Array | null): Promise<LoadedImage> =>
+    decodeImageBlob(
+      platform.createImageBitmap as (
+        ...args: unknown[]
+      ) => Promise<ImageBitmap>,
+      platform,
+      blob,
+      premultiply,
+      props.sx ?? null,
+      props.sy ?? null,
+      props.sw ?? null,
+      props.sh ?? null,
+      support.options,
+      support.full,
+      support.premultiplyHonored,
+      resized,
+      bytes === null ? null : sniffImage(bytes),
+      decodeScale,
+    ).then(toLoaded);
+  return resized === null ? decode(null) : readBytes(blob).then(decode);
+}
+
+/**
+ * `blob`'s bytes, or null where they cannot be read (a host Blob with
+ * neither arrayBuffer() nor FileReader): the image then decodes at its
+ * source size and is resized after (decodeImageBlob).
+ */
+function readBytes(blob: Blob): Promise<Uint8Array | null> {
+  if (typeof blob.arrayBuffer === 'function') {
+    return blob.arrayBuffer().then(
+      (buffer) => new Uint8Array(buffer),
+      () => null,
+    );
+  }
+  if (typeof FileReader === 'undefined') {
+    return Promise.resolve(null);
+  }
+  return new Promise<Uint8Array | null>((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      resolve(new Uint8Array(reader.result as ArrayBuffer));
+    };
+    reader.onerror = () => {
+      resolve(null);
+    };
+    reader.readAsArrayBuffer(blob);
+  });
 }
 
 /**
@@ -252,7 +327,14 @@ function loadElement(
   return loading.then(
     (): LoadedImage => {
       revoke(objectUrl);
-      return { data: img, w: img.width, h: img.height, premultiply };
+      return {
+        data: img,
+        w: img.width,
+        h: img.height,
+        premultiply,
+        srcW: img.width,
+        srcH: img.height,
+      };
     },
     (error: unknown) => {
       revoke(objectUrl);

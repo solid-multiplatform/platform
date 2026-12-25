@@ -1,8 +1,7 @@
-// Native motion on Roku, through the platform: the production renderer with
-// the host the Roku anchor builds (createRokuMotionHost), on the in-browser
-// fake of the Roku SDK, whose render thread runs a model of the
-// SolidMotionGroup component (renderer/tests/fakes). What is checked is what
-// the device shows, not what JavaScript holds.
+// Native motion on Roku, through the platform: the production renderer on the
+// in-browser fake of the Roku SDK, whose render thread runs a model of the
+// SolidMotion component (renderer/tests/fakes). What is checked is what the
+// device shows, not what JavaScript holds.
 import { expect, test, vi } from 'vitest';
 import type { JSX } from 'solid-js';
 import {
@@ -23,7 +22,6 @@ import {
   type KeyEventTarget,
 } from '@solid-multiplatform/platform/primitives';
 import { SceneGraphRenderer } from '@solid-multiplatform/renderer/roku';
-import { createRokuMotionHost } from '../../hosts/roku/native-motion';
 import { createElement, device, type FakeNode } from './scenegraph-sdk/nodes';
 
 const sleep = (ms: number) =>
@@ -41,11 +39,7 @@ const dom = (node: ElementNode) =>
 const shown = (node: ElementNode) => device(dom(node))!;
 
 function mount(code: () => JSX.Element) {
-  const scene = new SceneGraphRenderer(
-    {},
-    createElement('group'),
-    createRokuMotionHost(),
-  );
+  const scene = new SceneGraphRenderer({}, createElement('group'));
   setRendererFactory(() => scene);
   const dispose = createRenderer().render(code);
   return () => {
@@ -334,11 +328,7 @@ async function callbacksDuring(run: () => Promise<void>): Promise<number> {
 test('nothing steps a native run in JavaScript: a run three times as long schedules no more callbacks', async ({
   annotate,
 }) => {
-  const scene = new SceneGraphRenderer(
-    {},
-    createElement('group'),
-    createRokuMotionHost(),
-  );
+  const scene = new SceneGraphRenderer({}, createElement('group'));
   // Each timing at a short and a long length (`k` = 1 and 3): Row's Left
   // curve, a spring, a function easing, a delay with repeats.
   const timings: [string, (k: number) => Record<string, unknown>][] = [

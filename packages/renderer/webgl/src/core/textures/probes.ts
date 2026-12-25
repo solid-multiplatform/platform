@@ -17,19 +17,34 @@ function probeBitmap(
   full = false,
   premultiply = false,
 ): Promise<ImageBitmap> {
-  const decoding = decodeImageBlob(
-    platform.createImageBitmap as (...args: unknown[]) => Promise<ImageBitmap>,
+  return inTime(
     platform,
-    blob,
-    premultiply,
-    full ? 0 : null,
-    full ? 0 : null,
-    full ? 1 : null,
-    full ? 1 : null,
-    options,
-    full,
-    null,
+    decodeImageBlob(
+      platform.createImageBitmap as (
+        ...args: unknown[]
+      ) => Promise<ImageBitmap>,
+      platform,
+      blob,
+      premultiply,
+      full ? 0 : null,
+      full ? 0 : null,
+      full ? 1 : null,
+      full ? 1 : null,
+      options,
+      full,
+      null,
+    ).then((decoded) => decoded.data),
   );
+}
+
+/**
+ * `decoding`'s bitmap, or a rejection once PROBE_TIMEOUT has passed (a
+ * bitmap that comes later is closed).
+ */
+function inTime(
+  platform: Platform,
+  decoding: Promise<ImageBitmap>,
+): Promise<ImageBitmap> {
   return new Promise<ImageBitmap>((resolve, reject) => {
     let done = false;
     const timer = platform.setTimeout(() => {
@@ -39,12 +54,12 @@ function probeBitmap(
     decoding.then(
       decoded => {
         if (done === true) {
-          decoded.data.close?.();
+          decoded.close?.();
           return;
         }
         done = true;
         platform.clearTimeout(timer);
-        resolve(decoded.data);
+        resolve(decoded);
       },
       (error: unknown) => {
         if (done === true) {
@@ -70,6 +85,11 @@ export interface CreateImageBitmapSupport {
   basic: boolean; // Supports createImageBitmap(image)
   options: boolean; // Supports createImageBitmap(image, options)
   full: boolean; // Supports createImageBitmap(image, sx, sy, sw, sh, options)
+  /**
+   * resizeWidth / resizeHeight are honoured (probeResize): images decode
+   * at the size they are drawn at (scene contract R10).
+   */
+  resize: boolean;
   // Whether `premultiplyAlpha: 'premultiply'` is actually HONORED (not just
   // accepted without throwing). null = could not determine. Older Safari/WebKit
   // accepts the option but ignores it, returning straight alpha: the source of
@@ -118,6 +138,7 @@ export function validateCreateImageBitmap(
     basic: false,
     options: false,
     full: false,
+    resize: false,
     premultiplyHonored: null,
   };
 
@@ -144,11 +165,64 @@ export function validateCreateImageBitmap(
     })
     .then(full => {
       support.full = full;
+      return support.options === true || full === true
+        ? probeResize(platform)
+        : false;
+    })
+    .then(resize => {
+      support.resize = resize;
       // premultiplyHonored is resolved separately by the caller (it may be a
       // forced override or an explicit opt-in to the probe), so it is left as
       // its default (null) here.
       return support;
     });
+}
+
+// A 2 x 2 opaque red PNG (RGBA), for the resize probe.
+// prettier-ignore
+const TWO_BY_TWO_PNG = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+  0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x72, 0xb6, 0x0d, 0x24, 0x00, 0x00, 0x00,
+  0x14, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0xfc, 0xcf, 0xc0, 0xf0,
+  0x9f, 0x81, 0x81, 0x81, 0x81, 0x89, 0x01, 0x0a, 0x00, 0x1f, 0x17, 0x02,
+  0x02, 0x9f, 0x40, 0x29, 0x85, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e,
+  0x44, 0xae, 0x42, 0x60, 0x82,
+]);
+
+/**
+ * Whether createImageBitmap honours resizeWidth / resizeHeight: a 2 x 2
+ * PNG asked for at 1 x 1 must come back 1 px wide. Separate from `full`,
+ * which is the crop form: a platform may take that and not resize. A
+ * throw (the desktop host's decoder rejects resize options), a rejection,
+ * a timeout or a 2 x 2 bitmap (old Chromium ignores dictionary members it
+ * does not know) is false. Once, at startup.
+ */
+export function probeResize(platform: Platform): Promise<boolean> {
+  let decoding: Promise<ImageBitmap>;
+  try {
+    decoding = platform.createImageBitmap(
+      new Blob([TWO_BY_TWO_PNG], { type: 'image/png' }),
+      {
+        premultiplyAlpha: 'none',
+        colorSpaceConversion: 'none',
+        imageOrientation: 'none',
+        resizeWidth: 1,
+        resizeHeight: 1,
+        resizeQuality: 'medium',
+      } as ImageBitmapOptions,
+    );
+  } catch (e) {
+    return Promise.resolve(false);
+  }
+  return inTime(platform, decoding).then(
+    bitmap => {
+      const width = bitmap.width;
+      bitmap.close?.();
+      return width === 1;
+    },
+    () => false,
+  );
 }
 
 /**

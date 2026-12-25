@@ -76,6 +76,8 @@ function scene() {
         h: 8,
         color: 0xffffffff,
         src: posterFixture(from + i),
+        // Decoded whole, 256 x 384 each, not at their 5 x 8 box.
+        textureOptions: { decodeSize: 'source' },
         parent: renderer.root,
       });
       node.on('loaded', () => loaded++);

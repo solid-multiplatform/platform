@@ -22,10 +22,10 @@
 // real time (performance.now) until `device.manual()`; then it moves only with
 // `device.advance(ms)`, which ends due runs in order and arms nothing.
 //
-// Components with a JavaScript model (solid-motion-group.mjs) run that model,
-// sub for sub, where the device runs the BrightScript.
+// Components with a JavaScript model (solid-motion.mjs) run that model, sub
+// for sub, where the device runs the BrightScript.
 import { INTERPOLATORS, animationFields, createAnimations, interpolatorFields } from './scenegraph-animation.mjs';
-import { SolidMotionGroup } from './solid-motion-group.mjs';
+import { SolidMotion } from './solid-motion.mjs';
 
 let nextRef = 1;
 
@@ -35,7 +35,7 @@ export const created = {};
 // ---- the render thread -------------------------------------------------------
 
 /** Component types the fake runs a model of. */
-const COMPONENTS = { SolidMotionGroup };
+const COMPONENTS = { SolidMotion };
 
 /** Types that are not Groups: no translation, no opacity. */
 const NOT_GROUPS = new Set(['font', 'effect', 'Animation', ...INTERPOLATORS]);
@@ -44,8 +44,12 @@ function fieldsFor(type) {
   if (type === 'Animation') return animationFields();
   if (INTERPOLATORS.has(type)) return interpolatorFields();
   if (NOT_GROUPS.has(type)) return {};
-  const fields = { id: '', translation: [0, 0], opacity: 1, scale: [1, 1], rotation: 0, scaleRotateCenter: [0, 0], visible: true };
   const component = COMPONENTS[type];
+  // A component that extends Node has its id and its own fields.
+  const fields =
+    component?.extends === 'Node'
+      ? { id: '' }
+      : { id: '', translation: [0, 0], opacity: 1, scale: [1, 1], rotation: 0, scaleRotateCenter: [0, 0], visible: true };
   if (component) {
     for (const [name, spec] of Object.entries(component.fields)) {
       fields[name] = spec.type === 'float' ? 0 : spec.type === 'assocarray' ? {} : undefined;
@@ -148,7 +152,8 @@ function deliver() {
 }
 
 const isObject = (value) => value !== null && typeof value === 'object';
-const clone = (value) => (Array.isArray(value) ? value.slice() : isObject(value) && !isHandle(value) ? { ...value } : value);
+/** A field value as a read gets it: arrays and associative arrays copied; a node (a script's proxy) as it is. */
+const clone = (value) => (Array.isArray(value) ? value.slice() : isObject(value) && !isHandle(value) && !value[SG] ? { ...value } : value);
 const isHandle = (value) => isObject(value) && typeof value.r === 'number' && isObject(value.props);
 
 /** A field write on the render thread, with what it notifies. */
@@ -183,7 +188,7 @@ function call(script, sub, ...args) {
 }
 
 function fieldEvent(node, field, value) {
-  return { getData: () => clone(value), getField: () => field, getRoSGNode: () => wrap(node) };
+  return { getData: () => clone(value), getField: () => field, getNode: () => node.fields.id, getRoSGNode: () => wrap(node) };
 }
 
 function detach(node) {
@@ -233,6 +238,11 @@ const METHODS = {
     return true;
   },
   getParent: (node) => (node.parent ? wrap(node.parent) : undefined),
+  getField: (node, field) => clone(node.fields[field]),
+  setField(node, field, value) {
+    assign(node, field, value, false);
+    return true;
+  },
   getChildCount: (node) => node.children.length,
   findNode: (node, id) => {
     const found = findIn(node, id);
@@ -274,6 +284,11 @@ function wrap(node) {
 const unwrap = (node) => node[SG];
 
 function createObject(kind, type) {
+  // A clock from its creation, in whole ms (mark() is not modelled).
+  if (kind === 'roTimespan') {
+    const from = now();
+    return { totalMilliseconds: () => Math.floor(now() - from) };
+  }
   if (kind !== 'roSGNode') throw new Error('createObject ' + kind + ' is not modelled');
   return wrap(make(type, null));
 }
@@ -341,7 +356,8 @@ function apply(op) {
       nodes.set(op.node, make(op.node.type, op.node));
       break;
     case 'set':
-      assign(sgOf(op.node), op.name, op.value, true);
+      // A node-typed field holds the node; a script reads it as one.
+      assign(sgOf(op.node), op.name, isHandle(op.value) ? wrap(sgOf(op.value)) : op.value, true);
       break;
     case 'observe': {
       const node = sgOf(op.node);
