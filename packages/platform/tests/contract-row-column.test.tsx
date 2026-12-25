@@ -19,6 +19,7 @@ import {
 } from '@solid-multiplatform/platform/primitives';
 import { createScenePointer } from '../src/sdk/input.js';
 import { renderer } from './setup.js';
+import { motion } from '../src/sdk/motion.js';
 
 // The focus manager listens for `keydown` on the target given to
 // useFocusManager (`document` by default). A private target gets the same
@@ -1071,14 +1072,13 @@ v.describe('Row and Column: transitions and throttleInput', () => {
         </view>
       ));
       v.expect(row.transition).toBeUndefined();
+      // Both directions scroll on the platform's scroll token: one curve, so
+      // a reversal never changes curve.
       await press('ArrowRight');
-      v.expect(row.transition).toEqual({
-        x: { duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
-      });
+      v.expect(row.transition).toEqual({ x: motion().scroll });
+      v.expect((row.transition as { x: unknown }).x).toBe(motion().scroll);
       await press('ArrowLeft');
-      v.expect(row.transition).toEqual({
-        x: { duration: 180, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' },
-      });
+      v.expect((row.transition as { x: unknown }).x).toBe(motion().scroll);
       dispose();
 
       dispose = await mount(() => (

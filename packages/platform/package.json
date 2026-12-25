@@ -70,7 +70,6 @@
     "./nativescript": "./dist/src/hosts/nativescript/index.js",
     "./nativescript/host": "./hosts/nativescript/host.mjs",
     "./nativescript/webpack": "./hosts/nativescript/webpack.cjs",
-    "./browser-tv": "./dist/src/hosts/browser-tv.js",
     "./browser-tv/canvas": "./dist/src/hosts/canvas.js",
     "./ios": "./hosts/ios/index.mjs",
     "./plugins": "./dist/src/hosts/plugins.js",
@@ -133,7 +132,13 @@
     "./services/android": "./hosts/nativescript/providers/android/manifest.ts",
     "./editor/roku": "./hosts/roku/editor.ts",
     "./scroll": "./dist/src/sdk/scroll.js",
-    "./network": "./dist/src/sdk/network.js",
+    "./network": {
+      "@solidtv/source": "./src/sdk/network.ts",
+      "import": {
+        "types": "./dist/src/sdk/network.d.ts",
+        "default": "./dist/src/sdk/network.js"
+      }
+    },
     "./theme": {
       "@solidtv/source": "./src/sdk/theme.tsx",
       "import": {

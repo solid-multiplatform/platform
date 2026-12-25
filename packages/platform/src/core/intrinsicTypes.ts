@@ -10,8 +10,16 @@ import {
 } from './shaders.js';
 import { EventHandlers, DefaultKeyMap, FocusNode } from './focusKeyTypes.js';
 import type { JSXElement } from 'solid-js';
+import type { SceneAnimationSettings } from '@solid-multiplatform/renderer/contracts';
+import type { MotionRole } from './motion/tokens.js';
 
-export type AnimationSettings = Partial<lngr.AnimationSettings>;
+/**
+ * How a prop animates: the scene contract's settings, plus the motion role
+ * the framework's policy reads (`core/motion/policy.ts`; backends ignore it).
+ */
+export type AnimationSettings = Partial<SceneAnimationSettings> & {
+  role?: MotionRole;
+};
 
 export type AddColorString<T> = {
   [K in keyof T]: K extends `color${string}` ? string | number : T[K];
